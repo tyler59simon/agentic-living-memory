@@ -53,6 +53,17 @@ class Run(unittest.TestCase):
             code,out=self.run_main('-j','1')
         self.assertEqual(code,1);self.assertIn('ran 1 of 2 tests',out)
 
+    def test_a_run_that_finds_no_tests_fails_and_records_nothing(self):
+        with patch.object(run_tests,'collect',lambda *a:([],[])),patch.object(run_tests,'TIMINGS',Path('unused')) as timings:
+            self.assertEqual(self.run_main('-j','2')[0],1)
+            self.assertEqual(self.run_main('-j','2','--record')[0],1)
+        self.assertFalse(Path('unused').exists())
+
+    def test_record_refuses_a_partial_run(self):
+        with patch.object(run_tests,'collect',side_effect=AssertionError('ran')):
+            for argv in (['test_core','--record'],['-k','x','--record'],['-p','test_a*.py','--record']):
+                with self.subTest(argv=argv):self.assertEqual(self.run_main(*argv)[0],2)
+
     def test_the_summary_is_the_last_json_line(self):
         self.assertEqual(run_tests.summary_of('noise\n{"run": 3}\n')['run'],3)
         self.assertIsNone(run_tests.summary_of('Traceback ...\n'))

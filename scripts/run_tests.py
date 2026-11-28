@@ -7,7 +7,7 @@ Finds the same tests as `python -m unittest discover -s tests` (NAME limits the 
 each shard in its own interpreter. A module heavier than half a shard is split by class. Prints one line per shard, the
 full output of any shard that failed, and a total; exits 1 when any test failed, errored or did not run.
 
---record rewrites tests/timings.json from this run; it only writes after a run with no failures. Workers get
+--record rewrites tests/timings.json from a whole-suite run with no failures. A run that finds no tests fails. Workers get
 LIVING_MEMORY_NO_FSYNC=1, as the serial suite does through tests/test_core.py.
 """
 from __future__ import annotations
@@ -136,12 +136,16 @@ def main(argv=None):
     parser.add_argument('--tests-dir',help=argparse.SUPPRESS)
     args=parser.parse_args(argv)
     if args.worker:return worker(args.verbosity,args.tests_dir)
+    if args.record and (args.names or args.keyword or args.pattern!='test*.py'):
+        print('--record needs the whole suite: a partial run would record partial module times',file=sys.stderr);return 2
     start=time.perf_counter()
     ids,broken=collect(args.pattern,args.names,args.keyword)
     bad=0
     if broken:
         result=unittest.TextTestRunner(stream=sys.stderr,verbosity=1).run(unittest.TestSuite(broken))
         bad+=len(result.failures)+len(result.errors)
+    if not ids:
+        print('no tests found'+('' if broken else ' (check the names, -p or -k)'),file=sys.stderr);return 1
     shards=plan(ids,args.workers,load_timings())
     print('%d tests in %d shards'%(len(ids),len(shards)),flush=True)
     results=[];seconds={}
@@ -169,7 +173,6 @@ def main(argv=None):
         if bad or failed:print('timings not recorded: the run failed',file=sys.stderr)
         else:
             units=unit_seconds(seconds)
-            if args.names or args.keyword or args.pattern!='test*.py':units={**load_timings(),**units}
             TIMINGS.write_text(json.dumps({'version':1,'units':dict(sorted(units.items()))},indent=0)+'\n',encoding='utf-8',newline='\n')
             print('recorded %d units in %s'%(len(units),TIMINGS.relative_to(ROOT)))
     return 1 if bad or failed else 0

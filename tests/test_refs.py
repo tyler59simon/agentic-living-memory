@@ -176,6 +176,14 @@ class SupersedeAndHistoryRefs(Cli):
         self.ok('delete', a['id'])
         for ref in (a['id'], 'demo:' + a['id']):
             self.assertTrue(self.ok('history', '--note', ref), ref)
+    def test_capture_finalize_note_forms(self):
+        a = self.note('Finalize alpha')
+        b = self.note('Finalize beta')
+        self.prompt('sf', turn='t1')
+        self.ok('capture-finalize', '--session', 'sf', '--turn', 't1', '--note', a['id'][:8])
+        self.assertEqual(status('sf', 't1', self.root)['notes'], ['demo:' + a['id']])
+        self.ok('capture-finalize', '--session', 'sf', '--turn', 't1', '--note', 'finalize BETA')
+        self.assertEqual(status('sf', 't1', self.root)['notes'], ['demo:' + a['id'], 'demo:' + b['id']])
 
 
 class CaptureFinalizeBareRef(StoreFixture):

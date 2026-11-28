@@ -358,6 +358,17 @@ class SameSecondSnapshots(StoreFixture):
         self.assertEqual([p.name for p in snapshots(self.root)],
                          ['lm-20261106-120000-10.zip', 'lm-20261106-120000-2.zip', 'lm-20261106-120000-1.zip',
                           'lm-20261106-120000.zip', 'lm-20261105-235959-3.zip'])
+    def test_new_same_second_backups_survive_retention(self):
+        from core.backup import backup
+        self.note()
+        with patch('core.backup.datetime') as clock:
+            from datetime import datetime, timezone
+            clock.now.return_value = datetime(2026, 11, 6, 12, 0, 0, tzinfo=timezone.utc)
+            made = [backup(self.root, keep=1)['backup'] for _ in range(4)]
+        for path in made[-1:]:
+            self.assertTrue(Path(path).exists(), path)
+        self.assertEqual([p.name for p in snapshots(self.root)], [Path(made[-1]).name])
+        self.assertEqual(Path(made[-1]).name, 'lm-20261106-120000-3.zip')
 
 
 class BackupSizeCaps(StoreFixture):

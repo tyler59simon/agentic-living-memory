@@ -43,13 +43,19 @@ class Provenance(StoreFixture):
         # Resolving //host/x on Windows asks the network for the host and stalled this hook for about 20 s.
         self.assertEqual(runtime.raw_paths('curl https://example.com/api -o out'),[])
         self.assertEqual(runtime.raw_paths('git clone file:///srv/repo'),[])
-        real=Path.resolve
+        real,network=Path.resolve,[]
         def resolve(p,*a,**k):
-            if str(p).replace('\\','/').startswith('//'):raise AssertionError(f'resolved a network path: {p}')
+            if str(p).replace('\\','/').startswith('//'):network.append(str(p))   # recorded, not raised: the hook swallows errors
             return real(p,*a,**k)
+        target=self.project/'core'/'cli.py';target.write_text('x')
         with patch.object(Path,'resolve',resolve):
-            self.tool('Bash',{'command':'curl https://example.com/api > "//example.com/share/x" && cp a \\\\host\\share\\y'})
-        self.assertEqual(self.state().get('touched',[]),[])
+            self.tool('Bash',{'command':f'curl https://example.com/api > "//example.com/share/x" && cp a "/\\\\host/share/y" && cp b "{target}"'})
+        self.assertEqual(network,[])
+        self.assertEqual(self.state()['touched'],['core/cli.py'])   # a local path in the same command still counts
+    def test_a_drive_path_after_a_colon_is_still_a_path(self):
+        # PowerShell takes -Name:Value; only a slash after ':' or '/' is a URL.
+        target=(self.project/'core'/'cli.py').as_posix()
+        self.assertEqual(runtime.raw_paths(f'Set-Content -LiteralPath:{target} -Value x'),[target])
     def test_files_a_read_only_command_names_are_not_edits(self):
         # PROV-1: one opaque command made the whole PowerShell line mutating, and the Select-String targets were recorded as edited.
         a,b=self.project/'core'/'a.md',self.project/'core'/'b.md'

@@ -49,7 +49,9 @@ class IngestRun(Digests):
             def run(cmd,input=None,**kw):
                 if cmd[1]==str(CLI):code,out,err=cli(cmd[2:],input)
                 elif cmd[1]==str(FAKE_AGENT):
-                    with unittest.mock.patch.dict(os.environ,{'LIVING_MEMORY_HEADLESS':'1'}):code,out,err=fake_ingest_agent.run(cmd[2:],input,cli)
+                    env=kw.get('env') or {}
+                    if env.get('LIVING_MEMORY_HEADLESS')!='1':raise AssertionError('the agent must run with LIVING_MEMORY_HEADLESS=1')
+                    with unittest.mock.patch.dict(os.environ,env):code,out,err=fake_ingest_agent.run(cmd[2:],input,cli)
                 else:raise AssertionError(f'unexpected process: {cmd}')
                 return subprocess.CompletedProcess(cmd,code,out,err)
         module=Agent.script(self);out,err=io.StringIO(),io.StringIO()
@@ -201,7 +203,7 @@ class Refresh(IngestRun):
         self.assertEqual([self.listed(p) for p in self.prompts()],[['kb/README.md']])
     def test_every_domain_does_nothing_while_another_refresh_holds_the_lock(self):
         from core.common import file_lock
-        with file_lock(self.root/'hooks'/'digest-refresh.lock',timeout=0):out=self.every()
+        with file_lock(self.root/'hooks'/'digest-refresh.lock',timeout=0):out=self.every(real=True)   # another process, as in production
         self.assertEqual(out,{'ok':True,'skipped':'already_running'});self.assertFalse(self.calls.exists())
     def test_every_domain_shares_one_budget(self):
         module=Agent.script(self);budgets=[]

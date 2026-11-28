@@ -173,6 +173,18 @@ class CorruptJournals(Cli):
         other.unlink()
         self.assertEqual(repository.remove_leftover_plans(self.root), 0)
         self.assertFalse(plans.exists())
+    def test_remove_leftover_plans_in_a_folder_the_store_does_not_own_needs_a_real_plan(self):
+        import hashlib
+        home = self.base / 'harness home'
+        plans = home / '.plans'
+        plans.mkdir(parents=True)
+        value = {'id': 'f' * 32, 'kind': 'claude_setup', 'changes': {}}
+        value['digest'] = hashlib.sha256(repository.canonical_json(value).encode()).hexdigest()
+        real, forged = plans / ('f' * 32 + '.json'), plans / ('e' * 32 + '.json')
+        real.write_text(json.dumps(value))
+        forged.write_text(json.dumps({**value, 'id': 'e' * 32}))
+        self.assertEqual(repository.remove_leftover_plans(home, require_plan=True), 1)
+        self.assertEqual((real.exists(), forged.exists()), (False, True))
 
 
 if __name__=='__main__':unittest.main()

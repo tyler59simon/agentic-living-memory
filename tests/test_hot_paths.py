@@ -112,6 +112,22 @@ class HotPaths(StoreFixture):
         hit2 = json.loads(r2.stdout)['results'][0]
         self.assertIn('coverage', hit2)
         self.assertIn('backend', hit2)
+    def test_worklist_preslices_before_maintenance(self):
+        for i in range(5):
+            self.note(f'Unconfirmed belief number {i}', 'Root cause unconfirmed.', type='bug', allow_similar=True)
+        calls = []
+        real_maint = worklist._maintenance
+        def spy(*a, **k):
+            calls.append(a[0]['id'])
+            return real_maint(*a, **k)
+        with patch.object(worklist, '_maintenance', spy):
+            res = worklist.worklist(self.root, ['demo'], kinds=['warned'], limit=2)
+        self.assertLessEqual(len(calls), 2)
+        # Cheap mode skips _maintenance entirely.
+        calls.clear()
+        with patch.object(worklist, '_maintenance', spy):
+            worklist.worklist(self.root, ['demo'], kinds=['warned'], limit=2, cheap=True)
+        self.assertEqual(calls, [])
 
 
 if __name__ == '__main__':

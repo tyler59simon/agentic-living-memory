@@ -44,7 +44,7 @@ class StoreFixture(unittest.TestCase):
         # Tests edit vault files and sync immediately; production waits for Obsidian to go quiet.
         quiet=patch('core.sync.QUIET_SECONDS',0);quiet.start();self.addCleanup(quiet.stop)
         # Maintenance pauses between decisions so lock waiters get a turn; tests have no waiters (test_maintenance checks the pause).
-        pause=patch('core.maintenance.APPLY_YIELD_SECONDS',0);pause.start();self.addCleanup(pause.stop)
+        pause=patch('core.maintenance.APPLY_YIELD_SECONDS',0);pause.start();self.addCleanup(pause.stop);self.apply_yield=pause.temp_original
         # SessionStart checks the harness's real instruction file; point every harness home at an empty folder.
         # ...and a test run from inside a headless `claude -p` must not make every Stop reminder end with the headless sentence.
         homes=patch.dict('os.environ',{**{h.upper()+'_HOME':str(self.base/('home-'+h)) for h in ('claude','codex','copilot','factory','antigravity')},
@@ -135,15 +135,18 @@ class StoreCase(StoreFixture):
         self.assertIn('rebuildable',find_note(n['id'],'demo',self.root)[1]['body']);self.assertEqual(Path(n['path']).read_bytes(),before)
     def test_a_copied_template_store_matches_a_fresh_one(self):
         from core.validate import validate_domain
-        fresh=self.base/'fresh';init_domain('demo',[str(self.base/'project')],fresh)
+        from core.governance import undo
+        fresh,copy=self.base/'fresh',self.base/'copy'   # built here, whatever mode the fixture itself ran in
+        init_domain('demo',[str(self.base/'project')],fresh);copy_template_store(copy,self.base/'project')
         files=lambda root:sorted(p.relative_to(root).as_posix() for p in root.rglob('*') if '.operations' not in p.parts)
-        self.assertEqual(files(fresh),[f for f in files(self.root) if f!='tag_taxonomy.json'])
-        self.assertEqual((fresh/'bindings.json').read_bytes(),(self.root/'bindings.json').read_bytes())
+        self.assertEqual(files(fresh),files(copy))
+        self.assertEqual((fresh/'bindings.json').read_bytes(),(copy/'bindings.json').read_bytes())
         journal=lambda root:[{k:v for k,v in json.loads(p.read_text()).items() if k not in ('id','created','completed')} for p in (root/'.operations').glob('*/journal.json')]
-        self.assertEqual(journal(fresh),journal(self.root))
-        [op]=(self.root/'.operations').glob('*/journal.json');self.assertEqual(json.loads(op.read_text())['id'],op.parent.name)
-        self.assertEqual(validate_domain('demo',self.root),validate_domain('demo',fresh))
-        self.assertEqual(repo.recover(self.root,op.parent.name,'forward')['ok'],True)   # the rewritten journal still replays
+        self.assertEqual(journal(fresh),journal(copy))
+        [op]=(copy/'.operations').glob('*/journal.json');self.assertEqual(json.loads(op.read_text())['id'],op.parent.name)
+        self.assertEqual(validate_domain('demo',copy),validate_domain('demo',fresh))
+        # Undo checks each file still holds the journal's after-hash, so it fails if the rewritten journal does not match.
+        self.assertTrue(undo(copy,op.parent.name)['ok']);self.assertFalse((copy/'bindings.json').exists())
     def test_writes_flush_to_disk_unless_the_test_switch_is_set(self):
         from core.common import atomic_write
         for value,calls in (('',1),('1',0)):

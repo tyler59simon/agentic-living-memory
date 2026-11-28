@@ -215,8 +215,9 @@ def raw_paths(value):
         patch=[m.strip() for m in re.findall(r'(?m)^\*\*\* (?:(?:Add|Delete|Update) File|Move to):\s*(.+)$',value) if m.strip()]
         # Quoted absolute paths include spaces. This is an agent guard, not a shell parser.
         quoted=re.findall(r'[\"\x27]((?:[A-Za-z]:[\\/]|/)[^\"\x27]+)[\"\x27]',value)
-        # A slash after ':' or '/' is part of a URL (https://host/x), not the start of a path.
-        absolute=re.findall(r'(?<![\w:/])(?:[A-Za-z]:[\\/]|/)[^\s\"\x27;|<>]+',value)
+        # A slash after ':' or '/' is part of a URL (https://host/x), not the start of a path; a drive path after ':' is a
+        # PowerShell -Name:Value argument (-LiteralPath:C:/x).
+        absolute=re.findall(r'(?:(?<![\w])[A-Za-z]:[\\/]|(?<![\w:/])/)[^\s\"\x27;|<>]+',value)
         return patch+quoted+absolute
     return []
 
@@ -429,8 +430,8 @@ def touched_paths(args,payload,cwd,root,domain,bindings,shell=False):
         if shell:raws=[part for raw in raws for part in re.split(r',(?=[A-Za-z]:[\\/]|/)',raw)]
         for raw in raws:
             if raw.strip().lower() in NULL_SINKS:continue
-            # On Windows, resolving //host/x or \\host\x looks the host up on the network (about 20 s when it does not exist).
-            if shell and raw.strip()[:2] in ('//','\\\\'):continue
+            # On Windows, resolving //host/x, \\host\x or a mixed /\host\x looks the host up on the network (about 20 s when it does not exist).
+            if shell and raw.strip()[:2].replace('\\','/')=='//':continue
             try:
                 p=Path(os.path.expandvars(raw.strip())).expanduser()
                 if not p.is_absolute():p=Path(cwd)/p

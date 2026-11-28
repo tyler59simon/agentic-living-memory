@@ -138,7 +138,7 @@ class Worklist(Base):
         old=self.cap('Old status','Green.',type='status',review_by='2020-01-01');warned=self.cap('Wiring task','Pending: wire the adapter.')
         found=self.cli('review')
         self.assertEqual((found['due'],found['stale_digests']),(2,0));self.assertEqual(found['kinds'],list(KINDS));self.assertEqual(found['counts']['due'],1);self.assertEqual(found['counts']['warned'],1)
-        for part in ('archive REF','merge them','undo OPERATION'):self.assertIn(part,found['hint'])
+        for part in ('archive REF','merge them','asks the user','undo OPERATION'):self.assertIn(part,found['hint'])
         note={n['ref']:n for n in found['notes']}[self.ref(old)]
         for key in ('ref','title','type','updated','review_by','confirmed','revision','domain'):self.assertIn(key,note)
         only=self.cli('review','--kind','warned');self.assertEqual([n['ref'] for n in only['notes']],[self.ref(warned)]);self.assertEqual(only['due'],1)

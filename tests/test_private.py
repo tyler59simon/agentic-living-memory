@@ -121,5 +121,19 @@ class ShingleCap(unittest.TestCase):
         spans = state['private']['spans']
         self.assertEqual(len(spans[0]), len({tuple(x) for x in spans[0]}))
         self.assertLessEqual(len(spans[0]), 2)
+    def test_legacy_flat_state_still_blocks_and_upgrades(self):
+        from core import private
+        salt = '00' * 16
+        words = ['red', 'fox', 'jumps']
+        state = {'private': {'salt': salt, 'shingles': [[3, private._hash(salt, words)]]}}
+        with self.assertRaisesRegex(ValueError, 'private_content'):
+            private.check(state, {'title': 'the red fox jumps high'})
+        self.assertTrue(private.remember(state, '<private>blue harbor</private>'))
+        self.assertNotIn('shingles', state['private'])
+        self.assertEqual(len(state['private']['spans']), 2)
+        with self.assertRaisesRegex(ValueError, 'private_content'):
+            private.check(state, {'title': 'red fox jumps'})
+        with self.assertRaisesRegex(ValueError, 'private_content'):
+            private.check(state, {'title': 'Blue Harbor'})
 
 if __name__=='__main__':unittest.main()
