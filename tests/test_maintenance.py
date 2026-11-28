@@ -373,15 +373,15 @@ class Recovery(Base):
         n=self.mk('Sprint status','Done.',type='status',review_by=OLD);m=self.mk('Release status','Also done.',type='status',review_by=OLD)
         run,manifest,_=self.prepare()
         decs=[self.d(manifest,n,'archive',rule='expired_status'),self.d(manifest,m,'keep')]
-        with mock.patch('core.maintenance.time.sleep') as sleep:
+        with mock.patch('core.maintenance.time.sleep') as sleep,mock.patch.object(maintenance,'APPLY_YIELD_SECONDS',0.2):
             self.apply(run,manifest,decs)
-        sleep.assert_called_once_with(maintenance.APPLY_YIELD_SECONDS)
+        sleep.assert_called_once_with(0.2)
         # Past deadline: no inter-decision pause.
         n2=self.mk('Old sprint','Done.',type='status',review_by=OLD);m2=self.mk('Old release','Done.',type='status',review_by=OLD)
         ms.finish(self.root,run,0,'completed',self.now);self.tick()
         run2,manifest2,_=self.prepare()
         decs2=[self.d(manifest2,n2,'archive',rule='expired_status'),self.d(manifest2,m2,'keep')]
-        with mock.patch('core.maintenance.time.sleep') as sleep:
+        with mock.patch('core.maintenance.time.sleep') as sleep,mock.patch.object(maintenance,'APPLY_YIELD_SECONDS',0.2):
             self.apply(run2,manifest2,decs2,deadline=self.now-timedelta(seconds=1))
         sleep.assert_not_called()
 

@@ -291,7 +291,8 @@ def atomic_write(path: Path, text: str, fsync: bool = True):
         with os.fdopen(fd,"w",encoding="utf-8",newline="\n") as out:
             out.write(text)
             out.flush()
-            if fsync:os.fsync(out.fileno())
+            # LIVING_MEMORY_NO_FSYNC=1 is for the test suite only (VALIDATION.md); production always flushes to disk.
+            if fsync and os.environ.get('LIVING_MEMORY_NO_FSYNC')!='1':os.fsync(out.fileno())
         retry_sharing(lambda:os.replace(tmp,path))
     except BaseException:
         try: os.unlink(tmp)

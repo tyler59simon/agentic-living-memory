@@ -419,7 +419,8 @@ def _atomic_write(path: Path, data: bytes, mode: int = 0o600) -> None:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
-            os.fsync(stream.fileno())
+            if os.environ.get("LIVING_MEMORY_NO_FSYNC") != "1":  # test suite only, see VALIDATION.md
+                os.fsync(stream.fileno())
         os.replace(temp, path)
     except BaseException:
         try:
