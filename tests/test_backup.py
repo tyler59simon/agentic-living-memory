@@ -14,6 +14,9 @@ from revision_fill import main as cli
 from core.governance import undo
 from core.notes import find_note
 from core.repository import inventory
+from pathlib import Path
+from core.notes import change
+from core.backup import snapshots
 
 
 def journal_paths(root, receipt):
@@ -279,6 +282,102 @@ class MaintenanceFiles(StoreFixture):
         self.ms.set_config(self.root, dict(self.cfg, enabled=False))
         source = snap.backup(self.root)['backup']
         self.assertEqual(snap.restore_backup(self.root, source)['status'], 'unchanged')
+
+
+class DamagedFiles(StoreFixture):
+    """One damaged file must not stop backups, and rotation must not discard the last good copy."""
+
+    def stray(self):
+        path = self.root / 'domains/demo/notes/Untitled.md'
+        path.write_text('no frontmatter here', encoding='utf-8')
+        return path.relative_to(self.root).as_posix()
+
+    def test_an_unreadable_note_is_saved_as_it_is_and_reported(self):
+        self.note()
+        stray = self.stray()
+        result = snap.backup(self.root)
+        self.assertEqual([p['member'] for p in result['unreadable']], [stray])
+        self.assertIn('not readable', result['warning'])
+        with zipfile.ZipFile(result['backup']) as archive:
+            self.assertEqual(archive.read(stray), b'no frontmatter here')
+
+    def test_the_daily_hook_backup_survives_an_unreadable_note(self):
+        self.note()
+        self.stray()
+        self.assertIsNotNone(snap.maybe_backup(self.root))
+
+    def test_restore_neither_writes_nor_deletes_for_an_unreadable_member(self):
+        kept = self.note()
+        stray = self.stray()
+        saved = snap.backup(self.root)['backup']
+        (self.root / stray).write_text('edited since the snapshot', encoding='utf-8')
+        change(kept['id'], 'demo', 'update', self.root, body='Changed after the snapshot.')
+        restored = snap.restore_backup(self.root, saved)
+        self.assertEqual(restored['summary']['skipped_unreadable'], [stray])
+        self.assertIn('rebuildable', find_note(kept['id'], 'demo', self.root)[1]['body'])
+        self.assertEqual((self.root / stray).read_text(encoding='utf-8'), 'edited since the snapshot')
+
+    def test_rotation_keeps_snapshots_from_before_the_store_shrank(self):
+        notes = [self.note(f'Fact number {i} about system {i}', f'Body {i}.', allow_similar=True) for i in range(12)]
+        for _ in range(2):
+            snap.backup(self.root, keep=2)
+        for note in notes[2:]:
+            Path(note['path']).unlink()          # a sync tool removing files behind the store's back
+        results = [snap.backup(self.root, keep=2) for _ in range(3)]
+        self.assertTrue(results[-1]['retained'])
+        self.assertIn('far fewer', results[-1]['warning'])
+        counts = sorted(snap._note_count(p) for p in snap.snapshots(self.root))
+        self.assertEqual(counts, [2, 2, 12, 12])
+
+    def test_a_corrupt_marker_does_not_stop_the_daily_backup(self):
+        self.note()
+        marker = self.root / 'hooks/last-backup.json'
+        marker.parent.mkdir(exist_ok=True)
+        marker.write_text('{broken', encoding='utf-8')
+        self.assertIsNotNone(snap.maybe_backup(self.root))
+
+    def test_session_start_says_when_the_newest_backup_is_stale(self):
+        self.note()
+        project = self.base / 'project'
+        project.mkdir(exist_ok=True)
+        start = lambda: runtime.process('claude', 'session-start', {'cwd': str(project), 'session_id': 'bk'}, self.root)['context']
+        newest = Path(snap.backup(self.root)['backup'])
+        self.assertNotIn('Living Memory backup:', start())
+        old = time.time() - 72 * 3600
+        os.utime(newest, (old, old))
+        self.assertIn('Living Memory backup: newest backup', start())
+
+
+class SameSecondSnapshots(StoreFixture):
+    def test_same_second_snapshots_sort_newest_first(self):
+        folder = self.root / 'backups'
+        folder.mkdir()
+        for name in ('lm-20261106-120000.zip', 'lm-20261106-120000-1.zip', 'lm-20261106-120000-2.zip',
+                     'lm-20261106-120000-10.zip', 'lm-20261105-235959-3.zip'):
+            (folder / name).write_bytes(b'')
+        self.assertEqual([p.name for p in snapshots(self.root)],
+                         ['lm-20261106-120000-10.zip', 'lm-20261106-120000-2.zip', 'lm-20261106-120000-1.zip',
+                          'lm-20261106-120000.zip', 'lm-20261105-235959-3.zip'])
+
+
+class BackupSizeCaps(StoreFixture):
+
+
+    def test_large_store_backup_and_restore_with_cap_override(self):
+        from core import backup as backup_mod
+        self.note('Large note', 'x' * 4000)
+        with patch.object(backup_mod, 'MAX_MEMBER_BYTES', 512), patch.object(backup_mod, 'MAX_TOTAL_BYTES', 2048):
+            # backup() on a valid local store exceeding default caps still succeeds.
+            res = backup_mod.backup(self.root)
+            self.assertTrue(res['ok'])
+            snap = Path(res['backup'])
+            # Default untrusted restore refuses over-cap archive and tells user the env var.
+            with self.assertRaisesRegex(ValueError, 'LIVING_MEMORY_BACKUP_MAX_MEMBER_BYTES'):
+                backup_mod.restore_backup(self.root, snap)
+            # With explicit env var override, restore succeeds.
+            with patch.dict(os.environ, {'LIVING_MEMORY_BACKUP_MAX_MEMBER_BYTES': '1048576', 'LIVING_MEMORY_BACKUP_MAX_TOTAL_BYTES': '4194304'}):
+                restored = backup_mod.restore_backup(self.root, snap)
+                self.assertTrue(restored['ok'])
 
 
 if __name__ == '__main__':

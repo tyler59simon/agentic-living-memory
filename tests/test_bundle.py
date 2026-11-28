@@ -6,8 +6,14 @@ from core.governance import undo
 from core.init_domain import init_domain
 from core.notes import capture, change, find_note
 from core.repository import inventory
+from revision_fill import main as cli
+from core import governance
+from unittest.mock import patch
 
 TAGS = ['subject/project', 'concern/decision']
+
+
+ARCH_TAGS = ['subject/project', 'concern/architecture']
 
 
 class Bundles(StoreFixture):
@@ -141,6 +147,71 @@ class Bundles(StoreFixture):
         code, result = self.cli(self.other, '--domain', 'nowhere', 'import', str(bundle))
         self.assertEqual(code, 2)
 
+
+class GlobalBundle(StoreFixture):
+    def test_global_round_trip(self):
+        note = capture('Global habit', 'Always verify.', ARCH_TAGS, '_global', self.root)
+        bundle = self.base / 'g.zip'
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli(['--root', str(self.root), '--domain', '_global', 'export', '--out', str(bundle)]), 0, err.getvalue())
+        find_note(note['id'], '_global', self.root)[0].unlink()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli(['--root', str(self.root), 'import', str(bundle)]), 0, err.getvalue())
+        self.assertTrue(json.loads(out.getvalue())['operation_id'])
+        self.assertTrue(find_note(note['id'], '_global', self.root)[1])
+
+
+class BundleIdentity(StoreFixture):
+    def setUp(self):
+        super().setUp()
+        self.other = self.base / 'store2'
+        from core.init_domain import init_domain
+        init_domain('demo', [str(self.base / 'p2')], self.other)
+        (self.other / 'tag_taxonomy.json').write_text(json.dumps({'tags': TAGS + ['concern/architecture']}))
+
+    def bundle(self, name, notes):
+        from core.bundle import export
+        target = self.base / name
+        export(self.root, 'demo', target)
+        return target
+
+    def test_two_notes_with_one_id_are_rejected(self):
+        from core.bundle import import_bundle
+        a = capture('First title', 'A.', TAGS, 'demo', self.root)
+        b = capture('Second title', 'B.', TAGS, 'demo', self.root)
+        source = self.bundle('dup.zip', None)
+        with zipfile.ZipFile(source) as z:
+            members = {n: z.read(n) for n in z.namelist()}
+        manifest = json.loads(members['manifest.json'])
+        b_name = next(e['path'] for e in manifest['notes'] if e['id'] == b['id'])
+        members[b_name] = members[b_name].replace(b['id'].encode(), a['id'].encode())
+        for entry in manifest['notes']:
+            if entry['path'] == b_name:
+                import hashlib
+                entry['id'] = a['id']; entry['sha256'] = hashlib.sha256(members[b_name]).hexdigest()
+        members['manifest.json'] = json.dumps(manifest).encode()
+        tampered = self.base / 'tampered.zip'
+        with zipfile.ZipFile(tampered, 'w') as z:
+            for n, data in members.items():
+                z.writestr(n, data)
+        with self.assertRaisesRegex(ValueError, 'two notes with ID'):
+            import_bundle(self.other, tampered)
+
+    def test_an_import_adding_an_id_that_arrived_meanwhile_goes_stale(self):
+        from core.bundle import import_bundle
+        a = capture('Original title', 'A.', TAGS, 'demo', self.root)
+        one = self.bundle('one.zip', None)
+        change(a['id'], 'demo', 'update', self.root, title='Renamed title')
+        two = self.bundle('two.zip', None)  # same ID, other filename
+        real, raced = governance.commit, []
+        def racing(*a, **k):
+            if not raced:raced.append(1);import_bundle(self.other, one)   # lands after the second import read the store
+            return real(*a, **k)
+        with patch.object(governance, 'commit', racing), self.assertRaisesRegex(ValueError, 'stale_write'):
+            import_bundle(self.other, two)
+        self.assertEqual(len(inventory('demo', self.other)), 1)
 
 if __name__ == '__main__':
     unittest.main()

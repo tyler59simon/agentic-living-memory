@@ -2,6 +2,8 @@
 from test_core import StoreFixture
 from core import runtime
 from core.notes import capture, change, quality_warnings
+from cli_case import JsonCli
+from core import notes
 
 TAGS = ['subject/project', 'concern/decision']
 
@@ -126,6 +128,24 @@ class Quality(StoreFixture):
         self.assertNotIn('rule_warning', plain)   # only a rule hears about the count
         self.assertIn('rule_warning', change(plain['id'], 'demo', 'update', self.root, rule=True))
         self.assertNotIn('rule_warning', change(plain['id'], 'demo', 'update', self.root, rule=False))
+
+
+class QualityFalsePositives(JsonCli):
+    def test_quality_checks_reduce_false_positives(self):
+        clean_pending = {'title': 'Operations store', 'body': 'Pending operations live in .operations/.pending.', 'type': 'knowledge'}
+        self.assertEqual(notes.quality_checks(clean_pending), [])
+
+        clean_python = {'title': 'CI setup', 'body': 'The Python 3.13 test job runs on every PR.', 'type': 'knowledge'}
+        self.assertEqual(notes.quality_checks(clean_python), [])
+
+        settled_bug = {'title': 'Timeout bug', 'body': 'Probably caused by lock.\n\n**Root cause:** missing index.\n**Fix:** added index.', 'type': 'bug'}
+        self.assertEqual(notes.quality_checks(settled_bug), [])
+
+        # Real issues still warn
+        real_pending = {'title': 'Task', 'body': 'Pending: wire the adapter.', 'type': 'knowledge'}
+        self.assertTrue(any('unfinished state' in w for w in notes.quality_checks(real_pending)))
+        real_count = {'title': 'Run', 'body': '42 tests passed on main.', 'type': 'knowledge'}
+        self.assertTrue(any('test counts' in w for w in notes.quality_checks(real_count)))
 
 
 if __name__ == '__main__':

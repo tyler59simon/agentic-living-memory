@@ -207,3 +207,21 @@ class SemanticCase(StoreFixture):
         self.assertEqual((code,result['enabled'],result['model']),(0,True,'tiny'))
         doctor=run('doctor')[1]['semantic'];self.assertEqual({k:doctor[k] for k in ('enabled','model')},{'enabled':True,'model':'tiny'});self.assertIn(doctor['backend'],('native','python'))
         self.assertEqual(run('semantic','remove')[1]['enabled'],False)
+
+
+class AsciiNormalizer(StoreFixture):
+
+
+    def test_semantic_ascii_normalizer_strips_formfeed_and_vtab(self):
+        from core.semantic import Model
+        m = Model.__new__(Model)
+        m.clean = True
+        m.lower = True
+        m.strip = True
+        m.chinese = False
+        # Compare ASCII fast path with Unicode path (by appending a non-ASCII char and stripping it).
+        sample = 'Alpha\fBeta\x0bGamma\tDelta\nEpsilon\rZeta'
+        ascii_out = m._normalize(sample)
+        unicode_out = m._normalize(sample + '\u00e9')[:-1]
+        self.assertEqual(ascii_out, 'alphabetagamma delta epsilon zeta')
+        self.assertEqual(ascii_out, unicode_out)

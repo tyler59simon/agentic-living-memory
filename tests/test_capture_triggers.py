@@ -7,6 +7,7 @@ from core import runtime,usage
 from revision_fill import main
 from core.common import resolve_domain,load_bindings
 from core.triggers import decision_docs,glob_regex,matches
+from cli_case import Cli
 
 class Glob(unittest.TestCase):
     def test_double_star_spans_folders_and_single_star_does_not(self):
@@ -505,5 +506,57 @@ class Statements(DocFixture):
         from core.backup import MEMBER
         self.assertIsNone(MEMBER.fullmatch('domains/demo/.signals-seen.json'))
 
+
+class OrdinarySentences(Cli):
+    """Ordinary sentences are not durable statements, and a real one costs no extra turn."""
+
+    def test_questions_descriptions_and_task_remarks_are_not_signals(self):
+        for prompt in ('The API should always use HTTPS for requests', 'Actually can you check the logs?',
+                       'why does the code never use the cache?', "don't forget to run the tests",
+                       "please don't touch the tests for now", 'do you remember that bug we fixed?',
+                       'Will we always use this cache?', 'See config.no, it is unused'):
+            with self.subTest(prompt=prompt):
+                self.assertIsNone(runtime.durable_signal(prompt))
+
+    def test_statements_addressed_to_the_agent_still_are(self):
+        for prompt, kind in (('Always use uv, not pip.', 'preference'), ('Sure. Never push to main.', 'preference'),
+                             ('we always squash-merge', 'preference'), ('You should never edit the lockfile by hand', 'preference'),
+                             ("please don't touch the generated files", 'preference'), ('Actually, the tests live in tests/', 'correction'),
+                             ('Thanks. No, the other file.', 'correction'), ("don't forget that staging is shared", 'remember'),
+                             ('Remember that we deploy on Tuesdays.', 'remember'), ("let's go with option B", 'decision')):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(runtime.durable_signal(prompt), kind)
+
+    def stop(self, session):
+        return runtime.process('claude', 'stop', {'cwd': str(self.base / 'project'), 'session_id': session}, self.root)
+
+    def context(self, session, text):
+        project = self.base / 'project'
+        project.mkdir(exist_ok=True)
+        payload = {'cwd': str(project), 'session_id': session, 'turn_id': 't-1', 'prompt': text}
+        return runtime.process('claude', 'user-prompt', payload, self.root)['context']
+
+    def test_a_preference_is_raised_in_its_prompt_and_does_not_hold_the_turn(self):
+        context = self.context('nudge', 'From now on, use tabs')
+        self.assertIn('the user stated a preference in this prompt', context)
+        self.assertIn('CMD capture --session nudge --type preference', context)
+        self.assertEqual(self.stop('nudge'), {})
+        self.assertNotIn('Living Memory: the user', self.context('nudge', 'now fix the parser'))
+
+    def test_a_capture_made_after_the_nudge_counts_as_a_signal_capture(self):
+        self.context('caught', 'From now on, use tabs')
+        self.ok('capture', '--session', 'caught', '--type', 'preference', '--subject', 'project', '--concern', 'decision', '--title', 'Use tabs', '--summary', 'The user prefers tabs.')
+        self.assertEqual([r['k'] for r in usage.events(self.root) if r['e'] == 'signal-capture'], ['preference'])
+        self.assertEqual(self.stop('caught'), {})
+
+    def test_a_request_to_remember_still_holds_the_turn_until_it_is_answered(self):
+        self.assertIn('asked you to remember something', self.context('keep', 'Remember that staging is shared'))
+        self.assertIn('capture-finalize', self.stop('keep')['continue_reason'])
+
+
+class Blockquote(unittest.TestCase):
+    def test_a_quote_does_not_hide_the_rest_of_the_prompt(self):
+        self.assertEqual(runtime.durable_signal('> Earlier suggestion\n\nRemember that we always use tabs.'), 'remember')
+        self.assertIsNone(runtime.durable_signal('> remember that this is quoted\nwhat now?'))
 
 if __name__=='__main__':unittest.main()

@@ -5,8 +5,16 @@ from core import runtime
 from revision_fill import main
 from core.notes import find_note
 from core.repository import find_secret,find_secrets,redact
+from cli_case import Cli
+from core import note_format
+from core.repository import inventory
+from core.capture import status as receipt
+from cli_case import JsonCli
 
 TOKEN='ghp_'+'a1B2'*9
+
+TAGS = ['subject/project', 'concern/architecture']
+
 
 class CaptureErgonomics(StoreFixture):
     def setUp(self):
@@ -113,5 +121,138 @@ class CaptureErgonomics(StoreFixture):
         jwt='eyJ'+'a'*12+'.eyJ'+'b'*12+'.'+'c'*12
         text,kinds=redact(f'Authorization: Bearer {jwt}')
         self.assertEqual(kinds,['bearer token']);self.assertNotIn('eyJ',text)
+
+
+class SectionUpdates(Cli):
+    """Adding to a section must not replace it, and a replacement must be visible."""
+
+    def plan(self):
+        return self.ok('capture', '--type', 'plan', '--concern', 'architecture', '--title', 'Ship the importer', '--summary', 'Importer rollout.',
+                       '--detail', '**Cause:** legacy rows', '--detail', '**Owner:** data team',
+                       '--action', 'Write the importer', '--done', 'Agree the schema')['id']
+
+    def test_add_flags_keep_what_the_section_already_holds(self):
+        note = self.plan()
+        self.ok('update', note, '--add-action', 'Run it on staging', '--add-detail', '**Risk:** long locks', '--add-link', 'https://example.com/runbook')
+        items = note_format.action_items(self.body(note))
+        self.assertEqual(items, [(False, 'Write the importer'), (True, 'Agree the schema'), (False, 'Run it on staging')])
+        details = note_format.sections(self.body(note))['details']
+        for kept in ('**Cause:** legacy rows', '**Owner:** data team', '**Risk:** long locks'):
+            self.assertIn(kept, details)
+        self.assertIn('https://example.com/runbook', note_format.sections(self.body(note))['links'])
+
+    def test_set_detail_replaces_only_the_bullet_with_that_label(self):
+        note = self.plan()
+        self.ok('update', note, '--set-detail', '**Cause:** nulls in the legacy rows', '--set-detail', '**Deadline:** end of month')
+        details = note_format.sections(self.body(note))['details'].split('\n')
+        self.assertEqual(details, ['- **Cause:** nulls in the legacy rows', '- **Owner:** data team', '- **Deadline:** end of month'])
+
+    def test_replacing_action_items_is_refused_unless_asked_for(self):
+        note = self.plan()
+        before = self.body(note)
+        code, _, err = self.run_cli('update', note, '--action', 'A different step')
+        self.assertEqual(code, 2)
+        self.assertTrue(err['error']['message'].startswith('replace_actions'), err)
+        self.assertIn('Write the importer', err['error']['message'])
+        self.assertEqual(self.body(note), before)
+        # Restating every item (here: ticking one) drops nothing, so it needs no extra flag.
+        self.ok('update', note, '--done', 'Write the importer', '--done', 'Agree the schema')
+        result = self.ok('update', note, '--action', 'A different step', '--replace-actions')
+        self.assertEqual(result['replaced'], {'actions': {'before': 2, 'after': 1}})
+
+    def test_a_replaced_section_is_reported(self):
+        note = self.plan()
+        result = self.ok('update', note, '--detail', '**Cause:** rewritten')
+        self.assertEqual(result['replaced'], {'details': {'before': 2, 'after': 1}})
+        result = self.ok('update', note, '--body', 'Only a summary now.')
+        self.assertEqual(result['replaced'], {'details': {'before': 1, 'after': 0}, 'actions': {'before': 2, 'after': 0}})
+        self.assertNotIn('replaced', self.ok('update', note, '--add-detail', '**Risk:** none'))
+
+    def test_replace_and_add_for_one_section_are_refused_together(self):
+        note = self.plan()
+        code, _, err = self.run_cli('update', note, '--detail', 'x', '--add-detail', 'y')
+        self.assertEqual(code, 2)
+        self.assertIn('--add-detail', err['error']['message'])
+
+
+class FlagsBesideAPayload(Cli):
+    """Flags beside a JSON payload are honoured or refused, never dropped."""
+
+    def payload(self, **fields):
+        path = self.base / 'note.json'
+        path.write_text(json.dumps({'title': 'Queue choice', 'body': 'We use the durable queue.', 'tags': TAGS, **fields}), encoding='utf-8')
+        return str(path)
+
+    def test_session_beside_a_payload_gives_the_capture_its_receipt_and_origin(self):
+        self.prompt('pay')
+        created = self.ok('capture', '--session', 'pay', '--payload-file', self.payload())
+        self.assertEqual(receipt('pay', 't-1', self.root)['outcome'], 'saved')
+        self.assertTrue(find_note(created['id'], 'demo', self.root)[1]['origin'].startswith('claude:'))
+
+    def test_session_beside_a_payload_applies_the_private_text_check(self):
+        secret = 'the launch codename is periwinkle falcon seventeen and nobody outside may hear it'
+        self.prompt('priv', f'Context only: <private>{secret}</private>')
+        code, _, err = self.run_cli('capture', '--session', 'priv', '--payload-file', self.payload(body=secret.capitalize() + '.'))
+        self.assertNotEqual(code, 0)
+        self.assertIn('private', err['error']['message'])
+        self.assertEqual(inventory('demo', self.root), [])
+
+    def test_other_flags_beside_a_payload_are_refused_by_name(self):
+        code, _, err = self.run_cli('capture', '--type', 'decision', '--allow-similar', '--payload-file', self.payload())
+        self.assertEqual(code, 2)
+        self.assertIn('--type', err['error']['message'])
+        self.assertIn('--allow-similar', err['error']['message'])
+        self.assertEqual(inventory('demo', self.root), [])
+
+
+class DefaultConcern(Cli):
+    """Plan/context/status/risk/research default their concern; a missing concern names the flag and options."""
+
+    def test_plan_without_concern_infers_workflow(self):
+        (self.root / 'tag_taxonomy.json').write_text(json.dumps({'tags': TAGS + ['concern/workflow']}))
+        out = self.ok('capture', '--type', 'plan', '--title', 'Ship the batch', '--summary', 'Order of the fixes.')
+        self.assertIn('concern/workflow', out['inferred_tags'])
+
+    def test_missing_concern_error_names_flag_and_registered_tags(self):
+        code, out, err = self.run_cli('capture', '--type', 'plan', '--title', 'Ship the batch', '--summary', 'Order of the fixes.')
+        self.assertEqual(code, 2)
+        message = err['error']['message']
+        self.assertIn('Capture requires a registered concern/ tag', message)
+        self.assertIn('--concern', message)
+        self.assertIn('concern/architecture', message)
+
+
+class TagFlagsAndBodyFile(JsonCli):
+    def test_repeated_filters_update_tags_and_body_file_aliases(self):
+        body_file = self.base / 'body.md'
+        body_file.write_text('Summary line for body file test.\n', encoding='utf-8')
+        cap = self.ok('capture', '--title', 'Body file capture', '--body-file', str(body_file),
+                      '--tag', 'subject/project', '--tag', 'concern/architecture')
+        ref = f"demo:{cap['id']}"
+        rev = self.ok('read', ref)['revision']
+
+        # --add-tag preserves existing tags; --remove-tag removes only the named tag
+        self.ok('update', ref, '--expected-revision', rev, '--add-tag', 'concern/decision')
+        got = self.ok('read', ref)
+        self.assertIn('subject/project', got['tags'])
+        self.assertIn('concern/architecture', got['tags'])
+        self.assertIn('concern/decision', got['tags'])
+
+        self.ok('update', ref, '--expected-revision', got['revision'], '--remove-tag', 'concern/decision')
+        got2 = self.ok('read', ref)
+        self.assertNotIn('concern/decision', got2['tags'])
+        self.assertIn('concern/architecture', got2['tags'])
+
+        # --content-file works on update
+        body_file.write_text('Updated via content-file alias.\n', encoding='utf-8')
+        self.ok('update', ref, '--expected-revision', got2['revision'], '--content-file', str(body_file))
+        self.assertIn('Updated via content-file alias.', self.ok('read', ref)['body'])
+
+        # Repeated --filter tag=a --filter tag=b requires BOTH tags
+        both = self.ok('search', 'content-file', '--filter', 'tag=subject/project', '--filter', 'tag=concern/architecture')
+        self.assertEqual([r['id'] for r in both['results']], [cap['id']])
+        miss = self.ok('search', 'content-file', '--filter', 'tag=subject/project', '--filter', 'tag=concern/decision')
+        self.assertEqual(miss['results'], [])
+
 
 if __name__=='__main__':unittest.main()

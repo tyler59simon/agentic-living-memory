@@ -156,7 +156,7 @@ class RepoNotes(Fixture):
 
 
 class PromptCap(Fixture):
-    """HOOK-4: the brief and two maps with their note lists would pass Claude Code's 10,000-character hook limit; the prompt
+    """The brief and two maps with their note lists would pass Claude Code's 10,000-character hook limit; the prompt
     hook trims them to runtime.PROMPT_HARD_CAP, summaries first, then maps to pointer lines, and never cuts governance lines."""
     REPOS = ('ledgerbook', 'harborview')
     BEHIND = 'Dashboard "Fix backlog" is behind its note.'

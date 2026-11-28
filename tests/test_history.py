@@ -6,6 +6,9 @@ from revision_fill import main
 from core.note_format import render
 from core.repository import canonical_json
 from test_maintenance import Base,OLD,TAGS
+from cli_case import Cli
+from core import repository
+from core.governance import undo
 
 BODY=render(summary='Rotate the signing keys. Then tell the team.',actions=['Run the migration','Notify support'],named=[('Notes','Keys live in the vault.')],note_type='plan')
 
@@ -126,5 +129,50 @@ class History(Base):
         rows=self.ok('history','--note','demo:'+a['id']);self.assertEqual([r['event'] for r in rows],['created'])
         value=json.loads(cache.read_text(encoding='utf-8'));self.assertEqual(value['version'],activity.CACHE_VERSION);self.assertNotIn('stale',value['ops'])
         self.assertTrue(all('files' in e for e in value['ops'].values()))
+
+
+class CorruptJournals(Cli):
+    """History survives a corrupt journal, undo refuses one, and plan files older releases left are removed."""
+
+    def corrupt(self):
+        self.ok('capture', '--type', 'knowledge', '--concern', 'architecture', '--title', 'First fact', '--summary', 'One.')
+        self.ok('capture', '--type', 'knowledge', '--concern', 'architecture', '--title', 'Second fact', '--summary', 'Two.', '--allow-similar')
+        folder = self.root / '.operations' / 'badjournal1'
+        folder.mkdir(parents=True)
+        (folder / 'journal.json').write_text('{not json')
+        return 'badjournal1'
+
+    def test_history_skips_corrupt_journal_and_doctor_names_it(self):
+        bad = self.corrupt()
+        rows = self.ok('history')
+        self.assertIsInstance(rows, list)  # the Hivemind app reads history as a list
+        self.assertGreaterEqual(len(rows), 2)
+        self.assertNotIn(bad, [r['operation_id'] for r in rows])
+        code, doctor, _ = self.run_cli('doctor')
+        self.assertTrue(any(bad in w and 'history skips them' in w for w in doctor['warnings']), doctor['warnings'])
+
+    def test_undo_corrupt_journal_raises(self):
+        bad = self.corrupt()
+        with self.assertRaisesRegex(ValueError, f'corrupt_journal {bad}: this operation cannot be undone; see RECOVERY.md'):
+            undo(self.root, bad)
+        with self.assertRaisesRegex(ValueError, 'Operation unavailable'):
+            undo(self.root, 'nosuchop')
+
+    def test_remove_leftover_plans(self):
+        plans = self.root / '.plans'
+        plans.mkdir(exist_ok=True)
+        old = [plans / (name * 32 + '.json') for name in 'abc']
+        for path in old:
+            path.write_text(json.dumps({'id': path.stem, 'created': '2026-01-01T00:00:00+00:00'}))
+        (plans / ('a' * 32)).mkdir()          # the attachment folder an older plan staged
+        other = plans / 'notes.json'
+        other.write_text('{}')
+        self.assertEqual(repository.remove_leftover_plans(self.root), 3)
+        self.assertFalse(any(p.exists() for p in old) or (plans / ('a' * 32)).exists())
+        self.assertTrue(other.exists())           # not a plan file: kept, and so is the folder
+        other.unlink()
+        self.assertEqual(repository.remove_leftover_plans(self.root), 0)
+        self.assertFalse(plans.exists())
+
 
 if __name__=='__main__':unittest.main()

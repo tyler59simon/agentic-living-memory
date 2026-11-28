@@ -71,4 +71,29 @@ class NumberedTitles(StoreFixture):
         self.assertEqual(pair_score(scorer,'Sprint 4 status','Sprint 3 status','status','status'),LENIENT_CAP)
         self.assertEqual(pair_score(scorer,'Sprint 4 status','Sprint 3 status','plan','plan'),0.0)
 
+
+class CrossDomainDuplicates(StoreFixture):
+
+
+    def test_cross_domain_capture_handles_stale_index_deleted_and_archived(self):
+        from core.init_domain import init_domain
+        from core.notes import capture, change
+        from core.search import rebuild_index
+        init_domain('other', [str(self.base / 'other')], self.root)
+        # Capture two notes in `other` and index them.
+        deleted = capture('Deleted cross note', 'Exact body text.', ['subject/project', 'concern/architecture'], 'other', self.root)
+        archived = capture('Archived cross note', 'Archived body text.', ['subject/project', 'concern/architecture'], 'other', self.root)
+        rebuild_index('other', self.root)
+        # Delete one file directly and archive the other without updating search.sqlite3, and clear .derived-dirty to simulate stale index.
+        Path(deleted['path']).unlink()
+        change(archived['id'], 'other', 'archive', self.root)
+        (self.root / 'domains' / 'other' / '.derived-dirty').unlink(missing_ok=True)
+
+        # Capturing matching titles in `demo` must not crash on the deleted note or treat the archived note as an active duplicate.
+        r1 = capture('Deleted cross note', 'Exact body text.', ['subject/project', 'concern/architecture'], 'demo', self.root)
+        self.assertEqual(r1['status'], 'created')
+        r2 = capture('Archived cross note', 'Archived body text.', ['subject/project', 'concern/architecture'], 'demo', self.root)
+        self.assertEqual(r2['status'], 'created')
+
+
 if __name__=='__main__':unittest.main()

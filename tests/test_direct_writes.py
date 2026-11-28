@@ -10,9 +10,25 @@ from revision_fill import main
 from core.notes import find_note
 from core.repository import read_json
 from core.init_domain import init_domain
+from cli_case import Cli
+from core.paths import fold
+from core.repository import inventory
+from core.governance import retag
+import re
+from urllib.parse import unquote
+from core.governance import merge
+from urllib.parse import quote
 
 NEW_VERBS=('archive','rewrite','remap','promote','source','project','system','type')
 CHARTER='A project.\n\n## Key Details\n\n- Direct writes.\n'
+
+def at(root, domain, ref_id):
+    """DOMAIN:REF_ID@REVISION, the revision read from the note now (merge, remap and promote require one)."""
+    from core.notes import find_note
+    return f'{domain}:{ref_id}@' + find_note(ref_id, domain, root)[1]['revision']
+def links(body):
+    return [unquote(m) for m in re.findall(r'\]\(([^)]+)\)', body)]
+
 
 class Fixture(StoreFixture):
     def setUp(self):
@@ -205,5 +221,64 @@ class Receipt(Fixture):
     def test_a_bulk_write_prints_as_done_not_as_a_plan(self):
         n=self.note();deleted=self.ok('delete','demo:'+n['id']);text=render.render(deleted)
         self.assertIn(deleted['operation_id'],text);self.assertNotIn('Apply it with',text);self.assertNotIn('Plan ',text)
+
+
+class RetagSourceTags(Cli):
+    def test_unknown_source_tag_fails(self):
+        self.note()
+        code, out, err = self.run_cli('retag', stdin=json.dumps({'concern/archtecture': 'concern/decision'}))
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(err['error']['message'], 'Unknown source tags: concern/archtecture; check the spelling with taxonomy')
+
+    def test_real_source_tag_still_retags(self):
+        note = self.note()
+        out = self.ok('retag', stdin=json.dumps({'concern/architecture': 'concern/decision'}))
+        self.assertTrue(out['operation_id'])
+        self.assertIn('concern/decision', find_note(note['id'], 'demo', self.root)[1]['tags'])
+
+
+class WriteRaces(StoreFixture):
+    def test_taxonomy_add_reads_under_the_store_lock(self):
+        from core import tag_taxonomy, repository
+        held = []
+        real = tag_taxonomy.read_json
+        def spy(*a, **k):
+            held.append(fold(self.root.resolve()) in getattr(repository._locks, 'held', set()))
+            return real(*a, **k)
+        with patch.object(tag_taxonomy, 'read_json', spy):
+            tag_taxonomy.add_tags(['concern/bug'], self.root)
+        self.assertEqual(held, [True])
+
+    def test_retag_goes_stale_when_a_new_note_uses_the_old_tag(self):
+        self.note('Uses architecture', 'A.')
+        (self.root / 'tag_taxonomy.json').write_text(json.dumps({'tags': ['subject/project', 'concern/architecture', 'concern/decision', 'concern/design']}))
+        real = governance.commit
+        def racing(*a, **k):
+            self.note('Captured meanwhile', 'B.')  # still uses concern/architecture, written after the retag read the notes
+            return real(*a, **k)
+        with patch.object(governance, 'commit', racing), self.assertRaisesRegex(ValueError, 'stale_write'):
+            retag(self.root, {'concern/architecture': 'concern/design'})
+        self.assertEqual({n['title'] for n in inventory('demo', self.root) if 'concern/architecture' in n['tags']}, {'Uses architecture', 'Captured meanwhile'})
+
+
+class MergeSafety(StoreFixture):
+    def test_a_note_cannot_be_merged_into_itself_by_prefix(self):
+        a = self.note();b = self.note('Queue', 'Retries back off exponentially.')
+        for sources in ([at(self.root, 'demo', a['id'][:8])], [at(self.root, 'demo', b['id']), at(self.root, 'demo', b['id'][:8])]):
+            with self.subTest(sources=sources), self.assertRaisesRegex(ValueError, 'distinct notes'):
+                merge(self.root, {'target': at(self.root, 'demo', a['id']), 'sources': sources, 'body': 'Combined.'})
+
+    def test_merge_keeps_links_to_and_from_archived_sources(self):
+        target = self.note()
+        other = self.note('Queue', 'Retries back off exponentially.')
+        source = self.note('Cache warmup', f'Warmup is described in [queue]({quote(Path(other["path"]).name)}).')
+        self.note('Pointer', f'See [warmup]({quote(Path(source["path"]).name)}).')
+        merge(self.root, {'target': at(self.root, 'demo', target['id'][:8]), 'sources': [at(self.root, 'demo', source['id'])], 'body': 'Combined.'})
+        archived, merged = find_note(source['id'], 'demo', self.root)
+        self.assertEqual((archived.parent.name, merged['superseded_by']), ('archive', target['id']))
+        for note in (merged, next(n for n in inventory('demo', self.root) if n['title'] == 'Pointer')):
+            with self.subTest(note=note['title']):
+                for link in links(note['body']):
+                    self.assertTrue((Path(note['path']).parent / link).resolve().is_file(), link)
 
 if __name__=='__main__':unittest.main()

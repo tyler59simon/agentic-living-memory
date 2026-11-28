@@ -13,6 +13,9 @@ from core import storage
 from core.repository import read_json, store_lock
 
 
+REPO = Path(__file__).resolve().parents[1]
+
+
 class StorageBase(StoreFixture):
     def setUp(self):
         super().setUp()
@@ -471,3 +474,17 @@ class MaintenanceRelocation(StorageBase):
         with self.assertRaisesRegex(ValueError, 'Store retired'):
             maintenance.run(self.root, dry_run=True, now=self.T)
         self.assertEqual(list((self.root / 'maintenance').glob('runs/*/*.json')), [])
+
+
+class Rehearsal(StoreFixture):
+    def test_rehearsal_never_touches_the_real_vault(self):
+        self.note()
+        vault = self.base / 'vault'
+        from core.sync import build_overlay
+        build_overlay('demo', vault, self.root)
+        before = {p: p.read_bytes() for p in vault.rglob('*') if p.is_file()}
+        result = subprocess.run([sys.executable, str(REPO / 'scripts' / 'rehearse_store.py'), '--root', str(self.root)],
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        after = {p: p.read_bytes() for p in vault.rglob('*') if p.is_file()}
+        self.assertEqual(before, after)

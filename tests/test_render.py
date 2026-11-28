@@ -2,6 +2,7 @@ import contextlib,io,json,sys,unittest
 from unittest.mock import patch
 from test_core import StoreFixture
 from core import cli,render
+from cli_case import JsonCli
 
 class Tty(io.StringIO):
     def isatty(self):return True
@@ -83,5 +84,32 @@ class Cli(StoreFixture):
         self.assertIn('TITLE BODY',text)
         args=parser.parse_args(['capture','Title','Summary','a/b','--prefix','KNOWLEDGE','--tags','c/d'])
         self.assertEqual((args.items,args.prefix,args.tags),(['Title','Summary','a/b'],'KNOWLEDGE','c/d'))
+
+
+class RevisionAndFormatters(JsonCli):
+    def test_render_includes_revision_and_dedicated_formatters(self):
+        created = self.note('Cache layout', 'The cache lives in SQLite.')
+        read_res = self.ok('read', f"demo:{created['id']}")
+        text = render.render(read_res)
+        self.assertIn('rev ' + read_res['revision'][:12], text)
+
+        search_res = self.ok('search', 'cache')
+        self.assertIn('rev ' + read_res['revision'][:12], render.render(search_res))
+
+        domains_text = render.render(self.ok('domains'))
+        self.assertIn('Domains', domains_text)
+        self.assertIn('demo', domains_text)
+
+        doc_text = render.render(self.ok('doctor'))
+        self.assertIn('Living Memory doctor:', doc_text)
+
+        rev_text = render.render(self.ok('review'))
+        self.assertIn('Review:', rev_text)
+
+        maint_text = render.render(self.ok('maintenance', 'status'))
+        self.assertIn('Maintenance:', maint_text)
+
+        logs_text = render.render(self.ok('logs'))
+        self.assertIn('Logs (', logs_text)
 
 if __name__=='__main__':unittest.main()

@@ -11,8 +11,15 @@ from revision_fill import main as cli
 from core.capture import status
 from core.init_domain import init_domain
 from core.notes import capture, find_note, resolve_ref, short_ref
+from cli_case import Cli
+import contextlib
+import os
+from cli_case import JsonCli
 
 TAGS = ['subject/project', 'concern/decision']
+
+
+ARCH_TAGS = ['subject/project', 'concern/architecture']
 
 
 def fixed_ids(*values):
@@ -121,6 +128,90 @@ class TitleLookup(StoreFixture):
         for text in (PROTOCOL, FALLBACK_PROTOCOL):   # the instruction-file block and the hook fallback
             self.assertIn('Name notes to the user by title', text)
             self.assertIn('update REF (still true: confirm REF)', text)
+
+
+class SupersedeAndHistoryRefs(Cli):
+    def cap(self, title, *extra):
+        return self.ok('capture', '--title', title, '--summary', 'Body of ' + title, '--type', 'knowledge', '--tag', 'subject/project', '--tag', 'concern/architecture', *extra)
+
+    def test_supersedes_accepts_title_and_short_ref(self):
+        a = self.cap('Alpha cache rule')
+        self.cap('Beta cache rule', '--supersedes', 'alpha CACHE rule')
+        self.assertEqual(find_note(a['id'], 'demo', self.root)[1]['status'], 'superseded')
+        c = self.cap('Gamma note')
+        self.cap('Delta note', '--supersedes', 'demo:' + c['id'][:8])
+        self.assertEqual(find_note(c['id'], 'demo', self.root)[1]['status'], 'superseded')
+
+    def test_supersedes_payload_file_title(self):
+        a = self.cap('Epsilon rule')
+        payload = self.base / 'p.json'
+        revision = find_note(a['id'], 'demo', self.root)[1]['revision']
+        payload.write_text(json.dumps({'title': 'Zeta rule', 'body': 'Zeta body.', 'tags': ARCH_TAGS, 'supersedes': ['Epsilon rule@' + revision]}))
+        self.ok('capture', '--payload-file', str(payload))
+        self.assertEqual(find_note(a['id'], 'demo', self.root)[1]['status'], 'superseded')
+
+    def test_supersedes_other_domain_is_rejected(self):
+        g = capture('Global habit', 'Always verify.', ARCH_TAGS, '_global', self.root)
+        code, _, err = self.run_cli('capture', '--title', 'Local habit', '--summary', 'Local.', '--type', 'knowledge', '--tag', 'subject/project', '--tag', 'concern/architecture', '--supersedes', 'Global habit')
+        self.assertNotEqual(code, 0)
+        code, _, err = self.run_cli('capture', '--title', 'Local habit', '--summary', 'Local.', '--type', 'knowledge', '--tag', 'subject/project', '--tag', 'concern/architecture', '--supersedes', '_global:' + g['id'][:8])
+        self.assertNotEqual(code, 0)
+        self.assertIn('--supersedes must name a note in demo', json.dumps(err))
+        self.assertEqual(find_note(g['id'], '_global', self.root)[1].get('status', 'active'), 'active')
+
+
+    def test_history_note_forms(self):
+        a = self.note('History subject')
+        self.ok('update', a['id'], '--body', 'Changed body.')
+        for ref in ('History subject', 'demo:' + a['id'][:8], 'demo:' + a['id']):
+            rows = self.ok('history', '--note', ref)
+            self.assertIn('update', [r['kind'] for r in rows], ref)
+        code, out, err = self.run_cli('history', '--note', 'nosuchnote')
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(out)
+        self.assertTrue(err)
+
+    def test_history_of_a_deleted_note_by_full_id(self):
+        a = self.note('Deleted subject')
+        self.ok('delete', a['id'])
+        for ref in (a['id'], 'demo:' + a['id']):
+            self.assertTrue(self.ok('history', '--note', ref), ref)
+
+
+class CaptureFinalizeBareRef(StoreFixture):
+    def _cli(self, *argv, cwd=None):
+        from core.cli import main
+        out, err = io.StringIO(), io.StringIO()
+        args = ['--root', str(self.root), '--json']
+        if cwd is not None:
+            args += ['--cwd', str(cwd)]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(args + list(argv))
+        return code, json.loads(out.getvalue() or err.getvalue())
+
+
+    def test_capture_finalize_resolves_bare_ref_via_env_session_domain(self):
+        from core.runtime import _update
+        n = self.note('Session ref note', 'Pinned session note body.')
+        sid = 'env-session-42'
+        _update(self.root, sid, lambda s: s.update(domain='demo', turn='turn-1'))
+        unbound_dir = self.base / 'unbound_cwd'
+        unbound_dir.mkdir()
+        from core.capture import status as capture_status
+        with patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': sid}):
+            code, res = self._cli('capture-finalize', '--note', n['id'][:8], cwd=unbound_dir)
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res.get('status'), 'saved')
+        self.assertIn(f"demo:{n['id']}", capture_status(sid, 'turn-1', self.root).get('notes', []))
+
+
+class BareGlobalIds(JsonCli):
+
+    def test_bare_id_resolves_global_notes(self):
+        g = self.ok('capture', '--global', '--concern', 'decision', '--title', 'Global user tool', '--summary', 'Always use ripgrep.')
+        got = self.ok('read', g['id'][:8])
+        self.assertEqual(got['id'], g['id'])
+        self.assertEqual(got['domain'], '_global')
 
 
 if __name__ == '__main__':

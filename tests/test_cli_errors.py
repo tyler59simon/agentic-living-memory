@@ -3,6 +3,11 @@ import contextlib,io,json
 from unittest.mock import patch
 from test_core import StoreFixture
 from core import cli
+from cli_case import JsonCli
+import os
+from pathlib import Path
+from core import runtime
+from core import wiring
 
 class CliErrors(StoreFixture):
     def fail_with(self,*argv):
@@ -99,3 +104,61 @@ class CliErrors(StoreFixture):
         result=json.loads(out.getvalue())
         self.assertEqual((code,result['ok'],result['release']),(0,True,__version__))
         self.assertTrue({'api','install','python','commands','capabilities'}<=set(result))
+
+
+class SubagentReadOnly(JsonCli):
+
+
+    def test_subagent_read_only_commands_and_status_without_session(self):
+        self.note('Reviewable note', 'Some fact.')
+        self.assertEqual(self.cli('review', '--actor', 'subagent')[0], 0)
+        self.assertEqual(self.cli('taxonomy', '--actor', 'subagent')[0], 0)
+        code, err = self.cli('taxonomy', 'add', 'concern/x', '--actor', 'subagent')
+        self.assertEqual(code, 2)
+        self.assertIn('read-only', err['error']['message'])
+
+        # Bare status without session returns store summary instead of failing
+        with patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': ''}):
+            st = self.ok('status')
+        self.assertEqual(st['mode'], 'store')
+        self.assertEqual(st['domain'], 'demo')
+        self.assertIn('wiring', st)
+
+
+class CaptureFinalizeFallbacks(JsonCli):
+
+
+    def test_capture_finalize_env_fallback_and_wiring_permission_error(self):
+        # Set up a turn so capture-finalize succeeds using CLAUDE_CODE_SESSION_ID
+        runtime.process('claude', 'session-start', {'cwd': str(self.base / 'project'), 'session_id': 'env-s1'}, self.root)
+        runtime.process('claude', 'user-prompt', {'cwd': str(self.base / 'project'), 'session_id': 'env-s1', 'prompt': 'hello'}, self.root)
+        res = self.ok('capture-finalize', env={'CLAUDE_CODE_SESSION_ID': 'env-s1'})
+        self.assertTrue(res['ok'])
+
+        # wiring.check distinguishes PermissionError from invalid JSON
+        from integrations import setup as setup_mod
+        with patch.object(Path, 'is_file', return_value=True), \
+             patch.object(Path, 'read_text', side_effect=PermissionError('denied')):
+            row = wiring.check('claude', setup_mod)
+        self.assertTrue(any('cannot be read' in p for p in row['problems']), row)
+        self.assertFalse(any('not valid JSON' in p for p in row['problems']), row)
+
+
+class Subparsers(JsonCli):
+    def test_subparsers_and_bare_defaults(self):
+        # Bare defaults still work
+        self.assertTrue(self.ok('proposals')['ok'])
+        self.assertTrue(self.ok('proposals', '--status', 'all')['ok'])
+        self.assertTrue(self.ok('views')['ok'])
+        self.assertTrue(self.ok('views', '--all-domains')['ok'])
+        self.assertIn('tags', self.ok('taxonomy'))
+        self.assertTrue(self.ok('maintenance', 'status')['ok'])
+        self.assertIn('enabled', self.ok('semantic', 'status'))
+        self.assertTrue(self.ok('config', 'get')['ok'])
+
+        # Stray flags rejected by argparse subparsers
+        self.assertEqual(self.cli('maintenance', 'status', '--dry-run')[0], 2)
+        self.assertEqual(self.cli('semantic', 'status', '--model', 'x')[0], 2)
+        self.assertEqual(self.cli('proposals', 'list', '--reason', 'x')[0], 2)
+        self.assertEqual(self.cli('views', 'list', '--url', 'https://x')[0], 2)
+

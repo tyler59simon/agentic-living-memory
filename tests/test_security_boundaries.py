@@ -1,4 +1,5 @@
-"""Regression tests for ALM Phase 1 security and governance fixes (REL-S1 through REL-S6)."""
+"""Security boundaries: PreToolUse guards in every mode, shell parsing that cannot be spoofed, protected store internals,
+archive limits, untrusted ingest input, HTTPS-only fetches and confined paths."""
 import io
 import json
 import os
@@ -13,7 +14,7 @@ from core import backup, bundle, connectors, paths, repository, runtime, semanti
 from core.cli import main as cli_main
 
 
-class Phase1SecurityTests(StoreFixture):
+class SecurityBoundaries(StoreFixture):
     def setUp(self):
         super().setUp()
         self.project = self.base / 'project'
@@ -26,9 +27,9 @@ class Phase1SecurityTests(StoreFixture):
         payload = {'cwd': str(cwd or self.project), 'session_id': session, 'tool_name': tool_name, 'tool_input': tool_input, **extra}
         return runtime.process('claude', 'pre-tool-use', payload, self.root)
 
-    # ---- REL-S1: PreToolUse guards before off and unbound returns ----
+    # PreToolUse guards before off and unbound returns
 
-    def test_rel_s1_protected_rule_denies_write_in_unbound_directory(self):
+    def test_protected_rule_denies_write_in_unbound_directory(self):
         target = str(self.root / 'bindings.json')
         res = self._pre('Write', {'file_path': target}, cwd=self.unbound)
         self.assertIn('deny', res)
@@ -36,7 +37,7 @@ class Phase1SecurityTests(StoreFixture):
         res2 = self._pre('Edit', {'file_path': note_target}, cwd=self.unbound)
         self.assertIn('deny', res2)
 
-    def test_rel_s1_off_mode_still_enforces_hivemind_and_subagent_guards(self):
+    def test_off_mode_still_enforces_hivemind_and_subagent_guards(self):
         with patch.dict(os.environ, {'LIVING_MEMORY_OFF': '1', 'HIVEMIND_SESSION': '1'}):
             res = self._pre('Bash', {'command': f'{self.cmd_prefix} delete demo:12345678'})
             self.assertIn('deny', res)
@@ -44,13 +45,13 @@ class Phase1SecurityTests(StoreFixture):
             res2 = self._pre('Bash', {'command': f'{self.cmd_prefix} capture --title x --summary y'}, agent_id='sub-1')
             self.assertIn('deny', res2)
 
-    def test_rel_s1_unbound_subagent_denied_remote_sync(self):
+    def test_unbound_subagent_denied_remote_sync(self):
         res = self._pre('Bash', {'command': f'{self.cmd_prefix} source-sync --all-remote'}, cwd=self.unbound, agent_id='sub-1')
         self.assertIn('deny', res)
 
-    # ---- REL-S2: Shell parser, mid-word @, # comments, G1, chained subagent, config set, maintenance paid ----
+    # Shell parser, mid-word @, # comments, G1, chained subagent, config set, maintenance paid
 
-    def test_rel_s2_mid_word_at_in_ref_revision_parses_and_blocks_subagent(self):
+    def test_mid_word_at_in_ref_revision_parses_and_blocks_subagent(self):
         cmd = f'{self.cmd_prefix} supersede demo:12345678 --expected-revision aaaaaaaaaaaa --by demo:87654321@bbbbbbbbbbbb'
         for tool in ('Bash', 'PowerShell', 'run_shell_command'):
             self.assertEqual(runtime.memory_subcommand(cmd, runtime.shell_grammar(tool.lower())), 'supersede', tool)
@@ -63,14 +64,14 @@ class Phase1SecurityTests(StoreFixture):
         self.assertIsNone(runtime.memory_subcommand(splat, 'powershell'))
         self.assertIsNone(runtime.memory_subcommand(splat, None))
 
-    def test_rel_s2_hash_comment_cannot_spoof_readonly_flags(self):
+    def test_hash_comment_cannot_spoof_readonly_flags(self):
         for cmd in (f'{self.cmd_prefix} rebaseline # --dry-run', f'{self.cmd_prefix} wiki # --format json'):
             self.assertIsNone(runtime.memory_subcommand(cmd, 'posix'))
             self.assertIsNone(runtime.memory_subcommand(cmd, 'powershell'))
             self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
             self.assertNotIn('allow', self._pre('Bash', {'command': cmd}))
 
-    def test_rel_s2_abbreviated_global_options_do_not_bypass_g1_checkers(self):
+    def test_abbreviated_global_options_do_not_bypass_g1_checkers(self):
         base = f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}"'
         self.assertTrue(runtime.views_write(f'{base} --dom views views add demo:12345678', 'posix'))
         self.assertTrue(runtime.wiki_build(f'{base} --dom wiki wiki --agent --build', 'posix'))
@@ -80,11 +81,11 @@ class Phase1SecurityTests(StoreFixture):
         self.assertTrue(runtime.proposals_write(f'{base} --dom proposals proposals accept abcdef12', 'posix'))
         self.assertTrue(runtime.taxonomy_write(f'{base} --dom taxonomy taxonomy add subject/x', 'posix'))
 
-    def test_rel_s2_chained_subagent_write_is_denied(self):
+    def test_chained_subagent_write_is_denied(self):
         cmd = f'echo ok && {self.cmd_prefix} capture --title x --summary y'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
 
-    def test_rel_s2_config_set_denied_to_subagent_and_hivemind(self):
+    def test_config_set_denied_to_subagent_and_hivemind(self):
         cmd = f'{self.cmd_prefix} config set auto_resolve false'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
         with patch.dict(os.environ, {'HIVEMIND_SESSION': '1'}):
@@ -92,13 +93,13 @@ class Phase1SecurityTests(StoreFixture):
         get_cmd = f'{self.cmd_prefix} config get'
         self.assertNotIn('deny', self._pre('Bash', {'command': get_cmd}, agent_id='sub-1'))
 
-    def test_rel_s2_spec_file_confined_in_auto_allowed(self):
+    def test_spec_file_confined_in_auto_allowed(self):
         outside = self.base / 'outside.json'
         outside.write_text('{}', encoding='utf-8')
         cmd = f'{self.cmd_prefix} views add --title q --spec-file "{outside}"'
         self.assertFalse(runtime.auto_allowed(cmd, 'posix', self.root, self.project))
 
-    def test_rel_s2_maintenance_enable_and_run_require_prompt_not_auto_allowed(self):
+    def test_maintenance_enable_and_run_require_prompt_not_auto_allowed(self):
         for action in ('enable', 'run'):
             res = self._pre('Bash', {'command': f'{self.cmd_prefix} maintenance {action}'})
             self.assertNotIn('allow', res, action)
@@ -107,14 +108,14 @@ class Phase1SecurityTests(StoreFixture):
             res = self._pre('Bash', {'command': f'{self.cmd_prefix} maintenance {action}'})
             self.assertIn('allow', res, action)
 
-    # ---- REL-S3: Protected store internals + macOS is_within ----
+    # Protected store internals + macOS is_within
 
-    def test_rel_s3_operations_backups_and_turns_are_protected(self):
+    def test_operations_backups_and_turns_are_protected(self):
         for rel in ('.operations/op1/journal.json', 'backups/snap.zip', '.turns/abc.json'):
             res = self._pre('Write', {'file_path': str(self.root / rel)})
             self.assertIn('deny', res, rel)
 
-    def test_rel_s3_views_and_bundle_use_is_within_on_macos(self):
+    def test_views_and_bundle_use_is_within_on_macos(self):
         with patch.object(paths.sys, 'platform', 'darwin'):
             mixed_view = Path(str(self.root).upper()) / 'domains' / 'demo' / 'out.html'
             with self.assertRaises(ValueError):
@@ -123,9 +124,9 @@ class Phase1SecurityTests(StoreFixture):
             with self.assertRaises(ValueError):
                 bundle.export(self.root, 'demo', mixed_bundle)
 
-    # ---- REL-S4: P1 ZIP case collision, decompression caps, P2 NTFS junction, _PARSED deepcopy ----
+    # Archives: case collisions and decompression caps; NTFS junctions; parsed notes are copies
 
-    def test_rel_s4_backup_rejects_case_colliding_members_and_oversized_member(self):
+    def test_backup_rejects_case_colliding_members_and_oversized_member(self):
         snap = self.base / 'collide.zip'
         with zipfile.ZipFile(snap, 'w') as zf:
             zf.writestr('domains/demo/notes/A.md', '---\nid: "1"\n---\nhi\n')
@@ -140,7 +141,7 @@ class Phase1SecurityTests(StoreFixture):
             with self.assertRaisesRegex(ValueError, 'size cap'):
                 backup.verify(bomb)
 
-    def test_rel_s4_bundle_rejects_case_collision_and_actual_decompressed_overflow(self):
+    def test_bundle_rejects_case_collision_and_actual_decompressed_overflow(self):
         bpath = self.base / 'b.zip'
         with zipfile.ZipFile(bpath, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr('notes/A.md', 'a')
@@ -156,7 +157,7 @@ class Phase1SecurityTests(StoreFixture):
             with self.assertRaisesRegex(ValueError, 'too large'):
                 bundle._read(big)
 
-    def test_rel_s4_repository_uses_is_link_or_junction_and_deepcopies_parsed(self):
+    def test_repository_uses_is_link_or_junction_and_deepcopies_parsed(self):
         note_dir = self.root / 'domains' / 'demo' / 'notes'
         note_dir.mkdir(parents=True, exist_ok=True)
         with patch.object(repository, 'is_link_or_junction', return_value=True):
@@ -173,9 +174,9 @@ class Phase1SecurityTests(StoreFixture):
         second = repository.inventory('demo', self.root)[0]
         self.assertEqual(second['sources'][0]['path'], 'a.py')
 
-    # ---- REL-S5: ingest_run.py hardening and digest_refresh disabled on restore/relocate ----
+    # ingest_run.py hardening and digest_refresh disabled on restore/relocate
 
-    def test_rel_s5_ingest_run_flags_trust_boundary_and_stderr_redaction(self):
+    def test_ingest_run_flags_trust_boundary_and_stderr_redaction(self):
         import importlib.util
         script = Path(runtime.__file__).resolve().parents[1] / 'scripts' / 'ingest_run.py'
         spec = importlib.util.spec_from_file_location('ingest_run_s5', script)
@@ -188,7 +189,7 @@ class Phase1SecurityTests(StoreFixture):
             self.assertIn(flag, argv)
         self.assertEqual(argv[argv.index('--max-budget-usd') + 1], '0.7500')
 
-    def test_rel_s5_restore_backup_disables_digest_refresh(self):
+    def test_restore_backup_disables_digest_refresh(self):
         bpath = self.root / 'bindings.json'
         cfg = json.loads(bpath.read_text(encoding='utf-8'))
         cfg['digest_refresh'] = {'enabled': True, 'daily_usd': 1.0, 'max_batches': 2, 'model': 'haiku'}
@@ -198,7 +199,7 @@ class Phase1SecurityTests(StoreFixture):
         restored = json.loads(bpath.read_text(encoding='utf-8'))
         self.assertFalse(restored['digest_refresh']['enabled'])
 
-    def test_rel_s5_relocate_disables_digest_refresh(self):
+    def test_relocate_disables_digest_refresh(self):
         bpath = self.root / 'bindings.json'
         cfg = json.loads(bpath.read_text(encoding='utf-8'))
         cfg['digest_refresh'] = {'enabled': True, 'daily_usd': 1.0, 'max_batches': 2, 'model': 'haiku'}
@@ -213,9 +214,9 @@ class Phase1SecurityTests(StoreFixture):
         relocated_cfg = json.loads((dest / 'bindings.json').read_text(encoding='utf-8'))
         self.assertFalse(relocated_cfg['digest_refresh']['enabled'])
 
-    # ---- REL-S6: connectors, views domain validation, semantic HTTPS redirect, batch recursion ----
+    # connectors, views domain validation, semantic HTTPS redirect, batch recursion
 
-    def test_rel_s6_connectors_http_localhost_opt_in_and_safe_unlink(self):
+    def test_connectors_http_localhost_opt_in_and_safe_unlink(self):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop('LIVING_MEMORY_ALLOW_HTTP_LOCALHOST', None)
             with self.assertRaisesRegex(ValueError, 'must use https'):
@@ -227,16 +228,16 @@ class Phase1SecurityTests(StoreFixture):
         connectors._safe_cache_unlink(folder, '../keep.txt')
         self.assertTrue(outside.exists())
 
-    def test_rel_s6_views_rejects_traversal_domain(self):
+    def test_views_rejects_traversal_domain(self):
         (self.root / 'views.json').write_text(json.dumps({'version': 2, 'views': [{'kind': 'note', 'note': '12345678', 'domain': '../escape'}]}), encoding='utf-8')
         with self.assertRaises(ValueError):
             views.load(self.root)
 
-    def test_rel_s6_semantic_refuses_http_url(self):
+    def test_semantic_refuses_http_url(self):
         with self.assertRaisesRegex(ValueError, 'https'):
             semantic._fetch('http://example.com/model.bin', self.base / 'm.bin')
 
-    def test_rel_s6_batch_rejects_nested_batch_with_leading_flags(self):
+    def test_batch_rejects_nested_batch_with_leading_flags(self):
         payload = json.dumps([{'argv': ['--json', 'batch']}])
         out, err = io.StringIO(), io.StringIO()
         with patch('sys.stdin', io.StringIO(payload)), patch('sys.stdout', out), patch('sys.stderr', err):

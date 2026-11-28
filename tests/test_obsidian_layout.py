@@ -9,6 +9,10 @@ from core.repository import parse_text, read_json
 from core.sync import sync, build_overlay, teardown
 
 
+def journals(root):
+    return sorted(p.parent.name for p in Path(root).glob('.operations/*/journal.json'))
+
+
 class ObsidianLayout(StoreFixture):
     def vault(self):
         return self.base / 'vault'
@@ -182,3 +186,28 @@ class ObsidianLayout(StoreFixture):
         teardown(vault)
         leftover = [p for p in vault.rglob('*') if p.is_file() and not p.relative_to(vault).parts[0].startswith('.')]
         self.assertEqual(leftover, [])
+
+
+class QuietSync(StoreFixture):
+    def setUp(self):
+        super().setUp();self.vault = self.base / 'vault'
+
+    def test_a_sync_that_changes_nothing_writes_no_journal(self):
+        self.note();build_overlay('demo', self.vault, self.root)
+        store, vault = journals(self.root), journals(self.vault)
+        status = (self.vault / 'Dashboards/Sync Status - demo.md').read_bytes()
+        build_overlay('demo', self.vault, self.root, trigger='session end')
+        self.assertEqual((journals(self.root), journals(self.vault)), (store, vault))
+        self.assertEqual((self.vault / 'Dashboards/Sync Status - demo.md').read_bytes(), status)
+        self.note('Second note', 'Something new to copy.')   # a real change still syncs, and is journaled
+        self.assertGreater(len(journals(self.vault)), len(vault))
+        self.assertTrue(any('second' in p.name.casefold() for p in (self.vault / 'Domains/demo').rglob('*.md')))
+
+    def test_canvas_edges_come_from_links_not_shared_tags(self):
+        a = self.note('Cache policy', 'The cache is rebuildable.')
+        b = self.note('Index layout', 'Built from the notes; see [[Cache policy]].')
+        self.note('Unrelated', 'Shares tags with both, links to nothing.')
+        result = build_overlay('demo', self.vault, self.root)
+        canvas = json.loads((self.vault / 'Canvas/demo.canvas').read_text(encoding='utf-8'))
+        self.assertEqual([(e['fromNode'], e['toNode'], e['label']) for e in canvas['edges']], [(b['id'], a['id'], 'link')])
+        self.assertEqual(result['canvas_edges'], 1)

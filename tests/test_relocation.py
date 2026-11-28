@@ -240,4 +240,26 @@ class Relocation(StoreFixture):
         with patch.multiple(install,LEGACY_DIR=self.legacy):
             with self.assertRaisesRegex(ValueError,'No legacy package'):install.retire_legacy()
 
+
+class RelocationLogs(unittest.TestCase):
+    def test_logs_move_with_the_store(self):
+        from core import storage
+        from test_storage import StorageBase
+
+        class Case(StorageBase):
+            def runTest(self):
+                self.configure()
+                self.note()
+                logs = self.root / 'logs'
+                logs.mkdir(exist_ok=True)
+                (logs / 'log-2026-01-01.jsonl').write_text('{"event":"x"}\n')
+                destination = self.base / 'new shared store'
+                result = storage.relocate(self.root, destination)
+                self.assertEqual(result['status'], 'committed')
+                self.assertTrue((destination / 'logs' / 'log-2026-01-01.jsonl').exists())
+        case = Case()
+        res = unittest.TestResult()
+        case.run(res)
+        self.assertTrue(res.wasSuccessful(), res.errors + res.failures)
+
 if __name__=='__main__':unittest.main()

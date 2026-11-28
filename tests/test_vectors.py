@@ -242,4 +242,54 @@ class Native(UnitIndexCase):
         finally:index.close()
         self.assertEqual(units,vectors_);self.assertEqual(generation,'2')
 
+
+class VectorReuse(StoreFixture):
+    """A write embeds the note it changed, not every note in the domain."""
+
+    def setUp(self):
+        super().setUp()
+        from test_semantic import write_model
+        source = self.base / 'tiny'
+        hashes = write_model(source)
+        models = unittest.mock.patch.dict(semantic.MODELS, {'tiny': {'repo': 'none/tiny', 'revision': '0', 'min_similarity': 0.45, 'files': hashes}}, clear=True)
+        models.start()
+        self.addCleanup(models.stop)
+        self.addCleanup(semantic._unload)
+        semantic.install(self.root, 'tiny', source)
+        for title, body in (('Layout note', 'The layout.'), ('Cache note', 'The cache.'), ('Weather note', 'The weather.')):
+            self.note(title, body, allow_similar=True)
+
+    def embedded(self, action):
+        """The texts embedded while `action` runs."""
+        real, texts = semantic.Model.embed, []
+        def counting(model, text):
+            texts.append(text)
+            return real(model, text)
+        with unittest.mock.patch.object(semantic.Model, 'embed', counting):
+            action()
+        return texts
+
+    def vectors(self):
+        import sqlite3
+        db = sqlite3.connect(self.root / 'domains/demo/search.sqlite3')
+        try:
+            return db.execute('SELECT count(*) FROM vectors').fetchone()[0]
+        finally:
+            db.close()
+
+    def test_a_capture_embeds_only_the_new_note(self):
+        texts = self.embedded(lambda: self.note('Rebuild note', 'Rebuild the cache.', allow_similar=True))
+        # The new note, then one query for the capture's `related` hint (its title and summary): no older note is embedded again.
+        self.assertEqual(len(texts), 2, texts)
+        self.assertTrue(texts[0].startswith('Rebuild note'))
+        self.assertEqual(texts[1], 'Rebuild note Rebuild the cache.')
+        self.assertEqual(self.vectors(), 4)
+
+    def test_another_model_revision_embeds_everything_again(self):
+        from core.search import rebuild_index
+        self.assertEqual(self.embedded(lambda: rebuild_index('demo', self.root)), [])
+        with unittest.mock.patch.dict(semantic.MODELS['tiny'], {'revision': '1'}):
+            self.assertEqual(len(self.embedded(lambda: rebuild_index('demo', self.root))), 3)
+        self.assertEqual(self.vectors(), 3)
+
 if __name__=='__main__':unittest.main()

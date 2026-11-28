@@ -11,6 +11,9 @@ TAGS = ['subject/project', 'concern/decision']
 SECRET_WORDS = ('zebra', 'quokka')
 
 
+ARCH_TAGS = ['subject/project', 'concern/architecture']
+
+
 class Diary(StoreFixture):
     def cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -161,6 +164,20 @@ class CaptureCoverage(StoreFixture):
         self.ledger([(1, 1, [], True)] * 2 + [(1, 1, [], False)] * 4)
         self.assertNotIn('Capture coverage', self.start())
 
+
+class StandingContextIsNotNoisy(StoreFixture):
+    """Standing context that nobody reads is not noise."""
+
+    def test_session_guidance_and_maps_do_not_count_as_noisy(self):
+        standing = capture('Prefer small commits', 'Keep commits small.', ARCH_TAGS, 'demo', self.root, type='preference')
+        retrieved = capture('Webcam conclusion', 'Hardware fault.', ARCH_TAGS, 'demo', self.root)
+        for i in range(3):
+            usage.record(self.root, 'inject', ['demo:' + standing['id']], f's{i}', 'session')
+            usage.record(self.root, 'inject', ['demo:' + standing['id']], f's{i}', 'prompt-map')
+            usage.record(self.root, 'inject', ['demo:' + retrieved['id']], f's{i}', 'prompt')
+        stats = usage.stats(self.root, ['demo'])
+        self.assertEqual([n['ref'] for n in stats['noisy']], ['demo:' + retrieved['id']])
+        self.assertEqual(stats['noisy'][0]['counts'], {'inject': 3})
 
 if __name__ == '__main__':
     unittest.main()

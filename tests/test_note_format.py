@@ -13,6 +13,9 @@ from core.repository import parse_text, serialize
 from core.search import snippet
 from core.note_types import TEMPLATE_PROMPTS
 from core.sync import build_overlay
+from core import note_format
+from core.note_format import format_body
+from core.note_format import sections
 
 TAGS = ['subject/project', 'concern/architecture']
 # A note as it was written before the current layout.
@@ -239,6 +242,45 @@ class Vault(StoreFixture):
         made = next(p for p in (self.root / 'domains/demo/notes').glob('PLAN - rollout-*.md'))
         self.assertTrue(made.read_text(encoding='utf-8').endswith('\n# Rollout\n\nShip the cache in two steps.\n'))
 
+
+class BoldContent(unittest.TestCase):
+    """Text written entirely in bold is content, not empty markup."""
+
+    def test_bold_only_bullets_and_callouts_survive(self):
+        body = note_format.render(summary='Plan summary.', details=['**Postgres 16 required**', '**No ORM**'],
+                                  important='**Never deploy on Fridays**')
+        found = note_format.sections(body)
+        self.assertIn('**Postgres 16 required**', found['details'])
+        self.assertIn('**No ORM**', found['details'])
+        self.assertIn('**Never deploy on Fridays**', found['important'])
+        self.assertEqual(note_format.format_body(body), body)
+
+    def test_a_bold_summary_is_a_summary(self):
+        note_format.check(note_format.render(summary='**Use uv, not pip.**'), 'knowledge')
+
+    def test_a_bare_label_is_still_empty(self):
+        for empty in ('- **Cause:**', '* **Cause**:', '- ****', '- [ ]'):
+            with self.subTest(empty=empty):
+                self.assertNotIn('details', note_format.sections('Summary.\n\n## \U0001f4dd Key Details\n' + empty))
+
+
+class FencedCode(StoreFixture):
+    EXAMPLE = ('Example of Markdown syntax:\n```markdown\n## Executive Summary\nThis is example text.\n```\n'
+               'Actual concluding explanation.')
+
+    def test_a_heading_inside_a_fence_is_kept(self):
+        out = format_body(self.EXAMPLE)
+        self.assertIn('```markdown\n## Executive Summary\nThis is example text.\n```', out)
+        self.assertEqual(format_body(out), out)
+
+    def test_tilde_and_longer_fences_and_sections_after_them(self):
+        body = ('## 📌 Executive Summary\nSummary.\n\n````\n```\n## Key Details\n```\n````\n\n'
+                '~~~\n## 🗂️ Resource Links\n~~~\n\n## 📝 Key Details\n* Real details.')
+        found = sections(body)
+        self.assertIn('## Key Details', found['summary'])
+        self.assertIn('## 🗂️ Resource Links', found['summary'])
+        self.assertEqual(found['details'], '* Real details.')
+        self.assertNotIn('links', found)
 
 if __name__ == '__main__':
     unittest.main()

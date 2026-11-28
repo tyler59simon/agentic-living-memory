@@ -4,6 +4,14 @@ import contextlib,io,json,unittest
 from test_core import StoreFixture
 from core import sources
 from revision_fill import main
+from core.notes import capture
+from core.search import search_domain
+from core import session_start
+from core.init_domain import init_domain
+from core import runtime
+
+TAGS = ['subject/project', 'concern/decision']
+
 
 class Fixture(StoreFixture):
     def cli(self,*argv):
@@ -104,5 +112,69 @@ class RemovedForms(Fixture):
         for argv in (('list',),('links',),('recall','x','--session','s'),('doc','search','x'),('plan','delete','demo:x'),('apply','x','--expected-digest','y'),('delete-plan','demo:x'),('inspect-plan','x')):
             with self.subTest(argv=argv):self.assertEqual(self.cli(*argv)[0],2)
         commands=set(self.ok('version')['commands']);self.assertFalse(commands&{'list','links','recall','plan','apply','inspect-plan','delete-plan','merge-plan','retag-plan'});self.assertIn('delete',commands)
+
+
+class StatusFilters(StoreFixture):
+    def test_filters_narrow_active_notes_unless_status_is_named(self):
+        old = capture('Retired cache rule', 'The zebracache is rebuilt weekly.', TAGS, 'demo', self.root)
+        capture('Current cache rule', 'The zebracache is rebuilt daily.', TAGS, 'demo', self.root, supersedes=['demo:' + old['id']])
+        filtered = search_domain('zebracache', 'demo', 10, self.root, filters={'type': 'knowledge'})
+        self.assertEqual([h['status'] for h in filtered], ['active'])
+        history = search_domain('zebracache', 'demo', 10, self.root, filters={'status': 'superseded'})
+        self.assertEqual([h['id'] for h in history], [old['id']])
+
+
+class SimilarPlanTitles(StoreFixture):
+    def test_distinct_plans_sharing_title_words_both_stay_listed(self):
+        capture('Payment API authentication', 'Rotate signing tokens.', TAGS, 'demo', self.root, type='plan')
+        capture('Payment API pagination', 'Cursor pagination.', TAGS, 'demo', self.root, type='plan')
+        text = session_start.build_context(str(self.base / 'project'), self.root)[0]
+        self.assertIn('Payment API authentication', text)
+        self.assertIn('Payment API pagination', text)
+
+
+class ParentDomainMatches(StoreFixture):
+    def test_weak_local_hits_do_not_crowd_out_a_strong_parent_match(self):
+        init_domain('child', [str(self.base / 'project' / 'child')], self.root)
+        words = ['amber', 'basil', 'cedar', 'delta', 'ember', 'fjord', 'garnet', 'harbor', 'indigo', 'juniper',
+                 'kelp', 'lumen', 'maple', 'nectar', 'onyx', 'pebble', 'quartz', 'raven', 'saffron', 'tundra']
+        for i, w in enumerate(words):
+            capture(f'{w.title()} {words[(i + 7) % 20]}ish summary', f'Notes about {w}. One line mentions deployment in passing.', TAGS, 'child', self.root)
+        strong = capture('Deployment rollback checklist procedure', 'Drain, revert, verify.', TAGS, 'demo', self.root)
+        text, ids, _ = runtime.context(str(self.base / 'project' / 'child'), 'what is our deployment rollback checklist procedure', self.root, 'child')
+        self.assertEqual(ids, ['demo:' + strong['id']])
+        self.assertNotIn('No lexical match', text)
+
+
+class AllDomainsFromAnUnboundFolder(StoreFixture):
+    def _cli(self, *argv, cwd=None):
+        from core.cli import main
+        out, err = io.StringIO(), io.StringIO()
+        args = ['--root', str(self.root), '--json']
+        if cwd is not None:
+            args += ['--cwd', str(cwd)]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(args + list(argv))
+        return code, json.loads(out.getvalue() or err.getvalue())
+
+
+    def test_search_query_all_domains_from_unbound_dir_includes_unbound_domain(self):
+        from core.init_domain import init_domain
+        from core.notes import capture
+        unbound_dir = self.base / 'nowhere'
+        unbound_dir.mkdir()
+        # Bind temporarily to capture a valid note, then drop from bindings.json so it is an unbound domain folder on disk.
+        init_domain('orphan', [str(self.base / 'orphan_proj')], self.root)
+        capture('Quasar telemetry note', 'Unique quasar telemetry payload.', ['subject/project', 'concern/architecture'], 'orphan', self.root)
+        bindings_path = self.root / 'bindings.json'
+        bindings = json.loads(bindings_path.read_text(encoding='utf-8'))
+        bindings['domains'].pop('orphan', None)
+        bindings_path.write_text(json.dumps(bindings), encoding='utf-8')
+
+        code, res = self._cli('search', 'quasar telemetry', '--all-domains', cwd=unbound_dir)
+        self.assertEqual(code, 0, res)
+        self.assertIn('orphan', res['domains'])
+        self.assertTrue(any(h['domain'] == 'orphan' for h in res['results']))
+
 
 if __name__=='__main__':unittest.main()

@@ -11,6 +11,27 @@ from core.init_domain import init_domain
 from core.notes import capture, change, find_note
 from core.search import search_domain
 from core.validate import validate_domain, reconcile as rebuild
+import sys
+from core.repository import inventory
+from core import repository
+import unittest.mock
+from cli_case import Cli
+from core.repository import canonical_json
+from datetime import datetime
+from core.repository import prune_journals
+from core.repository import read_json
+from core import runtime
+from datetime import timedelta
+from datetime import timezone
+from core.repository import transaction
+from core.storage import validate_store
+
+
+TAGS = ['subject/project', 'concern/architecture']
+
+
+def journals(root):
+    return sorted(p.parent.name for p in Path(root).glob('.operations/*/journal.json'))
 
 
 class Integrity(StoreFixture):
@@ -219,6 +240,275 @@ class Integrity(StoreFixture):
         self.assertEqual(repo.roll_forward_pending(self.root), [])
         with self.assertRaisesRegex(ValueError, 'abandoned'):
             repo.recover(self.root, operation)
+
+
+class CaseOnlyRename(StoreFixture):
+    """On a case-insensitive filesystem a rename that only changes letter case must keep the note."""
+
+    def test_a_file_whose_name_differs_only_in_case_survives_an_update(self):
+        created = self.note()
+        path = Path(created['path'])
+        if not Path(str(path.parent / path.name.swapcase())).exists():
+            self.skipTest('case-sensitive filesystem')
+        os.rename(path, path.with_name(path.name.lower()))
+        change(created['id'], 'demo', 'update', self.root, body='The cache is rebuilt on start.')
+        self.assertIn('rebuilt on start', find_note(created['id'], 'demo', self.root)[1]['body'])
+        names = [p.name for p in path.parent.glob('*.md')]
+        self.assertEqual([n.casefold() for n in names], [path.name.casefold()])   # one file: the note was kept, not copied
+        if sys.platform != 'darwin':   # on macOS the file keeps the lowercase spelling (tracked in the maintainer's notes)
+            self.assertEqual(names, [path.name])
+
+
+class ScanCache(StoreFixture):
+    """A process reads each unchanged note once, and never serves a stale one."""
+
+    def setUp(self):
+        super().setUp()
+        repository._PARSED.clear()
+        self.addCleanup(repository._PARSED.clear)
+
+    def rewrite(self, note, old, new):
+        path = Path(note['path'])
+        path.write_text(path.read_text(encoding='utf-8').replace(old, new), encoding='utf-8')
+
+    def test_unchanged_notes_are_parsed_once_and_a_changed_one_again(self):
+        with unittest.mock.patch.object(repository, 'SETTLE_NS', 0):
+            first = self.note('Alpha fact', 'One.')
+            self.note('Bravo fact', 'Two.')
+            repository._PARSED.clear()
+            with unittest.mock.patch.object(repository, 'parse', wraps=repository.parse) as parse:
+                inventory('demo', self.root)
+                self.assertEqual(parse.call_count, 2)
+                inventory('demo', self.root)
+                self.assertEqual(parse.call_count, 2)
+                self.rewrite(first, 'One.', 'One changed.')
+                again = inventory('demo', self.root)
+                self.assertEqual(parse.call_count, 3)
+        self.assertIn('One changed.', next(n for n in again if n['id'] == first['id'])['body'])
+
+    def test_a_caller_cannot_change_what_the_next_scan_returns(self):
+        with unittest.mock.patch.object(repository, 'SETTLE_NS', 0):
+            self.note('Alpha fact', 'One.')
+            mine = inventory('demo', self.root)[0]
+            mine['title'] = 'Scribbled over'
+            mine['tags'].append('concern/decision')
+            fresh = inventory('demo', self.root)[0]
+        self.assertEqual((fresh['title'], fresh['tags']), ('Alpha fact', sorted(TAGS)))
+
+    def test_a_file_changed_a_moment_ago_is_read_again_even_with_the_same_size_and_time(self):
+        note = self.note('Alpha fact', 'One.')
+        path = Path(note['path'])
+        before = path.stat()
+        inventory('demo', self.root)
+        self.rewrite(note, 'One.', 'Two.')                       # same length
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))   # a filesystem with coarse timestamps
+        self.assertIn('Two.', inventory('demo', self.root)[0]['body'])
+
+    def test_a_symbolic_link_among_the_notes_is_still_refused(self):
+        note = self.note('Alpha fact', 'One.')
+        outside = self.base / 'outside.md'
+        outside.write_text(Path(note['path']).read_text(encoding='utf-8'), encoding='utf-8')
+        try:
+            os.symlink(outside, Path(note['path']).with_name('KNOWLEDGE - linked-00000000.md'))
+        except (OSError, NotImplementedError):
+            self.skipTest('symbolic links need a privilege this account lacks')
+        with self.assertRaisesRegex(ValueError, 'Symbolic links'):
+            inventory('demo', self.root)
+
+    def test_a_listing_entry_that_is_a_link_is_refused(self):
+        # The same rule without needing the privilege to create a link: the listing itself says what each entry is.
+        self.note('Alpha fact', 'One.')
+
+        class Link:
+            name = 'KNOWLEDGE - linked-00000000.md'
+            path = str(self.root / 'domains/demo/notes' / name)
+            def is_symlink(self): return True
+
+        class Listing(list):
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+
+        with unittest.mock.patch.object(repository.os, 'scandir', return_value=Listing([Link()])):
+            with self.assertRaisesRegex(ValueError, 'Symbolic links'):
+                inventory('demo', self.root)
+
+
+class BomBindings(Cli):
+    """A UTF-8 BOM (Windows PowerShell 5.1 hand edits) must not make bindings.json invalid."""
+
+    def test_bom_prefixed_bindings_load_and_resolve_the_domain(self):
+        from core.common import load_bindings
+        path = self.root / 'bindings.json'
+        path.write_bytes(b'\xef\xbb\xbf' + path.read_bytes())
+        self.assertIn('demo', load_bindings(self.root)['domains'])
+        code, out, err = self.run_cli('search', 'anything')
+        self.assertEqual(code, 0, err)
+
+
+class JournalPruning(StoreFixture):
+    def age(self, root, operation_id, days):
+        path = Path(root) / '.operations' / operation_id / 'journal.json'
+        value = read_json(path);value['created'] = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        path.write_text(canonical_json(value), encoding='utf-8')
+
+    def test_only_old_committed_bookkeeping_is_pruned(self):
+        place = self.base / 'place';place.mkdir()
+        old_views = transaction(place, {'a.md': 'one'}, 'overlay_views')['operation_id']
+        old_pending = transaction(place, {'b.md': 'two'}, 'overlay_state')['operation_id']
+        old_edit = transaction(place, {'c.md': 'three'}, 'overlay_auto_update')['operation_id']
+        recent = transaction(place, {'d.md': 'four'}, 'overlay_sync')['operation_id']
+        for op in (old_views, old_pending, old_edit):self.age(place, op, 30)
+        (place / '.operations' / old_pending / 'pending').write_text('pending\n')
+        self.assertEqual(prune_journals(place), 1)
+        self.assertEqual(set(journals(place)), {old_pending, old_edit, recent})
+
+
+    def test_skip_unchanged_writes_no_journal(self):
+        place = self.base / 'place';place.mkdir()
+        transaction(place, {'a.md': 'same'}, 'overlay_views')
+        before = journals(place)
+        self.assertEqual(transaction(place, {'a.md': 'same', 'gone.md': None}, 'overlay_views', skip_unchanged=True)['state'], 'unchanged')
+        self.assertEqual(journals(place), before)
+
+    def test_prune_journals_writes_marker_only_after_completion(self):
+        marker = self.root / 'hooks' / 'last-prune.json'
+        with patch('core.repository.prune_journals', side_effect=RuntimeError('interrupted')):
+            self.assertIsNone(runtime._prune_journals(self.root))
+        self.assertFalse(marker.exists())
+        with patch('core.repository.prune_journals', return_value=0) as prune:
+            self.assertIsNotNone(runtime._prune_journals(self.root))
+            self.assertIsNone(runtime._prune_journals(self.root))
+        self.assertTrue(marker.exists())
+        self.assertEqual(prune.call_count, 1)
+
+    def test_prune_journals_skips_when_prune_lock_is_held(self):
+        from core.common import file_lock
+        with file_lock(self.root / 'hooks' / 'prune.lock'):
+            with patch('core.repository.prune_journals', return_value=0) as prune:
+                self.assertIsNone(runtime._prune_journals(self.root))
+        self.assertEqual(prune.call_count, 0)
+        self.assertFalse((self.root / 'hooks' / 'last-prune.json').exists())
+
+    def test_prune_journals_scans_unlocked_and_rechecks_under_lock(self):
+        from contextlib import contextmanager
+        from core import repository
+        place = self.base / 'place';place.mkdir()
+        recent = transaction(place, {'a.md': 'one'}, 'overlay_views')['operation_id']
+        # No candidates -> store_lock is never acquired during the scan.
+        with patch.object(repository, 'store_lock', side_effect=AssertionError('locked during scan')):
+            self.assertEqual(repository.prune_journals(place), 0)
+        # Candidate becomes pending before lock acquisition -> re-check skips deletion.
+        old = transaction(place, {'b.md': 'two'}, 'overlay_views')['operation_id']
+        self.age(place, old, 30)
+        real_lock = repository.store_lock
+        lock_calls = []
+        @contextmanager
+        def racing_journal_lock(root, *a, **kw):
+            lock_calls.append(root)
+            (place / '.operations' / old / 'pending').write_text('pending\n')
+            with real_lock(root, *a, **kw):
+                yield
+        with patch.object(repository, 'store_lock', side_effect=racing_journal_lock):
+            self.assertEqual(repository.prune_journals(place), 0)
+        self.assertEqual(len(lock_calls), 1)
+        self.assertEqual(set(journals(place)), {recent, old})
+
+    def test_housekeeping_scheduling_and_cli_gates(self):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        from revision_fill import main as cli
+        from core.common import file_lock
+        self.note()
+        self.assertEqual(runtime.schedule_housekeeping(self.root), 'background_disabled')
+        with patch.dict(os.environ, {'LIVING_MEMORY_NO_BACKGROUND': '', 'LIVING_MEMORY_MAINTENANCE_CHILD': '1'}):
+            self.assertEqual(runtime.schedule_housekeeping(self.root), 'maintenance_child')
+        with patch.dict(os.environ, {'LIVING_MEMORY_NO_BACKGROUND': '', 'LIVING_MEMORY_MAINTENANCE_CHILD': ''}), \
+                patch('core.runtime._spawn_housekeeping') as spawn, \
+                patch('core.rebaseline._spawn'), patch('core.sources.spawn'):
+            with file_lock(self.root / 'hooks' / 'housekeep.lock'):
+                self.assertEqual(runtime.schedule_housekeeping(self.root), 'already_running')
+            self.assertEqual(runtime.schedule_housekeeping(self.root), 'spawned')
+            self.assertEqual(runtime.schedule_housekeeping(self.root), 'cooldown')
+            self.assertEqual(spawn.call_count, 1)
+            # Codex session-start and off-session session-end schedule housekeeping without running it inline.
+            (self.root / 'hooks' / 'housekeep.spawned').unlink()
+            runtime.process('codex', 'session-start', {'cwd': str(self.base / 'project'), 'session_id': 'cx'}, self.root)
+            self.assertEqual(spawn.call_count, 2)
+            (self.root / 'hooks' / 'housekeep.spawned').unlink()
+            with patch.dict(os.environ, {'LIVING_MEMORY_OFF': '1'}):
+                runtime.process('claude', 'session-end', {'cwd': str(self.base / 'project'), 'session_id': 'off'}, self.root)
+            self.assertEqual(spawn.call_count, 3)
+        # CLI `housekeep` works even when LIVING_MEMORY_OFF=1, and is refused to subagents and viewers.
+        out = io.StringIO()
+        with patch.dict(os.environ, {'LIVING_MEMORY_OFF': '1'}), redirect_stdout(out):
+            self.assertEqual(cli(['--root', str(self.root), '--json', 'housekeep']), 0)
+        res = json.loads(out.getvalue())
+        self.assertTrue(res['ok'] and res['backup'] and res['pruned'])
+        # Both markers are fresh -> not_due.
+        with patch.dict(os.environ, {'LIVING_MEMORY_NO_BACKGROUND': '', 'LIVING_MEMORY_MAINTENANCE_CHILD': ''}):
+            self.assertEqual(runtime.schedule_housekeeping(self.root), 'not_due')
+        for actor in ('subagent', 'viewer'):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertNotEqual(cli(['--root', str(self.root), '--actor', actor, '--json', 'housekeep']), 0)
+
+
+class AbandonedOperations(StoreFixture):
+    def test_abandoned_operation_does_not_block_validation(self):
+        self.note()
+        journal = self.root / '.operations' / 'gone' / 'journal.json'
+        journal.parent.mkdir(parents=True)
+        journal.write_text(json.dumps({'schema': 1, 'id': 'gone', 'kind': 'update', 'state': 'abandoned', 'effects': []}))
+        validate_store(self.root)
+        journal.write_text(json.dumps({'schema': 1, 'id': 'gone', 'kind': 'update', 'state': 'prepared', 'effects': []}))
+        with self.assertRaisesRegex(ValueError, 'Pending operation'):
+            validate_store(self.root)
+
+
+class LegacyPendingMarkers(StoreFixture):
+
+
+    def test_legacy_pending_migration_preserves_markers_on_conflict(self):
+        from core import repository as repo
+        ops = self.root / '.operations'
+        pending_dir = ops / repo.PENDING_DIR
+        if pending_dir.exists():
+            for child in pending_dir.iterdir():
+                child.unlink()
+            pending_dir.rmdir()
+        # Create a legacy pending operation whose journal fails recovery (corrupt).
+        op_id = 'legacy-op-1'
+        op_dir = ops / op_id
+        op_dir.mkdir(parents=True, exist_ok=True)
+        (op_dir / 'journal.json').write_text('{corrupt json', encoding='utf-8')
+        (op_dir / repo.PENDING).write_text('', encoding='utf-8')
+
+        first = repo.roll_forward_pending(self.root)
+        self.assertEqual(len(first), 1)
+        self.assertFalse(first[0]['ok'])
+        self.assertTrue((pending_dir / op_id).is_file())
+
+        # Second call must still discover the unrecovered legacy operation via .pending/.
+        second = repo.roll_forward_pending(self.root)
+        self.assertEqual(len(second), 1)
+        self.assertEqual(second[0]['operation_id'], op_id)
+        self.assertFalse(second[0]['ok'])
+
+
+class NoteIndexConfinement(StoreFixture):
+
+
+    def test_find_note_index_rejects_symlink_or_unconfined_path(self):
+        from core.notes import _find_note_index
+        from core.search import rebuild_index
+        n = self.note('Confined note', 'Body text.')
+        rebuild_index('demo', self.root)
+        # Normal indexed lookup succeeds.
+        hit = _find_note_index(n['id'], 'demo', self.root)
+        self.assertIsNotNone(hit)
+        # If any path component is a symlink/junction, the index fast path must refuse it.
+        with patch('core.repository.is_link_or_junction', return_value=True):
+            self.assertIsNone(_find_note_index(n['id'], 'demo', self.root))
 
 
 if __name__ == '__main__':

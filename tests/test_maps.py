@@ -10,6 +10,8 @@ from core.maps import named_repos,find_map,repo_of,candidate_repos,changed_since
 from core.notes import find_note,change
 from core import usage
 from core.init_domain import init_domain
+from cli_case import Cli
+import sys
 
 class Maps(StoreFixture):
     def setUp(self):
@@ -486,5 +488,96 @@ class MapCut(unittest.TestCase):
         from core.session_start import _cap
         text='Intro.\n```text\n```\t```\nstill inside\n'+'x'*200+'\n```\nAfter.'
         self.assertEqual(_cap(text,60),'Intro.')
+
+
+class OneMapPerRepo(Cli):
+    """Maps are one per repo, whatever their titles look like."""
+
+    def setUp(self):
+        super().setUp()
+        self.repos = [self.base / 'project' / name for name in ('billing-api-service', 'billing-api-gateway')]
+        for repo in self.repos:
+            (repo / '.git').mkdir(parents=True)
+
+    def map(self, repo, title=None):
+        return self.run_cli('capture', '--type', 'map', '--file', str(repo), '--title', title or f'{repo.name} codebase map',
+                            '--summary', f'What {repo.name} is.', '--detail', '**Layout:** src/ and tests/.')
+
+    def test_a_second_repo_gets_its_map_although_the_titles_are_alike(self):
+        self.assertEqual(self.map(self.repos[0])[0], 0)
+        code, _, err = self.map(self.repos[1])
+        self.assertEqual(code, 0, err)
+        code, _, err = self.map(self.repos[1], 'Gateway internals')
+        self.assertNotEqual(code, 0)
+        self.assertIn('map_exists', err['error']['message'])
+
+    def test_an_update_cannot_make_a_second_map_for_a_repo(self):
+        self.assertEqual(self.map(self.repos[0])[0], 0)
+        other = self.note('Service layout notes', 'Loose notes about the service.')
+        code, _, err = self.run_cli('update', other['id'], '--type', 'map', '--file', str(self.repos[0]))
+        self.assertNotEqual(code, 0)
+        self.assertIn('map_exists', err['error']['message'])
+        self.assertEqual(find_note(other['id'], 'demo', self.root)[1]['type'], 'knowledge')
+
+
+class LongMapMarker(Cli):
+    """A map cut to the budget says so and names the note to read."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.base / 'project' / 'billing-api-service'
+        (self.repo / '.git').mkdir(parents=True)
+
+    def inject(self, lines):
+        details = [x for line in lines for x in ('--detail', line)]
+        note = self.ok('capture', '--type', 'map', '--file', str(self.repo), '--title', 'billing-api-service codebase map',
+                       '--summary', 'What billing is.', *details)
+        runtime.process('claude', 'session-start', {'cwd': str(self.base / 'project'), 'session_id': 's1'}, self.root)
+        out = runtime.process('claude', 'user-prompt', {'cwd': str(self.base / 'project'), 'session_id': 's1', 'prompt': 'fix billing-api-service'}, self.root)
+        return note['id'], out['context']
+
+    def lines(self, count):
+        return [f'**Module {i:02d}:** ' + 'x' * 60 for i in range(count)]
+
+
+    def test_a_map_between_2500_and_3000_characters_is_injected_whole(self):
+        nid, text = self.inject(self.lines(36))
+        body = self.body(nid)
+        self.assertTrue(2500 < len(body.strip()) < 3000, len(body))
+        self.assertIn('Module 35', text)
+        self.assertNotIn('truncated; read the rest', text)
+
+
+    def test_the_injected_long_map_carries_the_marker(self):
+        nid, text = self.inject(self.lines(60))
+        self.assertIn('(truncated; read the rest: read demo:' + nid[:8] + ')', text)
+
+
+class MapHintsPerAgent(Cli):
+    """Hints the agent can act on, in a form that works in its shell."""
+
+    def setUp(self):
+        super().setUp()
+        self.project = self.base / 'project'
+        self.repo = self.project / 'billing-api-service'
+        (self.repo / '.git').mkdir(parents=True)
+        (self.repo / 'src').mkdir()
+        self.payload = {'cwd': str(self.project), 'session_id': 'hint'}
+        self.map = self.ok('capture', '--type', 'map', '--file', str(self.repo), '--title', 'billing-api-service codebase map',
+                           '--summary', 'A billing API.', '--detail', '**Layout:** src/ and tests/.')['id']
+
+    def hook(self, event, **extra):
+        return runtime.process('claude', event, {**self.payload, **extra}, self.root)
+
+
+    def test_hints_to_the_main_agent_use_cmd_and_a_subagents_use_the_whole_command(self):
+        self.hook('session-start')
+        self.hook('user-prompt', prompt='look around')
+        target = {'file_path': str(self.repo / 'src' / 'app.py')}
+        main = self.hook('pre-tool-use', tool_name='Read', tool_input=target)['context']
+        self.assertIn('Read it (CMD read demo:' + self.map[:8], main)
+        self.assertNotIn('living_memory.py', main)
+        sub = self.hook('pre-tool-use', tool_name='Read', tool_input=target, agent_id='sub-1')['context']
+        self.assertIn(f'"{sys.executable}" "{runtime.SCRIPT}"', sub)
 
 if __name__=='__main__':unittest.main()

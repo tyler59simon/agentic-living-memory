@@ -10,6 +10,14 @@ from core.notes import capture, find_note
 from core.repository import read_json
 from core.sync import sync, build_overlay
 from core import runtime
+from core.repository import inventory
+from core.notes import change
+from core import sync as vault_sync
+import uuid
+
+
+DRAFT = ('---\n{id}title: "{title}"\ntype: "knowledge"\ntags: ["subject/project", "concern/architecture"]\n---\n\n'
+         '## 📌 Executive Summary\n{summary}\n')
 
 
 class VaultEditing(StoreFixture):
@@ -623,3 +631,148 @@ class VaultEditing(StoreFixture):
         self.assertTrue(runtime.protected(str(self.vault / 'Archive/demo/x.md'), cwd, self.root))
         self.assertFalse(runtime.protected(str(self.vault / 'Templates/Decision.md'), cwd, self.root))
         self.assertFalse(runtime.protected(str(self.base / 'elsewhere.md'), cwd, self.root))
+
+
+class VaultCaptureReplay(StoreFixture):
+    def test_an_interrupted_vault_capture_is_not_captured_twice(self):
+        from core import sync
+        self.note()
+        vault = self.base / 'vault'
+        sync.build_overlay('demo', vault, self.root)
+        draft = vault / 'Domains/demo/Vault idea.md'
+        draft.write_text('---\ntitle: "Vault idea"\ntype: "knowledge"\ntags: ["subject/project", "concern/architecture"]\n---\n\n'
+                         '## 📌 Executive Summary\nA note written in Obsidian.\n', encoding='utf-8')
+        real = sync.transaction
+        def crash(root, changes, kind, *rest, **options):
+            # The vault write follows the canonical capture; stop there, as a crash would.
+            if kind == 'overlay_sync':raise RuntimeError('interrupted after the canonical write')
+            return real(root, changes, kind, *rest, **options)
+        with patch.object(sync, 'transaction', crash):
+            with self.assertRaises(RuntimeError):
+                sync.build_overlay('demo', vault, self.root)
+        self.assertEqual([n['title'] for n in inventory('demo', self.root)].count('Vault idea'), 1)
+        sync.build_overlay('demo', vault, self.root)
+        self.assertEqual([n['title'] for n in inventory('demo', self.root)].count('Vault idea'), 1)
+        self.assertFalse(draft.exists())
+        page = (vault / 'Dashboards/Sync Status - demo.md').read_text(encoding='utf-8')
+        self.assertNotIn('already saved', page)
+        self.assertNotIn('undo None', page)
+        self.assertEqual(page.count('Captured: Vault idea'), 1)   # the row saved with the capture, not a second one from the replay
+
+    def test_undo_after_an_interrupted_vault_capture_is_not_captured_again(self):
+        from core import sync
+        from core.governance import undo
+        self.note()
+        vault = self.base / 'vault'
+        sync.build_overlay('demo', vault, self.root)
+        draft = vault / 'Domains/demo/Vault idea.md'
+        draft.write_text('---\ntitle: "Vault idea"\ntype: "knowledge"\ntags: ["subject/project", "concern/architecture"]\n---\n\n'
+                         '## 📌 Executive Summary\nA note written in Obsidian.\n', encoding='utf-8')
+        real, ops = sync.transaction, []
+        def crash(root, changes, kind, *rest, **options):
+            if kind == 'overlay_sync':raise RuntimeError('interrupted after the canonical write')
+            receipt = real(root, changes, kind, *rest, **options)
+            if kind == 'overlay_capture':ops.append(receipt['operation_id'])
+            return receipt
+        with patch.object(sync, 'transaction', crash), self.assertRaises(RuntimeError):
+            sync.build_overlay('demo', vault, self.root)
+        undo(self.root, ops[0])
+        self.assertEqual(sync.build_overlay('demo', vault, self.root)['applied'], [])
+        self.assertNotIn('Vault idea', [n['title'] for n in inventory('demo', self.root)])   # the undo stands
+
+
+class VaultSyncSafety(StoreFixture):
+    def setUp(self):
+        super().setUp()
+        self.vault = self.base / 'vault'
+
+    def draft(self, name, title, summary, note_id=None):
+        path = self.vault / 'Domains/demo' / name
+        path.write_text(DRAFT.format(id=f'id: "{note_id}"\n' if note_id else '', title=title, summary=summary), encoding='utf-8')
+        return path
+
+    def test_rename_does_not_overwrite_an_unmanaged_file(self):
+        a = self.note()
+        vault_sync.build_overlay('demo', self.vault, self.root)
+        old_copy = self.vault / 'Domains/demo' / Path(a['path']).name
+        foreign = self.vault / 'Domains/demo' / old_copy.name.replace('cache-', 'cache-layer-')
+        foreign.write_text('My own notes, not memory.\n', encoding='utf-8')
+        change(a['id'], 'demo', 'rename', self.root, title='Cache layer')  # agent writes sync the vault too
+        self.assertEqual(find_note(a['id'], 'demo', self.root)[0].name, foreign.name)
+        result = vault_sync.build_overlay('demo', self.vault, self.root)
+        self.assertEqual(foreign.read_text(encoding='utf-8'), 'My own notes, not memory.\n')
+        self.assertIn('Cache layer', old_copy.read_text(encoding='utf-8'))
+        self.assertGreaterEqual(result['conflicts'], 1)
+        self.assertIn('Not renamed to', (self.vault / 'Dashboards/Sync Status - demo.md').read_text(encoding='utf-8'))
+        foreign.unlink()
+        vault_sync.build_overlay('demo', self.vault, self.root)
+        self.assertIn('Cache layer', foreign.read_text(encoding='utf-8'))
+        self.assertFalse(old_copy.exists())
+
+    def test_draft_saved_during_sync_is_kept_and_captured_next_time(self):
+        self.note()
+        vault_sync.build_overlay('demo', self.vault, self.root)
+        draft = self.draft('Vault idea.md', 'Vault idea', 'First wording.')
+        real = vault_sync.validate
+        def save_again(note, domain, root, new=False):
+            real(note, domain, root, new=new)
+            if new and draft.read_text(encoding='utf-8').count('First wording.'):
+                draft.write_text(draft.read_text(encoding='utf-8').replace('First wording.', 'Second wording.'), encoding='utf-8')
+        with patch.object(vault_sync, 'validate', save_again):
+            vault_sync.build_overlay('demo', self.vault, self.root)
+        self.assertTrue(draft.exists())
+        self.assertIn('Second wording.', draft.read_text(encoding='utf-8'))
+        self.assertNotIn('Vault idea', [n['title'] for n in inventory('demo', self.root)])
+        vault_sync.build_overlay('demo', self.vault, self.root)
+        ideas = [n for n in inventory('demo', self.root) if n['title'] == 'Vault idea']
+        self.assertEqual(len(ideas), 1)
+        self.assertIn('Second wording.', ideas[0]['body'])
+        self.assertFalse(draft.exists())
+
+    def test_two_new_drafts_with_one_id_capture_once(self):
+        self.note()
+        vault_sync.build_overlay('demo', self.vault, self.root)
+        shared = str(uuid.uuid4())
+        self.draft('Queue.md', 'Queue retry policy', 'Retries back off exponentially.', shared)
+        self.draft('Logo.md', 'Logo color choice', 'The logo stays dark blue.', shared)
+        vault_sync.build_overlay('demo', self.vault, self.root)
+        self.assertEqual([n['id'] for n in inventory('demo', self.root)].count(shared), 1)
+        errors = read_json(self.root / 'domains/demo/sync-state.json')['capture_errors']
+        self.assertEqual(list(errors.values()), ['Duplicate ID'])
+        self.assertTrue((self.vault / next(iter(errors))).exists())
+
+
+class ConflictCopyFirst(StoreFixture):
+
+    def test_sync_persists_conflict_copy_before_overwriting_vault(self):
+        from core import sync as sync_mod
+        from core.notes import change
+        vault = self.base / 'vault'
+        n = self.note('Conflict note', 'Original body.')
+        sync_mod.sync('demo', vault, self.root)
+        # Edit both vault copy and canonical note to create a conflict (without triggering an intermediate overlay sync during change()).
+        state = json.loads((self.root / 'domains' / 'demo' / 'sync-state.json').read_text(encoding='utf-8'))
+        overlay_rel = state['entries'][n['id']]['overlay']
+        vault_file = vault / overlay_rel
+        with patch('core.sync.sync'):
+            change(n['id'], 'demo', 'update', self.root, body='Canonical edit body.')
+        vault_file.write_text(vault_file.read_text(encoding='utf-8').replace('Original body.', 'Vault edit body.'), encoding='utf-8')
+
+        real_tx = sync_mod.transaction
+        def fail_overlay_tx(target_root, changes, op_name, *args, **kwargs):
+            if op_name == 'overlay_sync':
+                raise OSError('simulated crash before vault overwrite')
+            return real_tx(target_root, changes, op_name, *args, **kwargs)
+
+        with patch.object(sync_mod, 'transaction', side_effect=fail_overlay_tx):
+            with self.assertRaises(OSError):
+                sync_mod.sync('demo', vault, self.root)
+
+        staged_dir = self.root / 'domains' / 'demo' / 'staged'
+        staged_files = list(staged_dir.glob('*.md')) if staged_dir.is_dir() else []
+        self.assertTrue(staged_files, 'conflict copy must be persisted before vault overwrite')
+        self.assertIn('Vault edit body.', staged_files[0].read_text(encoding='utf-8'))
+        # Vault still has user edit and sync-state has not claimed the conflict was published yet.
+        self.assertIn('Vault edit body.', vault_file.read_text(encoding='utf-8'))
+
+

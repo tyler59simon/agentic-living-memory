@@ -5,8 +5,15 @@ from core.cli import error_code
 from revision_fill import main
 from core.init_domain import init_domain
 from core.notes import capture,change
+from pathlib import Path
+from core.notes import find_note
+from core.repository import inventory
+from urllib.parse import quote
 
 TAGS=['subject/project','concern/architecture']
+
+DECISION_TAGS = ['subject/project', 'concern/decision']
+
 
 class Links(StoreFixture):
     def setUp(self):
@@ -73,5 +80,43 @@ class Links(StoreFixture):
         code,result=self.cli('--domain','demo','capture','--title','Stale cache bugs','--summary','Different words entirely here.',
                              '--tag','subject/project','--tag','concern/architecture')
         self.assertEqual(code,5,result);self.assertEqual(result['error']['code'],'conflict')
+
+
+class LinkedSupersede(StoreFixture):
+    def test_superseding_two_linked_notes_keeps_one_copy_each_and_working_links(self):
+        b = capture('Bravo predecessor', 'The second fact.', DECISION_TAGS, 'demo', self.root)
+        b_name = Path(b['path']).name
+        a = capture('Alpha predecessor', f'See [bravo]({quote(b_name)}).', DECISION_TAGS, 'demo', self.root)
+        third = capture('Index of facts', f'Read [alpha]({quote(Path(a["path"]).name)}) and [bravo]({quote(b_name)}).', DECISION_TAGS, 'demo', self.root)
+        capture('Combined replacement', 'Both facts, merged.', DECISION_TAGS, 'demo', self.root,
+                supersedes=['demo:' + a['id'], 'demo:' + b['id']])
+        everything = inventory('demo', self.root, retired=True)
+        self.assertEqual(sorted(n['id'] for n in everything if n['id'] in (a['id'], b['id'])), sorted([a['id'], b['id']]))
+        for note in everything:
+            if note['id'] in (a['id'], b['id']):
+                self.assertEqual(Path(note['path']).parent.name, 'archive', note['title'])
+        alpha = next(n for n in everything if n['id'] == a['id'])
+        self.assertIn(f'({quote(b_name)})', alpha['body'])  # both in archive/: a sibling link again
+        index = next(n for n in everything if n['id'] == third['id'])
+        for link in ('../archive/' + quote(Path(alpha['path']).name), '../archive/' + quote(b_name)):
+            self.assertIn(link, index['body'])
+
+    def test_archiving_rebases_the_notes_own_links(self):
+        b = capture('Target note', 'Stays active.', DECISION_TAGS, 'demo', self.root)
+        a = capture('Linking note', f'See [target]({quote(Path(b["path"]).name)}).', DECISION_TAGS, 'demo', self.root)
+        change(a['id'], 'demo', 'archive', self.root)
+        path, note = find_note(a['id'], 'demo', self.root)
+        self.assertIn('(../notes/' + quote(Path(b['path']).name) + ')', note['body'])
+        self.assertTrue((path.parent / '../notes' / Path(b['path']).name).resolve().exists())
+
+
+class SelfLinks(StoreFixture):
+    def test_a_self_link_follows_the_note_into_the_archive(self):
+        a = capture('Self linking note', 'Intro.', DECISION_TAGS, 'demo', self.root)
+        name = Path(a['path']).name
+        change(a['id'], 'demo', 'update', self.root, body=f'Intro. See [details]({quote(name)}#details).')
+        change(a['id'], 'demo', 'archive', self.root)
+        _, note = find_note(a['id'], 'demo', self.root)
+        self.assertIn(f'({quote(name)}#details)', note['body'])
 
 if __name__=='__main__':unittest.main()

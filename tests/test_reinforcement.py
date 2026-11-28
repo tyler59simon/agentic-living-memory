@@ -143,5 +143,12 @@ class Strength(StoreFixture):
         self.assertEqual(nudged[0], weaker)  # adjacent ranks differ by under 5%, so the used note moves up one
 
 
+class ConfirmExplicitDate(StoreFixture):
+    def test_confirm_moves_an_explicit_past_review_date(self):
+        n = capture('Knowledge with a date', 'A.', TAGS, 'demo', self.root, review_by=(date.today() - timedelta(days=3)).isoformat())
+        self.assertTrue(review_due(find_note(n['id'], 'demo', self.root)[1]))
+        confirm(n['id'], 'demo', self.root)
+        self.assertFalse(review_due(find_note(n['id'], 'demo', self.root)[1]))
+
 if __name__ == '__main__':
     unittest.main()

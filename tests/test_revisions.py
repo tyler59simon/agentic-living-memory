@@ -8,6 +8,8 @@ from core.notes import find_note
 from core.repository import digest
 from core.init_domain import init_domain
 from test_core import StoreFixture
+from revision_fill import main as cli
+from unittest.mock import patch
 
 STALE='0'*64
 
@@ -167,6 +169,29 @@ class ConcurrentWriters(Fixture):
         body=find_note(n['id'],'demo',self.root)[1]['body']
         self.assertEqual(sum(f'edit {i}' in body for i in (1,2)),1)
 
+
+class ConcurrentSectionUpdates(StoreFixture):
+    def test_a_writer_that_read_before_a_concurrent_update_is_refused_as_stale(self):
+        # Since 2026-11-26 every write carries the revision its caller read: the second writer read the note before the
+        # first one wrote, so it is refused as stale instead of writing over (or beside) an edit it never saw.
+        n = self.note()
+        from core import cli as cli_module
+        real = cli_module._sectioned
+        codes = []
+        other = threading.Thread(target=lambda: codes.append(cli(['--root', str(self.root), '--domain', 'demo', 'update', n['id'],
+                                                                   '--detail', '**Second:** from the other writer'])))
+        def racing(args, base, *rest):
+            if not other.ident:
+                # Another writer arrives after this update read the note and before it writes.
+                other.start();other.join(0.5)
+            return real(args, base, *rest)
+        with patch.object(cli_module, '_sectioned', racing), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            first = cli(['--root', str(self.root), '--domain', 'demo', 'update', n['id'], '--summary', 'The cache is disposable.'])
+            other.join()
+        self.assertEqual((first, codes), (0, [6]))
+        body = find_note(n['id'], 'demo', self.root)[1]['body']
+        self.assertIn('The cache is disposable.', body)
+        self.assertNotIn('from the other writer', body)
 
 if __name__=='__main__':
     unittest.main()

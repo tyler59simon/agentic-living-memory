@@ -4,6 +4,10 @@ from unittest.mock import patch
 from core import injection,runtime,semantic
 from core.notes import capture
 from test_core import StoreFixture
+from pathlib import Path
+from core.notes import change
+from core.search import file_notes
+from core import session_start
 
 TAGS=['subject/project','concern/decision']
 DECISION='''Event delivery uses the outbox table polled by the dispatcher.
@@ -205,3 +209,39 @@ class ReviewFindings(Base):
         result=json.loads(out.getvalue())
         self.assertIn('APPROVED TEXT',result['body']);self.assertNotIn('no message is lost',result['body'])
         self.assertIsNone(result['section']['lines'])   # the file no longer holds that body, so its line numbers would mislead
+
+
+class RedeliveryAndCaps(StoreFixture):
+    def prompt(self, text):
+        return runtime.process('claude', 'user-prompt', {'cwd': str(self.base / 'project'), 'session_id': 's', 'prompt': text}, self.root)['context']
+
+    def test_a_corrected_note_is_delivered_again_and_an_unchanged_one_is_not(self):
+        n = capture('Deployment rollback checklist', 'Drain, revert, verify.', TAGS, 'demo', self.root)
+        self.assertIn('Deployment rollback checklist', self.prompt('deployment rollback checklist steps'))
+        self.assertNotIn('Deployment rollback checklist', self.prompt('deployment rollback checklist again'))
+        change(n['id'], 'demo', 'update', self.root, body='Drain, snapshot the database, revert, verify.')
+        self.assertIn('snapshot the database', self.prompt('deployment rollback checklist steps'))
+
+
+    def test_file_hint_skips_a_row_whose_canonical_file_changed(self):
+        n = capture('Parser module note', 'The parser in src/parser.py is hand written.', TAGS, 'demo', self.root, files=['src/parser.py'])
+        self.assertEqual([h['id'] for h in file_notes('src/parser.py', ['demo'], self.root, ensure_fresh=False)], [n['id']])
+        path = Path(n['path'])
+        path.write_text(path.read_text(encoding='utf-8').replace('["src/parser.py"]', '[]').replace('src/parser.py', 'the parser'), encoding='utf-8')
+        self.assertEqual(file_notes('src/parser.py', ['demo'], self.root, ensure_fresh=False), [])
+
+    def test_session_start_never_passes_the_hard_cap(self):
+        capture('Prefer small commits', 'Keep commits small.', TAGS, 'demo', self.root, type='preference')
+        with patch.object(runtime, 'protocol', lambda *a, **k: 'protocol line\n' * 1000):
+            text = runtime.process('claude', 'session-start', {'cwd': str(self.base / 'project'), 'session_id': 'cap'}, self.root)['context']
+        self.assertLessEqual(len(text), session_start.HARD_CAP)
+
+
+class DueTitlesBudget(StoreFixture):
+    def test_long_due_titles_stay_within_the_budget(self):
+        for i in range(3):
+            capture(f'Overdue {i} ' + ' '.join(f'word{j}' for j in range(200)), 'A.', TAGS, 'demo', self.root,
+                    type='status', review_by='2020-01-01', allow_similar=True)
+        for budget in (300, 800):
+            text = session_start.build_context(str(self.base / 'project'), self.root, budget)[0]
+            self.assertLessEqual(len(text), budget, budget)

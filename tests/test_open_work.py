@@ -6,6 +6,10 @@ from core.capture import finalize,status
 from core.notes import find_note,open_work,check_action,unresolved_bugs
 from core.note_format import action_items,set_action,render,item_fields,set_item_fields
 from core.session_start import build_context
+from cli_case import Cli
+from core.repository import inventory
+import sys
+from core.governance import undo
 
 def junction(link,target):
     """A directory junction (or symbolic link) at `link`; None when this system can make neither."""
@@ -497,5 +501,55 @@ class OpenWork(StoreFixture):
         self.cli('--json','doc','folder','set',str(folder),'--domain','demo','--visibility','injectable')
         code,result=self.cli('open','--owner','zed');self.assertEqual(code,0,result)
         self.assertEqual([r['task'] for r in result['items']],['Needle task'])
+
+
+class ResolveFinishedWork(Cli):
+    """A plan, bug or risk note whose work is done leaves the active set in one undoable step."""
+
+    def plan(self):
+        return self.ok('capture', '--type', 'plan', '--concern', 'architecture', '--title', 'Ship the importer', '--summary', 'Importer rollout.',
+                       '--action', 'Write the importer', '--done', 'Agree the schema')['id']
+
+    def start(self):
+        project = self.base / 'project'
+        project.mkdir(exist_ok=True)
+        return runtime.process('claude', 'session-start', {'cwd': str(project), 'session_id': 'fin'}, self.root)['context']
+
+    def test_ticking_the_last_item_points_at_resolve_and_resolve_clears_the_note_from_context(self):
+        note = self.plan()
+        self.assertNotIn('every Action Item done', self.start())
+        ticked = self.ok('check', note, 'Write the importer')
+        self.assertEqual(ticked['open'], 0)
+        self.assertIn('resolve demo:' + note[:8], ticked['hint'])
+        self.assertIn('1 note(s) have every Action Item done', self.start())
+        resolved = self.ok('resolve', note)
+        path, stored = find_note(note, 'demo', self.root)
+        self.assertEqual((stored['status'], path.parent.name), ('resolved', 'archive'))
+        self.assertEqual(inventory('demo', self.root), [])
+        self.assertNotIn('Ship the importer', self.start())
+        # Journaled like any update: undo brings it back, and so does reopen.
+        undo(self.root, resolved['operation_id'])
+        self.assertEqual(find_note(note, 'demo', self.root)[1]['status'], 'active')
+        self.ok('resolve', note)
+        self.ok('reopen', note)
+        self.assertEqual(find_note(note, 'demo', self.root)[0].parent.name, 'notes')
+
+    def test_only_notes_that_track_work_can_be_resolved(self):
+        for kind in ('bug', 'risk'):
+            with self.subTest(kind=kind):
+                created = self.ok('capture', '--type', kind, '--concern', 'architecture', '--title', f'A {kind} to close', '--summary', 'Tracked.')
+                self.ok('resolve', created['id'])
+        fact = self.note('A lasting fact', 'Still true.')
+        code, _, err = self.run_cli('resolve', fact['id'])
+        self.assertEqual(code, 2)
+        self.assertIn('plan, bug and risk', err['error']['message'])
+
+    def test_resolve_is_auto_allowed_for_the_main_agent_and_denied_to_subagents(self):
+        project = self.base / 'project'
+        project.mkdir(exist_ok=True)
+        command = f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo resolve demo:abcdef12'
+        payload = {'cwd': str(project), 'session_id': 'fin', 'tool_name': 'Bash', 'tool_input': {'command': command}}
+        self.assertIn('allow', runtime.process('claude', 'pre-tool-use', payload, self.root))
+        self.assertIn('deny', runtime.process('claude', 'pre-tool-use', {**payload, 'agent_id': 'sub-1'}, self.root))
 
 if __name__=='__main__':unittest.main()
