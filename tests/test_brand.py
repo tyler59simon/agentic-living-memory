@@ -98,7 +98,7 @@ class Brand(BrandFixture):
         self.assertEqual(protected_rule(str(self.root/'brand'/'default.logo'),str(self.base),self.root),'config')
         self.assertEqual(self.ok('version')['capabilities']['brand'],1)
 
-class ReviewFixes(BrandFixture):
+class BrandSafety(BrandFixture):
     """Codex review of e55e529 (2026-11-28)."""
     def test_backup_keeps_logos_and_restore_pairs_them_with_their_record(self):
         from core import backup

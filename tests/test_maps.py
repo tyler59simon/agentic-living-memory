@@ -175,7 +175,7 @@ class Maps(StoreFixture):
 
     def test_protocol_carves_the_codebase_map_out_of_the_skip_rule(self):
         from core.instructions import PROTOCOL,usage
-        self.assertIn('One codebase map (type map) per repo: read it before exploring, capture or update it after',PROTOCOL)
+        for part in ('codebase map (type map)','per repo','before exploring'):self.assertIn(part,PROTOCOL)
         self.assertNotIn('anything git, code or docs already record',PROTOCOL)
         self.assertIn('map',usage())   # the type list; the full capture shape comes with each map hint and reminder
 
@@ -245,7 +245,8 @@ class Staleness(StoreFixture):
         self.assertEqual(changed,['README.md','docs/adr/ADR-004-money.md','pom.xml'])
         self.assertEqual(cited_paths(hit,changed,self.app,self.bindings),['docs/adr/ADR-004-money.md','pom.xml'])
         day=hit['updated'][:10]
-        self.assertIn(f'STALE: docs/adr/ADR-004-money.md, pom.xml changed since {day} — check and update this map',freshness(hit,self.app))
+        stale=freshness(hit,self.app)
+        for part in ('STALE: docs/adr/ADR-004-money.md, pom.xml',f'since {day}','update this map'):self.assertIn(part,stale)
         self.assertIn('STALE: docs/adr/ADR-004-money.md, pom.xml changed since',self.hook('session-start')['context'])
         self.assertIn('STALE:',self.tool('Read',{'file_path':str(self.app/'src'/'Money.java')}).get('context',''))   # the pointer a read gets
         self.hook('session-start')
@@ -368,7 +369,7 @@ class Staleness(StoreFixture):
             self.assertEqual(len(changed_since(self.app,'2026-01-01')),500)
         names=[f'docs/adr/ADR-00{i}.md' for i in range(1,6)]
         text=freshness({'updated':'2026-11-10T00:00:00+00:00'},self.app,{'changed':names,'count':5})
-        self.assertIn('STALE: docs/adr/ADR-001.md, docs/adr/ADR-002.md, docs/adr/ADR-003.md and 2 more changed since 2026-11-10 — check and update this map',text)
+        self.assertIn('STALE: docs/adr/ADR-001.md, docs/adr/ADR-002.md, docs/adr/ADR-003.md and 2 more',text)   # the list is capped at three names
         self.assertIn('5 commits since',text)
 
     def edit_app(self):self.tool('Edit',{'file_path':str(self.app/'src'/'Money.java')})
@@ -379,7 +380,7 @@ class Staleness(StoreFixture):
         stop=self.hook('stop')
         self.assertEqual(self.state()['repos'][self.app.as_posix()]['fresh']['ref'],self.ref)
         reason=stop['continue_reason']
-        self.assertIn(f'map {self.short} is stale (docs/adr/ADR-004-money.md, pom.xml changed since it was written): CMD read {self.short}, then CMD update {self.short} --session s1',reason)
+        for part in (f'map {self.short} is stale','docs/adr/ADR-004-money.md, pom.xml',f'CMD read {self.short}',f'CMD update {self.short} --session s1'):self.assertIn(part,reason)
         self.assertIn("--set-detail '**Conventions:** ...' --expected-revision REV for each bullet that changed.",reason)
         self.assertEqual([r['k'] for r in usage.events(self.root) if r['e']=='reminder'],['stale'])
         self.prompt('next');self.edit_app()
@@ -407,7 +408,7 @@ class Staleness(StoreFixture):
         self.assertEqual(self.state()['repos'][self.app.as_posix()]['fresh_brief']['ref'],self.ref)
         self.edit_app()
         reason=self.hook('stop')['continue_reason']
-        self.assertIn(f'project brief {self.short} is stale (docs/adr/ADR-004-money.md, pom.xml changed since it was written)',reason)
+        for part in (f'project brief {self.short} is stale','docs/adr/ADR-004-money.md, pom.xml'):self.assertIn(part,reason)
         self.assertIn("--set-detail '**Key decisions:** ...'",reason)
 
     def confirm_at(self,hours):

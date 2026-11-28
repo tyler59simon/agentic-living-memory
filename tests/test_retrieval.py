@@ -382,7 +382,7 @@ class SiblingNotes(StoreFixture):
         refs = {r['ref'] for r in usage.events(self.root) if r['e'] == 'inject' and r.get('k') == 'prompt'}
         self.assertIn('a:' + self.fix['id'], refs)
 
-class ReviewFixes(StoreFixture):
+class SiblingAndResolvedHits(StoreFixture):
     """Review fixes for UX-C6 and UX-C7."""
     def prompt(self, text, session='s'):
         payload = {'cwd': str(self.base / 'project'), 'session_id': session, 'prompt': text}

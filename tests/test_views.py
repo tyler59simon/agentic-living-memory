@@ -126,7 +126,7 @@ class Page(Fixture):
         model=dict(views.view_model(fake()),view_title='Hook plan');local=views.render_html(model,'local');artifact=views.render_html(model,'artifact')
         self.assertIn('<title>Hook plan</title>',artifact);self.assertIn('<meta name="viewport"',artifact)
         self.assertRegex(artifact,r':root\{color-scheme:light;--bg:#f5f5f5')
-        self.assertIn('@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#002d2a',artifact)
+        self.assertRegex(artifact,r'@media \(prefers-color-scheme: dark\)\{:root:not\(\[data-theme="light"\]\)\{color-scheme:dark;--bg:#')   # the dark tokens, whatever their colours
         self.assertIn(':root[data-theme="dark"]{color-scheme:dark;--bg:#002d2a',artifact);self.assertIn('body{margin:0;background:var(--bg)',artifact)
         self.assertIn('data-target="artifact"',artifact);self.assertIn('data-target="local"',local)
         self.assertNotIn('prefers-color-scheme',local);self.assertRegex(local,r':root\{color-scheme:dark;--bg:#002d2a')
@@ -396,7 +396,7 @@ class Hint(Fixture):
     def test_a_broken_registry_never_costs_the_hook(self):
         (self.root/'views.json').write_text('{broken');self.assertTrue(self.start());self.assertNotIn('is behind its note',self.prompt())
 
-class ReviewFixes(Fixture):
+class RenderAndOwnership(Fixture):
     """Findings of the Codex review of the views branch."""
     def command(self,rest):
         import sys

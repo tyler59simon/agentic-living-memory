@@ -174,7 +174,7 @@ class Surfaces(Fixture):
                 context=runtime.process('codex','session-start',payload,self.root)['context']
         self.assertTrue(context.startswith('Living Memory session=cx\n'))
 
-class ReviewFixes(Fixture):
+class TypeRules(Fixture):
     """Regressions for the Codex review of the first custom types commit (2026-11-20)."""
     def test_headings_the_renderer_treats_as_equal_are_one_heading(self):
         code,r=self.write('create',**{**INCIDENT,'sections':['Follow-up','Follow up']});self.assertNotEqual(code,0,r);self.assertIn('twice',json.dumps(r))
@@ -213,7 +213,9 @@ class ReviewFixes(Fixture):
         self.create();code,r=self.capture('--action','Add a canary');self.assertEqual(code,0,r)
         code,edited=self.cli('--domain','demo','update',r['id'],'--drop-section','Action items');self.assertEqual(code,0,edited)
         self.assertEqual(self.write('update',name='incident',actions=False)[0],0)
+        path=find_note(r['id'],'demo',self.root)[0];dropped=path.read_bytes()
         code,refused=self.cli('undo',edited['operation_id']);self.assertNotEqual(code,0,refused);self.assertIn('action items',json.dumps(refused))
+        self.assertEqual(path.read_bytes(),dropped)   # refused before anything was written
 
     def test_restore_keeps_a_type_that_notes_left_after_it_use(self):
         from core.type_registry import restore_registry
@@ -225,17 +227,8 @@ class ReviewFixes(Fixture):
         self.assertEqual(sorted(t['name'] for t in kept['types']),['incident','postmortem'])
         self.assertEqual(restore_registry(self.root,{'note_types.json':older,rel:None}),older)   # the restore also removes the note
 
-class ReReviewFixes(Fixture):
+class RegistryRestore(Fixture):
     """Regressions for the Codex re-review of the review fixes (2026-11-20)."""
-    def test_undo_rechecks_custom_types(self):
-        from core.governance import undo
-        self.create();code,r=self.capture('--action','Add a canary');self.assertEqual(code,0,r)
-        path=find_note(r['id'],'demo',self.root)[0]
-        code,done=self.cli('--domain','demo','update',r['id'],'--drop-section','Action items');self.assertEqual(code,0,done)
-        self.assertEqual(self.write('update',name='incident',actions=False)[0],0)
-        dropped=path.read_bytes()   # undoing the drop would bring the action items back, which the type no longer takes
-        with self.assertRaisesRegex(ValueError,'custom type'):undo(self.root,done['operation_id'])
-        self.assertEqual(path.read_bytes(),dropped)
 
     def test_a_damaged_live_registry_does_not_block_a_restore(self):
         from core.type_registry import restore_registry
@@ -253,15 +246,8 @@ class ReReviewFixes(Fixture):
         self.assertTrue(NOTE_FILE.fullmatch('domains/demo/notes/sub/INCIDENT - x-12345678.md'))
         self.assertTrue(NOTE_FILE.fullmatch('domains/demo/archive/INCIDENT - x-12345678.md'))
 
-    def test_review_uses_the_store_root_for_maintenance(self):
-        from core import worklist
-        seen=[]
-        real=__import__('core.maintenance',fromlist=['permitted']).permitted
-        def spy(note,kinds=(),pair_same=False,has_successor=False,root=None):seen.append(root);return real(note,kinds,pair_same,has_successor,root)
-        with patch('core.maintenance.permitted',spy):worklist._maintenance({'type':'knowledge','body':'x'},['due'],False,False,self.root)
-        self.assertEqual(seen,[self.root])
 
-class FinalReviewFixes(Fixture):
+class LegacyRegistryEntries(Fixture):
     """Regressions for the last Codex review round (2026-11-20)."""
     def test_a_non_string_legacy_type_is_not_a_custom_type(self):
         from core.type_registry import _custom

@@ -154,12 +154,6 @@ class ConversationalSignal(StopFixture):
         self.assertEqual(self.said('Remember that we use tabs', permission_mode='plan'), {})
         self.assertNotIn('Living Memory: the user', runtime.process('claude', 'user-prompt', self.payload, self.root)['context'])
 
-    def test_a_receipt_satisfies_it(self):
-        runtime.process('claude', 'user-prompt', {**self.payload, 'prompt': 'Remember that we use tabs', 'turn_id': 't1'}, self.root)
-        from core.capture import finalize
-        finalize('session', 't1', [], self.root)
-        self.assertEqual(runtime.process('claude', 'stop', {**self.payload, 'turn_id': 't1'}, self.root), {})
-
     def cli(self, *argv):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

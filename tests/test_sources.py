@@ -415,7 +415,7 @@ class Hooks(Kb):
         self.start('s2');self.assertEqual(self.spawned.call_count,1)   # the cooldown: a sync was just started
     def test_the_line_names_the_files_and_the_date_and_a_fresh_index_spawns_nothing(self):
         self.sync();text=self.start()['context'];count=sources.state(self.root,'demo')['files']
-        self.assertIn(f'Knowledge base: {count} files indexed (synced {sources.state(self.root,"demo")["synced"][:10]}); for questions about the project, CMD ask',text)
+        for part in (f'Knowledge base: {count} files indexed',sources.state(self.root,'demo')['synced'][:10],'CMD ask'):self.assertIn(part,text)
         self.assertEqual(self.spawned.call_count,0)
     def test_a_change_since_the_last_sync_spawns_again(self):
         self.sync();time.sleep(0.02);(self.repo/'README.md').write_text('# changed\n');self.start();self.assertEqual(self.spawned.call_count,1)

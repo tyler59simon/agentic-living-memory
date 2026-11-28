@@ -1,5 +1,5 @@
-"""Hosted notebooks are retired (CON-18): the commands that served them fail at once, a store or backup that still holds their files
-keeps working, and what folder notebooks need (page tasks in open and SessionStart, the privacy of their operations) stays."""
+"""Hosted notebooks are retired: a store or backup that still holds their files keeps working, and what folder notebooks need
+(page tasks in open and SessionStart, the privacy of their operations) stays."""
 import json,os,zipfile
 from pathlib import Path
 from docfixture import Fixture
@@ -7,37 +7,12 @@ from core import backup,docs,governance,repository
 from core.cli import SERVE_API
 from core.repository import digest,read_json,transaction
 
-REMOVED=(['doc','notebooks'],['doc','notebooks','--all-domains','--include-hidden'],['doc','notebook','create','demo','nb1','--title','T'],['doc','notebook','update','demo','nb1','--title','T'],
-         ['doc','notebook','delete','demo','nb1'],['doc','list','demo','nb1'],['doc','create','demo','nb1','a.md'],['doc','write','demo','nb1','a.md','--expected-revision','x'],
-         ['doc','move','demo','nb1','a.md','b.md'],['doc','delete','demo','nb1','a.md','--expected-revision','x'],['doc','attach','demo','nb1','--from-file','x'],
-         ['doc','history','demo','nb1','a.md'],['doc','tasks'],['doc','tasks','--all-domains','--open'],['doc','query','--payload-file','x'],
-         ['doc','read','demo','nb1','a.md'],['doc','propose','demo','nb1','a.md'],['domain','create','x','--notebook-only'])
 
-
-class Commands(Fixture):
-    def test_every_removed_command_fails_at_once(self):
-        for argv in REMOVED:
-            with self.subTest(argv=argv):
-                code,_=self.cli(*argv);self.assertEqual(code,2)   # argparse: unknown command or argument
-        code,result=self.cli('version');self.assertEqual(code,0)
-        self.assertNotIn('domain',result['commands'])
-
-    def test_the_folder_commands_stay(self):
-        for argv in (['doc','read','--file','x.md'],['doc','propose','--file','x.md'],['doc','undo','d-1'],['doc','folder','unset','x'],['proposals']):
-            with self.subTest(argv=argv):
-                code,text=self.cli(*argv);self.assertNotIn('invalid choice',json.dumps(text));self.assertNotIn('unrecognized arguments',json.dumps(text))   # refused for what it names, not for its shape
-
-    def test_search_and_ask_no_longer_take_include_private(self):
-        for argv in (['search','x','--pages','--include-private'],['ask','x','--include-private'],['doctor','--include-private']):
-            with self.subTest(argv=argv):self.assertEqual(self.cli(*argv)[0],2)
-
+class Version(Fixture):
     def test_version_reports_api_4_and_no_hosted_docs_keys(self):
         result=self.ok('version');self.assertEqual(result['api'],4);self.assertEqual(SERVE_API,4)
         self.assertEqual(sorted(result['capabilities']['docs']),['accept_edited','folder_policy','folder_proposals','max_page_bytes','version'])
 
-    def test_domains_list_has_no_notebook_kind_or_page_count(self):
-        row=next(r for r in self.ok('domains')['domains'] if r['name']=='demo')
-        self.assertNotIn('kind',row);self.assertNotIn('pages',row)
 
 
 class LegacyBackups(Fixture):

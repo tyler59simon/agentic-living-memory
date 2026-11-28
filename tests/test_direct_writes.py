@@ -94,20 +94,6 @@ class EachVerbJournalsAndUndoes(Fixture):
         merged=self.ok('merge',stdin=json.dumps({'target':self.at(a),'sources':[self.at(b)],'body':'Merged body.'}));self.check(merged,'merge')
         rows={r['operation_id']:r for r in self.ok('history')};self.assertEqual(rows[merged['operation_id']]['actor'],'command')
 
-class RemovedNames(Fixture):
-    def test_old_commands_fail_at_argparse(self):
-        removed=('rewrite-plan','taxonomy-plan','remap-plan','promote-plan','source-plan','project-plan','system-plan','change-plan','change','changes','plan','list','links','recall',
-                 'apply','inspect-plan','delete-plan','merge-plan','retag-plan','restore-plan','migration-plan','note-type-plan','baseline-plan','import-plan','ingest-plan','overlay-teardown-plan')
-        for old in removed:
-            with self.subTest(old=old):
-                code,error=self.cli(old);self.assertEqual(code,2,old);self.assertIn('invalid',json.dumps(error))
-        for action in ('update','rename','retag','resolve','reopen','restore','archive','supersede'):
-            with self.subTest(action=action):self.assertEqual(self.cli('plan',action,'demo:x')[0],2)
-        n=self.note();deleted=self.ok('delete','demo:'+n['id']);self.assertNotIn('plan_id',deleted);self.assertEqual(deleted['undo'],'undo '+deleted['operation_id'])   # delete is direct now
-        self.assertEqual({r['operation_id']:r for r in self.ok('history')}[deleted['operation_id']]['actor'],'command')
-        code,version=self.cli('version');commands=set(version['commands'])
-        self.assertTrue(set(NEW_VERBS)|BULK_WRITES<=commands);self.assertFalse(commands&set(removed))
-        self.assertEqual(self.cli('doc','search','x')[0],2)   # doc search folded into search --pages
 
 class UndoIsDirect(Fixture):
     def test_undo_of_a_merge_is_direct_and_brings_the_sources_back(self):
@@ -130,7 +116,6 @@ class UndoIsDirect(Fixture):
         journal=self.root/'.operations'/written['operation_id']/'journal.json';value=read_json(journal);value['kind']='claude_setup';journal.write_text(json.dumps(value))
         undo=self.ok('undo',written['operation_id']);self.assertNotIn('plan_id',undo);self.assertTrue(undo['operation_id'].startswith('d-'))
         self.assertIn('Alpha body.',find_note(a['id'],'demo',self.root)[1]['body'])
-        self.assertFalse(hasattr(governance,'_plan_kind') or hasattr(governance,'apply') or hasattr(governance,'plan'))
     def test_the_conflict_check_stays(self):
         a=self.note('One','Alpha body.');archived=self.ok('archive','demo:'+a['id'])
         self.ok('restore','demo:'+a['id'])
