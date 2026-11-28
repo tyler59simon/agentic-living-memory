@@ -9,16 +9,29 @@ spec = importlib.util.spec_from_file_location('simulate', REPO / 'scripts' / 'si
 simulate = importlib.util.module_from_spec(spec); spec.loader.exec_module(simulate)
 
 
-class Scenarios(unittest.TestCase):
-    def test_every_scenario_passes(self):
-        scenarios = simulate.load('all')
-        self.assertGreaterEqual(len(scenarios), 12)
+class ScenarioCase(unittest.TestCase):
+    """One class per scenario file (made below), so a parallel run can spread the scenarios across workers."""
+    scenario = None
+
+    def test_scenario_passes(self):
         before = os.environ.get('LIVING_MEMORY_ROOT')
-        report = simulate.simulate(scenarios)
+        report = simulate.simulate(simulate.load(self.scenario))
         self.assertEqual(os.environ.get('LIVING_MEMORY_ROOT'), before)  # the sandbox selection does not leak
+        self.assertTrue(report['runs'])
         for run in report['runs']:
-            with self.subTest(scenario=run['scenario'], harness=run['harness']):
+            with self.subTest(harness=run['harness']):
                 self.assertTrue(run['ok'], simulate.summary({**report, 'runs': [run]}))
+
+
+for _path in sorted(simulate.SCENARIOS.glob('*.json')):
+    _name = 'Scenario_' + _path.stem.replace('-', '_')
+    globals()[_name] = type(_name, (ScenarioCase,), {'scenario': _path.stem})
+del ScenarioCase  # the base has no scenario; only the generated classes run
+
+
+class Gate(unittest.TestCase):
+    def test_there_are_scenarios(self):
+        self.assertGreaterEqual(len(simulate.load('all')), 12)
 
     def test_a_broken_gate_is_reported(self):
         scenario = [s for s in simulate.load('retrieval-gate')][0]

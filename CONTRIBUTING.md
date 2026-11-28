@@ -8,13 +8,13 @@ Run from the checkout with `py -3 living_memory.py ...` (Windows) or `python3 li
 
 ## Tests
 
-The suite uses the standard library's `unittest`. Run it from the repository root:
+The suite uses the standard library's `unittest`. Run it from the repository root with the parallel runner:
 
 ```
-python -m unittest discover -s tests
+python scripts/run_tests.py
 ```
 
-One file: `python -m unittest discover -s tests -p "test_delivery.py"`. Tests use temporary stores and never read your configured store. [VALIDATION.md](VALIDATION.md) covers the benchmarks, the retrieval evaluation and the functionality simulator (`scripts/simulate.py`), which drives scripted sessions through the real hook adapters.
+It runs the same tests as `python -m unittest discover -s tests`, split across worker processes (`-j N`, default 8). One file or class: `python scripts/run_tests.py test_delivery` or `test_delivery.Delivery`; `--durations 20` lists the slowest tests, and `--record` refreshes `tests/timings.json`, which the runner uses to balance the workers. Tests use temporary stores and never read your configured store. [VALIDATION.md](VALIDATION.md) covers the benchmarks, the retrieval evaluation and the functionality simulator (`scripts/simulate.py`), which drives scripted sessions through the real hook adapters.
 
 ## Writing
 

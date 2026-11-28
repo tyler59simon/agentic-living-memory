@@ -17,6 +17,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 - `install.py` adds the PATH line for fish shells to `config.fish` with `fish_add_path`.
 - Wiki and dashboard brand: each project can set its own name and logo (`project update` with `brand`), and the store a default one (`config set brand`), in place of the Living Memory name and emblem.
 - `wiki --project SLUG` writes the structured wiki of one project.
+- `scripts/run_tests.py` runs the unit suite in parallel worker processes, balanced by the per-module times in `tests/timings.json`.
 
 ### Changed
 
