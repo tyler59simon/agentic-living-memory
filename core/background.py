@@ -10,12 +10,15 @@ from pathlib import Path
 
 from .common import atomic_write
 
-_WIN_DETACHED = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+_WIN_FLAGS = 0x08000000 | 0x00000200      # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
 _WIN_BREAKAWAY = 0x01000000               # CREATE_BREAKAWAY_FROM_JOB
 
 
 def spawn_detached(argv, env=None):
-    """Launch argv detached from this session's process group and job object, with DEVNULL stdio and cwd=tempdir."""
+    """Launch argv detached from this session's process group and job object, with DEVNULL stdio and cwd=tempdir.
+
+    On Windows the worker gets its own hidden console, which the programs it runs (git, for example) inherit.
+    DETACHED_PROCESS left it with no console, so Windows opened a visible empty window for each such program."""
     options = {
         'stdin': subprocess.DEVNULL,
         'stdout': subprocess.DEVNULL,
@@ -27,9 +30,9 @@ def spawn_detached(argv, env=None):
         options['env'] = env
     if os.name == 'nt':
         try:
-            subprocess.Popen(argv, creationflags=_WIN_DETACHED | _WIN_BREAKAWAY, **options)
+            subprocess.Popen(argv, creationflags=_WIN_FLAGS | _WIN_BREAKAWAY, **options)
         except OSError:
-            subprocess.Popen(argv, creationflags=_WIN_DETACHED, **options)
+            subprocess.Popen(argv, creationflags=_WIN_FLAGS, **options)
     else:
         subprocess.Popen(argv, start_new_session=True, **options)
 

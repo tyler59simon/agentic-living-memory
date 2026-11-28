@@ -410,7 +410,7 @@ class Hooks(Kb):
         self.assertIn('Knowledge base: the first index is being built',text);self.assertIn("CMD ask '...'",text)
         argv=self.spawned.call_args.args[0];self.assertEqual(argv[-1],'source-sync');self.assertIn('--domain',argv);self.assertEqual(argv[argv.index('--domain')+1],'demo');self.assertEqual(argv[argv.index('--root')+1],str(self.root))
         kw=self.spawned.call_args.kwargs;self.assertEqual((kw['stdin'],kw['stdout'],kw['stderr']),(sources.subprocess.DEVNULL,)*3)
-        if os.name=='nt':self.assertEqual(kw['creationflags']&0x208,0x208)
+        if os.name=='nt':self.assertEqual(kw['creationflags']&0x08000208,0x08000200)   # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, not DETACHED_PROCESS
         else:self.assertTrue(kw['start_new_session'])
         self.start('s2');self.assertEqual(self.spawned.call_count,1)   # the cooldown: a sync was just started
     def test_the_line_names_the_files_and_the_date_and_a_fresh_index_spawns_nothing(self):

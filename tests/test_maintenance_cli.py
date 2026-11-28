@@ -369,7 +369,7 @@ class Hooks(Base):
         kw = call.kwargs
         self.assertEqual((kw['stdin'], kw['stdout'], kw['stderr'], kw['cwd']), (-3, -3, -3, tempfile.gettempdir()))
         if os.name == 'nt':
-            self.assertEqual(kw['creationflags'] & 0x208, 0x208)
+            self.assertEqual(kw['creationflags'] & 0x08000208, 0x08000200)   # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, not DETACHED_PROCESS
         else:
             self.assertTrue(kw['start_new_session'])
         self.assertTrue(self.marker.exists())

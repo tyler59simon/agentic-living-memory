@@ -32,6 +32,8 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 - On Windows, a shell command that held a URL (`curl https://host/x`) could stall the PreToolUse hook for about 20 seconds: the hook read `//host/x` as a network path and resolved it.
   The hook also skips mixed-separator network paths (`/\host/x`) and still reads a drive path written as a PowerShell `-Name:C:/x` argument.
+- On Windows, background workers (source sync, housekeeping, maintenance, the overlay refresh) no longer open empty console windows.
+  `spawn_detached` started them with `DETACHED_PROCESS`, so each console program a worker ran, such as `git`, got a new visible window. Workers now start with `CREATE_NO_WINDOW` and their programs share its hidden console.
 - `scripts/rehearse_store.py --root DIR` no longer needs a configured store.
 - On Windows with Python 3.10 to 3.12, the re-baseline pass before a maintenance review no longer runs with a zero time budget (the clock there ticks every ~15 ms).
 - On Windows with Python 3.12, a file whose name holds a colon (`sub/a:b`) keeps its folder in the path a note shows.
