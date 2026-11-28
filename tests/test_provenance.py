@@ -1,5 +1,6 @@
 import contextlib,hashlib,io,json,sqlite3,unittest
 from pathlib import Path
+from unittest.mock import patch
 from test_core import StoreFixture
 from core import runtime
 from revision_fill import main
@@ -38,6 +39,17 @@ class Provenance(StoreFixture):
         target=self.project/'core'/'cli.py';target.write_text('x')
         self.tool('Bash',{'command':f'cp a.txt "{target}" && curl https://example.com/api /dev/null'})
         self.assertEqual(self.state()['touched'],['core/cli.py'])
+    def test_urls_and_network_paths_are_never_resolved(self):
+        # Resolving //host/x on Windows asks the network for the host and stalled this hook for about 20 s.
+        self.assertEqual(runtime.raw_paths('curl https://example.com/api -o out'),[])
+        self.assertEqual(runtime.raw_paths('git clone file:///srv/repo'),[])
+        real=Path.resolve
+        def resolve(p,*a,**k):
+            if str(p).replace('\\','/').startswith('//'):raise AssertionError(f'resolved a network path: {p}')
+            return real(p,*a,**k)
+        with patch.object(Path,'resolve',resolve):
+            self.tool('Bash',{'command':'curl https://example.com/api > "//example.com/share/x" && cp a \\\\host\\share\\y'})
+        self.assertEqual(self.state().get('touched',[]),[])
     def test_files_a_read_only_command_names_are_not_edits(self):
         # PROV-1: one opaque command made the whole PowerShell line mutating, and the Select-String targets were recorded as edited.
         a,b=self.project/'core'/'a.md',self.project/'core'/'b.md'

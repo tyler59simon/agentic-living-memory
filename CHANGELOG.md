@@ -29,6 +29,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Fixed
 
+- On Windows, a shell command that held a URL (`curl https://host/x`) could stall the PreToolUse hook for about 20 seconds: the hook read `//host/x` as a network path and resolved it.
 - `scripts/rehearse_store.py --root DIR` no longer needs a configured store.
 - On Windows with Python 3.10 to 3.12, the re-baseline pass before a maintenance review no longer runs with a zero time budget (the clock there ticks every ~15 ms).
 - On Windows with Python 3.12, a file whose name holds a colon (`sub/a:b`) keeps its folder in the path a note shows.
