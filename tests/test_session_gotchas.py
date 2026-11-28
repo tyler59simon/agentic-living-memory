@@ -76,6 +76,7 @@ class SessionGotchas(StoreFixture):
         self.assertTrue(cut.endswith(' …') or len(cut) < 100, cut)
         self.assertTrue(degrade['summaries'])
 
+    @patch.object(session_start, 'SMALL_STORE', 3)
     def test_a_store_over_the_small_limit_lists_titles_only(self):
         for i in range(session_start.SMALL_STORE + 1):
             capture(f'Topic {i} note', f'Plain fact {i}. More.', TAGS, 'demo', self.root, allow_similar=True)

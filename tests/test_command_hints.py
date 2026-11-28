@@ -281,13 +281,15 @@ class Hints(StoreFixture):
         self.assertEqual([r['ref'] for r in rows], ['demo:' + self.gotcha['id']])
 
     def test_the_seen_and_hinted_lists_are_capped(self):
-        for i in range(105):
-            self.note(f'Gotcha {i} widget{i}', f'Running `./tool{i} go` fails on widget{i}.', allow_similar=True)
-        for i in range(105):
-            self.run_command(f'./tool{i} go')
+        # Small caps show the same trimming as the real ones (MAX_COMMAND_HINTED, MAX_COMMAND_SEEN) without 100 notes.
+        with patch.object(runtime, 'MAX_COMMAND_HINTED', 5), patch.object(runtime, 'MAX_COMMAND_SEEN', 6):
+            for i in range(8):
+                self.note(f'Gotcha {i} widget{i}', f'Running `./tool{i} go` fails on widget{i}.', allow_similar=True)
+            for i in range(8):
+                self.run_command(f'./tool{i} go')
         state = self.state()
-        self.assertEqual(len(state['command_hints']), 100)
-        self.assertLessEqual(len(state['command_seen']), 200)
+        self.assertEqual(len(state['command_hints']), 5)
+        self.assertEqual(len(state['command_seen']), 6)
 
 
 class ExplicitCommands(StoreFixture):

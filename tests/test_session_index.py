@@ -2,6 +2,7 @@
 from unittest.mock import patch
 
 from test_core import StoreFixture
+from bulk import seed_notes
 from core import runtime, session_start
 from core.init_domain import init_domain
 from core.notes import capture
@@ -30,8 +31,8 @@ class SessionIndex(StoreFixture):
         self.addCleanup(patcher.stop)
 
     def many(self, count, body='x' * 300, kind='knowledge'):
-        return [capture(f'{TOPICS[i % len(TOPICS)]} note {i}', body + f' item{i}', TAGS, 'demo', self.root, type=kind, allow_similar=True)
-                for i in range(count)]
+        return seed_notes(self.root, 'demo', [{'title': f'{TOPICS[i % len(TOPICS)]} note {i}', 'body': body + f' item{i}', 'tags': TAGS, 'type': kind}
+                                             for i in range(count)])
 
     def test_guidance_in_full_then_titles_with_costs(self):
         self.large_store()

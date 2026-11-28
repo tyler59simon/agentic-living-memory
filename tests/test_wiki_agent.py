@@ -60,6 +60,11 @@ class Base(tw.Fixture):
         env=patch.dict(os.environ,{'FAKE_LOG':str(self.log),'HIVEMIND_SESSION':'','LIVING_MEMORY_MAINTENANCE_CHILD':'','FAKE_PAGES':'2','FAKE_COST':'0.01'})
         env.start();self.addCleanup(env.stop)
         for name in ('HIVEMIND_SESSION','LIVING_MEMORY_MAINTENANCE_CHILD'):os.environ.pop(name,None)
+        # Every build first runs `claude --help` to check the flags; the fake has them all, so skip that process.
+        # test_maintenance_agent.Provider tests the probe itself.
+        real=agent.provider
+        probe=patch.object(agent,'provider',lambda cfg=None,executable=None:{'ok':True,'argv':agent._argv(executable)} if executable==self.exe else real(cfg,executable))
+        probe.start();self.addCleanup(probe.stop)
     def calls(self):
         return [json.loads(p.read_text(encoding='utf-8')) for p in sorted(self.log.glob('*.json'))] if self.log.exists() else []
     def kinds(self):

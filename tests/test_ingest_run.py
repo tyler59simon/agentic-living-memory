@@ -1,7 +1,12 @@
-"""scripts/ingest_run.py driven with a FAKE agent (a small Python script that reads the prompt, calls the real LM CLI against a temp store to
+"""scripts/ingest_run.py driven with a fake agent (tests/fake_ingest_agent.py: reads the prompt, calls the real LM CLI against a temp store to
 capture a digest per listed file, and prints a JSON report with a cost): batching, new/stale only by default (--all, the --changed-only alias), skip markers, --budget-usd, --dry-run, idempotent
-reruns, and a changed file's new digest replacing the old one. No real claude or codex process is ever started."""
-import importlib.util,io,json,re,subprocess,sys,unittest,unittest.mock
+reruns, and a changed file's new digest replacing the old one. No real claude or codex process is ever started.
+
+Most tests run the script, the agent and their CLI calls in this process (a run used to start 10 to 15 interpreters); the tests marked
+real=True run them as real processes, as production does."""
+import contextlib,importlib.util,io,json,os,re,subprocess,sys,unittest,unittest.mock
+import fake_ingest_agent
+from core.cli import main as cli_main
 from pathlib import Path
 from test_digests import Digests,put
 from core import sources
@@ -9,61 +14,49 @@ from core.repository import inventory
 
 SCRIPT=Path(__file__).resolve().parents[1]/'scripts'/'ingest_run.py'
 CLI=Path(__file__).resolve().parents[1]/'living_memory.py'
-FAKE='''
-import json,re,subprocess,sys
-from pathlib import Path
-root,cli,cwd,calls,*options=sys.argv[1:]
-cost=float(options[options.index('--cost')+1]) if '--cost' in options else 0.5
-prompt=sys.stdin.read()
-with open(calls,'a',encoding='utf-8') as f:f.write(json.dumps(prompt)+'\\n')
-if '--fail' in options:sys.exit(3)
-digested,confirmed,skipped,failed,items=[],[],[],[],[]
-for line in prompt.splitlines():
-    old=re.match(r'^   old digest: (\\S+) ',line)
-    if old and items:items[-1][-1]=old[1];continue
-    found=re.match(r'^\\d+\\. ("(?:[^"\\\\]|\\\\.)*") \\((\\w+), (\\d+) bytes, (\\w+)(, no --file)?\\) read: (.+)$',line)
-    if found:items.append([found,None])
-def lm(*argv):
-    done=subprocess.run([sys.executable,cli,'--root',root,'--domain','demo','--cwd',cwd,*argv],capture_output=True,text=True,encoding='utf-8')
-    if done.returncode:print(done.stdout,done.stderr,file=sys.stderr);sys.exit(4)
-    return json.loads(done.stdout)
-for found,ref in items:
-    path=json.loads(found[1]);kind=found[2];status=found[4];abs_=found[6]
-    if ref and '--confirm-stale' in options:
-        lm('confirm',ref,'--expected-revision',lm('read',ref,'--metadata-only')['revision']);confirmed.append(path);continue
-    if ref and '--update-stale' in options:
-        lm('update',ref,'--expected-revision',lm('read',ref,'--metadata-only')['revision'],'--set-detail',f'**Facts:** {path} was updated in place ({path}:1).');digested.append(path);continue
-    if '--skip-util' in options and path.endswith('util.py'):skipped.append({'path':path,'reason':'trivial'});continue
-    if '--fail-util' in options and path.endswith('util.py'):failed.append({'path':path,'reason':'capture blocked'});continue
-    wording=len(Path(abs_).read_text(encoding='utf-8'))
-    args=[sys.executable,cli,'--root',root,'--domain','demo','--cwd',cwd,'capture','--type','decision' if kind=='adr' else 'knowledge',
-          '--title',f'{path}: a {kind} file of the kb','--summary',f'What {path} is.','--detail',f'**Facts:** {path} is {status}, {wording} characters long ({path}:1).',
-          '--subject','project','--concern','architecture','--source',path]
-    if not found[5]:args+=['--file',path]
-    done=subprocess.run(args,capture_output=True,text=True,encoding='utf-8')
-    if done.returncode:print(done.stdout,done.stderr,file=sys.stderr);sys.exit(4)
-    digested.append(path)
-report={'digested':digested,**({'confirmed':confirmed} if confirmed else {}),'skipped':skipped,**({'failed':failed} if '--no-failed-key' not in options else {})}
-denials=[{'tool_name':'PowerShell','tool_input':{'command':'Remove-Item '+'x'*300}}] if '--denials' in options else []
-if '--wrap' in options:print(json.dumps({'type':'result','is_error':False,'total_cost_usd':cost,'permission_denials':denials,'result':'Done.\\n'+json.dumps(report)}))
-else:print(json.dumps({**report,'cost_usd':cost}))
-'''
+FAKE_AGENT=Path(__file__).resolve().parent/'fake_ingest_agent.py'
 
 class IngestRun(Digests):
     def setUp(self):
         super().setUp()
         (self.repo/'src'/'server.py').write_bytes(('def serve():\n    pass\n'+'# padding\n'*60).encode())
-        self.agent=self.base/'agent';self.agent.mkdir();(self.agent/'fake_agent.py').write_text(FAKE,encoding='utf-8')
+        self.agent=self.base/'agent';self.agent.mkdir()
         self.calls=self.agent/'calls.jsonl';self.log=self.agent/'run.jsonl'
         sources.sync(self.root,'demo')
     def prompts(self):return [json.loads(l) for l in self.calls.read_text(encoding='utf-8').splitlines()] if self.calls.exists() else []
     def listed(self,prompt):return [json.loads(m[1]) for m in (re.match(r'\d+\. ("(?:[^"\\]|\\.)*")',l) for l in prompt.splitlines()) if m]
-    def run_script(self,*extra,agent=(),expect=0):
-        command=[sys.executable,str(self.agent/'fake_agent.py'),str(self.root),str(CLI),str(self.project),str(self.calls),*agent]
-        done=subprocess.run([sys.executable,'-X','utf8',str(SCRIPT),'--root',str(self.root),'--domain','demo','--cwd',str(self.project),'--log',str(self.log),
-                             '--command-json',json.dumps(command),*extra],capture_output=True,text=True,encoding='utf-8',timeout=300)
-        self.assertEqual(done.returncode,expect,done.stdout+done.stderr)
-        return json.loads(done.stdout) if done.stdout.strip().startswith('{') else None
+    def run_script(self,*extra,agent=(),expect=0,real=False):
+        command=[sys.executable,str(FAKE_AGENT),str(self.root),str(CLI),str(self.project),str(self.calls),*agent]
+        argv=['--root',str(self.root),'--domain','demo','--cwd',str(self.project),'--log',str(self.log),'--command-json',json.dumps(command),*extra]
+        code,out,err=self.script_run(argv,real)
+        self.assertEqual(code,expect,out+err)
+        return json.loads(out) if out.strip().startswith('{') else None
+    def script_run(self,argv,real=False):
+        """(exit code, stdout, stderr) of scripts/ingest_run.py. In-process, a stand-in for its `subprocess` module sends CLI
+        calls to core.cli.main and agent calls to fake_ingest_agent.run."""
+        if real:
+            done=subprocess.run([sys.executable,'-X','utf8',str(SCRIPT),*argv],capture_output=True,text=True,encoding='utf-8',timeout=300)
+            return done.returncode,done.stdout,done.stderr
+        def cli(args,stdin=None):
+            out,err=io.StringIO(),io.StringIO()
+            with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err),unittest.mock.patch('sys.stdin',io.StringIO(stdin or '')):
+                try:code=cli_main(list(args))
+                except SystemExit as exc:code=exc.code if isinstance(exc.code,int) else 1
+            return code or 0,out.getvalue(),err.getvalue()
+        class InProcess:
+            TimeoutExpired=subprocess.TimeoutExpired
+            @staticmethod
+            def run(cmd,input=None,**kw):
+                if cmd[1]==str(CLI):code,out,err=cli(cmd[2:],input)
+                elif cmd[1]==str(FAKE_AGENT):
+                    with unittest.mock.patch.dict(os.environ,{'LIVING_MEMORY_HEADLESS':'1'}):code,out,err=fake_ingest_agent.run(cmd[2:],input,cli)
+                else:raise AssertionError(f'unexpected process: {cmd}')
+                return subprocess.CompletedProcess(cmd,code,out,err)
+        module=Agent.script(self);out,err=io.StringIO(),io.StringIO()
+        with unittest.mock.patch.object(module,'subprocess',InProcess),contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
+            try:code=module.main(argv)
+            except SystemExit as exc:code=exc.code if isinstance(exc.code,int) else 1
+        return code or 0,out.getvalue(),err.getvalue()
     def active(self):return [n for n in inventory('demo',self.root) if n.get('status','active')=='active']
     def total(self):return len([i for i in self.cli('ingest-scan','--limit','100')[1]['items'] if i['kind']!='test'])   # a default run leaves tests out
 
@@ -76,7 +69,7 @@ class Batches(IngestRun):
         self.assertFalse(self.calls.exists());self.assertEqual(self.active(),[])
 
     def test_files_go_to_the_agent_in_ranked_batches_and_get_digests(self):
-        out=self.run_script('--batch','3',agent=('--skip-util',));total=self.total()
+        out=self.run_script('--batch','3',agent=('--skip-util',),real=True);total=self.total()
         prompts=self.prompts();self.assertEqual(len(prompts),-(-total//3));self.assertTrue(all(len(self.listed(p))<=3 for p in prompts))
         order=[path for p in prompts for path in self.listed(p)];self.assertEqual(order[:3],['kb/docs/adr/0003-use-event-sourcing.md','kb/README.md','kb/docs/guide.md'])
         self.assertEqual(len(order),total)
@@ -113,7 +106,7 @@ class Batches(IngestRun):
         out=self.run_script('--batch','4','--max-batches','1',agent=('--wrap','--cost','0.25'));self.assertEqual((out['cost_usd'],out['files_digested']),(0.25,4))
 
     def test_parallel_runs_the_batches_in_waves(self):
-        out=self.run_script('--batch','3','--parallel','2');self.assertEqual(out['batches_run'],-(-self.total()//3));self.assertEqual(len(self.active()),self.total())
+        out=self.run_script('--batch','3','--parallel','2',real=True);self.assertEqual(out['batches_run'],-(-self.total()//3));self.assertEqual(len(self.active()),self.total())
 
     def test_a_failing_agent_is_reported_and_the_run_exits_nonzero(self):
         out=self.run_script('--batch','4','--max-batches','1',agent=('--fail',),expect=1)
@@ -167,11 +160,10 @@ class Refresh(IngestRun):
         self.run_script('--batch','100');self.calls.unlink()
         put(self.repo/'README.md',self.repo.joinpath('README.md').read_text(encoding='utf-8')+'## Timeouts\n\nFive seconds.\n')
         put(self.repo/'docs'/'ops.md','# On-call\n\nPage the billing team.\n');sources.sync(self.root,'demo')
-    def every(self,*extra):
-        command=[sys.executable,str(self.agent/'fake_agent.py'),str(self.root),str(CLI),str(self.project),str(self.calls)]
-        done=subprocess.run([sys.executable,'-X','utf8',str(SCRIPT),'--root',str(self.root),'--every-domain','--stale-only','--log',str(self.log),
-                             '--command-json',json.dumps(command),*extra],capture_output=True,text=True,encoding='utf-8',timeout=300)
-        self.assertEqual(done.returncode,0,done.stdout+done.stderr);return json.loads(done.stdout)
+    def every(self,*extra,real=False):
+        command=[sys.executable,str(FAKE_AGENT),str(self.root),str(CLI),str(self.project),str(self.calls)]
+        code,out,err=self.script_run(['--root',str(self.root),'--every-domain','--stale-only','--log',str(self.log),'--command-json',json.dumps(command),*extra],real)
+        self.assertEqual(code,0,out+err);return json.loads(out)
     def test_stale_only_sends_the_stale_file_and_not_the_new_one(self):
         out=self.run_script('--stale-only');self.assertEqual([self.listed(p) for p in self.prompts()],[['kb/README.md']])
         self.assertEqual(out['files_digested'],1)
@@ -204,7 +196,7 @@ class Refresh(IngestRun):
         done=subprocess.run([sys.executable,str(SCRIPT),'--root',str(self.root),'--stale-only','--all','--dry-run'],capture_output=True,text=True,encoding='utf-8')
         self.assertEqual(done.returncode,2);self.assertIn('cannot be combined',done.stderr)
     def test_every_domain_runs_each_bound_domain_in_its_folder(self):
-        out=self.every('--budget-usd','2')
+        out=self.every('--budget-usd','2',real=True)
         self.assertEqual([d['domain'] for d in out['domains']],['demo']);self.assertEqual(out['domains'][0]['files_digested'],1)
         self.assertEqual([self.listed(p) for p in self.prompts()],[['kb/README.md']])
     def test_every_domain_does_nothing_while_another_refresh_holds_the_lock(self):

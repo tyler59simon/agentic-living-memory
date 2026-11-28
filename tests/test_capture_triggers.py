@@ -1,6 +1,7 @@
 """Capture triggers: decision documents edited during a turn, decision and directive statements, and the
 once-per-session rules that keep them from nagging. See core/triggers.py and runtime.stop_pending."""
 import contextlib,io,json,os,shutil,subprocess,time,unittest
+from unittest.mock import patch
 from test_core import StoreFixture
 from core import runtime,usage
 from revision_fill import main
@@ -486,8 +487,10 @@ class Statements(DocFixture):
         self.assertEqual(self.stop(),{})
         self.prompt('We decided to store money as BigDecimal.');self.assertEqual(self.stop(),{})
 
+    @patch('core.signals.MAX_SIGNALS_SEEN',20)
     def test_the_seen_list_is_capped_oldest_first(self):
-        from core.runtime import signals_seen,settle_signal,MAX_SIGNALS_SEEN
+        from core.runtime import signals_seen,settle_signal
+        from core.signals import MAX_SIGNALS_SEEN
         raised,hashed=signals_seen(self.root,'demo');hashes=[hashed(f'statement number {i}') for i in range(MAX_SIGNALS_SEEN+5)]
         for h in hashes:settle_signal(self.root,'demo',h)
         raised,_=signals_seen(self.root,'demo')

@@ -129,10 +129,12 @@ class FileFollowThrough(StoreFixture):
         self.assertEqual(runtime.process('copilot','stop',self.payload('s5'),self.root),{})
 
     def test_the_hinted_and_followed_lists_are_capped(self):
-        for i in range(105):self.note(f'Gotcha {i} widget{i}',f'widget{i} detail.',files=[f'core/f{i}.py'],allow_similar=True)
-        for i in range(105):self.edit(f'core/f{i}.py');self.stop()
+        # A small cap shows the same trimming as the real one (runtime.MAX_HINTED) without 100 notes.
+        with patch.object(runtime,'MAX_HINTED',5):
+            for i in range(8):self.note(f'Gotcha {i} widget{i}',f'widget{i} detail.',files=[f'core/f{i}.py'],allow_similar=True)
+            for i in range(8):self.edit(f'core/f{i}.py');self.stop()
         state=self.state()
-        self.assertLessEqual(len(state['hinted']),100);self.assertLessEqual(len(state['followed']),100)
+        self.assertEqual(len(state['hinted']),5);self.assertEqual(len(state['followed']),5)
 
 
 if __name__=='__main__':unittest.main()

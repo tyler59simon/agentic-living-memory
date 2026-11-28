@@ -116,10 +116,10 @@ class Cache(Log):
     def test_later_runs_reopen_no_journal(self):
         # Checked by what is read, not by timing: two short runs on a shared CI machine can finish in either order.
         init_domain('bulk',[str(self.base/'bulk')],self.root)
-        for i in range(60):capture(f'Bulk note number {i}',f'Body about topic {i}.',TAGS,'bulk',self.root,allow_similar=True)
-        self.assertEqual(len(self.rows('--domain','bulk','--limit','1000')),60)
+        for i in range(4):capture(f'Bulk note number {i}',f'Body about topic {i}.',TAGS,'bulk',self.root,allow_similar=True)
+        self.assertEqual(len(self.rows('--domain','bulk','--limit','1000')),4)
         with patch('core.activity._read',side_effect=AssertionError('journal reopened')):
-            self.assertEqual(len(self.rows('--domain','bulk','--limit','1000')),60)
+            self.assertEqual(len(self.rows('--domain','bulk','--limit','1000')),4)
 
 class Filters(Log):
     def setUp(self):

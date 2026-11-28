@@ -4,6 +4,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -141,6 +142,9 @@ class BackgroundOverlay(StoreFixture):
         copy = vault / 'Domains/demo' / Path(n['path']).name
         self.assertFalse(copy.exists())
         argv = started.call_args.args[0]
+        # The worker first waits for OVERLAY_QUIET seconds without writes; age the marker so it starts at once.
+        stamp = time.time() - 60
+        os.utime(self.root / 'domains/demo/.derived-dirty', (stamp, stamp))
         done = subprocess.run(argv, capture_output=True, text=True, timeout=120, env=started.call_args.kwargs['env'])
         self.assertEqual((done.returncode, done.stderr), (0, ''))
         self.assertTrue(copy.exists())
