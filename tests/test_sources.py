@@ -79,7 +79,9 @@ class Chunking(unittest.TestCase):
                 with self.subTest(rel=rel,name=name):self.assertIn(name,found[rel])
     def test_decorators_and_javadoc_stay_with_their_definition(self):
         py=sources.chunk_file('a.py','x = 1\n\n\n'+'y = 2\n'*60+'\n@cached\ndef top(a):\n    return a\n')
-        self.assertTrue(any(c['text'].startswith('@cached\ndef top') or '@cached\ndef top' in c['text'] and c['symbol']=='top' for c in py))
+        self.assertTrue(any(c['symbol']=='top' and c['text'].startswith('@cached\ndef top') for c in py),py)
+        java=sources.chunk_file('Repo.java','package a;\n\n'+'import x.y;\n'*60+'\npublic class Repo {\n    /**\n     * Loads one row.\n     */\n    public String load(int id) {\n        return "";\n    }\n}\n')
+        self.assertTrue(any(c['symbol']=='Repo.load' and '    /**\n     * Loads one row.\n     */\n    public String load' in c['text'] for c in java),java)
     def test_chunks_are_about_1200_characters_and_overlap(self):
         lines=[f'line {i:03d} '+'word '*10 for i in range(120)];found=sources.chunk_file('notes.txt','\n'.join(lines))
         self.assertGreaterEqual(len(found),6)

@@ -291,7 +291,6 @@ class Command(Base):
         rows=[r for r in activity.journal_rows(self.root) if r.get('op')==res['notes'][0]['operation']]
         self.assertTrue(rows);self.assertEqual({r.get('actor') for r in rows},{'rebaseline'})
 
-if __name__=='__main__':unittest.main()
 
 from test_maintenance import Base as MaintenanceBase
 from core import maintenance
@@ -308,3 +307,5 @@ class BeforeReview(MaintenanceBase):
         self.src('r.py','retry = 3\n'+'x = 1\n'*12+'tail = 1\n');n=self.mk('Retry limit','The retry limit is 3 (r.py:1).',files=['src/r.py'])
         self.src('r.py','retry = 3\n'+'x = 1\n'*12+'tail = 2\n');rev=self.get(n)['revision']
         self.go(dry=True);self.assertEqual(self.get(n)['revision'],rev)
+
+if __name__=='__main__':unittest.main()
