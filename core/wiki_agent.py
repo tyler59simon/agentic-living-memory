@@ -175,6 +175,26 @@ def place_packet(domain, scope, edition, new_notes):
                   'titles': {p['title'].casefold() for p in edition['pages'].values()}}
 
 
+def _fit_bodies(bodies, limit=None):
+    """(bodies, cut keys): `bodies` ({key: text}) cut to share `limit` characters (PAGE_SOURCES_MAX by default), the longest first and
+    never below SOURCE_BODY_MIN. The dict is changed in place."""
+    limit = PAGE_SOURCES_MAX if limit is None else limit
+    cut = set()
+    total = sum(len(b) for b in bodies.values())
+    while total > limit:
+        top = max(len(b) for b in bodies.values())
+        tied = [k for k, b in bodies.items() if len(b) == top]    # bodies of equal length are cut together, so every pass reduces the total
+        second = max([len(b) for b in bodies.values() if len(b) < top] or [0])
+        size = max(SOURCE_BODY_MIN, second, top - -(-(total - limit) // len(tied)))
+        if size >= top:
+            break
+        total -= (top - size) * len(tied)
+        for k in tied:
+            bodies[k] = bodies[k][:size]
+            cut.add(k)
+    return bodies, cut
+
+
 def page_packet(domain, scope, edition, pid, notes_by_id):
     """(packet text, manifest) for one page, or (None, None) when none of its planned notes is still in scope. Source bodies share
     PAGE_SOURCES_MAX characters; the longest are cut first, and a cut body says so."""
@@ -183,20 +203,7 @@ def page_packet(domain, scope, edition, pid, notes_by_id):
     if not sources:
         return None, None
     keys = {f'N{i}': n for i, n in enumerate(sources, 1)}
-    bodies = {k: _clean(n['body']) for k, n in keys.items()}
-    cut = set()
-    total = sum(len(b) for b in bodies.values())
-    while total > PAGE_SOURCES_MAX:
-        top = max(len(b) for b in bodies.values())
-        tied = [k for k, b in bodies.items() if len(b) == top]    # bodies of equal length are cut together, so every pass reduces the total
-        second = max([len(b) for b in bodies.values() if len(b) < top] or [0])
-        size = max(SOURCE_BODY_MIN, second, top - -(-(total - PAGE_SOURCES_MAX) // len(tied)))
-        if size >= top:
-            break
-        total -= (top - size) * len(tied)
-        for k in tied:
-            bodies[k] = bodies[k][:size]
-            cut.add(k)
+    bodies, cut = _fit_bodies({k: _clean(n['body']) for k, n in keys.items()})
     section = next(s for s in edition['sections'] if s['key'] == page['section'])
     others, pkeys = [], {}
     for sec in edition['sections']:
@@ -862,6 +869,9 @@ class _Live:
 
 
 class Build:
+    # What a call uses, per kind of call; a subclass (core/pdf_agent.py) swaps in its own.
+    POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, STDOUT_MAX, TEMP_PREFIX = POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, PAGE_STDOUT_MAX, 'alm-wiki-'
+
     def __init__(self, domain, scope, notes_by_id, revisions, edition, path, found, model, budget_micro, progress):
         self.domain, self.scope, self.notes, self.revisions, self.edition, self.path, self.found, self.model = domain, scope, notes_by_id, revisions, edition, path, found, model
         self.budget, self.progress, self.mu = _Budget(budget_micro), progress, threading.Lock()
@@ -897,7 +907,7 @@ class Build:
         """One provider call: {ok, report | reason, skipped, cost}. Its cost is charged to the budget and to the edition whatever the outcome."""
         if self.cancelled:
             return {'ok': False, 'skipped': True, 'reason': 'cancelled', 'cost': 0}
-        grant = self.budget.reserve(CALL_CAP_MICRO[kind])
+        grant = self.budget.reserve(self.CALL_CAP_MICRO[kind])
         if not grant:
             return {'ok': False, 'skipped': True, 'reason': 'the budget is used up', 'cost': 0}
         if self.cancelled:
@@ -905,9 +915,9 @@ class Build:
             return {'ok': False, 'skipped': True, 'reason': 'cancelled', 'cost': 0}
         result, usage, cwd = {'ok': False}, None, None    # an unknown cost is charged at the cap
         try:
-            cwd = tempfile.mkdtemp(prefix='alm-wiki-')
-            argv = agent.build_argv(self.found['argv'], {'model': self.model}, {'budget_passed_micro': grant}, POLICIES[kind], SCHEMAS[kind])
-            code, out, err, flags = agent._spawn(argv, cwd, packet.encode('utf-8'), CALL_TIMEOUT[kind], PAGE_STDOUT_MAX, self.live)
+            cwd = tempfile.mkdtemp(prefix=self.TEMP_PREFIX)
+            argv = agent.build_argv(self.found['argv'], {'model': self.model}, {'budget_passed_micro': grant}, self.POLICIES[kind], self.SCHEMAS[kind])
+            code, out, err, flags = agent._spawn(argv, cwd, packet.encode('utf-8'), self.CALL_TIMEOUT[kind], self.STDOUT_MAX, self.live)
             if 'timeout' in flags:
                 result['reason'] = 'the call timed out'
             elif 'overflow' in flags:
@@ -969,7 +979,7 @@ class Build:
                 apply()
                 self.save()
                 if kind == 'outline':    # the page count is known now
-                    self.total = 1 + len(todo_pages(self.edition, self.revisions, set(self.notes)))
+                    self.total = 1 + len(self.todo())
         self.tick(kind, None, None, value is not None)
         if value is None:
             if self.budget.overrun and (reason or '').startswith('provider_budget'):    # the provider hit its cap and charged more: a budget stop, as for pages
@@ -978,11 +988,19 @@ class Build:
                 self.error, self.stop = f'the {kind} call failed: {reason}', 'error'
         return value is not None
 
+    def entry(self, pid):
+        """The saved page with this id."""
+        return self.edition['pages'][pid]
+
+    def packet(self, pid):
+        """(packet text, manifest, {P key: page title}) for one page call, or (None, None, {}) when none of its notes is in scope."""
+        packet, manifest = page_packet(self.domain, self.scope, self.edition, pid, self.notes)
+        return packet, manifest, {k: self.edition['pages'][p]['title'] for k, p in (manifest or {}).get('pages', {}).items()}
+
     def page(self, pid):
         with self.mu:
-            title = self.edition['pages'][pid]['title']
-            packet, manifest = page_packet(self.domain, self.scope, self.edition, pid, self.notes)
-            titles = {k: self.edition['pages'][p]['title'] for k, p in (manifest or {}).get('pages', {}).items()}
+            title = self.entry(pid)['title']
+            packet, manifest, titles = self.packet(pid)
         if packet is None:
             self.failed.append({'page': pid, 'reason': 'none of its source notes is in scope any more'})
             return self.tick('page', pid, title, False)
@@ -1003,7 +1021,7 @@ class Build:
 
     def apply_page(self, pid, value, cost):
         from .style import style_warnings
-        page, now = self.edition['pages'][pid], _iso()
+        page, now = self.entry(pid), _iso()
         page.update(lead=value['lead'], body=value['body'], written=True, dirty=False, built=now, model=self.model, cost_micro=cost, created=page['created'] or now,
                     sources=[_source(self.notes[i], self.revisions.get(i)) for i in value['sources']],
                     warnings=list(dict.fromkeys(style_warnings({'title': page['title'], 'body': value['lead'] + '\n\n' + value['body'], 'type': 'article'}))))
@@ -1043,10 +1061,18 @@ class Build:
         if not self.persist:
             return []
         tried = {f['page'] for f in self.failed}
-        return [pid for pid in todo_pages(self.edition, self.revisions, set(self.notes)) if pid not in tried]
+        return [pid for pid in self.todo() if pid not in tried]
+
+    def todo(self):
+        """The pages that need a call, in reading order."""
+        return todo_pages(self.edition, self.revisions, set(self.notes))
+
+    def order(self):
+        """Every page id of the saved edition, in reading order."""
+        return [p for sec in (self.edition or {}).get('sections', []) for p in sec['pages']]
 
     def result(self, stopped, budget_micro):
-        order = {pid: i for i, pid in enumerate(p for sec in (self.edition or {}).get('sections', []) for p in sec['pages'])}
+        order = {pid: i for i, pid in enumerate(self.order())}
         rank = lambda pid: order.get(pid, len(order))
         out = {'ok': stopped != 'error', 'domain': self.domain, 'scope': self.scope, 'dry_run': False, 'model': self.model, 'calls': dict(self.calls),
                'written': sorted(self.written, key=rank), 'failed': sorted(self.failed, key=lambda f: rank(f['page'])), 'pending': self.pending(),
