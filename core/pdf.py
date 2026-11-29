@@ -32,6 +32,7 @@ INK={'emerald':{'fg':'#002d2a','fg-soft':'#2b4a47','muted':'#426461','border':'#
      'purple':{'fg':'#21132b','fg-soft':'#3d2c4a','muted':'#5e4d6d','border':'#ddd2e6','border-strong':'#7a6789','bg-code':'#efeaf3','pre-bg':'#f6f3f9','th-bg':'#f1ecf5'}}
 INK['emerald-light']=INK['emerald']
 HEADER_MAX=90   # characters of the title in the running header
+SEARCH_MAX=100  # hits the notes template reads for --query before it keeps the model's notes and applies --limit (search_domain's most)
 
 def _diagram_assets():
     """(has_mermaid, mermaid_script, MERMAID_RUNTIME_JS) from core/web_assets.py: every use of Mermaid goes through here."""
@@ -164,7 +165,10 @@ def document(domain,root,template,project=None,refs=(),query=None,limit=30,agent
             else:
                 from .search import search_domain
                 by_id={n['id']:n for n in model['notes']}
-                hits=[by_id[h['id']] for h in search_domain(query,domain,limit,root) if h['id'] in by_id]
+                # Search wide, keep the notes of the model (its project; retired ones only with --archived), then cap: a cap before the
+                # filter would let other projects' notes take the places. Retired notes need a status filter, which needs a fresh index.
+                found=search_domain(query,domain,SEARCH_MAX,root,{'status':'any'} if archived else None,rebuild=archived)
+                hits=[by_id[h['id']] for h in found if h['id'] in by_id][:limit]
                 chapters=[{'id':'notes','title':'Search results','blurb':f'The notes that best match "{query}", best match first.','sections':[_section(domain,'notes',n) for n in hits]}]
                 default,subtitle=f'Notes on {query}',f'The notes that best match "{query}" in the {domain} domain.'
         else:
@@ -396,8 +400,9 @@ def _css(theme,paper,title,logo):
     header=title if len(title)<=HEADER_MAX else title[:HEADER_MAX-1].rstrip()+'\u2026'
     size,height=PAPER[paper]
     types=''.join(f'.type-{t}{{color:var(--t-{t})}}' for t in NOTE_TYPES)
-    return (font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@MARGIN@@',INK[theme]['muted']).replace('@@SIZE@@',size).replace('@@HEIGHT@@',height).replace('@@HEADER@@',css_string(header))
-            .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types))
+    # The header holds the title, which may contain a placeholder such as @@LOGO@@, so it goes in last.
+    return (font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@MARGIN@@',INK[theme]['muted']).replace('@@SIZE@@',size).replace('@@HEIGHT@@',height)
+            .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types).replace('@@HEADER@@',css_string(header)))
 
 def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None):
     """One self-contained print page for the document model. `brand` ({name, logo} from core.brand.resolve) replaces the

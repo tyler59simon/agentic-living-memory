@@ -482,10 +482,11 @@ FILE_OPTIONS = ('--content-file', '--body-file', '--payload-file', '--spec-file'
 
 
 def _option_values(words, names):
-    """Values given to these options as `--opt VALUE` or `--opt=VALUE`, including argparse abbreviations (--content)."""
+    """Values given to these options as `--opt VALUE` or `--opt=VALUE`, including argparse abbreviations down to one letter (--o,
+    --content). A short prefix may name another option too; counting it anyway only makes the caller stricter."""
     found = []
     for index, word in enumerate(words):
-        if not word.startswith('--') or len(word) < 4:
+        if not word.startswith('--') or len(word.partition('=')[0]) < 3:
             continue
         name, sep, value = word.partition('=')
         if any(option.startswith(name) for option in names):
@@ -556,45 +557,73 @@ def wiki_write(text, grammar):
     return False
 
 
-# Options of `pdf` and its actions that take a value, so _positional finds the actions (export, agent build, ...) after them.
-PDF_VALUED = ('--root', '--domain', '--cwd', '--actor', '--template', '--project', '--ref', '--query', '--limit', '--title', '--theme',
-              '--paper', '--format', '--out', '--request', '--model', '--budget')
+_PARSER = []   # the CLI parser, built on first use
 
 
-def _pdf_actions(text, grammar):
-    """[action, agent action] of each `pdf` command in the text (missing parts are '')."""
+def _pdf_namespace(rest):
+    """The `pdf` command whose words after `pdf` are `rest`, read by the CLI's own parser (so argparse abbreviations such as --dom, --cw
+    and --o mean what they mean to the CLI), with its format resolved as the CLI does; None when it does not parse (callers fail closed)."""
+    import contextlib
+    import io
+    try:
+        from .cli import build_parser, pdf_format
+        if not _PARSER:
+            _PARSER.append(build_parser())
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):   # --help prints and exits
+            args = _PARSER[0].parse_args(['pdf', *rest])
+        if hasattr(args, 'format'):
+            args.format = pdf_format(args.format, args.out)
+        return args
+    except (Exception, SystemExit):
+        return None
+
+
+def _pdf_commands(text, grammar):
+    """The parsed namespace (or None when it does not parse) of each `pdf` command in the text."""
     found = []
     for words in _parsed(text, grammar) or []:
         rest = _subcommand_rest(words, 'pdf')
-        if rest is None:
-            continue
-        names = [w.partition('=')[0] for w in rest]
-        positions = _positional([w for w, n in zip(rest, names) if not (n in PDF_VALUED and '=' in w)], PDF_VALUED)
-        found.append((rest, (positions + ['', ''])[:2]))
+        if rest is not None:
+            found.append(_pdf_namespace(rest))
     return found
 
 
 def pdf_build(text, grammar):
-    """True when a `pdf` command is `agent build` (it calls a model and costs money, so it is never auto-allowed)."""
-    return any(action == 'agent' and sub == 'build' for _, (action, sub) in _pdf_actions(text, grammar))
+    """True when a `pdf` command is `agent build` (it calls a model and costs money, so it is never auto-allowed), or does not parse."""
+    return any(args is None or getattr(args, 'agent_action', None) == 'build' for args in _pdf_commands(text, grammar))
 
 
 def pdf_prompted(text, grammar):
-    """True when a `pdf` command always asks the user first: `agent build` (costs money) and `agent delete` (drops a document that cost
-    money to write)."""
-    return any(action == 'agent' and sub in {'build', 'delete'} for _, (action, sub) in _pdf_actions(text, grammar))
+    """True when a `pdf` command always asks the user first: `agent build` (costs money), `agent delete` (drops a document that cost
+    money to write), and any pdf command that does not parse."""
+    return any(args is None or getattr(args, 'agent_action', None) in {'build', 'delete'} for args in _pdf_commands(text, grammar))
 
 
 def pdf_write(text, grammar):
     """True when a `pdf` command writes a file, deletes a saved document or spends money: anything but `export` or `agent export`
-    with `--format json` and no --out, `agent list`, `agent show` and `browser`."""
-    for rest, (action, sub) in _pdf_actions(text, grammar):
-        if action == 'browser' or (action == 'agent' and sub in {'list', 'show'}):
+    with `--format json` and no --out, `agent list`, `agent show` and `browser`. A command that does not parse counts as a write."""
+    for args in _pdf_commands(text, grammar):
+        if args is None:
+            return True
+        sub = getattr(args, 'agent_action', None)
+        if args.action == 'browser' or sub in {'list', 'show'}:
             continue
-        if (action == 'export' or (action == 'agent' and sub == 'export')) and _json_format(rest) and not _option_values(rest, ('--out',)):
+        if (args.action == 'export' or sub == 'export') and args.format == 'json' and args.out is None:
             continue
         return True
     return False
+
+
+def _pdf_outs(words):
+    """The --out value of a `pdf` command as the CLI reads it, as a list ([] for none); ['']: the command does not parse."""
+    rest = _subcommand_rest(words, 'pdf')
+    if rest is None:
+        return []
+    args = _pdf_namespace(rest)
+    if args is None:
+        return ['']
+    out = getattr(args, 'out', None)
+    return [] if out is None else [str(out)]
 
 
 def maintenance_write(text, grammar):
@@ -705,7 +734,7 @@ def auto_allowed(text, grammar, root, cwd, scratch=None):
             for value in _option_values(words, ('--root',)):
                 if not value or Path(os.path.expandvars(value)).expanduser().resolve() != store:
                     return False
-            for value in _option_values(words, FILE_OPTIONS + ('--out',)):
+            for value in _option_values(words, FILE_OPTIONS + ('--out',)) + _pdf_outs(words):
                 if not value:
                     return False
                 path = Path(os.path.expandvars(value)).expanduser()

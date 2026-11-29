@@ -10,7 +10,8 @@ from core.notes import change
 # A stand-in for `claude -p` that answers outline, place and section calls from the packet on stdin.
 # FAKE_SECTIONS: sections in the outline (default 2); FAKE_TITLES: their titles, comma-separated; FAKE_COST: dollars per call;
 # FAKE_FAIL: a task ("outline", "place", "section") or "section:Title" that answers with a provider error; FAKE_BAD: a task whose answer
-# breaks the contract; FAKE_PLACE: section | omit; FAKE_NOCITE: sections cite nothing; FAKE_SLEEP: seconds a call waits.
+# breaks the contract; FAKE_PLACE: section | omit; FAKE_NOCITE: sections cite nothing; FAKE_SLEEP: seconds a call waits; FAKE_PURPOSE: the
+# purpose text; FAKE_WORDS: each section's word budget; FAKE_DROP: a note title the outline leaves out; FAKE_UNCITE: a source title sections do not cite.
 FAKE='''import json,os,sys,time
 args=sys.argv[1:]
 if '--help' in args:
@@ -20,7 +21,8 @@ title=packet['section']['title'] if task=='section' else None
 os.makedirs(env('FAKE_LOG'),exist_ok=True)
 open(os.path.join(env('FAKE_LOG'),'%%d-%%d.json'%%(time.time_ns(),os.getpid())),'w').write(json.dumps({'task':task,'title':title,'budget':args[args.index('--max-budget-usd')+1],
     'policy':args[args.index('--system-prompt')+1],'schema':args[args.index('--json-schema')+1],'request':packet.get('request'),
-    'notes':[n['title'] for n in packet.get('notes',[])],'sources':[s['title'] for s in packet.get('sources',[])]}))
+    'notes':[n['title'] for n in packet.get('notes',[])],'sources':[s['title'] for s in packet.get('sources',[])],'words':(packet.get('section') or {}).get('words'),
+    'required':[n['title'] for n in packet.get('notes',packet.get('sources',[])) if n.get('required')]}))
 time.sleep(float(env('FAKE_SLEEP','0')))
 def done(report):
     print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':'','structured_output':report,'total_cost_usd':float(env('FAKE_COST','0.01'))}))
@@ -29,9 +31,11 @@ if fail in (task,task+':'+str(title)):
     print(json.dumps({'type':'result','subtype':'error_during_execution','is_error':True,'total_cost_usd':float(env('FAKE_COST','0.01'))}));sys.exit(1)
 bad=env('FAKE_BAD','')==task
 if task=='outline':
-    keys=[n['key'] for n in packet['notes']];count=min(int(env('FAKE_SECTIONS','2')),len(keys));groups=[keys[i::count] for i in range(count)]
+    keys=[n['key'] for n in packet['notes'] if n['title']!=env('FAKE_DROP')];count=min(int(env('FAKE_SECTIONS','2')),len(keys));groups=[keys[i::count] for i in range(count)]
     names=env('FAKE_TITLES','Background,Findings,Next steps,Risks,Costs,Open questions').split(',')
-    sections=[{'key':'P%%d'%%(i+1),'title':names[i],'purpose':'Explain part %%d.'%%(i+1),'sources':g} for i,g in enumerate(groups)]
+    sections=[{'key':'P%%d'%%(i+1),'title':names[i],'purpose':env('FAKE_PURPOSE','Explain part')+' %%d.'%%(i+1),'sources':g} for i,g in enumerate(groups)]
+    if env('FAKE_WORDS'):
+        for s in sections:s['words']=int(env('FAKE_WORDS'))
     if bad:sections[0]['sources']=['N999']
     done({'title':'Wiki work brief','summary':'A document made for a test.','sections':sections,'omit':[]})
 elif task=='place':
@@ -39,7 +43,7 @@ elif task=='place':
     if env('FAKE_PLACE')=='omit':done({'placements':[{'note':k,'section':None,'reason':'Not about the request.'} for k in notes]})
     else:done({'placements':[{'note':k,'section':'P1'} for k in notes]})
 else:
-    src=[s['key'] for s in packet['sources']];others=packet['other_sections']
+    src=[s['key'] for s in packet['sources'] if s['title']!=env('FAKE_UNCITE')] or [packet['sources'][0]['key']];others=packet['other_sections']
     if env('FAKE_NOCITE'):done({'lead':'Nothing cited.','body':'No markers here.','cited':[]});sys.exit(0)
     link=' See [[%%s]].'%%others[0]['key'] if others else ''
     body='## Details\\n'+' '.join('Claim %%d.[%%s]'%%(i,k) for i,k in reversed(list(enumerate(src))))+link
@@ -126,6 +130,19 @@ class Validation(unittest.TestCase):
         self.assertIn('two-page brief',pa.OUTLINE_POLICY);self.assertIn('never add a section',pa.PLACE_POLICY)
         self.assertEqual(json.loads(pa.SCHEMAS['page']),wa.PAGE_SCHEMA)
         for kind in ('outline','place'):self.assertEqual(json.loads(pa.SCHEMAS[kind]),getattr(pa,kind.upper()+'_SCHEMA'))
+    def test_the_policies_size_the_document_place_citations_and_keep_plans_as_plans(self):
+        self.assertIn('names a length',pa.OUTLINE_POLICY);self.assertIn('word budget (words)',pa.OUTLINE_POLICY);self.assertIn('marked required',pa.OUTLINE_POLICY)
+        for phrase in ('word budget (words)','at the end of the sentence','Never put a marker on a line of its own','after a table, list or code block',
+                       'never as done','Cite every source marked required'):
+            self.assertIn(phrase,pa.SECTION_POLICY)
+    def test_required_refs_and_word_budgets(self):
+        m=dict(self.m,required=['N3'])
+        with self.assertRaisesRegex(wa.WikiError,'N3 must be a source'):pa.validate_outline(self.good(),m)
+        r=self.good();r['omit']=[];r['sections'][1]['sources']=['N2','N3'];self.assertEqual(pa.validate_outline(r,m)['sections'][1]['sources'],['b','c'])
+        r['sections'][0]['words']=300;self.assertEqual([s['words'] for s in pa.validate_outline(r,m)['sections']],[300,None])
+        for bad in (10,pa.WORDS_MAX+1,'300',True,2.5):
+            r['sections'][0]['words']=bad
+            with self.assertRaises(wa.WikiError,msg=bad):pa.validate_outline(r,m)
 
 class Build(Base):
     def test_a_first_build_plans_from_the_search_then_writes_every_section(self):
@@ -142,7 +159,7 @@ class Build(Base):
         self.assertEqual([s['title'] for s in d['sections']],['Background','Findings'])
         for s in d['sections']:
             self.assertRegex(s['id'],r'^sc[0-9a-f]{6}$');self.assertTrue(s['written'] and not s['dirty'])
-            self.assertEqual(set(s),{'id','title','purpose','plan','sources','lead','body','written','dirty','built','created','model','cost_micro','warnings'})
+            self.assertEqual(set(s),{'id','title','purpose','plan','words','sources','lead','body','written','dirty','built','created','model','cost_micro','warnings'})
         self.assertNotIn(ids['crash'],pa.placed_ids(d))
         self.assertEqual([e['event'] for e in events],['start','call','call','call','end']);self.assertEqual(events[0],{'event':'start','scope':'domain','calls':None})
         self.assertEqual([(e['kind'],e['done'],e['total']) for e in events[1:4]],[('outline',1,3),('page',2,3),('page',3,3)])
@@ -274,13 +291,60 @@ class Build(Base):
         with self.assertRaises(ValueError) as c:self.build(request='zzqx vvbn')
         self.assertIn('found no notes',str(c.exception));self.assertFalse(self.log.exists())
 
+class Review(Base):
+    """PDF-1 review fixes: required refs, refs and plans that left the scope, changed purposes, word budgets."""
+    def test_an_outline_that_leaves_out_a_ref_is_refused(self):
+        ids=self.notes();r=self.build(refs=[ids['crash']],env={'FAKE_DROP':'Crash on start'})
+        self.assertEqual((r['ok'],r['stopped']),(False,'error'));self.assertIn('must be a source of some section',r['error'])
+        outline=[c for c in self.calls() if c['task']=='outline'][0];self.assertEqual(outline['required'],['Crash on start'])
+    def test_a_finished_build_that_does_not_cite_a_ref_fails_its_sections(self):
+        ids=self.notes();r=self.build(refs=[ids['crash']],env={'FAKE_UNCITE':'Crash on start'})
+        owner=next(s for s in self.doc()['sections'] if ids['crash'] in s['plan'])
+        self.assertEqual((r['ok'],r['uncited_refs']),(True,[ids['crash']]));self.assertIn({'page':owner['id'],'reason':'it does not cite Crash on start, a note named with --ref'},r['failed'])
+        self.assertTrue(next(s for s in self.doc()['sections'] if s['id']==owner['id'])['dirty']);self.assertEqual(pa.list_documents(self.root,'demo')[0]['pending'],1)
+        self.assertIn('Crash on start',[c for c in self.calls() if c['task']=='section' and c['title']==owner['title']][0]['required'])
+        r=self.build();self.assertEqual((r['calls']['pages'],r['written'],r['failed']),(1,[owner['id']],[]));self.assertNotIn('uncited_refs',r)
+    def test_a_saved_ref_that_left_the_scope_is_reported_not_a_crash(self):
+        ids=self.notes();self.build(refs=[ids['crash']]);change(ids['crash'],'demo','resolve',self.root)
+        dry=self.build(dry_run=True,restructure=True);self.assertEqual(dry['unavailable_refs'],[ids['crash']])
+        r=self.build(restructure=True);self.assertTrue(r['ok']);self.assertEqual(r['unavailable_refs'],[ids['crash']])
+        self.assertEqual(self.doc()['refs'],[]);self.assertNotIn(ids['crash'],pa.placed_ids(self.doc()))
+    def test_plans_drop_notes_that_left_the_scope_before_placement(self):
+        ids=self.notes()
+        with patch.object(pa,'SOURCES_MAX',3):
+            self.build(env={'FAKE_SECTIONS':'1'});self.assertEqual(len(self.doc()['sections'][0]['plan']),3)   # full
+            change(ids['theme'],'demo','resolve',self.root);fresh=self.add('Wiki export prints PDFs','The wiki export can print a PDF of the wiki.',['project/hive'])
+            r=self.build()
+        self.assertEqual((r['ok'],r['placed']),(True,[fresh]));plan=self.doc()['sections'][0]['plan'];self.assertIn(fresh,plan);self.assertNotIn(ids['theme'],plan)
+    def test_a_changed_purpose_or_word_budget_rewrites_the_section(self):
+        self.notes();self.build()
+        self.assertEqual(self.build(restructure=True,env={'FAKE_PURPOSE':'Describe part'})['calls']['pages'],2)
+        before=len(self.calls());r=self.build(restructure=True,env={'FAKE_PURPOSE':'Describe part','FAKE_WORDS':'250'});self.assertEqual(r['calls']['pages'],2)
+        self.assertEqual([c['words'] for c in self.calls()[before:] if c['task']=='section'],[250,250]);self.assertEqual([s['words'] for s in self.doc()['sections']],[250,250])
+        self.assertEqual(self.build(restructure=True,env={'FAKE_PURPOSE':'Describe part','FAKE_WORDS':'250'})['calls']['pages'],0)
+
 class Saved(Base):
+    def test_list_counts_written_sections_and_uses_the_build_scope(self):
+        ids=self.notes();self.build(env={'FAKE_FAIL':'section:Findings'});row=pa.list_documents(self.root,'demo')[0]
+        self.assertEqual((row['sections'],row['written'],row['pending']),(2,1,1))
+        self.build('scoped',request='The wiki agent edition',project='hive');real=wa.gather
+        def gather(domain,root,project=None,strict=True):   # a note leaves project hive without a revision change (a registry edit)
+            model,notes,revisions=real(domain,root,project,strict)
+            if project=='hive':notes={k:v for k,v in notes.items() if k!=ids['html']}
+            return model,notes,revisions
+        with patch.object(wa,'gather',gather):
+            row=next(d for d in pa.list_documents(self.root,'demo') if d['name']=='scoped');dry=self.build('scoped',dry_run=True)
+        self.assertEqual(row['pending'],dry['calls']['pages']);self.assertGreaterEqual(row['pending'],1)
+    def test_to_document_prints_the_local_time_as_templates_do(self):
+        from core import pdf
+        self.notes();self.build()
+        with patch.object(pdf,'_now',return_value='2026-11-29 08:15'):self.assertEqual(pa.to_document(self.root,'demo','brief')['generated'],'2026-11-29 08:15')
     def test_list_read_and_delete(self):
         self.notes();self.assertEqual(pa.list_documents(self.root,'demo'),[])
         self.build('brief');self.build('second',request='The wiki agent edition',project='hive')
         docs=pa.list_documents(self.root,'demo');self.assertEqual([d['name'] for d in docs],['brief','second'])
-        self.assertEqual(set(docs[0]),{'name','title','request','project','sections','stale','pending','updated','cost_usd'})
-        self.assertEqual((docs[0]['title'],docs[0]['request'],docs[0]['sections'],docs[0]['stale'],docs[0]['pending'],docs[0]['cost_usd']),('Wiki work brief',REQUEST,2,0,0,0.03))
+        self.assertEqual(set(docs[0]),{'name','title','request','project','sections','written','stale','pending','updated','cost_usd'})
+        self.assertEqual((docs[0]['title'],docs[0]['request'],docs[0]['sections'],docs[0]['written'],docs[0]['stale'],docs[0]['pending'],docs[0]['cost_usd']),('Wiki work brief',REQUEST,2,2,0,0,0.03))
         self.assertEqual(docs[1]['project'],'hive');self.assertEqual(pa.read(self.root,'demo','second')['request'],'The wiki agent edition')
         self.assertEqual(pa.delete(self.root,'demo','brief'),{'ok':True,'domain':'demo','name':'brief','path':str(pa.doc_path(self.root,'demo','brief'))})
         self.assertEqual([d['name'] for d in pa.list_documents(self.root,'demo')],['second'])

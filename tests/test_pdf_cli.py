@@ -77,4 +77,35 @@ class Guard(Fixture):
             self.assertEqual('allow' in runtime.process('claude','pre-tool-use',payload,self.root),not prompted,extra)
             self.assertEqual('deny' in runtime.process('claude','pre-tool-use',{**payload,'agent_id':'sub-1'},self.root),writes,extra)
 
+    def test_abbreviations_and_unparsable_commands_fail_closed(self):
+        # The guard reads a pdf command with the CLI's own parser, so argparse abbreviations (--dom, --act, --cw, --o, --f) mean
+        # what they mean to the CLI; a command that does not parse is a prompted write.
+        base=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo pdf'
+        cases=((' agent --dom demo build brief --request x',True,True),(' agent --act main build x --request y',True,True),
+               (' agent --cw list build brief --request x',True,True),(' agent --cw show delete brief',True,True),
+               (' export --template decisions --format json --o C:/x.json',True,False),(' export --template decisions --format json --f pdf',True,False),
+               (' export --template decisions --o x.json',True,False),(' export --template decisions --format pdf --out x.json',True,True),
+               (' export --template decisions --limit many --format json',True,True),(' agent --help',True,True),(' agent export brief --f json',False,False))
+        for extra,writes,prompted in cases:
+            self.assertEqual(runtime.pdf_write(base+extra,'posix'),writes,extra)
+            self.assertEqual(runtime.pdf_prompted(base+extra,'posix'),prompted,extra)
+            payload={'cwd':str(self.base/'project'),'session_id':'h','tool_name':'Bash','tool_input':{'command':base+extra}}
+            self.assertEqual('deny' in runtime.process('claude','pre-tool-use',{**payload,'agent_id':'sub-1'},self.root),writes,extra)
+            if prompted:self.assertNotIn('allow',runtime.process('claude','pre-tool-use',payload,self.root),extra)
+        # --o outside the project is not auto-allowed; inside it is.
+        outside=base+' export --template decisions --format json --o '+(self.base/'elsewhere'/'x.json').as_posix()
+        self.assertFalse(runtime.auto_allowed(outside,'posix',self.root,self.base/'project'))
+        self.assertTrue(runtime.auto_allowed(base+' export --template decisions --format json --o x.json','posix',self.root,self.base/'project'))
+
+    def test_format_follows_the_out_extension(self):
+        self.sample()
+        r=self.ok('pdf','export','--template','decisions','--out',str(self.base/'d.html'));self.assertEqual((r['format'],Path(r['path']).suffix),('html','.html'))
+        r=self.ok('pdf','export','--template','decisions','--out',str(self.base/'d.json'));self.assertEqual(r['format'],'json');self.assertIn('chapters',Path(r['path']).read_text(encoding='utf-8'))
+        with patch.object(browser_print,'print_pdf',side_effect=fake_print):
+            self.assertEqual(self.ok('pdf','export','--template','decisions','--out',str(self.base/'d.txt'))['format'],'pdf')
+        code,err=self.cli('pdf','export','--template','decisions','--format','pdf','--out',str(self.base/'d.json'))
+        self.assertNotEqual(code,0);self.assertIn('does not match',err['error']['message'])
+        # A subagent may write no file, whatever the extension says.
+        code,err=self.cli('pdf','export','--template','decisions','--out',str(self.base/'x.json'),actor='subagent');self.assertNotEqual(code,0)
+
 if __name__=='__main__':unittest.main()

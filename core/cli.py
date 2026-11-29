@@ -1300,7 +1300,7 @@ def build_parser():
         q.add_argument('--contents',action='store_true',help='Add a contents page (links; the PDF also has bookmarks)')
         q.add_argument('--theme',choices=['purple','emerald','emerald-light'],default='emerald-light',help='Hivemind theme (default emerald-light); dark themes print a dark cover and light pages')
         q.add_argument('--paper',choices=['letter','a4'],default='letter',help='Paper size (default letter)')
-        q.add_argument('--format',choices=['pdf','html','json'],default='pdf',help='The PDF, its print page, or the document as JSON (json without --out prints it)')
+        q.add_argument('--format',choices=['pdf','html','json'],help='The PDF, its print page, or the document as JSON (json without --out prints it); default: from the --out extension, else pdf')
         q.add_argument('--out',type=Path,help='Write here instead of <store>/.views/<domain>/pdf/')
     q=ps.add_parser('export',description='Print a structured PDF from notes (no model calls)',help='Structured PDF')
     common(q,True)
@@ -1501,6 +1501,7 @@ def main(argv=None):
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('The agent wiki cannot be built from inside a model call')
         if cmd=='wiki' and (args.out or args.format!='json') and args.actor in {'subagent','viewer'}:
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: wiki --format json (no --out) is allowed; run the rest as --actor main')
+        if cmd=='pdf' and hasattr(args,'format'):args.format=pdf_format(args.format,args.out)
         if cmd=='pdf' and args.actor in {'subagent','viewer'}:
             sub_action=getattr(args,'agent_action',None)
             reads=args.action=='browser' or sub_action in {'list','show'} or (
@@ -2389,6 +2390,15 @@ def _cmd_wiki(args,root,domain,cwd,session,subs):
     if args.format=='json' and not args.out:
         return {'ok':True,'model':wiki.model_for(domain,root,args.archived,args.project)}
     return wiki.export(domain,root,args.archived,args.out,args.format,args.theme,args.project)
+
+PDF_EXTENSIONS={'.pdf':'pdf','.html':'html','.json':'json'}
+
+def pdf_format(fmt,out):
+    """The format of a pdf export: --format, else the one the --out extension names (.pdf, .html, .json), else pdf. A --format that
+    the extension contradicts is an error. The hook guard (core/shell_guard.py) reads a command's format through this too."""
+    ext=PDF_EXTENSIONS.get(Path(out).suffix.lower()) if out else None
+    if fmt and ext and fmt!=ext:raise ValueError(f'--format {fmt} does not match the {Path(out).suffix} extension of --out; drop --format or change the extension')
+    return fmt or ext or 'pdf'
 
 def _cmd_pdf(args,root,domain,cwd,session,subs):
     from . import browser_print

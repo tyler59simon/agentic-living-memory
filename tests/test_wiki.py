@@ -230,7 +230,7 @@ MD_STUB=("var N={},X={},T={},CITE=null,AG=false;"
          "function show(n){return n.tag?[n.tag+(n.className?'.'+n.className:''),n.textContent==null?null:n.textContent,n.kids.map(show)]:n.text}")
 # Just enough DOM for MERMAID_RUNTIME_JS: elements with attributes, children, the four selectors it uses, a DOMParser that hands
 # back a hostile SVG, and a mermaid whose render succeeds or fails (FAIL).
-RT_STUB=r"""var log=[],FAIL=false;
+RT_STUB=r"""var log=[],FAIL=false,FO=true,CFG=null;
 function E(tag,cls,attrs,kids){var e={localName:tag,className:cls||'',attrs:attrs||{},kids:[],dataset:{},style:{},hidden:false,textContent:'',parent:null,
   setAttribute:function(k,v){this.attrs[k]=String(v)},removeAttribute:function(k){delete this.attrs[k]},
   appendChild:function(k){k.parent=this;this.kids.push(k);return k},remove:function(){var p=this.parent;p.kids.splice(p.kids.indexOf(this),1);this.parent=null},
@@ -248,12 +248,12 @@ var html=E('html');globalThis.window=globalThis;
 globalThis.document={documentElement:html,createElement:function(t){return E(t)},importNode:function(n){log.push('import');return n},getElementById:function(){return null}};
 globalThis.DOMParser=function(){};
 DOMParser.prototype.parseFromString=function(s,type){log.push('parse '+type);
-  var svg=E('svg',null,{onload:'x()',width:'10'},[E('script'),E('g',null,{onclick:'y()',transform:'t'},[E('text'),E('foreignObject',null,{},[E('div')])]),
+  var svg=E('svg',null,{onload:'x()',width:'10'},[E('script'),E('g',null,{onclick:'y()',transform:'t'},[E('text')].concat(FO?[E('foreignObject',null,{},[E('div')])]:[])),
     E('a',null,{href:'https://example.com/'}),E('a',null,{'xlink:href':'#m'}),E('use',null,{href:' javascript:alert(1)'})]);
   return {documentElement:svg,getElementsByTagName:function(){return []}}};
 var pre=E('pre','diagram-src');pre.textContent='flowchart LR\n  A-->B';var fig=E('figure','diagram',{},[pre]),page=E('main',null,{},[fig]);
 """
-MERMAID_STUB=r"""globalThis.mermaid={initialize:function(c){log.push(['init',c.theme,c.securityLevel,c.startOnLoad,c.htmlLabels].join(' '))},
+MERMAID_STUB=r"""globalThis.mermaid={initialize:function(c){CFG=c;log.push(['init',c.theme,c.securityLevel,c.startOnLoad,c.htmlLabels].join(' '))},
   render:function(id,text){log.push('render '+text);return FAIL?Promise.reject(new Error('bad')):Promise.resolve({svg:'<svg/>'})}};
 """
 
@@ -321,7 +321,7 @@ class Diagrams(Fixture):
   out.failed={kids:fig.kids.map(function(k){return [k.localName,k.className,k.textContent]}),hidden:pre.hidden,display:pre.style.display,drawn:fig.dataset.drawn};
   out.log=log;console.log(JSON.stringify(out))})()""")
         first=got['first']
-        self.assertEqual((first['ready'],first['drawn'],first['hidden'],first['display']),('1','dark',True,'none'))
+        self.assertEqual((first['ready'],first['drawn'],first['hidden'],first['display']),('1','dark',False,''))   # the cleaning removed a foreignObject: the source stays in view
         # script, foreignObject, on* attributes and links off the page are gone; a link inside the SVG stays.
         self.assertEqual(first['svg'],['svg',{'width':'10'},[['g',{'transform':'t'},[['text',{},[]]]],['a',{},[]],['a',{'xlink:href':'#m'},[]],['use',{},[]]]])
         self.assertEqual(got['again'],1)   # already drawn in that theme
@@ -335,20 +335,43 @@ class Diagrams(Fixture):
                       "p.then(function(){console.log(JSON.stringify([now,fig.dataset.drawn||null,fig.kids.length,log]))})")
         self.assertEqual(got,['1',None,1,[]])
 
-    @unittest.skipUnless(__import__('os').environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw a diagram in headless Edge or Chrome')
-    def test_a_browser_draws_the_exported_diagram(self):
+    def test_diagram_directives_cannot_unlock_labels_and_a_lossy_drawing_keeps_its_source(self):
+        got=self.node(RT_STUB+MERMAID_STUB+web_assets.MERMAID_RUNTIME_JS+r"""(async function(){
+  FO=false;await almDiagrams(page,'dark');var clean={hidden:pre.hidden,display:pre.style.display};
+  FO=true;await almDiagrams(page,'default');var lossy={hidden:pre.hidden,display:pre.style.display,views:fig.kids.filter(function(k){return k.className==='diagram-view'}).length};
+  console.log(JSON.stringify({clean:clean,lossy:lossy,secure:CFG.secure,html:[CFG.htmlLabels,CFG.flowchart.htmlLabels]}))})()""")
+        self.assertEqual(got['clean'],{'hidden':True,'display':'none'})
+        self.assertEqual(got['lossy'],{'hidden':False,'display':'','views':1})   # the drawing shows, and the source under it
+        for key in ('htmlLabels','securityLevel','theme','themeVariables','themeCSS','darkMode'):self.assertIn(key,got['secure'])
+        self.assertEqual(got['html'],[False,False])
+
+    def browser_figure(self,body):
+        """The figure of the one diagram in a note with this body, as headless Edge or Chrome draws the exported wiki."""
         import os,shutil,subprocess,tempfile
         known=('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Microsoft/Edge/Application/msedge.exe',
                '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
         browser=os.environ.get('LIVING_MEMORY_BROWSER') or next((p for p in known if Path(p).is_file()),None) or next(filter(None,map(shutil.which,('msedge','microsoft-edge','google-chrome','chromium'))),None)
         if not browser:self.skipTest('no Edge or Chrome found')
-        nid=self.add('Flow',FLOW,['project/hive']);path=Path(self.ok('wiki')['path'])
+        nid=self.add('Flow',body,['project/hive']);path=Path(self.ok('wiki')['path'])
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             done=subprocess.run([browser,'--headless','--no-first-run','--disable-extensions','--disable-background-networking',f'--user-data-dir={profile}',
                                  '--virtual-time-budget=15000','--dump-dom',path.as_uri()+'#n-'+nid[:8]],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=120)
         fig=re.search(r'<figure class="diagram"[^>]*>(.*?)</figure>',done.stdout,re.S)
         self.assertIn('data-alm-ready="1"',done.stdout);self.assertIsNotNone(fig,done.stdout[-2000:])
-        self.assertIn('<svg',fig[1]);self.assertIn('Start here',fig[1]);self.assertNotIn('foreignObject',fig[1]);self.assertNotIn('diagram-error',fig[1])
+        return fig[1]
+
+    @unittest.skipUnless(__import__('os').environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw a diagram in headless Edge or Chrome')
+    def test_a_browser_draws_the_exported_diagram(self):
+        fig=self.browser_figure(FLOW)
+        self.assertIn('<svg',fig);self.assertIn('Start here',fig);self.assertNotIn('foreignObject',fig);self.assertNotIn('diagram-error',fig)
+
+    @unittest.skipUnless(__import__('os').environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw a diagram in headless Edge or Chrome')
+    def test_frontmatter_cannot_turn_html_labels_back_on(self):
+        fig=self.browser_figure('Has a diagram.\n\n## Flow\n\n```mermaid\n---\nconfig:\n  htmlLabels: true\n  securityLevel: loose\n  flowchart:\n    htmlLabels: true\n---\n'
+                                'flowchart LR\n  A[Start here]-->B[Done]\n```')
+        svg=re.search(r'<svg.*</svg>',fig,re.S)
+        self.assertIsNotNone(svg,fig[-2000:]);self.assertNotIn('diagram-error',fig)
+        self.assertIn('Start here',re.sub(r'<[^>]+>','',svg[0]));self.assertNotIn('foreignObject',fig)   # the labels are SVG text, so the cleaning lost nothing
 
 class Command(Fixture):
     def test_default_path_out_and_json(self):
@@ -371,13 +394,18 @@ class Command(Fixture):
         base=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo wiki'
         self.assertIn('wiki',runtime.ALLOWED_SUBCOMMANDS)
         for extra,writes in (('',True),(' --format json',False),(' --format json --out x.json',True),(' --archived --out x.html',True),
-                             (' --format json --format html',True),(' --format html --format json',False)):   # argparse keeps the last --format
+                             (' --format json --format html',True),(' --format html --format json',False),   # argparse keeps the last --format
+                             (' --format json --o x.json',True),(' --f json',False),(' --format json --f html',True),(' --f=json --o=x.json',True)):   # one-letter abbreviations
             self.assertEqual(runtime.wiki_write(base+extra,'posix'),writes,extra)
             payload={'cwd':str(self.base/'project'),'session_id':'h','tool_name':'Bash','tool_input':{'command':base+extra}}
             self.assertIn('allow',runtime.process('claude','pre-tool-use',payload,self.root),extra)
             self.assertEqual('deny' in runtime.process('claude','pre-tool-use',{**payload,'agent_id':'sub-1'},self.root),writes,extra)
         views=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo views render x'
         self.assertTrue(runtime.views_write(views+' --format json --format html','posix'))
+        self.assertTrue(runtime.views_write(views+' --format json --o x.json','posix'));self.assertTrue(runtime.views_write(views+' --f html','posix'))
+        self.assertFalse(runtime.views_write(views+' --f json','posix'))
+        outside=(self.base/'elsewhere'/'w.html').as_posix()
+        self.assertFalse(runtime.auto_allowed(base+' --o '+outside,'posix',self.root,self.base/'project'))
         self.assertFalse(runtime.views_write(views+' --format html --format json','posix'))
 
 if __name__=='__main__':unittest.main()

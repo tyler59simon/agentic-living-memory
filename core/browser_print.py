@@ -8,7 +8,6 @@ reviewer (a Windows job object or a process group, and a timeout); its output is
 from __future__ import annotations
 import os
 import re
-import secrets
 import shutil
 import subprocess
 import sys
@@ -106,9 +105,18 @@ def find_browser(env=None):
         if chosen.lower().endswith(('.cmd', '.bat')):
             return {'ok': False, 'reason_code': 'browser_unsupported', 'detail': 'LIVING_MEMORY_BROWSER is a script shim; a browser executable is required'}
         return {'ok': True, 'path': chosen, 'name': _name(chosen), 'source': 'env'}
+    # Every source gets the same checks: an absolute path (a relative PATH entry would run whatever the working folder holds) and no
+    # script shim (an App Paths entry may name one).
+    shim = None
     for name, path, source in _candidates(_system(), env):
-        if os.path.isfile(path):
-            return {'ok': True, 'path': path, 'name': name, 'source': source}
+        if not os.path.isabs(path) or not os.path.isfile(path):
+            continue
+        if path.lower().endswith(('.cmd', '.bat')):
+            shim = shim or path
+            continue
+        return {'ok': True, 'path': path, 'name': name, 'source': source}
+    if shim:
+        return {'ok': False, 'reason_code': 'browser_unsupported', 'detail': f'{shim} is a script shim; set LIVING_MEMORY_BROWSER to a browser executable'}
     return {'ok': False, 'reason_code': 'browser_unavailable',
             'detail': 'no Microsoft Edge, Google Chrome or Chromium found; set LIVING_MEMORY_BROWSER to the absolute path of one'}
 
@@ -151,7 +159,7 @@ def _run(argv, cwd, timeout):
     maintenance_agent._spawn; unlike there, output past OUTPUT_KEEP drops its oldest bytes instead of killing the browser."""
     kwargs = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {'start_new_session': True}
     process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **kwargs)
-    job = agent._Job(process) if os.name == 'nt' else None
+    job, threads, timed_out = None, [], False
     buffers = {'out': bytearray(), 'err': bytearray()}
 
     def drain(stream, key):
@@ -165,38 +173,51 @@ def _run(argv, cwd, timeout):
                     del buffers[key][:-OUTPUT_KEEP]
         except (OSError, ValueError):
             return
-    threads = [threading.Thread(target=drain, args=(process.stdout, 'out'), daemon=True),
-               threading.Thread(target=drain, args=(process.stderr, 'err'), daemon=True)]
-    for t in threads:
-        t.start()
-    timed_out = False
+    # Cleanup runs whatever happens after the start (a failed job assignment, an interrupt), and every step of it is bounded.
     try:
-        process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-    if timed_out:
-        agent._kill(process, job)
-    elif job is not None:
-        job.kill()   # helpers the browser left behind would keep the profile folder open
-    elif os.name != 'nt':
+        job = agent._Job(process) if os.name == 'nt' else None
+        threads = [(threading.Thread(target=drain, args=(process.stdout, 'out'), daemon=True), process.stdout),
+                   (threading.Thread(target=drain, args=(process.stderr, 'err'), daemon=True), process.stderr)]
+        for t, _ in threads:
+            t.start()
         try:
-            os.killpg(process.pid, 9)
-        except OSError:
-            pass
-    try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        pass
-    for t in threads:
-        t.join(timeout=5)
-    for stream in (process.stdout, process.stderr):
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    finally:
+        _stop(process, job)   # also after a normal exit: helpers the browser left behind would keep the profile folder open
         try:
-            stream.close()
-        except OSError:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
             pass
-    if job is not None:
-        job.close()
+        for t, stream in threads:
+            t.join(timeout=5)
+            if not t.is_alive():   # closing a pipe that a reader thread still blocks on can block too; a daemon thread ends with the process
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        if job is not None:
+            job.close()
     return process.returncode, bytes(buffers['out'][-OUTPUT_KEEP:]), bytes(buffers['err'][-OUTPUT_KEEP:]), timed_out
+
+
+def _stop(process, job):
+    """Kill the browser and everything it started: the job object, else the process tree (taskkill, bounded) or the process group."""
+    try:
+        if job is not None and job.handle:
+            job.kill()
+        elif os.name == 'nt':
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        else:
+            os.killpg(process.pid, 9)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        process.kill()
+    except OSError:
+        pass
 
 
 def _excerpt(raw):
@@ -245,9 +266,13 @@ def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout
             why = f'exit code {code}' if code != 0 else 'no PDF written' if not data else 'the output is not a complete PDF'
             raise PrintError('browser_failed', why + (': ' + said if said else ''))
         out.parent.mkdir(parents=True, exist_ok=True)
-        temp = out.with_name(f'.{out.name}.{secrets.token_hex(4)}.tmp')
+        # mkstemp makes the file private to the user (0600 on POSIX) and never opens an existing one, so the PDF is not readable by
+        # others while it is written, nor after (os.replace keeps the temp file's mode).
+        fd, temp = tempfile.mkstemp(prefix=f'.{out.name}.', suffix='.tmp', dir=out.parent)
+        temp = Path(temp)
         try:
-            shutil.copyfile(made, temp)
+            with os.fdopen(fd, 'wb') as f:
+                f.write(data)
             os.replace(temp, out)
         except BaseException:
             try:

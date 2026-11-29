@@ -102,6 +102,18 @@ class Templates(Fixture):
         self.assertEqual(q['chapters'][0]['sections'][0]['title'],'Use SQLite');self.assertEqual(q['title'],'Notes on SQLite indexes')
         with self.assertRaisesRegex(ValueError,'--limit'):pdf.document('demo',self.root,'notes',query='x',limit=0)
 
+    def test_query_filters_project_and_status_before_the_limit(self):
+        self.report()
+        for i in range(3):self.add(f'Zebra stripes {i}','Zebra zebra stripes, zebra crossing.',L)
+        hive=self.add('Hive animals','The hive keeps one zebra among other things.',H)
+        gone=self.add('Zebra retired','An old zebra note.',H,type='bug');change(gone,'demo','resolve',self.root)
+        d=pdf.document('demo',self.root,'notes',project='hive',query='zebra',limit=1)
+        self.assertEqual(self.titles(d),{'notes':['Hive animals']})   # the lm notes rank higher but are not in the project
+        self.assertNotIn('Zebra retired',self.titles(pdf.document('demo',self.root,'notes',project='hive',query='zebra'))['notes'])
+        d=pdf.document('demo',self.root,'notes',project='hive',query='zebra',archived=True)
+        self.assertEqual(sorted(self.titles(d)['notes']),['Hive animals','Zebra retired'])
+        self.assertEqual(next(s for s in d['chapters'][0]['sections'] if s['title']=='Zebra retired')['status'],'resolved');self.assertTrue(hive)
+
     def test_wiki_book_groups_by_section(self):
         self.report();d=pdf.document('demo',self.root,'wiki')
         self.assertEqual([c['id'] for c in d['chapters']],[p['slug'] for p in wiki.wiki_model('demo',self.root)['projects']])
@@ -154,6 +166,9 @@ class Page(Fixture):
         self.assertEqual(pdf.css_string('Plain title'),'"Plain title"')
         page=self.page(doc(title='x'*200));head=re.search(r'@top-left\{content:("[^"]*")',page)[1]
         self.assertEqual(len(head),pdf.HEADER_MAX+2);self.assertTrue(head.endswith('\u2026"'))
+        # A placeholder in the title stays text: the header is substituted last.
+        page=self.page(doc(title='Logo @@LOGO@@ and @@TYPES@@'))
+        self.assertEqual(re.search(r'@top-left\{content:("[^"]*")',page)[1],pdf.css_string('Logo @@LOGO@@ and @@TYPES@@'))
 
     def test_no_network_references_and_csp(self):
         self.report();page=pdf.render_html(pdf.document('demo',self.root,'wiki'),cover=True,contents=True)
@@ -323,5 +338,15 @@ class Export(Fixture):
         self.assertNotIn('template',r);self.assertEqual(calls[0]['diagrams'],1)
         j=pdf.export_document('demo',self.root,doc(),name='brief',fmt='json');self.assertTrue(j['path'].endswith('agent-brief.json'))
         with self.assertRaisesRegex(ValueError,'another domain'):pdf.export_document('other',self.root,doc(),name='brief')
+
+    def test_out_never_overwrites_saved_agent_documents_or_locks(self):
+        self.report();views=self.root/'.views'
+        saved=views/'demo'/'agent-pdf'/'doc-brief.json';saved.parent.mkdir(parents=True,exist_ok=True);saved.write_text('{"saved":1}',encoding='utf-8')
+        for out in (saved,views/'demo'/'agent-pdf'/'new.json',views/'other'/'AGENT-WIKI'/'domain.json',views/'demo'/'agent-pdf'/'doc-brief.json.lock',
+                    self.base/'elsewhere'/'x.lock'):
+            with self.assertRaisesRegex(ValueError,'--out must not',msg=out):pdf.export('demo',self.root,'decisions',fmt='json',out=str(out))
+            with self.assertRaisesRegex(ValueError,'--out must not',msg=out):pdf.export_document('demo',self.root,doc(),name='brief',fmt='json',out=str(out))
+        self.assertEqual(saved.read_text(encoding='utf-8'),'{"saved":1}')
+        self.assertTrue(pdf.export('demo',self.root,'decisions',fmt='json',out=str(views/'demo'/'agent-pdf.json'))['ok'])   # a file named like the folder is fine
 
 if __name__=='__main__':unittest.main()

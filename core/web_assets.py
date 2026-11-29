@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -93,14 +94,18 @@ def has_mermaid(text):
 # The page script placed after the bundle. almDiagrams(root, theme) draws, one at a time, every figure.diagram under root not yet
 # drawn in `theme` (data-drawn holds the theme it was drawn in, so a theme change redraws). The source stays in
 # pre.diagram-src, hidden while a drawing shows, so a redraw can read it again. Mermaid runs in strict mode with SVG text labels
-# (its HTML labels need foreignObject, which the cleaning removes); the SVG is parsed off the page, cleaned of script,
-# foreignObject, on* attributes and links that leave the page, and imported. A diagram that fails keeps its source and gets a
-# note. When every figure has settled, data-alm-ready="1" goes on <html>; without the bundle that is at once.
+# (its HTML labels need foreignObject, which the cleaning removes), and its `secure` list stops a diagram's frontmatter or init
+# directive from turning HTML labels back on or changing the security level or theme. The SVG is parsed off the page, cleaned of
+# script, foreignObject, on* attributes and links that leave the page, and imported; when the cleaning removed a foreignObject the
+# source stays in view under the drawing. A diagram that fails keeps its source and gets a note. When every figure has settled, data-alm-ready="1" goes on <html>; without the bundle that is at once.
 MERMAID_RUNTIME_JS = r"""(function(){
 'use strict';
 var chain=Promise.resolve(),last=null,seq=0;
 function ready(){document.documentElement.dataset.almReady='1'}
-function config(theme){return {startOnLoad:false,securityLevel:'strict',theme:theme,htmlLabels:false,flowchart:{htmlLabels:false},suppressErrorRendering:true}}
+// secure: keys a diagram's frontmatter or %%{init}%% directive may not set, at any depth (Mermaid deletes them from the directive and
+// merges this list with its own: secure, securityLevel, startOnLoad, maxTextSize, suppressErrorRendering, maxEdges).
+var SECURE=['htmlLabels','securityLevel','theme','themeVariables','themeCSS','darkMode'];
+function config(theme){return {startOnLoad:false,securityLevel:'strict',theme:theme,htmlLabels:false,flowchart:{htmlLabels:false},suppressErrorRendering:true,secure:SECURE}}
 if(window.mermaid)window.mermaid.initialize(config('default'));
 function each(list,fn){Array.prototype.slice.call(list).forEach(fn)}
 function clean(svg){
@@ -108,19 +113,22 @@ function clean(svg){
   // Mermaid serialises its SVG as HTML, which may hold entities (&nbsp;) that XML refuses; the HTML parser reads those.
   if(!top||top.localName!=='svg'||doc.getElementsByTagName('parsererror').length)top=new DOMParser().parseFromString(svg,'text/html').querySelector('svg');
   if(!top)throw new Error('no svg');
-  each(top.getElementsByTagName('*'),function(n){var k=n.localName.toLowerCase();if(k==='script'||k==='foreignobject')n.setAttribute('data-alm-drop','')});
+  var lossy=false;
+  each(top.getElementsByTagName('*'),function(n){var k=n.localName.toLowerCase();if(k==='script'||k==='foreignobject'){n.setAttribute('data-alm-drop','');if(k==='foreignobject')lossy=true}});
   each(top.querySelectorAll('[data-alm-drop]'),function(n){n.remove()});
   [top].concat(Array.prototype.slice.call(top.getElementsByTagName('*'))).forEach(function(n){
     each(n.attributes,function(a){if(/^on/i.test(a.name)||/(^|:)href$/i.test(a.name)&&a.value.trim().charAt(0)!=='#')n.removeAttribute(a.name)})});
-  return document.importNode(top,true);
+  return {svg:document.importNode(top,true),lossy:lossy};
 }
 function clear(fig){each(fig.querySelectorAll(':scope>.diagram-view,:scope>.diagram-error'),function(n){n.remove()})}
 function draw(fig,theme){
   var M=window.mermaid,src=fig.querySelector(':scope>pre.diagram-src'),id='alm-diagram-'+(++seq);
   if(!src){fig.dataset.drawn=theme;return Promise.resolve()}
   if(last!==theme){M.initialize(config(theme));last=theme}
-  return Promise.resolve().then(function(){return M.render(id,src.textContent)}).then(function(r){return clean(r.svg)}).then(function(svg){
-    var view=document.createElement('div');view.className='diagram-view';view.appendChild(svg);clear(fig);fig.appendChild(view);src.hidden=true;src.style.display='none';
+  return Promise.resolve().then(function(){return M.render(id,src.textContent)}).then(function(r){return clean(r.svg)}).then(function(c){
+    // A drawing that lost label content to the cleaning keeps its source in view, so no text is lost.
+    var view=document.createElement('div');view.className='diagram-view';view.appendChild(c.svg);clear(fig);fig.appendChild(view);
+    src.hidden=!c.lossy;src.style.display=c.lossy?'':'none';
   },function(){
     var p=document.createElement('p');p.className='diagram-error';p.textContent='Diagram could not be drawn';clear(fig);src.hidden=false;src.style.display='';fig.appendChild(p);
   }).then(function(){var t=document.getElementById('d'+id);if(t)t.remove();fig.dataset.drawn=theme});
@@ -158,9 +166,17 @@ def script_json(model):
 
 
 def out_path(root, out):
-    """Resolve an explicit --out path; refuse writing inside the store except under .views/."""
+    """Resolve an explicit --out path; refuse writing inside the store except under .views/, and refuse the saved agent documents
+    (.views/<domain>/agent-pdf/ and agent-wiki/) and any lock file, which an export must not overwrite."""
     path = Path(out).resolve()
     root_resolved = Path(root).resolve()
-    if is_within(path, root_resolved) and not is_within(path, root_resolved / '.views'):
+    views = root_resolved / '.views'
+    if is_within(path, root_resolved) and not is_within(path, views):
         raise ValueError('--out must be outside the memory store (or under its .views folder)')
+    if path.name.lower().endswith('.lock'):
+        raise ValueError('--out must not be a .lock file')
+    if is_within(path, views):
+        parts = Path(os.path.relpath(path, views)).parts
+        if len(parts) > 1 and parts[1].lower() in {'agent-pdf', 'agent-wiki'}:
+            raise ValueError(f'--out must not be inside .views/{parts[0]}/{parts[1]}, where the saved agent documents are')
     return path

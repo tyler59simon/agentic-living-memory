@@ -108,6 +108,64 @@ class Print(Fake):
         self.assertEqual(cm.exception.reason_code,'browser_unavailable')
         with patch.object(bp,'_run',side_effect=OSError('no such file')),self.assertRaises(bp.PrintError) as cm:bp.print_pdf('x',self.out,browser=self.exe)
         self.assertEqual(cm.exception.reason_code,'browser_unavailable');self.assertFalse(self.out.exists())
+    @unittest.skipIf(os.name=='nt','POSIX file modes')
+    def test_the_pdf_is_private_to_the_user(self):
+        old=os.umask(0o022)
+        try:self.run_fake()
+        finally:os.umask(old)
+        self.assertEqual(self.out.stat().st_mode&0o777,0o600)
+    def test_the_destination_temp_is_made_with_mkstemp_in_its_folder(self):
+        made=[];real=tempfile.mkstemp
+        def spy(*a,**kw):
+            made.append(kw.get('dir'));return real(*a,**kw)
+        with patch.object(bp.tempfile,'mkstemp',spy):self.run_fake()
+        self.assertEqual(made,[self.out.parent]);self.assertEqual(sorted(p.name for p in self.out.parent.iterdir()),['doc.pdf'])
+    def test_cleanup_runs_when_the_job_object_fails_or_an_interrupt_comes(self):
+        # The browser hangs; the job object raises (or the wait is interrupted): the browser and its child are still killed.
+        def boom(process):raise KeyboardInterrupt
+        for target in ('_Job','wait'):
+            with self.subTest(target=target):
+                for name in ('parent.pid','child.pid'):(self.dir/name).unlink(missing_ok=True)
+                real_popen=bp.subprocess.Popen
+                def popen(*a,**kw):
+                    p=real_popen(*a,**kw)
+                    if target=='wait':
+                        real_wait=p.wait;calls=[0]
+                        def wait(timeout=None):
+                            calls[0]+=1
+                            if calls[0]==1:
+                                end=time.monotonic()+30
+                                while not (self.dir/'child.pid').exists() and time.monotonic()<end:time.sleep(0.05)
+                                raise KeyboardInterrupt
+                            return real_wait(timeout)
+                        p.wait=wait
+                    else:
+                        end=time.monotonic()+30
+                        while not (self.dir/'child.pid').exists() and time.monotonic()<end:time.sleep(0.05)
+                    return p
+                patches=[patch.object(bp.subprocess,'Popen',popen)]+([patch.object(bp.agent,'_Job',side_effect=boom)] if target=='_Job' else [])
+                for p in patches:p.start()
+                try:
+                    with self.assertRaises(KeyboardInterrupt):self.run_fake('hang',timeout=60)
+                finally:
+                    for p in patches:p.stop()
+                for name in ('parent.pid','child.pid'):
+                    pid=int((self.dir/name).read_text());end=time.monotonic()+15
+                    while alive(pid) and time.monotonic()<end:time.sleep(0.1)
+                    self.assertFalse(alive(pid),(target,name))
+                self.assertFalse(Path(self.log()['cwd']).exists())
+    @unittest.skipUnless(os.name=='nt','taskkill')
+    def test_without_a_job_object_the_tree_is_killed_with_a_bounded_taskkill(self):
+        class NoJob:
+            handle=None
+            def __init__(self,process):pass
+            def kill(self):pass
+            def close(self):pass
+        seen=[];real=bp.subprocess.run
+        def run(argv,*a,**kw):
+            seen.append((argv[0],kw.get('timeout')));return real(argv,*a,**kw)
+        with patch.object(bp.agent,'_Job',NoJob),patch.object(bp.subprocess,'run',run):self.run_fake()
+        self.assertEqual(seen,[('taskkill',10)])
     def test_page_count(self):
         self.assertEqual(bp.page_count(b'<< /Type /Pages /Count 2 >> << /Type /Page >> <</Type/Page/Parent 2 0 R>> /Type /PageLabel'),2)
 
@@ -154,6 +212,18 @@ class Find(unittest.TestCase):
             self.assertEqual(which.call_args_list[0].kwargs['path'],'/usr/bin')
             found.pop('google-chrome-stable');self.assertEqual(bp.find_browser({})['name'],'chromium')
             found.clear();self.assertEqual(bp.find_browser({})['reason_code'],'browser_unavailable')
+    def test_every_source_needs_an_absolute_executable(self):
+        rel=Path('alm-rel-'+self.dir.name)/'chromium';shim=self.make('reg','chrome.cmd');old=os.getcwd()
+        os.chdir(self.dir)
+        try:
+            self.make(str(rel));self.assertTrue(rel.is_file())   # it exists relative to the working folder
+            with patch.object(bp,'_candidates',return_value=[('chromium',str(rel),'path')]):self.assertEqual(bp.find_browser({})['reason_code'],'browser_unavailable')
+            with patch.object(bp,'_candidates',return_value=[('chrome',shim,'registry')]):
+                out=bp.find_browser({});self.assertEqual((out['ok'],out['reason_code']),(False,'browser_unsupported'))
+            edge=self.make('pf','msedge.exe')
+            with patch.object(bp,'_candidates',return_value=[('chromium',str(rel),'path'),('chrome',shim,'registry'),('edge',edge,'default')]):
+                self.assertEqual(bp.find_browser({}),{'ok':True,'path':edge,'name':'edge','source':'default'})
+        finally:os.chdir(old)
     def test_system(self):
         for plat,want in (('win32','windows'),('darwin','mac'),('linux','linux')):
             with patch.object(bp.sys,'platform',plat):self.assertEqual(bp._system(),want)

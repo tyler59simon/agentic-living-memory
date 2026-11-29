@@ -12,10 +12,14 @@ included; about CANDIDATES_MAX active notes. A rebuild runs the same search and 
 sections with one small place call; it rewrites only the sections that gained a note or whose sources changed. A changed request (or
 project, refs or query) needs `restructure`, which plans the outline again and keeps the text of every section whose title it keeps.
 
+The refs are required: the outline must use each one, and a build that writes every section but leaves a ref uncited records the
+sections planned with it as failed (`failed`), marks them for a rewrite and lists the ref in the result's `uncited_refs`; `ok` stays
+true, as for any failed section. A saved ref that left the scope is dropped from the build and listed in `unavailable_refs`.
+
 A document is saved as <store>/.views/<domain>/agent-pdf/doc-<name>.json after every finished call (atomic write, not journaled):
 {version, name, domain, request, project, refs (note ids), query, model, title, summary, first_built, built, cost_micro,
- sections: [{id, title, purpose, plan (note ids), sources: [{id, ref, title, type, revision}], lead, body, written, dirty, built, created,
-             model, cost_micro, warnings}],
+ sections: [{id, title, purpose, plan (note ids), words (word budget or null), sources: [{id, ref, title, type, revision}], lead, body,
+             written, dirty, built, created, model, cost_micro, warnings}],
  omit: [{id, title, reason}]}
 `omit` holds the candidates the document does not use, so a rebuild places only notes it has not seen."""
 from __future__ import annotations
@@ -25,10 +29,9 @@ import secrets
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from . import wiki_agent as wa
-from .clock import now as clock_now
 from .common import atomic_write, file_lock
 from .maintenance_state import MICRO, parse_usd
-from .repository import inventory, read_json
+from .repository import read_json
 from .wiki_agent import (LEAD_MAX, BODY_MAX, NOTE_KEY, PAGE_KEY, PAGE_SCHEMA, PAGE_TITLE_MAX, PURPOSE_MAX, REASON_MAX, SENTENCE_CASE,
                          SOURCES_MAX, SUMMARY_MAX, TRUST, WRITING_RULES, WikiError, _clean, _entry, _items, _json, _keyed, _keys, _schema,
                          _shape, _str, _text, needs_call, validate_page)
@@ -39,6 +42,7 @@ REQUEST_MAX, QUERY_MAX = 2_000, 500
 CANDIDATES_MAX = 60             # notes offered to the outline; refs are always among them
 SEARCH_LIMIT = 100              # hits read per search before the project filter and the cap
 DOC_TITLE_MAX, DOC_SECTIONS_MAX = 120, 24
+WORDS_MIN, WORDS_MAX = 50, 5_000   # a section's word budget, set by the outline when the request names a length
 CALL_CAP_MICRO = {'outline': 2_000_000, 'place': 1_000_000, 'page': 1_000_000}
 CALL_TIMEOUT = {'outline': 900, 'place': 600, 'page': 600}
 DEFAULT_MODEL, DEFAULT_BUDGET = wa.DEFAULT_MODEL, wa.DEFAULT_BUDGET
@@ -56,7 +60,7 @@ OUTLINE_POLICY = f"""You plan a document written from project memory notes for a
 
 {REQUEST}
 
-Task. The packet lists the candidate notes that a search of the store found for the request, each with its key (N1, N2, ...), title, type, tags, project, the date it was last updated, first files, lead and headings; it has no bodies. Answer with the document's title (plain, at most {DOC_TITLE_MAX} characters), a summary (one or two sentences, printed under the title) and its sections in reading order, at most {DOC_SECTIONS_MAX} (P1, P2, ...). A section has a unique plain title (section titles are used in [[links]], so leave out [ ] | and #), a purpose (one sentence on what it tells the reader) and the notes it will be written from, at most {SOURCES_MAX}. Fit the number and size of the sections to the request: a two-page brief has a few sections, a handbook more. Use only the notes that serve the request; leave the others out of every section. Put a note in omit, with a short reason, only when it would mislead a reader (obsolete, a duplicate of another note, a transient status). {OBSOLETE} Do not omit a note you also use. Copy note keys exactly; never repeat a key within a list. {SENTENCE_CASE}
+Task. The packet lists the candidate notes that a search of the store found for the request, each with its key (N1, N2, ...), title, type, tags, project, the date it was last updated, first files, lead and headings; it has no bodies. Answer with the document's title (plain, at most {DOC_TITLE_MAX} characters), a summary (one or two sentences, printed under the title) and its sections in reading order, at most {DOC_SECTIONS_MAX} (P1, P2, ...). A section has a unique plain title (section titles are used in [[links]], so leave out [ ] | and #), a purpose (one sentence on what it tells the reader) and the notes it will be written from, at most {SOURCES_MAX}. Fit the number and size of the sections to the request: a two-page brief has a few sections, a handbook more. When the request names a length (a two-page brief, one page, 800 words), size the document to it: a printed page holds about 450 words, so plan fewer sections for a shorter document and give each section a word budget (words) so that together they stay within that length; leave words out when the request names no length. Use only the notes that serve the request; leave the others out of every section. A note marked required was named by the user: put each one in at least one section. Put a note in omit, with a short reason, only when it would mislead a reader (obsolete, a duplicate of another note, a transient status). {OBSOLETE} Do not omit a note you also use. Copy note keys exactly; never repeat a key within a list. {SENTENCE_CASE}
 
 {WRITING_RULES}"""
 
@@ -76,11 +80,11 @@ SECTION_POLICY = f"""You write one section of a document from project memory not
 
 {REQUEST}
 
-Task. Write the section described in the packet from its sources only, as part of the document the request asks for. The packet gives the document's title and summary, this section's place in it and the titles of the other sections: write this one to fit among them and do not repeat what they cover. Answer with lead (one or two sentences, at most {LEAD_MAX} characters, that state the section's main point), body (Markdown, at most {BODY_MAX} characters: paragraphs, lists, tables, `code` spans and fenced code, and ## or ### headings inside the section when it is long enough to need them; no section title and no top-level # heading, because the title is printed for you; no Sources list, because the citations become footnotes) and cited (the keys of the sources you used). Write prose for a reader of a printed document: whole sentences, no note keys, revisions or memory-store mechanics unless the request is about them.
+Task. Write the section described in the packet from its sources only, as part of the document the request asks for. The packet gives the document's title and summary, this section's place in it and the titles of the other sections: write this one to fit among them and do not repeat what they cover. Answer with lead (one or two sentences, at most {LEAD_MAX} characters, that state the section's main point), body (Markdown, at most {BODY_MAX} characters: paragraphs, lists, tables, `code` spans and fenced code, and ## or ### headings inside the section when it is long enough to need them; no section title and no top-level # heading, because the title is printed for you; no Sources list, because the citations become footnotes) and cited (the keys of the sources you used). Write prose for a reader of a printed document: whole sentences, no note keys, revisions or memory-store mechanics unless the request is about them. When the section has a word budget (words), keep the lead and body within it. Describe plans, pending steps, open action items and intentions as plans (the next step is, the team plans to), never as done; state that something is done only when a source says so.
 
 Diagrams. When a source has a ```mermaid diagram that helps the reader, you may keep it as a fenced block with the info string mermaid, changed only with facts from the sources. Never draw a diagram the sources do not support. Markers inside a fenced block are not read, so cite the diagram in the sentence before it.
 
-Cite every claim: put a marker such as [N3] right after the sentence or clause it supports, using the source keys (N1, N2, ...) of the packet; use [N1][N2] for several sources. The lead may carry markers too. Link another section as [[P4]] with a key from other_sections, only where a reader would want to follow it. Never write [^1] footnotes or a Sources section yourself. Use only facts that are in the sources. Never invent a fact, command, path, name or date. Keep dates in the absolute form the notes use. When sources disagree, say so and name both. A source marked cut was shortened to fit; do not guess what it left out. {SENTENCE_CASE}
+Cite every claim: put a marker such as [N3] at the end of the sentence or clause it supports, before the line ends, using the source keys (N1, N2, ...) of the packet; use [N1][N2] for several sources. Never put a marker on a line of its own or after a table, list or code block: cite a table or list in the sentence that introduces it, or inside its rows or items. Cite every source marked required. The lead may carry markers too. Link another section as [[P4]] with a key from other_sections, only where a reader would want to follow it. Never write [^1] footnotes or a Sources section yourself. Use only facts that are in the sources. Never invent a fact, command, path, name or date. Keep dates in the absolute form the notes use. When sources disagree, say so and name both. A source marked cut was shortened to fit; do not guess what it left out. {SENTENCE_CASE}
 
 {WRITING_RULES}"""
 
@@ -88,7 +92,8 @@ OUTLINE_SCHEMA = _schema({
     'title': _str(DOC_TITLE_MAX), 'summary': _str(SUMMARY_MAX),
     'sections': {'type': 'array', 'minItems': 1, 'maxItems': DOC_SECTIONS_MAX, 'items': _schema({
         'key': _str(8, PAGE_KEY), 'title': _str(PAGE_TITLE_MAX), 'purpose': _str(PURPOSE_MAX),
-        'sources': {'type': 'array', 'minItems': 1, 'maxItems': SOURCES_MAX, 'items': _str(8, NOTE_KEY)}},
+        'sources': {'type': 'array', 'minItems': 1, 'maxItems': SOURCES_MAX, 'items': _str(8, NOTE_KEY)},
+        'words': {'type': ['integer', 'null'], 'minimum': WORDS_MIN, 'maximum': WORDS_MAX}},
         ['key', 'title', 'purpose', 'sources'])},
     'omit': {'type': 'array', 'items': _schema({'note': _str(8, NOTE_KEY), 'reason': _str(REASON_MAX)}, ['note', 'reason'])}},
     ['title', 'summary', 'sections', 'omit'])
@@ -165,10 +170,13 @@ def _sections_view(doc):
 
 
 def outline_packet(domain, spec, notes):
+    """(packet text, manifest). The refs (the notes the user named) are marked required, and the manifest lists their keys so the
+    outline must use each one."""
     keys = _keyed(notes)
+    refs = set(spec['refs'])
     text = _json({'task': 'outline', 'domain': domain, 'project': spec['project'], 'request': _clean(spec['request']),
-                  'notes': [_entry(k, n) for k, n in keys.items()]})
-    return text, {'notes': {k: n['id'] for k, n in keys.items()}}
+                  'notes': [dict(_entry(k, n), **({'required': True} if n['id'] in refs else {})) for k, n in keys.items()]})
+    return text, {'notes': {k: n['id'] for k, n in keys.items()}, 'required': [k for k, n in keys.items() if n['id'] in refs]}
 
 
 def place_packet(domain, doc, new_notes):
@@ -201,23 +209,28 @@ def section_packet(domain, doc, sid, notes_by_id):
             entry['lead'] = _clean(n['lead'])
         if k in cut:
             entry['cut'] = True
+        if n['id'] in (doc.get('refs') or ()):
+            entry['required'] = True
         entries.append(entry)
     position = [s['id'] for s in doc['sections']].index(sid) + 1
+    about = {'title': sec['title'], 'purpose': sec['purpose'], 'position': position, 'of': len(doc['sections'])}
+    if sec.get('words'):
+        about['words'] = sec['words']
     text = _json({'task': 'section', 'domain': domain, 'request': _clean(doc['request']), 'document': {'title': doc['title'], 'summary': doc['summary']},
-                  'other_sections': others, 'section': {'title': sec['title'], 'purpose': sec['purpose'], 'position': position, 'of': len(doc['sections'])},
-                  'sources': entries})
+                  'other_sections': others, 'section': about, 'sources': entries})
     return text, {'notes': {k: n['id'] for k, n in keys.items()}, 'pages': pkeys}
 
 
 # ---- validation
 
 def validate_outline(report, manifest):
-    """{title, summary, sections: [{key, title, purpose, sources: [ids]}], omit: [{id, reason}]}."""
+    """{title, summary, sections: [{key, title, purpose, sources: [ids], words}], omit: [{id, reason}]}. Every required note of the
+    manifest (a ref) must be a source of some section."""
     _shape(report, ('title', 'summary', 'sections', 'omit'), 'outline')
     notes = manifest['notes']
     title = _text(report['title'], 'title', DOC_TITLE_MAX, True)
     summary = _text(report['summary'], 'summary', SUMMARY_MAX)
-    items = _items(report, 'sections', DOC_SECTIONS_MAX, ('key', 'title', 'purpose', 'sources'))
+    items = _items(report, 'sections', DOC_SECTIONS_MAX, ('key', 'title', 'purpose', 'sources', 'words'), ('key', 'title', 'purpose', 'sources'))
     if not items:
         raise WikiError('the outline has no sections')
     sections, keys, titles = [], set(), set()
@@ -233,9 +246,16 @@ def validate_outline(report, manifest):
         used = _keys(sec['sources'], notes, f'sources of {key}', SOURCES_MAX, NOTE_KEY)
         if not used:
             raise WikiError(f'section {key} has no sources')
-        sections.append({'key': key, 'title': name, 'purpose': _text(sec['purpose'], 'purpose', PURPOSE_MAX), 'sources': [notes[k] for k in used]})
+        words = sec.get('words')
+        if words is not None and (type(words) is not int or not WORDS_MIN <= words <= WORDS_MAX):
+            raise WikiError(f'the words of {key} must be a whole number from {WORDS_MIN} to {WORDS_MAX}, or null')
+        sections.append({'key': key, 'title': name, 'purpose': _text(sec['purpose'], 'purpose', PURPOSE_MAX), 'sources': [notes[k] for k in used],
+                         'words': words})
     omit, seen = [], set()
     used_ids = {i for s in sections for i in s['sources']}
+    missing = [k for k in manifest.get('required', ()) if notes[k] not in used_ids]
+    if missing:
+        raise WikiError(', '.join(missing) + ' must be a source of some section: the user named it')
     for item in _items(report, 'omit', len(notes), ('note', 'reason')):
         key = item['note']
         if not isinstance(key, str) or key not in notes or key in seen:
@@ -304,16 +324,16 @@ def _section_id(taken):
             return sid
 
 
-def _new_section(sid, title, purpose, plan, notes_by_id, revisions):
-    return {'id': sid, 'title': title, 'purpose': purpose, 'plan': list(plan),
+def _new_section(sid, title, purpose, plan, notes_by_id, revisions, words=None):
+    return {'id': sid, 'title': title, 'purpose': purpose, 'plan': list(plan), 'words': words,
             'sources': [_source(notes_by_id[i], revisions.get(i)) for i in plan if i in notes_by_id], 'lead': '', 'body': '', 'written': False,
             'dirty': True, 'built': None, 'created': None, 'model': None, 'cost_micro': 0, 'warnings': []}
 
 
 def apply_outline(old, outline, offered, notes_by_id, revisions, spec, domain, model):
     """The document for a new outline (wiki_agent.apply_outline for one list of sections). A section whose title matches an old one keeps
-    its id and text; it is marked for a rewrite when its planned notes or the request changed. Offered notes the outline neither uses nor
-    omits are kept in omit as unused, so a rebuild does not offer them again."""
+    its id and text; it is marked for a rewrite when its planned notes, its purpose, its word budget or the request changed. Offered notes
+    the outline neither uses nor omits are kept in omit as unused, so a rebuild does not offer them again."""
     now = wa._iso()
     old = old or {}
     by_title = {s['title'].casefold(): s for s in old.get('sections', [])}
@@ -326,15 +346,16 @@ def apply_outline(old, outline, offered, notes_by_id, revisions, spec, domain, m
         plan = list(dict.fromkeys(sec['sources']))
         match = by_title.pop(sec['title'].casefold(), None)
         if match:
-            kept = dict(match, purpose=sec['purpose'], plan=plan)
-            kept['dirty'] = match['dirty'] or changed or set(plan) != set(match['plan'])
+            kept = dict(match, purpose=sec['purpose'], plan=plan, words=sec['words'])
+            kept['dirty'] = (match['dirty'] or changed or set(plan) != set(match['plan']) or sec['purpose'] != match['purpose']
+                             or sec['words'] != match.get('words'))
             if not match['written']:
                 kept['sources'] = [_source(notes_by_id[i], revisions.get(i)) for i in plan if i in notes_by_id]
             doc['sections'].append(kept)
         else:
             sid = _section_id(taken)
             taken.add(sid)
-            doc['sections'].append(_new_section(sid, sec['title'], sec['purpose'], plan, notes_by_id, revisions))
+            doc['sections'].append(_new_section(sid, sec['title'], sec['purpose'], plan, notes_by_id, revisions, sec['words']))
     doc['omit'] = [{'id': o['id'], 'title': notes_by_id[o['id']]['title'], 'reason': o['reason']} for o in outline['omit'] if o['id'] in notes_by_id]
     used = {i for s in doc['sections'] for i in s['plan']} | {o['id'] for o in doc['omit']}
     doc['omit'] += [{'id': i, 'title': notes_by_id[i]['title'], 'reason': UNUSED} for i in offered if i not in used and i in notes_by_id]
@@ -365,6 +386,19 @@ def placed_ids(doc):
     return {i for s in doc['sections'] for i in s['plan']} | {o['id'] for o in doc['omit']}
 
 
+def reconcile(doc, notes_by_id):
+    """Drop the notes that left the scope (archived, deleted or moved out of the project) from the section plans, so a section's capacity
+    counts only notes it can still be written from. A written section that cites one is still rewritten (needs_call)."""
+    for sec in doc['sections']:
+        sec['plan'] = [i for i in sec['plan'] if i in notes_by_id]
+
+
+def uncited_refs(doc, refs):
+    """The refs (note ids) that no written section of the document cites."""
+    cited = {s['id'] for sec in doc['sections'] if sec['written'] for s in sec['sources']}
+    return [i for i in refs if i not in cited]
+
+
 def todo_sections(doc, revisions, scope_ids):
     return [s['id'] for s in doc['sections'] if needs_call(s, revisions, scope_ids)]
 
@@ -374,9 +408,9 @@ def todo_sections(doc, revisions, scope_ids):
 class PdfBuild(wa.Build):
     POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, TEMP_PREFIX = POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, 'alm-pdf-'
 
-    def __init__(self, domain, spec, notes_by_id, revisions, offered, doc, path, found, model, budget_micro, progress):
+    def __init__(self, domain, spec, notes_by_id, revisions, offered, doc, path, found, model, budget_micro, progress, unavailable=()):
         super().__init__(domain, spec['project'] or 'domain', notes_by_id, revisions, doc, path, found, model, budget_micro, progress)
-        self.spec, self.offered, self.placed = spec, offered, []
+        self.spec, self.offered, self.placed, self.unavailable, self.uncited = spec, offered, [], list(unavailable), []
 
     def todo(self):
         return todo_sections(self.edition, self.revisions, set(self.notes))
@@ -428,11 +462,31 @@ class PdfBuild(wa.Build):
             for future in [pool.submit(self.guarded, sid) for sid in todo]:
                 while not future.done():    # a timeout keeps the main thread running Python code, where a cancel signal is handled
                     wait([future], timeout=0.2)
-        return 'budget' if self.budget.exhausted or self.budget.overrun else None
+        stopped = 'budget' if self.budget.exhausted or self.budget.overrun else None
+        if stopped is None and not self.cancelled and not self.todo():
+            self.check_refs()
+        return stopped
+
+    def check_refs(self):
+        """A finished document must cite every ref. Each section planned with a ref it does not cite is a failure of this build and is
+        marked for a rewrite, so the next build writes it again; the result lists the uncited refs (`uncited_refs`)."""
+        self.uncited = uncited_refs(self.edition, self.spec['refs'])
+        for nid in self.uncited:
+            title = self.notes[nid]['title'] if nid in self.notes else nid
+            for sec in self.edition['sections']:
+                if nid in sec['plan']:
+                    sec['dirty'] = True
+                    self.failed.append({'page': sec['id'], 'reason': f'it does not cite {title}, a note named with --ref'})
+        if self.uncited:
+            self.save()
 
     def result(self, stopped, budget_micro):
         out = super().result(stopped, budget_micro)
         out['name'], out['placed'] = self.spec['name'], list(self.placed)
+        if self.unavailable:
+            out['unavailable_refs'] = list(self.unavailable)
+        if self.uncited:
+            out['uncited_refs'] = list(self.uncited)
         return out
 
 
@@ -455,22 +509,28 @@ def _spec(saved, name, request, project, refs, query, restructure):
 
 
 def _prepare(root, domain, name, saved, request, project, refs, query, restructure):
-    """(spec with resolved refs, in-scope notes by id, revisions, offered note ids)."""
+    """(spec with resolved refs, in-scope notes by id, revisions, offered note ids, unavailable refs). Saved refs that left the scope
+    (archived, deleted or moved out of the project) are dropped from the spec and returned as unavailable; the saved section plans
+    lose them too (reconcile)."""
     spec = _spec(saved, name, request, project, (), query, restructure)
     wa.check_project(spec['project'])
     _, notes_by_id, revisions = wa.gather(domain, root, spec['project'])
+    unavailable = [i for i in spec['refs'] if i not in notes_by_id]
+    spec['refs'] = [i for i in spec['refs'] if i in notes_by_id]
+    if saved is not None:
+        reconcile(saved, notes_by_id)
     if refs:
         ids = resolve_refs(list(refs), domain, root, notes_by_id, spec['project'])
         if saved is not None and set(ids) != set(spec['refs']) and not restructure:
             raise ValueError('the refs differ from the saved document: pass --restructure to plan it again, or leave --ref out to rebuild it as saved')
-        spec['refs'] = ids
+        spec['refs'], unavailable = ids, []
     if not notes_by_id:
         raise ValueError(f'no active notes to write a document from in {spec["project"] or domain}')
     extra = [i for s in saved['sections'] for i in s['plan']] if saved is not None and restructure else ()
     offered = candidates(domain, root, spec, notes_by_id, extra)
     if not offered and (saved is None or restructure):
         raise ValueError('the search found no notes for this request; reword it, or pass --ref or --query')
-    return spec, notes_by_id, revisions, offered
+    return spec, notes_by_id, revisions, offered, unavailable
 
 
 def build(root, domain, name, request=None, project=None, refs=(), query=None, restructure=False, model=DEFAULT_MODEL, budget=DEFAULT_BUDGET,
@@ -487,16 +547,16 @@ def build(root, domain, name, request=None, project=None, refs=(), query=None, r
     path = doc_path(root, domain, name)
     if dry_run:
         saved = load_document(path, name)
-        spec, notes_by_id, revisions, offered = _prepare(root, domain, name, saved, request, project, refs, query, restructure)
-        return _dry_run(domain, spec, model, budget_micro, notes_by_id, revisions, offered, saved, restructure)
+        spec, notes_by_id, revisions, offered, unavailable = _prepare(root, domain, name, saved, request, project, refs, query, restructure)
+        return _dry_run(domain, spec, model, budget_micro, notes_by_id, revisions, offered, saved, restructure, unavailable)
     try:
         with file_lock(path.parent / (path.name + '.lock'), timeout=0):
             saved = load_document(path, name)    # read under the lock: a build that just finished may have changed it
-            spec, notes_by_id, revisions, offered = _prepare(root, domain, name, saved, request, project, refs, query, restructure)
+            spec, notes_by_id, revisions, offered, unavailable = _prepare(root, domain, name, saved, request, project, refs, query, restructure)
             found = wa._provider(executable)
             if not found['ok']:
                 raise ValueError(f"claude is not available ({found['reason_code']}" + (f": {found['detail']}" if found.get('detail') else '') + ')')
-            job = PdfBuild(domain, spec, notes_by_id, revisions, offered, saved, path, found, model, budget_micro, progress)
+            job = PdfBuild(domain, spec, notes_by_id, revisions, offered, saved, path, found, model, budget_micro, progress, unavailable)
             with wa._cancel_on_signal(job):
                 stopped = job.run(restructure)
             if job.cancelled:
@@ -511,7 +571,7 @@ def build(root, domain, name, request=None, project=None, refs=(), query=None, r
         raise ValueError(f'another build of the document {name} is running; wait for it to finish') from None
 
 
-def _dry_run(domain, spec, model, budget_micro, notes_by_id, revisions, offered, saved, restructure):
+def _dry_run(domain, spec, model, budget_micro, notes_by_id, revisions, offered, saved, restructure, unavailable=()):
     chars, calls = {'outline': 0, 'place': 0, 'page_max': 0}, {'outline': 0, 'place': 0, 'pages': None}
     if saved is None or restructure:
         chars['outline'], calls['outline'] = len(outline_packet(domain, spec, [notes_by_id[i] for i in offered])[0]), 1
@@ -522,8 +582,11 @@ def _dry_run(domain, spec, model, budget_micro, notes_by_id, revisions, offered,
         todo = todo_sections(saved, revisions, set(notes_by_id))
         calls['pages'] = len(todo)
         chars['page_max'] = max((len(section_packet(domain, saved, sid, notes_by_id)[0] or '') for sid in todo), default=0)
-    return {'ok': True, 'dry_run': True, 'domain': domain, 'scope': spec['project'] or 'domain', 'name': spec['name'], 'model': model, 'notes': len(offered),
-            'calls': calls, 'packet_chars': chars, 'budget_usd': round(budget_micro / MICRO, 6)}
+    out = {'ok': True, 'dry_run': True, 'domain': domain, 'scope': spec['project'] or 'domain', 'name': spec['name'], 'model': model, 'notes': len(offered),
+           'calls': calls, 'packet_chars': chars, 'budget_usd': round(budget_micro / MICRO, 6)}
+    if unavailable:
+        out['unavailable_refs'] = list(unavailable)
+    return out
 
 
 # ---- reading
@@ -537,11 +600,19 @@ def read(root, domain, name):
 
 
 def list_documents(root, domain):
-    """[{name, title, request, project, sections, stale, pending, updated, cost_usd}] by name. `stale` counts written sections whose
-    sources changed or are gone; `pending` counts sections a build would write (unwritten, marked for a rewrite, or stale)."""
+    """[{name, title, request, project, sections, written, stale, pending, updated, cost_usd}] by name. `written` counts sections with
+    text (a document with none cannot be exported); `stale` counts written sections whose sources changed or are gone; `pending` counts
+    sections a build would write (unwritten, marked for a rewrite, stale, or citing a note out of the document's scope). The scope is the
+    one build uses: the active notes of the document's project, or of the domain."""
     folder = doc_dir(root, domain)
     paths = sorted(folder.glob('doc-*.json')) if folder.is_dir() else []
-    revisions = {n['id']: n['revision'] for n in inventory(domain, root)} if paths else {}
+    scopes = {}
+
+    def scope(project):
+        if project not in scopes:
+            _, notes, revisions = wa.gather(domain, root, project, strict=False)
+            scopes[project] = (revisions, set(notes))
+        return scopes[project]
     out = []
     for path in paths:
         name = path.name[4:-5]
@@ -550,15 +621,16 @@ def list_documents(root, domain):
         try:
             doc = load_document(path, name)
         except ValueError as exc:
-            out.append({'name': name, 'title': None, 'request': None, 'project': None, 'sections': 0, 'stale': 0, 'pending': 0, 'updated': None,
-                        'cost_usd': 0, 'error': str(exc)})
+            out.append({'name': name, 'title': None, 'request': None, 'project': None, 'sections': 0, 'written': 0, 'stale': 0, 'pending': 0,
+                        'updated': None, 'cost_usd': 0, 'error': str(exc)})
             continue
         if doc is None:
             continue
         secs = doc['sections']
+        revisions, scope_ids = scope(doc.get('project'))
         out.append({'name': name, 'title': doc['title'], 'request': doc['request'], 'project': doc.get('project'), 'sections': len(secs),
-                    'stale': sum(1 for s in secs if wa.is_stale(s, revisions)), 'pending': len(todo_sections(doc, revisions, set(revisions))),
-                    'updated': doc['built'], 'cost_usd': round(doc.get('cost_micro', 0) / MICRO, 6)})
+                    'written': sum(1 for s in secs if s['written']), 'stale': sum(1 for s in secs if wa.is_stale(s, revisions)),
+                    'pending': len(todo_sections(doc, revisions, scope_ids)), 'updated': doc['built'], 'cost_usd': round(doc.get('cost_micro', 0) / MICRO, 6)})
     return out
 
 
@@ -599,6 +671,7 @@ def to_document(root, domain, name):
     titles = {s['title'].casefold() for s in sections}
     notes = [{'id': s['id'], 'ref': s['id'], 'title': s['title'], 'type': 'section'} for s in sections]
     notes += [{'id': c['id'], 'ref': c['ref'], 'title': c['title'], 'type': c['type']} for c in cited.values() if c['title'].casefold() not in titles]
+    from . import pdf    # the generated time in local time, as the template documents print it
     return {'version': 1, 'kind': 'agent', 'template': None, 'name': name, 'title': doc['title'], 'subtitle': doc['summary'], 'domain': domain,
-            'project': doc.get('project'), 'generated': clock_now().strftime('%Y-%m-%d %H:%M'),
+            'project': doc.get('project'), 'generated': pdf._now(),
             'chapters': [{'id': 'document', 'title': doc['title'], 'blurb': doc['summary'], 'sections': sections}], 'notes': notes}
