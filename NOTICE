@@ -11,6 +11,14 @@ This project includes or adapts the following third-party material:
   Licensed under the SIL Open Font License, Version 1.1; see
   assets/OFL-plus-jakarta-sans.txt.
 
+- Mermaid 12.3.0 (assets/mermaid-12.3.0.min.js), unmodified
+  Copyright (c) 2014 - 2022 Knut Sveidqvist
+  (https://github.com/mermaid-js/mermaid)
+  Licensed under the MIT License; see assets/LICENSE-mermaid.txt. The
+  bundle includes third-party code (among it DOMPurify, Apache License 2.0
+  or Mozilla Public License 2.0, and lodash and cytoscape, MIT License)
+  whose license notices it keeps in its closing comment.
+
 - The Behavior section of the instruction templates (templates/) is from
   forrestchang/andrej-karpathy-skills
   (https://github.com/forrestchang/andrej-karpathy-skills), MIT License.
