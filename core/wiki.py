@@ -511,6 +511,110 @@ ICONS={
 }
 def _svg(name,size=20):return f'<svg viewBox="0 0 24 24" width="{size}" height="{size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{ICONS[name]}</svg>'
 
+# The page's Markdown renderer: inline(), wikilink(), cite(), plain() and markdown(text, heads, shift). It is shared with the PDF
+# page (core/pdf.py); each host page defines el, link, nh and the globals these read (T, X, N, CITE, AG). shift moves every
+# heading down that many levels (at most h6).
+MARKDOWN_JS=r'''// ---- Markdown: headings, paragraphs, nested lists with task boxes, blockquotes, fenced code, pipe tables ----
+var INLINE=/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[\[[^\]]+\]\]|\[\^\d+\]|\[[^\]]+\]\([^)\s]*\))/;
+function inline(parent,text){
+  String(text).split(INLINE).forEach(function(s,i){
+    if(!s)return;
+    if(i%2===0){parent.appendChild(document.createTextNode(s));return}
+    if(s.charAt(0)==='`')parent.appendChild(el('code',null,s.slice(1,-1)));
+    else if(s.slice(0,2)==='**'){var b=el('strong');inline(b,s.slice(2,-2));parent.appendChild(b)}
+    else if(s.slice(0,2)==='[[')parent.appendChild(wikilink(s.slice(2,-2)));
+    else if(s.charAt(0)==='*'){var em=el('em');inline(em,s.slice(1,-1));parent.appendChild(em)}
+    else if(s.slice(0,2)==='[^')parent.appendChild(cite(+s.slice(2,-1)));
+    else{var m=/^\[([^\]]+)\]\(([^)\s]*)\)$/.exec(s);
+      if(/^https?:\/\//i.test(m[2])){var a=link(m[2],null,m[1]);a.target='_blank';a.rel='noopener noreferrer';parent.appendChild(a)}
+      else parent.appendChild(document.createTextNode(m[1]))}
+  });
+}
+function wikilink(raw){
+  var bar=raw.indexOf('|'),target=bar>=0?raw.slice(0,bar):raw,alias=bar>=0?raw.slice(bar+1):'';
+  var hash=target.indexOf('#'),title=(hash>=0?target.slice(0,hash):target).trim(),label=alias||(hash>=0?title+' \u203a '+target.slice(hash+1):title);
+  var n=T[title.toLowerCase()];
+  if(n){var a=link(nh(n),'wikilink',label);a.title=n.type+': '+n.title;return a}
+  var x=X[title.toLowerCase()];
+  if(x){var s=el('span','wikilink external',label);s.appendChild(el('small',null,x.domain));s.title='In the '+x.domain+' domain, not part of this wiki';return s}
+  var u=el('span','wikilink unresolved',label);u.title='No page has this title yet';return u;
+}
+// [^k] cites the k-th source of the page being drawn (CITE): a superscript link to that note's page.
+function cite(k){
+  var src=CITE&&CITE.page&&CITE.page.sources[k-1];
+  if(!src)return document.createTextNode('[^'+k+']');
+  var sup=el('sup','cite'),n=N[src.id],a=n?link(nh(n),null,String(k)):el('span',null,String(k));
+  a.title=src.title+(src.missing?' (archived or deleted)':!src.current?' (changed since this page was written)':'');sup.appendChild(a);return sup;
+}
+function plain(t){return AG?String(t).replace(/\[\^\d+\]/g,''):t}
+function markdown(text,heads,shift){
+  var box=document.createDocumentFragment(),lines=String(text||'').replace(/\r/g,'').split('\n'),i=0;
+  function isList(l){return /^(\s*)([-*+]|\d+\.)\s+/.test(l)}
+  // A fence opens with three or more backticks and closes on a line holding only a run at least as long. The citation
+  // check in core/wiki_agent.py (_page_code) follows this function and inline() step by step; change them together.
+  function fence(l){var f=/^\s*(`{3,})/.exec(l);return f?f[1].length:0}
+  function shut(l,n){var f=/^\s*(`+)\s*$/.exec(l);return !!f&&f[1].length>=n}
+  // Columns s fills from the start of a line: a tab moves to the next multiple of 4. Indentation is spaces and tabs only.
+  function cols(s){var c=0;for(var k=0;k<s.length;k++)c=s[k]==='\t'?c+4-c%4:c+1;return c}
+  function indent(l){return cols(/^[ \t]*/.exec(l)[0])}
+  // Up to n columns of indentation off a line. What is left of the indentation becomes spaces, so tabs keep their columns;
+  // with nothing to take off, the line stays as written (a Makefile recipe keeps its tab).
+  function dedent(l,n){if(!n)return l;var w=/^[ \t]*/.exec(l)[0];return ' '.repeat(Math.max(cols(w)-n,0))+l.slice(w.length)}
+  function code(l,n){var buf=[],fi=indent(l);i++;while(i<lines.length&&!shut(lines[i],n))buf.push(dedent(lines[i++],fi));i++;var pre=el('pre');pre.appendChild(el('code',null,buf.join('\n')));return pre}
+  while(i<lines.length){
+    var line=lines[i],fo=fence(line);
+    if(!line.trim()){i++;continue}
+    if(fo){box.appendChild(code(line,fo));continue}
+    var h=/^(#{1,6})\s+(.*)$/.exec(line);
+    if(h){var lvl=Math.min(6,(h[1].length<=2?2:3)+(shift||0)),hx=el('h'+lvl);inline(hx,h[2]);if(heads){hx.id='h-'+heads.length;heads.push({level:lvl,text:hx.textContent,id:hx.id})}box.appendChild(hx);i++;continue}
+    if(/^\s*>/.test(line)){var q=[];while(i<lines.length&&/^\s*>/.test(lines[i]))q.push(lines[i++].replace(/^\s*>\s?/,''));var bq=el('blockquote');bq.appendChild(markdown(q.join('\n'),null,shift));box.appendChild(bq);continue}
+    if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*\|?\s*:?-{2,}/.test(lines[i+1])){
+      var rows=[];while(i<lines.length&&/^\s*\|/.test(lines[i]))rows.push(lines[i++]);
+      var cells=function(r){return r.trim().replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim()})};
+      var wrap=el('div','tbl'),tb=el('table'),thead=el('thead'),tr=el('tr');
+      cells(rows[0]).forEach(function(c){var th=el('th');inline(th,c);tr.appendChild(th)});thead.appendChild(tr);tb.appendChild(thead);
+      var tbody=el('tbody');rows.slice(2).forEach(function(r){var tr2=el('tr');cells(r).forEach(function(c){var td=el('td');inline(td,c);tr2.appendChild(td)});tbody.appendChild(tr2)});
+      tb.appendChild(tbody);wrap.appendChild(tb);box.appendChild(wrap);continue}
+    if(isList(line)){
+      var stack=[];
+      while(i<lines.length){
+        var l=lines[i];
+        if(!l.trim()){if(i+1<lines.length&&(isList(lines[i+1])||/^\s{2,}\S/.test(lines[i+1]))){i++;continue}break}
+        // [\s\S], not ., so that every line isList accepts is consumed (a U+2028 in it would otherwise loop forever).
+        var m=/^(\s*)([-*+]|\d+\.)(\s+)([\s\S]*)$/.exec(l);
+        if(m){
+          var ind=cols(m[1]),ordered=/\d/.test(m[2]);
+          while(stack.length&&stack[stack.length-1].ind>ind)stack.pop();
+          if(!stack.length||stack[stack.length-1].ind<ind){var lst=el(ordered?'ol':'ul');if(stack.length)stack[stack.length-1].list.lastChild.appendChild(lst);else box.appendChild(lst);stack.push({ind:ind,list:lst})}
+          // Where the latest item's text starts: a fence indented that far or more belongs to it.
+          stack[stack.length-1].col=cols(m[1]+m[2]+m[3]);
+          var li=el('li'),t=/^\[([ xX])\]\s+(.*)$/.exec(m[4]);
+          if(t){li.className='task'+(t[1]!==' '?' done':'');var cb=el('input');cb.type='checkbox';cb.disabled=true;cb.checked=t[1]!==' ';cb.setAttribute('aria-label',t[1]!==' '?'Done':'Open');li.appendChild(cb);var sp=el('span');inline(sp,t[2]);li.appendChild(sp)}
+          else inline(li,m[4]);
+          stack[stack.length-1].list.appendChild(li);i++;continue}
+        var lf=fence(l);
+        if(lf&&/^\s/.test(l)&&stack.length){
+          // The deepest item whose text column the fence reaches owns it; deeper lists end, and the code loses that indentation.
+          // A fence that reaches no item ends the list.
+          var fi=indent(l),k=-1;
+          for(var s=stack.length-1;s>=0;s--)if(stack[s].col<=fi){k=s;break}
+          if(k<0)break;
+          stack.length=k+1;stack[k].list.lastChild.appendChild(code(l,lf));continue}
+        // An indented quote belongs to the latest item, so it is a quote here as it is for the citation check, and the list
+        // goes on after it.
+        if(/^\s+>/.test(l)&&stack.length){var iq=[];while(i<lines.length&&/^\s+>/.test(lines[i]))iq.push(lines[i++].replace(/^\s*>\s?/,''));var ibq=el('blockquote');ibq.appendChild(markdown(iq.join('\n'),null,shift));stack[stack.length-1].list.lastChild.appendChild(ibq);continue}
+        if(/^\s+\S/.test(l)&&stack.length){var last=stack[stack.length-1].list.lastChild,tgt=last.querySelector(':scope>span')||last;tgt.appendChild(document.createTextNode(' '));inline(tgt,l.trim());i++;continue}
+        break}
+      continue}
+    var p=el('p'),first=true;
+    while(i<lines.length&&lines[i].trim()&&(first||!/^\s*(```|#{1,6}\s|>|\|)/.test(lines[i])&&!isList(lines[i]))){if(!first)p.appendChild(document.createTextNode(' '));inline(p,lines[i].trim());first=false;i++}
+    box.appendChild(p);
+  }
+  return box;
+}
+
+'''
+
 JS=r'''
 (function(){
 'use strict';
@@ -546,106 +650,7 @@ function month(d){var m=/^(\d{4})-(\d{2})/.exec(d||'');return m?MONTHS[+m[2]-1]+
 function pathPrefix(n){var i=n.title.indexOf(': ');return n.files.length&&i>0&&n.title.slice(0,i).indexOf('/')>=0?n.title.slice(0,i):''}
 function shortTitle(n){var p=pathPrefix(n);return p?n.title.slice(p.length+2):n.title}
 
-// ---- Markdown: headings, paragraphs, nested lists with task boxes, blockquotes, fenced code, pipe tables ----
-var INLINE=/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[\[[^\]]+\]\]|\[\^\d+\]|\[[^\]]+\]\([^)\s]*\))/;
-function inline(parent,text){
-  String(text).split(INLINE).forEach(function(s,i){
-    if(!s)return;
-    if(i%2===0){parent.appendChild(document.createTextNode(s));return}
-    if(s.charAt(0)==='`')parent.appendChild(el('code',null,s.slice(1,-1)));
-    else if(s.slice(0,2)==='**'){var b=el('strong');inline(b,s.slice(2,-2));parent.appendChild(b)}
-    else if(s.slice(0,2)==='[[')parent.appendChild(wikilink(s.slice(2,-2)));
-    else if(s.charAt(0)==='*'){var em=el('em');inline(em,s.slice(1,-1));parent.appendChild(em)}
-    else if(s.slice(0,2)==='[^')parent.appendChild(cite(+s.slice(2,-1)));
-    else{var m=/^\[([^\]]+)\]\(([^)\s]*)\)$/.exec(s);
-      if(/^https?:\/\//i.test(m[2])){var a=link(m[2],null,m[1]);a.target='_blank';a.rel='noopener noreferrer';parent.appendChild(a)}
-      else parent.appendChild(document.createTextNode(m[1]))}
-  });
-}
-function wikilink(raw){
-  var bar=raw.indexOf('|'),target=bar>=0?raw.slice(0,bar):raw,alias=bar>=0?raw.slice(bar+1):'';
-  var hash=target.indexOf('#'),title=(hash>=0?target.slice(0,hash):target).trim(),label=alias||(hash>=0?title+' \u203a '+target.slice(hash+1):title);
-  var n=T[title.toLowerCase()];
-  if(n){var a=link(nh(n),'wikilink',label);a.title=n.type+': '+n.title;return a}
-  var x=X[title.toLowerCase()];
-  if(x){var s=el('span','wikilink external',label);s.appendChild(el('small',null,x.domain));s.title='In the '+x.domain+' domain, not part of this wiki';return s}
-  var u=el('span','wikilink unresolved',label);u.title='No page has this title yet';return u;
-}
-// [^k] cites the k-th source of the page being drawn (CITE): a superscript link to that note's page.
-function cite(k){
-  var src=CITE&&CITE.page&&CITE.page.sources[k-1];
-  if(!src)return document.createTextNode('[^'+k+']');
-  var sup=el('sup','cite'),n=N[src.id],a=n?link(nh(n),null,String(k)):el('span',null,String(k));
-  a.title=src.title+(src.missing?' (archived or deleted)':!src.current?' (changed since this page was written)':'');sup.appendChild(a);return sup;
-}
-function plain(t){return AG?String(t).replace(/\[\^\d+\]/g,''):t}
-function markdown(text,heads){
-  var box=document.createDocumentFragment(),lines=String(text||'').replace(/\r/g,'').split('\n'),i=0;
-  function isList(l){return /^(\s*)([-*+]|\d+\.)\s+/.test(l)}
-  // A fence opens with three or more backticks and closes on a line holding only a run at least as long. The citation
-  // check in core/wiki_agent.py (_page_code) follows this function and inline() step by step; change them together.
-  function fence(l){var f=/^\s*(`{3,})/.exec(l);return f?f[1].length:0}
-  function shut(l,n){var f=/^\s*(`+)\s*$/.exec(l);return !!f&&f[1].length>=n}
-  // Columns s fills from the start of a line: a tab moves to the next multiple of 4. Indentation is spaces and tabs only.
-  function cols(s){var c=0;for(var k=0;k<s.length;k++)c=s[k]==='\t'?c+4-c%4:c+1;return c}
-  function indent(l){return cols(/^[ \t]*/.exec(l)[0])}
-  // Up to n columns of indentation off a line. What is left of the indentation becomes spaces, so tabs keep their columns;
-  // with nothing to take off, the line stays as written (a Makefile recipe keeps its tab).
-  function dedent(l,n){if(!n)return l;var w=/^[ \t]*/.exec(l)[0];return ' '.repeat(Math.max(cols(w)-n,0))+l.slice(w.length)}
-  function code(l,n){var buf=[],fi=indent(l);i++;while(i<lines.length&&!shut(lines[i],n))buf.push(dedent(lines[i++],fi));i++;var pre=el('pre');pre.appendChild(el('code',null,buf.join('\n')));return pre}
-  while(i<lines.length){
-    var line=lines[i],fo=fence(line);
-    if(!line.trim()){i++;continue}
-    if(fo){box.appendChild(code(line,fo));continue}
-    var h=/^(#{1,6})\s+(.*)$/.exec(line);
-    if(h){var lvl=h[1].length<=2?2:3,hx=el('h'+lvl);inline(hx,h[2]);if(heads){hx.id='h-'+heads.length;heads.push({level:lvl,text:hx.textContent,id:hx.id})}box.appendChild(hx);i++;continue}
-    if(/^\s*>/.test(line)){var q=[];while(i<lines.length&&/^\s*>/.test(lines[i]))q.push(lines[i++].replace(/^\s*>\s?/,''));var bq=el('blockquote');bq.appendChild(markdown(q.join('\n')));box.appendChild(bq);continue}
-    if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*\|?\s*:?-{2,}/.test(lines[i+1])){
-      var rows=[];while(i<lines.length&&/^\s*\|/.test(lines[i]))rows.push(lines[i++]);
-      var cells=function(r){return r.trim().replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim()})};
-      var wrap=el('div','tbl'),tb=el('table'),thead=el('thead'),tr=el('tr');
-      cells(rows[0]).forEach(function(c){var th=el('th');inline(th,c);tr.appendChild(th)});thead.appendChild(tr);tb.appendChild(thead);
-      var tbody=el('tbody');rows.slice(2).forEach(function(r){var tr2=el('tr');cells(r).forEach(function(c){var td=el('td');inline(td,c);tr2.appendChild(td)});tbody.appendChild(tr2)});
-      tb.appendChild(tbody);wrap.appendChild(tb);box.appendChild(wrap);continue}
-    if(isList(line)){
-      var stack=[];
-      while(i<lines.length){
-        var l=lines[i];
-        if(!l.trim()){if(i+1<lines.length&&(isList(lines[i+1])||/^\s{2,}\S/.test(lines[i+1]))){i++;continue}break}
-        // [\s\S], not ., so that every line isList accepts is consumed (a U+2028 in it would otherwise loop forever).
-        var m=/^(\s*)([-*+]|\d+\.)(\s+)([\s\S]*)$/.exec(l);
-        if(m){
-          var ind=cols(m[1]),ordered=/\d/.test(m[2]);
-          while(stack.length&&stack[stack.length-1].ind>ind)stack.pop();
-          if(!stack.length||stack[stack.length-1].ind<ind){var lst=el(ordered?'ol':'ul');if(stack.length)stack[stack.length-1].list.lastChild.appendChild(lst);else box.appendChild(lst);stack.push({ind:ind,list:lst})}
-          // Where the latest item's text starts: a fence indented that far or more belongs to it.
-          stack[stack.length-1].col=cols(m[1]+m[2]+m[3]);
-          var li=el('li'),t=/^\[([ xX])\]\s+(.*)$/.exec(m[4]);
-          if(t){li.className='task'+(t[1]!==' '?' done':'');var cb=el('input');cb.type='checkbox';cb.disabled=true;cb.checked=t[1]!==' ';cb.setAttribute('aria-label',t[1]!==' '?'Done':'Open');li.appendChild(cb);var sp=el('span');inline(sp,t[2]);li.appendChild(sp)}
-          else inline(li,m[4]);
-          stack[stack.length-1].list.appendChild(li);i++;continue}
-        var lf=fence(l);
-        if(lf&&/^\s/.test(l)&&stack.length){
-          // The deepest item whose text column the fence reaches owns it; deeper lists end, and the code loses that indentation.
-          // A fence that reaches no item ends the list.
-          var fi=indent(l),k=-1;
-          for(var s=stack.length-1;s>=0;s--)if(stack[s].col<=fi){k=s;break}
-          if(k<0)break;
-          stack.length=k+1;stack[k].list.lastChild.appendChild(code(l,lf));continue}
-        // An indented quote belongs to the latest item, so it is a quote here as it is for the citation check, and the list
-        // goes on after it.
-        if(/^\s+>/.test(l)&&stack.length){var iq=[];while(i<lines.length&&/^\s+>/.test(lines[i]))iq.push(lines[i++].replace(/^\s*>\s?/,''));var ibq=el('blockquote');ibq.appendChild(markdown(iq.join('\n')));stack[stack.length-1].list.lastChild.appendChild(ibq);continue}
-        if(/^\s+\S/.test(l)&&stack.length){var last=stack[stack.length-1].list.lastChild,tgt=last.querySelector(':scope>span')||last;tgt.appendChild(document.createTextNode(' '));inline(tgt,l.trim());i++;continue}
-        break}
-      continue}
-    var p=el('p'),first=true;
-    while(i<lines.length&&lines[i].trim()&&(first||!/^\s*(```|#{1,6}\s|>|\|)/.test(lines[i])&&!isList(lines[i]))){if(!first)p.appendChild(document.createTextNode(' '));inline(p,lines[i].trim());first=false;i++}
-    box.appendChild(p);
-  }
-  return box;
-}
-
-// ---- building blocks ----
+'''+MARKDOWN_JS+r'''// ---- building blocks ----
 var page=document.getElementById('page'),q=document.getElementById('q'),crumbs=document.getElementById('crumbs');
 function setCrumbs(parts){
   crumbs.textContent='';
