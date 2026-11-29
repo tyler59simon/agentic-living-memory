@@ -10,7 +10,7 @@ drawn before printing. export() writes the page, the JSON model, or a PDF throug
 The page needs no network: styles, script, font and emblem are inline, and the data is a JSON block that the script turns into
 elements with textContent only. Note text is agent-written, so it never goes into markup unescaped."""
 from __future__ import annotations
-import html,json,re
+import html,json
 from pathlib import Path
 from .common import atomic_write
 from . import wiki
@@ -31,7 +31,6 @@ BAND={'purple':{'bg':'#1b0626','bg2':'#341848','fg':'#f6f1fa','muted':'#dccbe8',
 INK={'emerald':{'fg':'#002d2a','fg-soft':'#2b4a47','muted':'#426461','border':'#c8d2d2','border-strong':'#5e7f7c','bg-code':'#e9ecec','pre-bg':'#f3f6f6','th-bg':'#eef2f2'},
      'purple':{'fg':'#21132b','fg-soft':'#3d2c4a','muted':'#5e4d6d','border':'#ddd2e6','border-strong':'#7a6789','bg-code':'#efeaf3','pre-bg':'#f6f3f9','th-bg':'#f1ecf5'}}
 INK['emerald-light']=INK['emerald']
-MERMAID_FENCE=re.compile(r'^[ \t]*`{3,}[ \t]*mermaid[ \t]*$',re.M)
 HEADER_MAX=90   # characters of the title in the running header
 
 def _diagram_assets():
@@ -198,7 +197,7 @@ def diagram_count(doc):
     bodies=[b for b in (s.get('body') or '' for c in doc['chapters'] for s in c['sections']) if 'mermaid' in b]
     if not bodies:return 0
     has_mermaid=_diagram_assets()[0]
-    return sum(len(MERMAID_FENCE.findall(b)) or 1 for b in bodies if has_mermaid(b))
+    return sum(1 for b in bodies for line in b.replace('\r','').split('\n') if has_mermaid(line))   # has_mermaid on one line: that line opens a diagram
 
 CSS='''
 :root{@@TOKENS@@--bg:#ffffff;--font-sans:"Plus Jakarta Sans Variable","Segoe UI",system-ui,-apple-system,sans-serif;--font-mono:"JetBrains Mono Variable",ui-monospace,"Cascadia Code",Consolas,monospace}
@@ -294,8 +293,7 @@ h3.sec-title{font-size:12.5pt}
 .wikilink.external small{display:none}
 figure,img,svg{break-inside:avoid}
 figure.diagram{margin:.06in 0 .14in;text-align:center}
-figure.diagram svg{max-width:100%;height:auto}
-figure.diagram[data-drawn] pre.diagram-src{display:none}
+figure.diagram .diagram-view svg{display:block;margin:0 auto;max-width:100%;height:auto}
 figure.diagram pre.diagram-src{text-align:left}
 .diagram-error{color:var(--muted);font-size:8.5pt;margin:.04in 0 0}
 
@@ -452,9 +450,9 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label):
         page=render_html(doc,theme,paper,cover,contents,brand=resolve(root,doc.get('project')))
         if fmt=='html':atomic_write(path,page)
         else:
-            from .browser_print import print_pdf
+            from . import browser_print   # through the module, so tests patch browser_print.print_pdf; PrintError reaches the caller
             path.parent.mkdir(parents=True,exist_ok=True)
-            printed=print_pdf(page,str(path),diagrams=diagrams,paper=paper)
+            printed=browser_print.print_pdf(page,str(path),diagrams=diagrams,paper=paper)
             result.update(pages=printed['pages'],browser=printed['browser'])
     return dict(result,path=str(path),format=fmt,theme=theme,paper=paper,chapters=len(doc['chapters']),
                 sections=sum(len(c['sections']) for c in doc['chapters']),diagrams=diagrams)

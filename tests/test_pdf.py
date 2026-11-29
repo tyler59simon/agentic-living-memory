@@ -1,5 +1,5 @@
 """PDF export: the template documents, the print page (escaping, themes, paper, cover, contents, diagrams) and export."""
-import json,re,shutil,subprocess,sys,types,unittest
+import json,re,shutil,subprocess,unittest
 from unittest.mock import patch
 import test_wiki as tw
 from core import pdf,wiki
@@ -211,6 +211,13 @@ class Page(Fixture):
         d['chapters'][0]['sections'][1]['body']='We chose mermaid.'
         with patch.object(pdf,'_diagram_assets',lambda:STUB):self.assertEqual(pdf.diagram_count(d),0)
 
+    def test_real_mermaid_assets(self):
+        from core import web_assets
+        d=doc();d['chapters'][0]['sections'][1]['body']='> ```mermaid\n> graph TD\n> ```'   # a fence in a quote is drawn too
+        self.assertEqual(pdf.diagram_count(d),1);page=self.page(d)
+        self.assertEqual(page.count('<script'),4);self.assertIn(web_assets.MERMAID_RUNTIME_JS,page)
+        self.assertLess(page.index(web_assets.MERMAID_RUNTIME_JS),page.index('if(true&&'))
+
     def run_page(self,d):
         """The page script run under node against a stub DOM: the drawn tree as nested dicts."""
         if not shutil.which('node'):self.skipTest('needs node')
@@ -278,13 +285,12 @@ class Page(Fixture):
 
 class Export(Fixture):
     def fake_printer(self,calls):
-        mod=types.ModuleType('core.browser_print')
+        from core import browser_print
         def print_pdf(html_text,out_path,diagrams=0,paper=None,browser=None,timeout=None):
             calls.append({'html':html_text,'out':out_path,'diagrams':diagrams,'paper':paper})
             open(out_path,'wb').write(b'%PDF-1.7\n')
             return {'ok':True,'path':out_path,'pages':3,'bytes':9,'browser':{'name':'edge','path':'msedge.exe'}}
-        mod.print_pdf=print_pdf
-        return patch.dict(sys.modules,{'core.browser_print':mod})
+        return patch.object(browser_print,'print_pdf',print_pdf)
 
     def test_html_and_json_paths(self):
         self.report()
