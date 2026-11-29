@@ -2,3 +2,5 @@
 *.png binary
 *.woff2 binary
 *.safetensors binary
+# Vendored bundles are pinned by SHA-256 (core/web_assets.py): never rewrite their bytes.
+assets/*.min.js -text

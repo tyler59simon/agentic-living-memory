@@ -1,8 +1,11 @@
-"""Shared themes, inline font/emblem assets, JSON script escaping, and output-path guards for views and wiki (REL-D2)."""
+"""Shared themes, inline font/emblem assets, the vendored Mermaid bundle, JSON script escaping, and output-path guards for views,
+wiki and pdf (REL-D2)."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import re
 from pathlib import Path
 
 from .paths import is_within
@@ -48,6 +51,90 @@ def asset(name):
     if name not in _ASSETS:
         _ASSETS[name] = (Path(__file__).resolve().parent.parent / 'assets' / name).read_text(encoding='ascii').strip()
     return _ASSETS[name]
+
+
+_TEXT = {}
+
+
+def text_asset(name):
+    """Read and cache a vendored text asset from assets/<name> as UTF-8, byte for byte (no newline translation)."""
+    if name not in _TEXT:
+        _TEXT[name] = (Path(__file__).resolve().parent.parent / 'assets' / name).read_bytes().decode('utf-8')
+    return _TEXT[name]
+
+
+# Mermaid draws ```mermaid fences in the wiki and pdf pages. The bundle is the unmodified dist/mermaid.min.js of the npm
+# package (NOTICE); a page inlines it in its own <script>, so it must hash to the pin and hold no script tag.
+MERMAID_VERSION = '12.3.0'
+MERMAID_SHA256 = '336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3'
+
+
+def mermaid_script():
+    """The Mermaid bundle text, checked against MERMAID_SHA256 and for any <script or </script (ValueError)."""
+    text = text_asset(f'mermaid-{MERMAID_VERSION}.min.js')
+    if hashlib.sha256(text.encode('utf-8')).hexdigest() != MERMAID_SHA256:
+        raise ValueError(f'assets/mermaid-{MERMAID_VERSION}.min.js does not match its SHA-256 pin')
+    if re.search(r'</?script', text, re.I):
+        raise ValueError(f'assets/mermaid-{MERMAID_VERSION}.min.js holds a script tag and cannot be inlined')
+    return text
+
+
+# A fence line whose info string is mermaid: three or more backticks, after any indentation and quote markers (the page draws
+# fences inside quotes too). \s here is wider than JavaScript's (it has U+0085), so a doubtful line counts: a false positive
+# only inlines the bundle. Tilde fences are not counted because the page's renderer does not draw them as code.
+_MERMAID_FENCE = re.compile(r'[\s>﻿]*`{3,}[\s﻿]*mermaid[\s﻿]*')
+
+
+def has_mermaid(text):
+    """True when Markdown `text` has a ```mermaid fence, so the page that draws it needs the Mermaid bundle."""
+    return any(_MERMAID_FENCE.fullmatch(line) for line in str(text or '').replace('\r', '').split('\n'))
+
+
+# The page script placed after the bundle. almDiagrams(root, theme) draws, one at a time, every figure.diagram under root not yet
+# drawn in `theme` (data-drawn holds the theme it was drawn in, so a theme change redraws). The source stays in
+# pre.diagram-src, hidden while a drawing shows, so a redraw can read it again. Mermaid runs in strict mode with SVG text labels
+# (its HTML labels need foreignObject, which the cleaning removes); the SVG is parsed off the page, cleaned of script,
+# foreignObject, on* attributes and links that leave the page, and imported. A diagram that fails keeps its source and gets a
+# note. When every figure has settled, data-alm-ready="1" goes on <html>; without the bundle that is at once.
+MERMAID_RUNTIME_JS = r"""(function(){
+'use strict';
+var chain=Promise.resolve(),last=null,seq=0;
+function ready(){document.documentElement.dataset.almReady='1'}
+function config(theme){return {startOnLoad:false,securityLevel:'strict',theme:theme,htmlLabels:false,flowchart:{htmlLabels:false},suppressErrorRendering:true}}
+if(window.mermaid)window.mermaid.initialize(config('default'));
+function each(list,fn){Array.prototype.slice.call(list).forEach(fn)}
+function clean(svg){
+  var doc=new DOMParser().parseFromString(svg,'image/svg+xml'),top=doc.documentElement;
+  // Mermaid serialises its SVG as HTML, which may hold entities (&nbsp;) that XML refuses; the HTML parser reads those.
+  if(!top||top.localName!=='svg'||doc.getElementsByTagName('parsererror').length)top=new DOMParser().parseFromString(svg,'text/html').querySelector('svg');
+  if(!top)throw new Error('no svg');
+  each(top.getElementsByTagName('*'),function(n){var k=n.localName.toLowerCase();if(k==='script'||k==='foreignobject')n.setAttribute('data-alm-drop','')});
+  each(top.querySelectorAll('[data-alm-drop]'),function(n){n.remove()});
+  [top].concat(Array.prototype.slice.call(top.getElementsByTagName('*'))).forEach(function(n){
+    each(n.attributes,function(a){if(/^on/i.test(a.name)||/(^|:)href$/i.test(a.name)&&a.value.trim().charAt(0)!=='#')n.removeAttribute(a.name)})});
+  return document.importNode(top,true);
+}
+function clear(fig){each(fig.querySelectorAll(':scope>.diagram-view,:scope>.diagram-error'),function(n){n.remove()})}
+function draw(fig,theme){
+  var M=window.mermaid,src=fig.querySelector(':scope>pre.diagram-src'),id='alm-diagram-'+(++seq);
+  if(!src){fig.dataset.drawn=theme;return Promise.resolve()}
+  if(last!==theme){M.initialize(config(theme));last=theme}
+  return Promise.resolve().then(function(){return M.render(id,src.textContent)}).then(function(r){return clean(r.svg)}).then(function(svg){
+    var view=document.createElement('div');view.className='diagram-view';view.appendChild(svg);clear(fig);fig.appendChild(view);src.hidden=true;src.style.display='none';
+  },function(){
+    var p=document.createElement('p');p.className='diagram-error';p.textContent='Diagram could not be drawn';clear(fig);src.hidden=false;src.style.display='';fig.appendChild(p);
+  }).then(function(){var t=document.getElementById('d'+id);if(t)t.remove();fig.dataset.drawn=theme});
+}
+function run(root,theme){
+  var figs=Array.prototype.slice.call((root||document).querySelectorAll('figure.diagram')).filter(function(f){return f.dataset.drawn!==theme});
+  return figs.reduce(function(p,f){return p.then(function(){return draw(f,theme)})},Promise.resolve()).then(ready);
+}
+window.almDiagrams=function(root,theme){
+  if(!window.mermaid){ready();return Promise.resolve()}
+  var p=chain.then(function(){return run(root,theme||'default')});chain=p.catch(function(){});return p;
+};
+})();
+"""
 
 
 def font_face():
