@@ -1,0 +1,174 @@
+import os,re,sys,tempfile,time,unittest
+from pathlib import Path
+from unittest.mock import patch
+from core import browser_print as bp
+
+FAKE='''import json,os,subprocess,sys,time
+args=sys.argv[1:];mode=os.environ.get('FAKE_MODE','ok')
+out=next(a.split('=',1)[1] for a in args if a.startswith('--print-to-pdf='))
+json.dump({'argv':args,'cwd':os.getcwd()},open(os.environ['FAKE_LOG'],'w'))
+def pdf(n):
+    kids=' '.join('%d 0 R'%(i+3) for i in range(n))
+    objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [%s] /Count %d >>'%(kids,n)]+['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>']*n
+    body=''.join('%d 0 obj\\n%s\\nendobj\\n'%(i+1,o) for i,o in enumerate(objs))
+    return ('%PDF-1.4\\n'+body+'trailer\\n<< /Root 1 0 R >>\\n%%EOF\\n').encode()
+if mode=='ok':open(out,'wb').write(pdf(int(os.environ.get('FAKE_PAGES','1'))))
+elif mode=='noisy':sys.stderr.write('e'*100000);sys.stderr.flush();open(out,'wb').write(pdf(2))
+elif mode=='fail':open(out,'wb').write(b'%PDF-1.4 half');sys.stderr.write('render crashed\\n');sys.exit(3)
+elif mode=='policy':sys.stderr.write('[1129/1:ERROR] Headless mode is disabled by policy (HeadlessModeEnabled)\\n');sys.exit(1)
+elif mode=='junk':open(out,'wb').write(b'<html>not a pdf</html>')
+elif mode=='partial':open(out,'wb').write(b'%PDF-1.4\\n1 0 obj')
+elif mode=='silent':pass
+elif mode=='hang':
+    child=subprocess.Popen([sys.executable,'-c','import os,time;open(os.environ["FAKE_CHILD_PID"],"w").write(str(os.getpid()));time.sleep(120)'])
+    open(os.environ['FAKE_PARENT_PID'],'w').write(str(os.getpid()));time.sleep(120)
+'''
+
+def alive(pid):
+    if os.name=='nt':
+        import ctypes
+        k=ctypes.windll.kernel32;k.OpenProcess.restype=ctypes.c_void_p
+        handle=k.OpenProcess(0x1000,False,pid)
+        if not handle:return False
+        code=ctypes.c_ulong();k.GetExitCodeProcess(ctypes.c_void_p(handle),ctypes.byref(code));k.CloseHandle(ctypes.c_void_p(handle))
+        return code.value==259
+    try:os.kill(pid,0);return True
+    except OSError:return False
+
+class Fake(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.dir=Path(self.tmp.name)
+        self.script=self.dir/'fake_browser.py';self.script.write_text(FAKE,encoding='utf-8');self.exe=[sys.executable,str(self.script)]
+        self.out=self.dir/'out'/'doc.pdf'
+        self.env=patch.dict(os.environ,{'FAKE_LOG':str(self.dir/'log.json'),'FAKE_PARENT_PID':str(self.dir/'parent.pid'),'FAKE_CHILD_PID':str(self.dir/'child.pid')})
+        self.env.start();self.addCleanup(self.env.stop)
+    def run_fake(self,mode='ok',html='<p>hi</p>',**kw):
+        with patch.dict(os.environ,{'FAKE_MODE':mode,'FAKE_PAGES':str(kw.pop('pages',1))}):return bp.print_pdf(html,self.out,browser=self.exe,**kw)
+    def log(self):
+        import json;return json.loads((self.dir/'log.json').read_text(encoding='utf-8'))
+    def fails(self,mode,code,**kw):
+        with self.assertRaises(bp.PrintError) as cm:self.run_fake(mode,**kw)
+        self.assertEqual(cm.exception.reason_code,code);return cm.exception
+
+class Print(Fake):
+    def test_argv_page_profile_and_no_budget_without_diagrams(self):
+        out=self.run_fake(html='<h1>T</h1>');log=self.log();folder=Path(log['cwd'])
+        self.assertEqual(log['argv'],['--headless','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking',
+                                      '--disable-sync','--disable-component-update','--host-resolver-rules=MAP * ~NOTFOUND',f'--user-data-dir={folder/"profile"}',
+                                      '--no-pdf-header-footer','--generate-pdf-document-outline',f'--print-to-pdf={folder/"out.pdf"}',(folder/'page.html').resolve().as_uri()])
+        self.assertTrue(folder.name.startswith('alm-pdf-'));self.assertFalse(folder.exists())   # private temp folder, removed afterwards
+        self.assertEqual(out['browser'],{'name':'custom','path':sys.executable})
+    def test_budget_flag_only_with_diagrams_and_capped(self):
+        self.run_fake(diagrams=3);self.assertIn('--virtual-time-budget=18000',self.log()['argv'])
+        self.run_fake(diagrams=200);self.assertIn('--virtual-time-budget=60000',self.log()['argv'])
+        self.run_fake(diagrams=0);self.assertFalse([a for a in self.log()['argv'] if a.startswith('--virtual-time-budget')])
+        self.assertEqual(self.log()['argv'][-1][:8],'file:///')
+    def test_default_timeout_adds_the_budget(self):
+        seen=[];real=bp._run
+        def spy(argv,cwd,timeout):seen.append(timeout);return real(argv,cwd,timeout)
+        with patch.object(bp,'_run',spy):self.run_fake(diagrams=3);self.run_fake();self.run_fake(timeout=5)
+        self.assertEqual(seen,[78,60,5])
+    def test_pages_bytes_and_atomic_replace(self):
+        self.out.parent.mkdir();self.out.write_bytes(b'old')
+        out=self.run_fake(pages=3);data=self.out.read_bytes()
+        self.assertEqual((out['ok'],out['path'],out['pages'],out['bytes']),(True,str(self.out),3,len(data)));self.assertTrue(data.startswith(b'%PDF-'))
+        self.assertEqual(sorted(p.name for p in self.out.parent.iterdir()),['doc.pdf'])
+    def test_missing_output_folder_is_created(self):
+        self.out=self.dir/'a'/'b'/'c.pdf';self.assertEqual(self.run_fake()['pages'],1);self.assertTrue(self.out.is_file())
+    def test_noisy_stderr_does_not_stop_the_print(self):
+        self.assertEqual(self.run_fake('noisy')['pages'],2)
+    def test_failures_leave_the_old_file_and_no_temp(self):
+        self.out.parent.mkdir()
+        for mode,why in (('fail','exit code 3: render crashed'),('junk','the output is not a complete PDF'),('partial','the output is not a complete PDF'),('silent','no PDF written')):
+            with self.subTest(mode=mode):
+                self.out.write_bytes(b'old')
+                err=self.fails(mode,'browser_failed');self.assertEqual(err.detail,why)
+                self.assertEqual(self.out.read_bytes(),b'old');self.assertEqual([p.name for p in self.out.parent.iterdir()],['doc.pdf'])
+                self.assertFalse(Path(self.log()['cwd']).exists())
+    def test_failure_without_old_file_leaves_nothing(self):
+        self.fails('junk','browser_failed');self.assertFalse(self.out.exists())
+        self.assertFalse(self.out.parent.exists() and list(self.out.parent.iterdir()))
+    def test_headless_policy_is_named(self):
+        err=self.fails('policy','browser_failed');self.assertIn('HeadlessModeEnabled policy blocks headless mode',err.detail)
+    def test_timeout_kills_the_browser_and_its_children(self):
+        start=time.monotonic();err=self.fails('hang','browser_timeout',timeout=3)
+        self.assertLess(time.monotonic()-start,60);self.assertIn('3 s',err.detail)
+        self.assertFalse(self.out.exists());self.assertFalse(Path(self.log()['cwd']).exists())
+        for name in ('parent.pid','child.pid'):
+            pid=int((self.dir/name).read_text());end=time.monotonic()+10
+            while alive(pid) and time.monotonic()<end:time.sleep(0.1)
+            self.assertFalse(alive(pid),name)
+    def test_browser_argument_checks(self):
+        with self.assertRaises(bp.PrintError) as cm:bp.print_pdf('x',self.out,browser=str(self.dir/'none.exe'))
+        self.assertEqual(cm.exception.reason_code,'browser_unavailable')
+        shim=self.dir/'edge.cmd';shim.write_text('@echo off')
+        with self.assertRaises(bp.PrintError) as cm:bp.print_pdf('x',self.out,browser=str(shim))
+        self.assertEqual(cm.exception.reason_code,'browser_unsupported')
+        with patch.dict(os.environ,{'LIVING_MEMORY_BROWSER':str(self.dir/'missing.exe')}),self.assertRaises(bp.PrintError) as cm:bp.print_pdf('x',self.out)
+        self.assertEqual(cm.exception.reason_code,'browser_unavailable')
+        with patch.object(bp,'_run',side_effect=OSError('no such file')),self.assertRaises(bp.PrintError) as cm:bp.print_pdf('x',self.out,browser=self.exe)
+        self.assertEqual(cm.exception.reason_code,'browser_unavailable');self.assertFalse(self.out.exists())
+    def test_page_count(self):
+        self.assertEqual(bp.page_count(b'<< /Type /Pages /Count 2 >> << /Type /Page >> <</Type/Page/Parent 2 0 R>> /Type /PageLabel'),2)
+
+class Find(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.dir=Path(self.tmp.name)
+    def make(self,*parts):
+        p=self.dir.joinpath(*parts);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'');return str(p)
+    def test_env_override(self):
+        edge=self.make('bin','msedge.exe')
+        self.assertEqual(bp.find_browser({'LIVING_MEMORY_BROWSER':edge}),{'ok':True,'path':edge,'name':'edge','source':'env'})
+        self.assertEqual(bp.find_browser({'LIVING_MEMORY_BROWSER':self.make('bin','mybrowser')})['name'],'custom')
+        for value,code in (('msedge.exe','browser_unavailable'),(str(self.dir/'gone.exe'),'browser_unavailable'),(self.make('bin','edge.cmd'),'browser_unsupported'),
+                           (self.make('bin','edge.BAT'),'browser_unsupported')):
+            with self.subTest(value=value):
+                out=bp.find_browser({'LIVING_MEMORY_BROWSER':value});self.assertEqual((out['ok'],out['reason_code']),(False,code));self.assertTrue(out['detail'])
+    def test_windows_order(self):
+        env={'ProgramFiles(x86)':str(self.dir/'x86'),'ProgramFiles':str(self.dir/'pf'),'LOCALAPPDATA':str(self.dir/'local')}
+        with patch.object(bp,'_system',return_value='windows'),patch.object(bp,'_registry',return_value=[]) as reg:
+            self.assertEqual(bp.find_browser(env)['reason_code'],'browser_unavailable')
+            chrome=self.make('x86',*bp.WIN_CHROME.split('/'))
+            self.assertEqual(bp.find_browser(env),{'ok':True,'path':chrome,'name':'chrome','source':'default'})
+            reg.side_effect=lambda exe:[self.make('reg',exe)] if exe=='chrome.exe' else []
+            self.assertEqual(bp.find_browser(env)['source'],'registry')   # App Paths before the Chrome folders
+            edge=self.make('local',*bp.WIN_EDGE.split('/'))
+            self.assertEqual(bp.find_browser(env),{'ok':True,'path':edge,'name':'edge','source':'default'})
+            edge2=self.make('pf',*bp.WIN_EDGE.split('/'));self.assertEqual(bp.find_browser(env)['path'],edge2)   # Program Files before LOCALAPPDATA
+            self.assertEqual(bp.find_browser({**env,'ProgramFiles':'relative'})['path'],edge)
+    @unittest.skipUnless(os.name=='nt','winreg')
+    def test_registry_lookup_tolerates_missing_keys(self):
+        self.assertEqual(bp._registry('alm-no-such-browser.exe'),[])
+    def test_mac_order(self):
+        env={'HOME':str(self.dir/'home')}
+        with patch.object(bp,'_system',return_value='mac'),patch.object(bp,'MAC_ROOTS',(str(self.dir/'apps'),)):
+            self.assertFalse(bp.find_browser(env)['ok'])
+            chromium=self.make('home','Applications',*bp.MAC_APPS[2][1].split('/'))
+            self.assertEqual(bp.find_browser(env),{'ok':True,'path':chromium,'name':'chromium','source':'default'})
+            chrome=self.make('apps',*bp.MAC_APPS[1][1].split('/'));self.assertEqual(bp.find_browser(env)['path'],chrome)
+            edge=self.make('home','Applications',*bp.MAC_APPS[0][1].split('/'));self.assertEqual(bp.find_browser(env)['path'],edge)
+    def test_linux_path(self):
+        found={'google-chrome-stable':self.make('usr','google-chrome-stable'),'chromium':self.make('usr','chromium')}
+        with patch.object(bp,'_system',return_value='linux'),patch.object(bp.shutil,'which',side_effect=lambda c,path=None:found.get(c)) as which:
+            self.assertEqual(bp.find_browser({'PATH':'/usr/bin'}),{'ok':True,'path':found['google-chrome-stable'],'name':'chrome','source':'path'})
+            self.assertEqual(which.call_args_list[0].kwargs['path'],'/usr/bin')
+            found.pop('google-chrome-stable');self.assertEqual(bp.find_browser({})['name'],'chromium')
+            found.clear();self.assertEqual(bp.find_browser({})['reason_code'],'browser_unavailable')
+    def test_system(self):
+        for plat,want in (('win32','windows'),('darwin','mac'),('linux','linux')):
+            with patch.object(bp.sys,'platform',plat):self.assertEqual(bp._system(),want)
+
+@unittest.skipUnless(os.environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to print with the installed browser')
+class RealBrowser(unittest.TestCase):
+    def test_letter_page_with_outline(self):
+        found=bp.find_browser();self.assertTrue(found['ok'],found)
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/'real.pdf'
+            html=('<!doctype html><html><head><meta charset="utf-8"><style>@page{size:Letter;margin:1in}h1{break-before:page}</style></head>'
+                  '<body><h1>First</h1><p>One</p><h2>Sub</h2><h1>Second</h1><p>Two</p></body></html>')
+            res=bp.print_pdf(html,out,diagrams=1,paper='letter');data=out.read_bytes()
+            self.assertEqual(res['browser'],{'name':found['name'],'path':found['path']});self.assertEqual(res['bytes'],len(data))
+            self.assertGreaterEqual(res['pages'],2);self.assertIn(b'/Outlines',data)
+            self.assertTrue(re.search(rb'/MediaBox\s*\[\s*0\s+0\s+612\s+792\s*\]',data))
+
+if __name__=='__main__':unittest.main()

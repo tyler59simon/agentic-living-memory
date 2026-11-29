@@ -1,0 +1,260 @@
+"""Print an HTML page to PDF with an installed Chromium browser (Edge, Chrome or Chromium) in headless mode.
+
+find_browser() locates the browser: LIVING_MEMORY_BROWSER first, then the usual install places of the operating system. print_pdf()
+writes the page to a private temp folder, runs the browser there with its own profile and no network name resolution, checks the
+output is a PDF and moves it to the requested path atomically. The browser runs under the same kill guarantees as the maintenance
+reviewer (a Windows job object or a process group, and a timeout); its output is kept but never ends the run early.
+"""
+from __future__ import annotations
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from . import maintenance_agent as agent
+from .repository import redact
+
+BASE_TIMEOUT = 60
+BUDGET_BASE_MS, BUDGET_PER_DIAGRAM_MS, BUDGET_MAX_MS = 15000, 1000, 60000
+OUTPUT_KEEP = 16 * 1024   # bytes of stdout and stderr kept (the last ones); a noisy browser is not killed for it
+EXCERPT = 500
+MAC_ROOTS = ('/Applications',)
+MAC_APPS = (('edge', 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge'), ('chrome', 'Google Chrome.app/Contents/MacOS/Google Chrome'),
+            ('chromium', 'Chromium.app/Contents/MacOS/Chromium'))
+LINUX_NAMES = (('edge', 'microsoft-edge'), ('edge', 'microsoft-edge-stable'), ('chrome', 'google-chrome'), ('chrome', 'google-chrome-stable'),
+               ('chromium', 'chromium'), ('chromium', 'chromium-browser'))
+WIN_ROOTS = ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA')
+WIN_EDGE, WIN_CHROME = 'Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe'
+APP_PATHS = r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths'
+PAGE_RE = re.compile(rb'/Type\s*/Page(?![A-Za-z])')
+POLICY_RE = re.compile(r'HeadlessModeEnabled|headless mode is disabled|headless.{0,40}polic', re.I)
+
+
+class PrintError(Exception):
+    def __init__(self, reason_code, detail=''):
+        super().__init__(f'{reason_code}: {detail}' if detail else reason_code)
+        self.reason_code, self.detail = reason_code, detail
+
+
+def _system():
+    return 'windows' if sys.platform == 'win32' else 'mac' if sys.platform == 'darwin' else 'linux'
+
+
+def _name(path):
+    """edge, chrome or chromium from an executable's file name; custom otherwise."""
+    base = os.path.basename(str(path)).lower()
+    return 'edge' if 'edge' in base else 'chromium' if 'chromium' in base else 'chrome' if 'chrome' in base else 'custom'
+
+
+def _join(root, rel):
+    return os.path.join(root, *rel.split('/'))
+
+
+def _registry(exe):
+    """The App Paths entries for exe (HKLM, then HKCU) that name an existing file."""
+    try:
+        import winreg
+    except ImportError:
+        return []
+    found = []
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, APP_PATHS + '\\' + exe) as key:
+                value = winreg.QueryValueEx(key, '')[0]
+        except OSError:
+            continue
+        value = os.path.expandvars(str(value).strip().strip('"'))
+        if value and os.path.isabs(value) and os.path.isfile(value):
+            found.append(value)
+    return found
+
+
+def _candidates(system, env):
+    """(name, path, source) in the order they are tried; paths may not exist."""
+    if system == 'windows':
+        roots = [env.get(k, '').strip() for k in WIN_ROOTS]
+        roots = [r for r in roots if r and os.path.isabs(r)]
+        yield from (('edge', _join(r, WIN_EDGE), 'default') for r in roots)
+        for name, exe in (('edge', 'msedge.exe'), ('chrome', 'chrome.exe')):
+            yield from ((name, p, 'registry') for p in _registry(exe))
+        yield from (('chrome', _join(r, WIN_CHROME), 'default') for r in roots)
+    elif system == 'mac':
+        home = env.get('HOME', '').strip()
+        roots = [*MAC_ROOTS, *([os.path.join(home, 'Applications')] if home and os.path.isabs(home) else [])]
+        for name, app in MAC_APPS:
+            yield from ((name, _join(r, app), 'default') for r in roots)
+    else:
+        for name, cmd in LINUX_NAMES:
+            found = shutil.which(cmd, path=env.get('PATH'))
+            if found:
+                yield name, found, 'path'
+
+
+def find_browser(env=None):
+    """{ok, path, name, source} for the browser to print with, or {ok: False, reason_code, detail}. LIVING_MEMORY_BROWSER (the absolute
+    path of the browser executable) wins; a .cmd or .bat shim is refused because cmd.exe would reinterpret the argument text."""
+    env = os.environ if env is None else env
+    chosen = env.get('LIVING_MEMORY_BROWSER', '').strip()
+    if chosen:
+        if not os.path.isabs(chosen) or not os.path.isfile(chosen):
+            return {'ok': False, 'reason_code': 'browser_unavailable', 'detail': 'LIVING_MEMORY_BROWSER is not the absolute path of an existing file'}
+        if chosen.lower().endswith(('.cmd', '.bat')):
+            return {'ok': False, 'reason_code': 'browser_unsupported', 'detail': 'LIVING_MEMORY_BROWSER is a script shim; a browser executable is required'}
+        return {'ok': True, 'path': chosen, 'name': _name(chosen), 'source': 'env'}
+    for name, path, source in _candidates(_system(), env):
+        if os.path.isfile(path):
+            return {'ok': True, 'path': path, 'name': name, 'source': source}
+    return {'ok': False, 'reason_code': 'browser_unavailable',
+            'detail': 'no Microsoft Edge, Google Chrome or Chromium found; set LIVING_MEMORY_BROWSER to the absolute path of one'}
+
+
+def budget_ms(diagrams):
+    return min(BUDGET_MAX_MS, BUDGET_BASE_MS + BUDGET_PER_DIAGRAM_MS * diagrams) if diagrams > 0 else 0
+
+
+def build_argv(prefix, folder, page, diagrams=0):
+    folder = Path(folder)
+    argv = [*prefix, '--headless', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
+            '--disable-sync', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND', f'--user-data-dir={folder / "profile"}',
+            '--no-pdf-header-footer', '--generate-pdf-document-outline', f'--print-to-pdf={folder / "out.pdf"}']
+    if diagrams > 0:
+        argv.append(f'--virtual-time-budget={budget_ms(diagrams)}')
+    return [*argv, Path(page).resolve().as_uri()]
+
+
+def _resolve(browser):
+    """(argv prefix, {name, path}) for print_pdf's browser argument: None (find_browser), a path, or an argv list (tests)."""
+    if browser is None:
+        found = find_browser()
+        if not found['ok']:
+            raise PrintError(found['reason_code'], found.get('detail', ''))
+        return [found['path']], {'name': found['name'], 'path': found['path']}
+    if isinstance(browser, (list, tuple)):
+        if not browser:
+            raise PrintError('browser_unavailable', 'empty browser command')
+        return [str(a) for a in browser], {'name': 'custom', 'path': str(browser[0])}
+    path = str(browser)
+    if not os.path.isfile(path):
+        raise PrintError('browser_unavailable', f'browser not found: {path}')
+    if path.lower().endswith(('.cmd', '.bat')):
+        raise PrintError('browser_unsupported', 'the browser is a script shim; a browser executable is required')
+    return [path], {'name': _name(path), 'path': path}
+
+
+def _run(argv, cwd, timeout):
+    """(returncode, stdout bytes, stderr bytes, timed_out). The child and everything it starts are killed on timeout, as in
+    maintenance_agent._spawn; unlike there, output past OUTPUT_KEEP drops its oldest bytes instead of killing the browser."""
+    kwargs = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {'start_new_session': True}
+    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **kwargs)
+    job = agent._Job(process) if os.name == 'nt' else None
+    buffers = {'out': bytearray(), 'err': bytearray()}
+
+    def drain(stream, key):
+        try:
+            while True:
+                block = stream.read1(8192) if hasattr(stream, 'read1') else stream.read(8192)
+                if not block:
+                    return
+                buffers[key] += block
+                if len(buffers[key]) > 2 * OUTPUT_KEEP:
+                    del buffers[key][:-OUTPUT_KEEP]
+        except (OSError, ValueError):
+            return
+    threads = [threading.Thread(target=drain, args=(process.stdout, 'out'), daemon=True),
+               threading.Thread(target=drain, args=(process.stderr, 'err'), daemon=True)]
+    for t in threads:
+        t.start()
+    timed_out = False
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+    if timed_out:
+        agent._kill(process, job)
+    elif job is not None:
+        job.kill()   # helpers the browser left behind would keep the profile folder open
+    elif os.name != 'nt':
+        try:
+            os.killpg(process.pid, 9)
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+    for t in threads:
+        t.join(timeout=5)
+    for stream in (process.stdout, process.stderr):
+        try:
+            stream.close()
+        except OSError:
+            pass
+    if job is not None:
+        job.close()
+    return process.returncode, bytes(buffers['out'][-OUTPUT_KEEP:]), bytes(buffers['err'][-OUTPUT_KEEP:]), timed_out
+
+
+def _excerpt(raw):
+    text = raw.decode('utf-8', 'replace')
+    text = ' '.join(''.join(c if ord(c) >= 32 else ' ' for c in text).split())
+    return redact(text)[0][-EXCERPT:]
+
+
+def _remove(folder):
+    """Remove the temp folder; the browser can hold profile files for a moment after it exits on Windows."""
+    for wait in (0, 0.2, 0.5, 1.0, 2.0):
+        time.sleep(wait)
+        shutil.rmtree(folder, ignore_errors=True)
+        if not os.path.exists(folder):
+            return
+
+
+def page_count(data):
+    return len(PAGE_RE.findall(data))
+
+
+def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout=None):
+    """Print html_text to out_path. paper is informational: the page's own @page rule sets the size. browser is None (find_browser),
+    the path of a browser executable, or an argv prefix. Returns {ok, path, pages, bytes, browser: {name, path}}; raises PrintError."""
+    prefix, info = _resolve(browser)
+    diagrams = max(0, int(diagrams or 0))
+    timeout = BASE_TIMEOUT + budget_ms(diagrams) / 1000 if timeout is None else timeout
+    out = Path(out_path)
+    folder = tempfile.mkdtemp(prefix='alm-pdf-')
+    try:
+        page = Path(folder) / 'page.html'
+        with open(page, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(html_text)
+        try:
+            code, stdout, stderr, timed_out = _run(build_argv(prefix, folder, page, diagrams), folder, timeout)
+        except OSError as exc:
+            raise PrintError('browser_unavailable', _excerpt(str(exc).encode())) from None
+        if timed_out:
+            raise PrintError('browser_timeout', f'the browser did not finish within {timeout:g} s')
+        said = _excerpt(stderr) or _excerpt(stdout)
+        if POLICY_RE.search(stderr.decode('utf-8', 'replace')):
+            raise PrintError('browser_failed', 'the HeadlessModeEnabled policy blocks headless mode in this browser: ' + said)
+        made = Path(folder) / 'out.pdf'
+        data = made.read_bytes() if made.is_file() else b''
+        if code != 0 or not data.startswith(b'%PDF-') or b'%%EOF' not in data[-1024:]:
+            why = f'exit code {code}' if code != 0 else 'no PDF written' if not data else 'the output is not a complete PDF'
+            raise PrintError('browser_failed', why + (': ' + said if said else ''))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        temp = out.with_name(f'.{out.name}.{secrets.token_hex(4)}.tmp')
+        try:
+            shutil.copyfile(made, temp)
+            os.replace(temp, out)
+        except BaseException:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            raise
+        return {'ok': True, 'path': str(out), 'pages': page_count(data), 'bytes': len(data), 'browser': info}
+    finally:
+        _remove(folder)
