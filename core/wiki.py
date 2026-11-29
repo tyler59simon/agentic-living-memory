@@ -424,6 +424,9 @@ h1,h2,h3{line-height:1.2}
 .markdown table{border-collapse:collapse;font-size:.92rem}
 .markdown th,.markdown td{border:1px solid var(--border);padding:.25rem .5rem;text-align:left;vertical-align:top}
 .markdown th{background:var(--bg-alt)}
+.markdown figure.diagram{margin:0 0 .8rem;overflow-x:auto}
+.markdown .diagram-view svg{display:block;margin:0 auto;height:auto}
+.markdown .diagram-error{margin:.35rem 0 0;color:var(--error);font-size:.88rem}
 .wikilink{color:var(--accent);border-bottom:1px dashed var(--accent)}
 .wikilink:hover{border-bottom-style:solid}
 .wikilink.external{color:var(--fg-soft);border-bottom-color:var(--muted)}
@@ -513,7 +516,8 @@ def _svg(name,size=20):return f'<svg viewBox="0 0 24 24" width="{size}" height="
 
 # The page's Markdown renderer: inline(), wikilink(), cite(), plain() and markdown(text, heads, shift). It is shared with the PDF
 # page (core/pdf.py); each host page defines el, link, nh and the globals these read (T, X, N, CITE, AG). shift moves every
-# heading down that many levels (at most h6).
+# heading down that many levels (at most h6). A ```mermaid fence becomes figure.diagram holding its source in pre.diagram-src, which
+# MERMAID_RUNTIME_JS (core/web_assets.py) draws when the page inlines the bundle.
 MARKDOWN_JS=r'''// ---- Markdown: headings, paragraphs, nested lists with task boxes, blockquotes, fenced code, pipe tables ----
 var INLINE=/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[\[[^\]]+\]\]|\[\^\d+\]|\[[^\]]+\]\([^)\s]*\))/;
 function inline(parent,text){
@@ -560,7 +564,8 @@ function markdown(text,heads,shift){
   // Up to n columns of indentation off a line. What is left of the indentation becomes spaces, so tabs keep their columns;
   // with nothing to take off, the line stays as written (a Makefile recipe keeps its tab).
   function dedent(l,n){if(!n)return l;var w=/^[ \t]*/.exec(l)[0];return ' '.repeat(Math.max(cols(w)-n,0))+l.slice(w.length)}
-  function code(l,n){var buf=[],fi=indent(l);i++;while(i<lines.length&&!shut(lines[i],n))buf.push(dedent(lines[i++],fi));i++;var pre=el('pre');pre.appendChild(el('code',null,buf.join('\n')));return pre}
+  function code(l,n){var buf=[],fi=indent(l);i++;while(i<lines.length&&!shut(lines[i],n))buf.push(dedent(lines[i++],fi));i++;var pre=el('pre');pre.appendChild(el('code',null,buf.join('\n')));
+    if(!/^\s*`{3,}\s*mermaid\s*$/.test(l))return pre;var fig=el('figure','diagram');pre.className='diagram-src';fig.appendChild(pre);return fig}
   while(i<lines.length){
     var line=lines[i],fo=fence(line);
     if(!line.trim()){i++;continue}
@@ -948,7 +953,7 @@ function route(){
   else if(h==='az')azPage();
   else if(h==='recent')recentPage();
   else mainPage();
-  expand();drawTree();closeNav();window.scrollTo(0,0);
+  expand();drawTree();closeNav();window.scrollTo(0,0);diagrams();
 }
 var timer;q.addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(route,150)});
 document.addEventListener('click',function(e){
@@ -967,7 +972,10 @@ function applied(){
   var host=root.getAttribute('data-theme');
   return host?(host==='dark'?'emerald':'emerald-light'):(matchMedia('(prefers-color-scheme: dark)').matches?'emerald':'emerald-light');
 }
-function paint(){var t=applied();document.querySelectorAll('.themes button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.t===t))})}
+// Mermaid figures: the runtime is on the page only when a note has a diagram. Emerald Light draws them in Mermaid's default theme, the
+// dark themes in its dark one; a figure drawn in the other theme is drawn again.
+function diagrams(){if(window.almDiagrams)window.almDiagrams(page,applied()==='emerald-light'?'default':'dark')}
+function paint(){var t=applied();diagrams();document.querySelectorAll('.themes button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.t===t))})}
 document.querySelectorAll('.themes button').forEach(function(b){b.addEventListener('click',function(){root.setAttribute('data-hm',b.dataset.t);try{localStorage.setItem('wiki-theme',b.dataset.t)}catch(e){}paint()})});
 try{var saved=localStorage.getItem('wiki-theme');saved=saved==='dark'?'emerald':saved==='light'?'emerald-light':saved;if(THEMES.indexOf(saved)>=0)root.setAttribute('data-hm',saved)}catch(e){}
 if(START)root.setAttribute('data-hm',START);
@@ -990,17 +998,24 @@ def _css(logo=None):
     types=''.join(f'.type-{t}{{color:var(--t-{t})}}' for t in NOTE_TYPES)
     return font_face()+theme+CSS.replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types)
 
+# The full page loads nothing: its scripts, styles, fonts and images are inline. Mermaid draws under this policy (flowchart,
+# sequence, class, state, ER and gantt diagrams checked in Edge); a claude.ai artifact (document=False) gets its policy from the host.
+CSP=('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; '
+     'img-src data:; font-src data:">')
+
 def render_html(model,document=True,theme=None,brand=None):
     """One self-contained page for the model. document=False leaves out the doctype, html, head and body wrapper (a
     claude.ai artifact adds its own); the content is otherwise the same. `theme` (purple, emerald or emerald-light) is the one the
     page starts in; without it the page follows the system, or the host's data-theme. `brand` ({name, logo} from
     core.brand.resolve) replaces the Living Memory name and emblem in the sidebar header."""
-    from .web_assets import script_json
+    from .web_assets import MERMAID_RUNTIME_JS,has_mermaid,mermaid_script,script_json
     if theme is not None and theme not in {k for k,_ in THEMES}:raise ValueError('--theme is purple, emerald or emerald-light')
     esc=lambda v:html.escape(str(v),quote=True)
     agent=model.get('edition')=='agent'
     pages=[n for n in model['notes'] if n['type']=='article'] if agent else model['notes']
     data=script_json(model)
+    # Only a page with a diagram carries the Mermaid bundle (about 5 MB) and its runtime, each in its own script before the wiki's.
+    diagrams=f'<script>{mermaid_script()}</script><script>{MERMAID_RUNTIME_JS}</script>' if any(has_mermaid(n.get('body')) for n in model['notes']) else ''
     domain=model['domain']
     scoped=next((p['name'] for p in model['projects'] if p['slug']==model.get('project')),None)
     title=f'{scoped} memory wiki' if scoped else f'{domain[:1].upper()}{domain[1:]} {"agent" if agent else "memory"} wiki'
@@ -1021,9 +1036,9 @@ def render_html(model,document=True,theme=None,brand=None):
              +picker+'</header>'
              '<main class="page" id="page"></main></div></div>'
              f'<noscript><ul>{noscript}</ul></noscript>'
-             f'<script type="application/json" id="wiki-data">{data}</script><script>{JS.replace("@@ICONS@@",json.dumps(ICONS)).replace("@@THEME@@",json.dumps(theme))}</script>')
+             f'<script type="application/json" id="wiki-data">{data}</script>{diagrams}<script>{JS.replace("@@ICONS@@",json.dumps(ICONS)).replace("@@THEME@@",json.dumps(theme))}</script>')
     if not document:return content
-    return ('<!doctype html>\n<html lang="en"'+(f' data-hm="{theme}"' if theme else '')+'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+    return ('<!doctype html>\n<html lang="en"'+(f' data-hm="{theme}"' if theme else '')+'><head><meta charset="utf-8">'+CSP+'<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             '</head><body>'+content+'</body></html>\n')
 
 def default_path(root,domain,project=None):return Path(root)/'.views'/domain/(f'wiki-{project}.html' if project else 'wiki.html')

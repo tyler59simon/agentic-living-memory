@@ -47,7 +47,7 @@ ROOT_DOCUMENTS = (
 SKIP_NAMES = {".git", ".agents", ".codex-plugin", "__pycache__", ".DS_Store"}
 SKIP_SUFFIXES = {".pyc", ".db", ".sqlite", ".sqlite3", ".lock"}
 MAX_FILES = 256
-MAX_FILE_BYTES = 4 * 1024 * 1024
+MAX_FILE_BYTES = 8 * 1024 * 1024   # the vendored Mermaid bundle (assets/) is about 5.3 MiB
 MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
 
 
@@ -259,7 +259,7 @@ def _payload(source: Path) -> dict[str, dict[str, Any]]:
         if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1:
             raise PathSafetyError(f"Source file is unsafe: {rel}")
         if meta.st_size > MAX_FILE_BYTES:
-            raise InstallError(f"Source file exceeds the 4 MiB limit: {rel}")
+            raise InstallError(f"Source file exceeds the {MAX_FILE_BYTES // (1024 * 1024)} MiB limit: {rel}")
         content, after = _read_regular(p, meta)
         if (meta.st_dev, meta.st_ino, meta.st_size, meta.st_mtime_ns) != (
             after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns

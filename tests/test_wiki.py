@@ -4,7 +4,7 @@ from pathlib import Path
 from test_core import StoreFixture
 from revision_fill import main
 from core.notes import capture,change
-from core import runtime,wiki
+from core import runtime,web_assets,wiki
 
 BASE=['subject/project','concern/architecture']
 SLASH=lambda p:str(p).replace(chr(92),'/')
@@ -186,6 +186,15 @@ class Page(Fixture):
 
     def test_no_network_references(self):
         self.sample();page=wiki.render_html(wiki.wiki_model('demo',self.root))
+        self.assert_offline(page)
+        # A page with a diagram also carries the pinned Mermaid bundle, whose own code names fetch( and URLs; the rest of the page,
+        # the Mermaid runtime included, is checked the same way, and the page's CSP blocks any request the bundle could make.
+        self.add('Flow','Has a diagram.\n\n## Flow\n\n```mermaid\nflowchart LR\n  A-->B\n```',['project/hive'])
+        page=wiki.render_html(wiki.wiki_model('demo',self.root));bundle=web_assets.mermaid_script()
+        self.assertEqual(page.count(bundle),1);self.assert_offline(page.replace(bundle,''))
+        self.assertIn(wiki.CSP,page);self.assertIn("default-src 'none'",wiki.CSP);self.assertNotIn(wiki.CSP,wiki.render_html(wiki.wiki_model('demo',self.root),document=False))
+
+    def assert_offline(self,page):
         self.assertFalse(re.findall(r'(?:src|href|action|data)\s*=\s*["\']?\s*(?:https?:)?//',page,re.I))
         self.assertFalse(re.findall(r'url\(\s*(?!["\']?\s*data:)',page,re.I))
         for word in ('fetch(','XMLHttpRequest','@import','<link','<img','WebSocket','sendBeacon'):self.assertNotIn(word,page)
@@ -210,6 +219,136 @@ class Page(Fixture):
         routes=['p-'+p['slug'] for p in m['projects']]+['s-'+p['slug']+'-'+k for p in m['projects'] for k in p['sections']]+[f['id'] for f in m['folders']]+['n-'+n['ref'] for n in m['notes']]
         for r in routes:self.assertRegex(r,r'^[a-z0-9-]+$')
         self.assertEqual(len(routes),len(set(routes)))
+
+NODE=__import__('shutil').which('node')
+FLOW='Has a diagram.\n\n## Flow\n\n```mermaid\nflowchart LR\n  A[Start here]-->B[Done]\n```'
+# markdown() from MARKDOWN_JS under node, drawn into plain objects: show() gives [tag.class, textContent, kids].
+MD_STUB=("var N={},X={},T={},CITE=null,AG=false;"
+         "function mk(t){return {tag:t,kids:[],lastChild:null,className:'',appendChild:function(k){this.kids.push(k);this.lastChild=k;return k},setAttribute:function(){},querySelector:function(){return null}}}"
+         "var document={createTextNode:function(t){return {text:t}},createElement:mk,createDocumentFragment:function(){return mk('frag')}};"
+         "function el(t,c,x){var e=mk(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}function link(h,c,x){return el('a',c,x)}function nh(n){return '#'}"
+         "function show(n){return n.tag?[n.tag+(n.className?'.'+n.className:''),n.textContent==null?null:n.textContent,n.kids.map(show)]:n.text}")
+# Just enough DOM for MERMAID_RUNTIME_JS: elements with attributes, children, the four selectors it uses, a DOMParser that hands
+# back a hostile SVG, and a mermaid whose render succeeds or fails (FAIL).
+RT_STUB=r"""var log=[],FAIL=false;
+function E(tag,cls,attrs,kids){var e={localName:tag,className:cls||'',attrs:attrs||{},kids:[],dataset:{},style:{},hidden:false,textContent:'',parent:null,
+  setAttribute:function(k,v){this.attrs[k]=String(v)},removeAttribute:function(k){delete this.attrs[k]},
+  appendChild:function(k){k.parent=this;this.kids.push(k);return k},remove:function(){var p=this.parent;p.kids.splice(p.kids.indexOf(this),1);this.parent=null},
+  getElementsByTagName:function(t){var out=[];(function walk(n){n.kids.forEach(function(k){if(t==='*'||k.localName===t)out.push(k);walk(k)})})(this);return out},
+  querySelectorAll:function(s){var all=this.getElementsByTagName('*');
+    if(s==='[data-alm-drop]')return all.filter(function(n){return 'data-alm-drop' in n.attrs});
+    if(s==='figure.diagram')return all.filter(function(n){return n.localName==='figure'&&n.className==='diagram'});
+    if(s===':scope>.diagram-view,:scope>.diagram-error')return this.kids.filter(function(n){return n.className==='diagram-view'||n.className==='diagram-error'});
+    throw new Error('selector '+s)},
+  querySelector:function(s){if(s===':scope>pre.diagram-src')return this.kids.filter(function(n){return n.localName==='pre'&&n.className==='diagram-src'})[0]||null;throw new Error('selector '+s)}};
+  Object.defineProperty(e,'attributes',{get:function(){var a=this.attrs;return Object.keys(a).map(function(k){return {name:k,value:a[k]}})}});
+  (kids||[]).forEach(function(k){e.appendChild(k)});return e}
+function tree(n){return [n.localName,n.attrs,n.kids.map(tree)]}
+var html=E('html');globalThis.window=globalThis;
+globalThis.document={documentElement:html,createElement:function(t){return E(t)},importNode:function(n){log.push('import');return n},getElementById:function(){return null}};
+globalThis.DOMParser=function(){};
+DOMParser.prototype.parseFromString=function(s,type){log.push('parse '+type);
+  var svg=E('svg',null,{onload:'x()',width:'10'},[E('script'),E('g',null,{onclick:'y()',transform:'t'},[E('text'),E('foreignObject',null,{},[E('div')])]),
+    E('a',null,{href:'https://example.com/'}),E('a',null,{'xlink:href':'#m'}),E('use',null,{href:' javascript:alert(1)'})]);
+  return {documentElement:svg,getElementsByTagName:function(){return []}}};
+var pre=E('pre','diagram-src');pre.textContent='flowchart LR\n  A-->B';var fig=E('figure','diagram',{},[pre]),page=E('main',null,{},[fig]);
+"""
+MERMAID_STUB=r"""globalThis.mermaid={initialize:function(c){log.push(['init',c.theme,c.securityLevel,c.startOnLoad,c.htmlLabels].join(' '))},
+  render:function(id,text){log.push('render '+text);return FAIL?Promise.reject(new Error('bad')):Promise.resolve({svg:'<svg/>'})}};
+"""
+
+class Diagrams(Fixture):
+    def node(self,script):
+        if not NODE:self.skipTest('needs node')
+        import subprocess
+        done=subprocess.run([NODE,'-e',script],capture_output=True,text=True,timeout=30);self.assertEqual(done.returncode,0,done.stderr)
+        return json.loads(done.stdout)
+
+    def md(self,body):return self.node(MD_STUB+wiki.MARKDOWN_JS+'console.log(JSON.stringify(show(markdown('+json.dumps(body)+'))))')
+
+    def test_the_bundle_is_pinned_and_safe_to_inline(self):
+        import hashlib
+        from unittest.mock import patch
+        from core import installer_lifecycle
+        top=Path(web_assets.__file__).resolve().parent.parent;path=top/'assets'/f'mermaid-{web_assets.MERMAID_VERSION}.min.js'
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),web_assets.MERMAID_SHA256)
+        text=web_assets.mermaid_script();self.assertIn('globalThis["mermaid"]',text);self.assertNotRegex(text,r'(?i)</?script')
+        with patch.object(web_assets,'text_asset',return_value=text+' '),self.assertRaisesRegex(ValueError,'SHA-256'):web_assets.mermaid_script()
+        for bad in ('x="</SCRIPT>"','x="<Script"'):
+            with patch.object(web_assets,'text_asset',return_value=bad),patch.object(web_assets,'MERMAID_SHA256',hashlib.sha256(bad.encode()).hexdigest()):
+                with self.assertRaisesRegex(ValueError,'script tag'):web_assets.mermaid_script()
+        # Git must not rewrite the bundle's bytes, and the installer ships it with its license.
+        self.assertIn('assets/*.min.js -text',(top/'.gitattributes').read_text())
+        payload=installer_lifecycle._payload(top)
+        for name in (f'assets/mermaid-{web_assets.MERMAID_VERSION}.min.js','assets/LICENSE-mermaid.txt','NOTICE'):self.assertIn(name,payload)
+        self.assertIn(f'Mermaid {web_assets.MERMAID_VERSION}',(top/'NOTICE').read_text())
+
+    def test_has_mermaid(self):
+        for text in ('```mermaid\nA\n```','  ```mermaid','\t````mermaid  ','> ```mermaid','Text\r\n```mermaid\r\nx','```  mermaid','- Item\n   ```mermaid'):
+            self.assertTrue(web_assets.has_mermaid(text),text)
+        for text in ('',None,'~~~mermaid','```python','```mermaid extra','``mermaid','Run ```mermaid``` here','mermaid','```\nmermaid\n```'):
+            self.assertFalse(web_assets.has_mermaid(text),text)
+
+    def test_a_mermaid_fence_is_a_figure_holding_its_source(self):
+        frag=self.md('Intro\n\n```mermaid\nflowchart LR\n  A-->B\n```\n\n```python\nx=1\n```\n\n````mermaid\n```\nkeep\n```\n````\n\n'
+                     '- Item\n  ```mermaid\n  graph TD\n  ```\n\n```mermaid extra\nx\n```')
+        self.assertEqual([k[0] for k in frag[2]],['p','figure.diagram','pre','figure.diagram','ul','pre'])
+        self.assertEqual(frag[2][1][2],[['pre.diagram-src',None,[['code','flowchart LR\n  A-->B',[]]]]])
+        self.assertEqual(frag[2][3][2][0][2][0][1],'```\nkeep\n```')   # a longer fence holds a shorter one
+        li=frag[2][4][2][0];self.assertEqual(li[2][1][0],'figure.diagram');self.assertEqual(li[2][1][2][0][2][0][1],'graph TD')
+        self.assertNotIn('innerHTML',wiki.MARKDOWN_JS)
+
+    def test_the_bundle_is_inlined_only_for_a_diagram(self):
+        self.sample();m=wiki.wiki_model('demo',self.root);page=wiki.render_html(m)
+        self.assertEqual(page.count('<script'),2);self.assertNotIn(web_assets.MERMAID_RUNTIME_JS,page)
+        # Any note body counts, an agent edition's articles too (they reach the page as model notes).
+        m['notes'][0]['body']='Steps:\n\n- One\n  ```mermaid\n  flowchart LR\n  ```'
+        page=wiki.render_html(m);bundle=web_assets.mermaid_script()
+        self.assertEqual(page.count('<script'),4);self.assertEqual(page.count(bundle),1)
+        at=[page.index(x) for x in ('id="wiki-data"',bundle,web_assets.MERMAID_RUNTIME_JS,"var D=JSON.parse")];self.assertEqual(at,sorted(at))
+        rest=page.replace(bundle,'');self.assertEqual(rest.count('</script>'),4)
+        self.assertEqual(rest.count('.innerHTML='),1)   # the bundle aside, still only the fixed icon shapes
+        self.assertNotIn('innerHTML',web_assets.MERMAID_RUNTIME_JS);self.assertNotRegex(web_assets.MERMAID_RUNTIME_JS,r'(?i)</?script')
+
+    def test_the_runtime_draws_cleans_redraws_and_keeps_the_source_on_failure(self):
+        got=self.node(RT_STUB+MERMAID_STUB+web_assets.MERMAID_RUNTIME_JS+r"""(async function(){
+  var out={},views=function(){return fig.kids.filter(function(k){return k.className==='diagram-view'})};
+  await almDiagrams(page,'dark');
+  out.first={ready:html.dataset.almReady||null,drawn:fig.dataset.drawn,hidden:pre.hidden,display:pre.style.display,svg:tree(views()[0].kids[0])};
+  await almDiagrams(page,'dark');out.again=log.filter(function(l){return /^render/.test(l)}).length;
+  await almDiagrams(page,'default');out.redraw={views:views().length,drawn:fig.dataset.drawn};
+  FAIL=true;await almDiagrams(page,'dark');
+  out.failed={kids:fig.kids.map(function(k){return [k.localName,k.className,k.textContent]}),hidden:pre.hidden,display:pre.style.display,drawn:fig.dataset.drawn};
+  out.log=log;console.log(JSON.stringify(out))})()""")
+        first=got['first']
+        self.assertEqual((first['ready'],first['drawn'],first['hidden'],first['display']),('1','dark',True,'none'))
+        # script, foreignObject, on* attributes and links off the page are gone; a link inside the SVG stays.
+        self.assertEqual(first['svg'],['svg',{'width':'10'},[['g',{'transform':'t'},[['text',{},[]]]],['a',{},[]],['a',{'xlink:href':'#m'},[]],['use',{},[]]]])
+        self.assertEqual(got['again'],1)   # already drawn in that theme
+        self.assertEqual(got['redraw'],{'views':1,'drawn':'default'})
+        self.assertEqual(got['failed'],{'kids':[['pre','diagram-src','flowchart LR\n  A-->B'],['p','diagram-error','Diagram could not be drawn']],'hidden':False,'display':'','drawn':'dark'})
+        log=got['log'];self.assertEqual([l for l in log if l.startswith('init')],['init default strict false false','init dark strict false false','init default strict false false','init dark strict false false'])
+        self.assertEqual(log.count('render flowchart LR\n  A-->B'),3);self.assertIn('parse image/svg+xml',log)
+
+    def test_the_runtime_without_the_bundle_settles_at_once(self):
+        got=self.node(RT_STUB+web_assets.MERMAID_RUNTIME_JS+"var p=almDiagrams(page,'dark');var now=html.dataset.almReady;"
+                      "p.then(function(){console.log(JSON.stringify([now,fig.dataset.drawn||null,fig.kids.length,log]))})")
+        self.assertEqual(got,['1',None,1,[]])
+
+    @unittest.skipUnless(__import__('os').environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw a diagram in headless Edge or Chrome')
+    def test_a_browser_draws_the_exported_diagram(self):
+        import os,shutil,subprocess,tempfile
+        known=('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+               '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+        browser=os.environ.get('LIVING_MEMORY_BROWSER') or next((p for p in known if Path(p).is_file()),None) or next(filter(None,map(shutil.which,('msedge','microsoft-edge','google-chrome','chromium'))),None)
+        if not browser:self.skipTest('no Edge or Chrome found')
+        nid=self.add('Flow',FLOW,['project/hive']);path=Path(self.ok('wiki')['path'])
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+            done=subprocess.run([browser,'--headless','--no-first-run','--disable-extensions','--disable-background-networking',f'--user-data-dir={profile}',
+                                 '--virtual-time-budget=15000','--dump-dom',path.as_uri()+'#n-'+nid[:8]],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=120)
+        fig=re.search(r'<figure class="diagram"[^>]*>(.*?)</figure>',done.stdout,re.S)
+        self.assertIn('data-alm-ready="1"',done.stdout);self.assertIsNotNone(fig,done.stdout[-2000:])
+        self.assertIn('<svg',fig[1]);self.assertIn('Start here',fig[1]);self.assertNotIn('foreignObject',fig[1]);self.assertNotIn('diagram-error',fig[1])
 
 class Command(Fixture):
     def test_default_path_out_and_json(self):
