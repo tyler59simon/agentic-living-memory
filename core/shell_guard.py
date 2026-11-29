@@ -16,7 +16,7 @@ VALUE_OPTIONS = ('--root', '--domain', '--cwd', '--actor')
 ALLOWED_SUBCOMMANDS = {
     'ask', 'types', 'sources', 'source-sync', 'ingest-scan', 'search', 'read', 'taxonomy', 'doctor', 'history', 'logs',
     'capture', 'capture-finalize', 'validate', 'update', 'supersede', 'review', 'backup', 'open', 'check', 'stats',
-    'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'views', 'wiki', 'resolve', 'reopen',
+    'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'views', 'wiki', 'pdf', 'resolve', 'reopen',
     'restore', 'log', 'maintenance', 'rebaseline', 'recap', 'status', 'help', 'propose', 'proposals', 'doc',
 }
 # Subagents are read-only: these are denied for them even though the main agent gets them auto-allowed. Their one write is
@@ -556,6 +556,47 @@ def wiki_write(text, grammar):
     return False
 
 
+# Options of `pdf` and its actions that take a value, so _positional finds the actions (export, agent build, ...) after them.
+PDF_VALUED = ('--root', '--domain', '--cwd', '--actor', '--template', '--project', '--ref', '--query', '--limit', '--title', '--theme',
+              '--paper', '--format', '--out', '--request', '--model', '--budget')
+
+
+def _pdf_actions(text, grammar):
+    """[action, agent action] of each `pdf` command in the text (missing parts are '')."""
+    found = []
+    for words in _parsed(text, grammar) or []:
+        rest = _subcommand_rest(words, 'pdf')
+        if rest is None:
+            continue
+        names = [w.partition('=')[0] for w in rest]
+        positions = _positional([w for w, n in zip(rest, names) if not (n in PDF_VALUED and '=' in w)], PDF_VALUED)
+        found.append((rest, (positions + ['', ''])[:2]))
+    return found
+
+
+def pdf_build(text, grammar):
+    """True when a `pdf` command is `agent build` (it calls a model and costs money, so it is never auto-allowed)."""
+    return any(action == 'agent' and sub == 'build' for _, (action, sub) in _pdf_actions(text, grammar))
+
+
+def pdf_prompted(text, grammar):
+    """True when a `pdf` command always asks the user first: `agent build` (costs money) and `agent delete` (drops a document that cost
+    money to write)."""
+    return any(action == 'agent' and sub in {'build', 'delete'} for _, (action, sub) in _pdf_actions(text, grammar))
+
+
+def pdf_write(text, grammar):
+    """True when a `pdf` command writes a file, deletes a saved document or spends money: anything but `export` or `agent export`
+    with `--format json` and no --out, `agent list`, `agent show` and `browser`."""
+    for rest, (action, sub) in _pdf_actions(text, grammar):
+        if action == 'browser' or (action == 'agent' and sub in {'list', 'show'}):
+            continue
+        if (action == 'export' or (action == 'agent' and sub == 'export')) and _json_format(rest) and not _option_values(rest, ('--out',)):
+            continue
+        return True
+    return False
+
+
 def maintenance_write(text, grammar):
     """True when a `maintenance` command runs or changes maintenance: run, enable or disable."""
     for words in _parsed(text, grammar) or []:
@@ -610,6 +651,7 @@ def memory_write(subcommand, text, grammar):
         or (subcommand == 'views' and views_write(text, grammar))
         or (subcommand == 'maintenance' and maintenance_write(text, grammar))
         or (subcommand == 'wiki' and wiki_write(text, grammar))
+        or (subcommand == 'pdf' and pdf_write(text, grammar))
         or (subcommand == 'proposals' and proposals_write(text, grammar))
         or (subcommand == 'taxonomy' and taxonomy_write(text, grammar))
         or (subcommand == 'config' and config_write(text, grammar))
@@ -641,6 +683,8 @@ def subagent_write_verb(text, grammar):
         return 'views'
     if 'wiki' in tokens:
         return 'wiki'
+    if 'pdf' in tokens:
+        return 'pdf'
     if 'rebaseline' in tokens:
         return 'rebaseline'
     if 'doc' in tokens and any(t in DOC_WRITE_ACTIONS for t in tokens):
@@ -651,7 +695,7 @@ def subagent_write_verb(text, grammar):
 def auto_allowed(text, grammar, root, cwd, scratch=None):
     """True when an allow-listed memory command may skip the permission prompt."""
     parsed = _parsed(text, grammar)
-    if not parsed or wiki_build(text, grammar) or maintenance_paid(text, grammar):
+    if not parsed or wiki_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar):
         return False
     try:
         from .paths import is_within

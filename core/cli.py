@@ -359,7 +359,7 @@ def _sectioned(args,body='',note_type=None,root=None):
 
 # source-sync writes only the derived knowledge-base index (as search --rebuild does the notes' one), so subagents and viewers may run it
 # (not for a remote source, which it would pull from the network: sources.sync refuses that for them).
-READ_ONLY={'help','config','status','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
+READ_ONLY={'help','config','status','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
 # Viewer: a human-facing app browsing the store. Read-only, and its reads are not usage evidence for the diary.
 VIEWER=READ_ONLY
 # Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents, viewers and Hivemind agents.
@@ -733,7 +733,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
  'project':'Create or change a project','projects':'List projects','system':'Create or change a system','systems':'List systems','type':'Create, change or retire a custom note type','types':'List note types, built-in and custom','source':'Add or remove a knowledge-base source','sources':'List knowledge-base sources',
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
- 'views':'Saved views','wiki':'Domain wiki','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
+ 'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
  'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings',
  'help':'Protocol details by topic','version':'Version and command list','doc':'Folder notebook pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
@@ -743,7 +743,7 @@ HELP_GROUPS=(
  ('Maintenance',('review','maintenance','rebaseline','stats','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
- ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','export','query','batch','sync','overlay-build','overlay-sync-all','serve','version')))
+ ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','version')))
 
 def _grouped_commands():
     width=max(len(name) for _,names in HELP_GROUPS for name in names)+2
@@ -1293,6 +1293,54 @@ def build_parser():
     p.add_argument('--budget',help='--build: most to spend, in USD (default 5.00); the build stops when it is used and the next one continues')
     p.add_argument('--dry-run',action='store_true',help='--build: print the calls it would make, packet sizes and the budget; spends nothing')
     p.add_argument('--progress',action='store_true',help='--build: one JSON line per finished call on stderr')
+    p=sub('pdf')
+    ps=p.add_subparsers(dest='action',required=True,metavar='ACTION')
+    def pdf_output(q):
+        q.add_argument('--cover',action='store_true',help='Start with a cover page')
+        q.add_argument('--contents',action='store_true',help='Add a contents page (links; the PDF also has bookmarks)')
+        q.add_argument('--theme',choices=['purple','emerald','emerald-light'],default='emerald-light',help='Hivemind theme (default emerald-light); dark themes print a dark cover and light pages')
+        q.add_argument('--paper',choices=['letter','a4'],default='letter',help='Paper size (default letter)')
+        q.add_argument('--format',choices=['pdf','html','json'],default='pdf',help='The PDF, its print page, or the document as JSON (json without --out prints it)')
+        q.add_argument('--out',type=Path,help='Write here instead of <store>/.views/<domain>/pdf/')
+    q=ps.add_parser('export',description='Print a structured PDF from notes (no model calls)',help='Structured PDF')
+    common(q,True)
+    q.add_argument('--template',choices=['project','decisions','runbooks','notes','wiki'],required=True,
+                   help='project report, decision log, runbook handbook, notes you pick (--ref or --query), or the wiki as a book')
+    q.add_argument('--project',help='One project slug (required for the project report)')
+    q.add_argument('--ref',action='append',default=[],help='notes: a note to include (REF, ID prefix or exact title); repeat in reading order')
+    q.add_argument('--query',help='notes: the notes a search finds')
+    q.add_argument('--limit',type=int,default=30,help='notes --query: most notes (default 30)')
+    q.add_argument('--agent',action='store_true',help='wiki: the saved agent-written edition instead of the structured one')
+    q.add_argument('--archived',action='store_true',help='Include retired notes')
+    q.add_argument('--title',help='Document title (default from the template)')
+    pdf_output(q)
+    q=ps.add_parser('agent',description='Agent-written documents: saved, and rebuilt only where their notes changed',help='Agent-written PDF documents')
+    common(q,True)
+    ags=q.add_subparsers(dest='agent_action',required=True,metavar='ACTION')
+    q=ags.add_parser('build',description='Plan and write (or refresh) a saved document with tool-free claude -p calls (costs money; main agent only)',help='Write or refresh a document')
+    common(q,True)
+    q.add_argument('name',help='Document name: lowercase letters, digits and hyphens')
+    q.add_argument('--request',help='What the document should be, in plain words (required for a new document, at most 2,000 characters)')
+    q.add_argument('--project',help='Draw only on this project')
+    q.add_argument('--ref',action='append',default=[],help='A note the document must draw on; repeatable')
+    q.add_argument('--query',help='Also draw on the notes this search finds')
+    q.add_argument('--restructure',action='store_true',help='Plan the sections again (needed when the request changes)')
+    q.add_argument('--model',help='The Claude model alias (default sonnet)')
+    q.add_argument('--budget',help='Most to spend, in USD; the build stops when it is used and the next one continues')
+    q.add_argument('--dry-run',action='store_true',help='Print the calls it would make and the candidate notes; spends nothing')
+    q.add_argument('--progress',action='store_true',help='One JSON line per finished call on stderr')
+    q=ags.add_parser('list',description='List saved agent documents',help='List documents')
+    common(q,True)
+    for action,text in (('show','Print a saved document as JSON'),('delete','Delete a saved document')):
+        q=ags.add_parser(action,description=text,help=text)
+        common(q,True)
+        q.add_argument('name',help='Document name')
+    q=ags.add_parser('export',description='Print a saved agent document (no model calls)',help='Print a document')
+    common(q,True)
+    q.add_argument('name',help='Document name')
+    pdf_output(q)
+    q=ps.add_parser('browser',description='Show which Edge or Chrome prints PDFs (set LIVING_MEMORY_BROWSER to choose one)',help='Find the browser')
+    common(q,True)
     p=sub('batch')
     p.add_argument('--payload-file',type=Path)
     p=sub('retag')
@@ -1453,6 +1501,14 @@ def main(argv=None):
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('The agent wiki cannot be built from inside a model call')
         if cmd=='wiki' and (args.out or args.format!='json') and args.actor in {'subagent','viewer'}:
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: wiki --format json (no --out) is allowed; run the rest as --actor main')
+        if cmd=='pdf' and args.actor in {'subagent','viewer'}:
+            sub_action=getattr(args,'agent_action',None)
+            reads=args.action=='browser' or sub_action in {'list','show'} or (
+                (args.action=='export' or sub_action=='export') and args.format=='json' and not args.out)
+            if not reads:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: pdf export --format json (no --out), pdf agent list and show, and pdf browser are allowed; run the rest as --actor main')
+        if cmd=='pdf' and getattr(args,'agent_action',None)=='build':
+            if os.environ.get('HIVEMIND_SESSION'):raise ValueError('hivemind: Building an agent PDF document spends money, so the user starts it from a terminal or local client, not an agent session.')
+            if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('An agent PDF document cannot be built from inside a model call')
         if cmd=='config' and args.action=='set' and args.actor in {'subagent','viewer'}:
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: config get is allowed; run config set as --actor main')
         if cmd=='rebaseline' and not args.dry_run and args.actor in {'subagent','viewer'}:
@@ -1476,7 +1532,7 @@ def main(argv=None):
         if handler is None:
             raise ValueError('Unsupported command')
         result=handler(args,root,domain,cwd,session,subs)
-        code=1 if cmd=='wiki' and isinstance(result,dict) and result.get('ok') is False else 0   # a build that stopped on an error
+        code=1 if cmd in {'wiki','pdf'} and isinstance(result,dict) and result.get('ok') is False else 0   # a build that stopped on an error
         invocation['result']=result
         invocation['code']=code
         _emit(result,args)
@@ -1868,7 +1924,7 @@ def _cmd_read(args,root,domain,cwd,session,subs):
 
 def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
-    return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
+    return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
             'docs':{'version':1,'max_page_bytes':4194304,'folder_policy':2,'accept_edited':True,'folder_proposals':1}}}
 
 def _cmd_update(args,root,domain,cwd,session,subs):
@@ -2334,6 +2390,44 @@ def _cmd_wiki(args,root,domain,cwd,session,subs):
         return {'ok':True,'model':wiki.model_for(domain,root,args.archived,args.project)}
     return wiki.export(domain,root,args.archived,args.out,args.format,args.theme,args.project)
 
+def _cmd_pdf(args,root,domain,cwd,session,subs):
+    from . import browser_print
+    if args.action=='browser':
+        return browser_print.find_browser()
+    if not domain:
+        raise ValueError(UNBOUND)
+    from . import pdf,pdf_agent
+    from .notes import resolve_ref
+    def note_id(value):
+        d,n=resolve_ref(value,domain,root)
+        if d!=domain:raise ValueError(f'--ref {value} is in the {d} domain; a PDF draws on one domain')
+        return n
+    out=dict(theme=args.theme,paper=args.paper,cover=args.cover,contents=args.contents,fmt=args.format,out=args.out) if hasattr(args,'paper') else {}
+    try:
+        if args.action=='export':
+            refs=[note_id(r) for r in args.ref]
+            if args.format=='json' and not args.out:
+                return {'ok':True,'document':pdf.document(domain,root,args.template,args.project,refs,args.query,args.limit,args.agent,args.archived,args.title)}
+            return pdf.export(domain,root,args.template,project=args.project,refs=refs,query=args.query,limit=args.limit,agent=args.agent,archived=args.archived,title=args.title,**out)
+        action=args.agent_action
+        if action=='list':
+            return {'ok':True,'documents':pdf_agent.list_documents(root,domain)}
+        if action=='show':
+            return {'ok':True,'document':pdf_agent.read(root,domain,args.name)}
+        if action=='delete':
+            return pdf_agent.delete(root,domain,args.name)
+        if action=='export':
+            if args.format=='json' and not args.out:
+                return {'ok':True,'document':pdf_agent.to_document(root,domain,args.name)}
+            return pdf.export_document(domain,root,pdf_agent.to_document(root,domain,args.name),name=args.name,**out)
+        def progress(event):
+            print(json.dumps(event,separators=(',',':')),file=sys.stderr,flush=True)
+        refs=[note_id(r) for r in args.ref]
+        return pdf_agent.build(root,domain,args.name,args.request,args.project,refs,args.query,args.restructure,args.model or pdf_agent.DEFAULT_MODEL,
+                               pdf_agent.DEFAULT_BUDGET if args.budget is None else args.budget,args.dry_run,progress if args.progress else None)
+    except browser_print.PrintError as exc:
+        raise ValueError(f'{exc.reason_code}: {exc.detail}') from None
+
 def _cmd_batch(args,root,domain,cwd,session,subs):
     import contextlib,io
     batch=_payload(args)
@@ -2558,7 +2652,7 @@ _COMMAND_HANDLERS={
     'version':_cmd_version,'update':_cmd_update,'supersede':_cmd_supersede,'review':_cmd_review,
     'open':_cmd_open,'check':_cmd_check,'timeline':_cmd_timeline,'merge':_cmd_merge,
     'history':_cmd_history,'log':_cmd_log,'recover':_cmd_recover,'diff':_cmd_diff,
-    'maintenance':_cmd_maintenance,'semantic':_cmd_semantic,'views':_cmd_views,'wiki':_cmd_wiki,'batch':_cmd_batch,
+    'maintenance':_cmd_maintenance,'semantic':_cmd_semantic,'views':_cmd_views,'wiki':_cmd_wiki,'pdf':_cmd_pdf,'batch':_cmd_batch,
     'confirm':_cmd_state_change,'resolve':_cmd_state_change,'reopen':_cmd_state_change,
     'restore':_cmd_state_change,'delete':_cmd_state_change,'archive':_cmd_state_change,
     'project':_cmd_registry,'projects':_cmd_registry,'type':_cmd_registry,'types':_cmd_registry,
