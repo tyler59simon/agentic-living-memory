@@ -1,5 +1,5 @@
 """Folder notebooks in the knowledge base (NS-2B): the document-folders.json registry (`doc folder set|unset`) as the only policy,
-the walk that never enters hidden or private notebooks, the serve-time check, folder pages in search and ask, and ingest-scan."""
+the walk that never enters private notebooks (hidden ones before PRIV-1), the serve-time check, folder pages in search and ask, and ingest-scan."""
 import contextlib,json,os,sqlite3,sys,time
 from pathlib import Path
 from unittest.mock import patch
@@ -33,8 +33,8 @@ class Notebooks(Kb):
         self.assertEqual(page['revision'],__import__('hashlib').sha256((self.nb/'Runbook.md').read_bytes()).hexdigest())
         self.assertNotIn('Runbook',json.dumps(result['sources']))
 
-    def test_hidden_and_private_are_never_indexed_or_served(self):
-        for level,extra in (('hidden',()),('searchable',('--private',))):
+    def test_private_is_never_indexed_or_served(self):
+        for level,extra in (('private',()),('hidden',()),('searchable',('--private',))):   # hidden and --private: the names before PRIV-1
             with self.subTest(level=level,extra=extra):
                 self.set(self.nb,level,*extra);self.sync()
                 self.assertNotIn('notes/Runbook.md',self.indexed());self.assertEqual(self.pages(),[]);self.assertEqual(self.plain(),['docs/plain.md'])
@@ -105,13 +105,13 @@ class Notebooks(Kb):
     def test_set_and_unset_are_idempotent_journaled_and_undoable(self):
         first=self.set(self.nb,'searchable');self.assertEqual(first['status'],'set')
         self.assertEqual(self.set(self.nb,'searchable')['status'],'unchanged')
-        changed=self.set(self.nb,'hidden');entry=folder_policy.load(self.root)['folders'][0]
-        self.assertEqual((entry['visibility'],entry['private'],entry['domain']),('hidden',False,'demo'))
+        changed=self.set(self.nb,'private');entry=folder_policy.load(self.root)['folders'][0]
+        self.assertEqual((entry['visibility'],'private' in entry,entry['domain']),('private',False,'demo'))
         code,undone=self.cli('--json','undo',changed['operation_id'],'--include-private');self.assertEqual(code,0,undone)
         self.assertEqual(folder_policy.load(self.root)['folders'][0]['visibility'],'searchable')
         code,gone=self.cli('--json','doc','folder','unset',str(self.nb));self.assertEqual(gone['status'],'removed');self.assertEqual(folder_policy.load(self.root)['folders'],[])
 
-    def test_unset_of_a_hidden_or_private_folder_leaves_a_tombstone_until_forget(self):
+    def test_unset_of_a_private_folder_leaves_a_tombstone_until_forget(self):
         self.set(self.nb,'searchable','--private');self.sync()
         code,result=self.cli('--json','doc','folder','unset',str(self.nb));self.assertEqual(result['status'],'tombstone')
         self.assertTrue(folder_policy.load(self.root)['folders'][0]['removed']);self.sync()
@@ -120,16 +120,18 @@ class Notebooks(Kb):
         self.sync();self.assertIn('notes/Runbook.md',self.indexed());self.assertEqual(self.pages(),[]);self.assertEqual(self.plain(),['docs/plain.md','notes/Runbook.md'])
 
     def test_set_without_visibility_keeps_what_the_registry_holds(self):
-        # NS-2C review, P1: Hivemind registers a folder again without naming a visibility, so a hidden tombstone stays hidden.
+        # NS-2C review, P1: Hivemind registers a folder again without naming a visibility, so a private tombstone stays private.
         code,result=self.cli('--json','doc','folder','set',str(self.nb));self.assertEqual(code,0,result)
         self.assertEqual(result['folder']['visibility'],'searchable')
         self.set(self.nb,'hidden')
         code,result=self.cli('--json','doc','folder','unset',str(self.nb));self.assertEqual(result['status'],'tombstone')
         code,result=self.cli('--json','doc','folder','set',str(self.nb));self.assertEqual(code,0,result)
-        entry=folder_policy.load(self.root)['folders'][0];self.assertEqual((entry['visibility'],entry.get('removed')),('hidden',None))
+        entry=folder_policy.load(self.root)['folders'][0];self.assertEqual((entry['visibility'],entry.get('removed')),('private',None))
         self.set(self.nb,'injectable','--private')
         code,result=self.cli('--json','doc','folder','set',str(self.nb),'--no-private');self.assertEqual(code,0,result)
-        self.assertEqual((result['folder']['visibility'],result['folder']['private']),('injectable',False))
+        self.assertEqual((result['folder']['level'],result['changed']),('private',False))   # --no-private alone never opens a private folder (PRIV-1)
+        code,result=self.cli('--json','doc','folder','set',str(self.nb),'--no-private','--visibility','injectable');self.assertEqual(code,0,result)
+        self.assertEqual((result['folder']['level'],result['folder']['private']),('injectable',False))
 
     def test_refusals(self):
         code,result=self.cli('--json','doc','folder','set',str(self.root/'domains'),'--visibility','searchable');self.assertNotEqual(code,0);self.assertIn('inside the memory store',json.dumps(result))
@@ -150,7 +152,7 @@ class Notebooks(Kb):
         self.assertIn('kb/docs/plain.md',paths);self.assertFalse([p for p in paths if 'Runbook' in p])
 
     def test_version_reports_folder_policy(self):
-        code,result=self.cli('--json','version');self.assertEqual(result['capabilities']['docs']['folder_policy'],3)   # 2: set keeps what it is not given; 3: the registry alone decides (sidecar ignored) and set takes --title
+        code,result=self.cli('--json','version');self.assertEqual(result['capabilities']['docs']['folder_policy'],4)   # 2: set keeps what it is not given; 3: the registry alone decides (sidecar ignored) and set takes --title; 4: private, searchable or injectable (PRIV-1)
 
 
 if __name__=='__main__':

@@ -298,7 +298,7 @@ def _restore_backup(root,source,max_member_bytes=None,max_total_bytes=None):
                 wanted['bindings.json']=canonical_json(bcfg)
         except (OSError,ValueError):pass
     from .folder_policy import LEGACY_REGISTRY,REGISTRY,restore_texts
-    if REGISTRY in wanted or LEGACY_REGISTRY in wanted:   # a restore never reopens a document folder the user made hidden or private since
+    if REGISTRY in wanted or LEGACY_REGISTRY in wanted:   # a restore never reopens a document folder the user made private since
         wanted.update(restore_texts(root,wanted.pop(REGISTRY,None),wanted.pop(LEGACY_REGISTRY,None)))   # an older snapshot's registry lands at the new name
     # Notes of covered domains and the top-level files.
     current=[rel for rel in canonical_files(root) if not MAINT.fullmatch(rel) and (rel in TOP_LEVEL or BRAND.fullmatch(rel) or (MEMBER.fullmatch(rel) and rel.split('/')[1] in covered))]

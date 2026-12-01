@@ -28,7 +28,7 @@ The registry, the staged page edits and the retired mirror's `notebook-sync.json
 
 ### Search and task index
 
-Folder pages are searched through the sources index (`core/sources.py`): `core/folder_policy.py` reads the registry `document-folders.json` (and its old name `notebook-folders.json`), `sources.walk` skips hidden and private document folders, keeps every other source out of registered document folders (each is walked by its own `df-` source, which takes any file but obvious binary extensions), and `sources.search` checks each hit again as it is served, so document folder membership and reach are never stored in the index.
+Folder pages are searched through the sources index (`core/sources.py`): `core/folder_policy.py` reads the registry `document-folders.json` (and its old name `notebook-folders.json`), `sources.walk` skips private document folders, keeps every other source out of registered document folders (each is walked by its own `df-` source, which takes any file but obvious binary extensions), and `sources.search` checks each hit again as it is served, so document folder membership and reach are never stored in the index.
 
 `core/docs_index.py` keeps a small derived `domains/D/docs.sqlite3` (tables `meta`, `source`, `file`, `task`) of the task lines of those pages for `open` and SessionStart. Freshness comes from a bounded stat walk with a cursor in `open`, not from write hooks. A leftover `domains/D/notebook-sync.json` from the retired Obsidian page mirror is removed by the next vault sync.
 

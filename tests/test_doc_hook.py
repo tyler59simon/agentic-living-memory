@@ -168,9 +168,11 @@ class FolderGuard(StoreFixture):
     def test_a_removed_folder_is_no_notebook_and_a_private_one_says_to_tell_the_user(self):
         page=str(self.nb/'a.md')
         self.register(removed=True);self.assertNotIn('deny',self.hook('Write',{'file_path':page}))
-        self.register(visibility='hidden');self.assertIn('doc propose --file',self.hook('Write',{'file_path':page})['deny'])
-        self.register(private=True);deny=self.hook('Write',{'file_path':page})['deny']
-        self.assertIn('private document folder',deny);self.assertIn('Tell the user',deny);self.assertNotIn('doc propose',deny)
+        self.register(visibility='injectable');self.assertIn('doc propose --file',self.hook('Write',{'file_path':page})['deny'])
+        for entry in ({'visibility':'private'},{'visibility':'hidden'},{'private':True}):   # hidden and the private flag: the shapes before PRIV-1
+            with self.subTest(entry=entry):
+                self.register(**entry);deny=self.hook('Write',{'file_path':page})['deny']
+                self.assertIn('private document folder',deny);self.assertIn('Tell the user',deny);self.assertNotIn('doc propose',deny)
 
     def test_apply_patch_crlf_move_to_dot_folders_and_private_subfolder(self):
         page=str(self.nb/'a.md');moved=str(self.nb/'b.md')

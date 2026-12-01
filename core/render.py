@@ -156,6 +156,8 @@ def _doctor(r):
     lines.append(f"Python: {r.get('python')}  FTS5: {'yes' if r.get('fts5') else 'no'}  Semantic: {sem.get('backend','lexical')}"+(f" ({sem['model']})" if sem.get('model') else ''))
     pdf=r.get('pdf_text') or {}
     if pdf:lines+=['PDF text: on'+(f" (pypdf {pdf['version']})" if pdf.get('version') else '')] if pdf.get('enabled') else _wrap(pdf.get('reason') or 'PDF text: off',indent='')
+    folders=r.get('document_folders') or {}
+    if folders.get('note'):lines+=_wrap('Document folders: '+folders['note'],indent='')
     if isinstance(r.get('notes'),dict) and r['notes']:
         lines.append('Notes: '+', '.join(f'{d}={c}' for d,c in sorted(r['notes'].items())))
     wiring=(r.get('hooks') or {}).get('wiring') or {}

@@ -74,7 +74,7 @@ def _specs(root,domain,bindings):
 
 def spec_of(specs,name):
     """The source `name` names in a stored `name:rel` path. A document folder's nb- id (digests written before document folders) names only its
-    generated df- folder source: never an ordinary source called df-X, so a folder that went hidden or private (its source gone) gives None."""
+    generated df- folder source: never an ordinary source called df-X, so a folder that went private (its source gone) gives None."""
     from .folder_policy import normalize_id
     if name in specs:return specs[name]
     spec=specs.get(normalize_id(name)) if normalize_id(name)!=name else None
@@ -140,7 +140,7 @@ def describe(root,domain,value,cwd=None,bindings=None):
         options=[given] if given.is_absolute() else [p/given for p in prefixes]+([Path(cwd)/given] if cwd else [])
         found=next((o for o in options if o.is_file()),None)
     if found is None:raise ValueError(f'--source {text}: no such file under the bound folders or registered sources')
-    if _closed(root,found):raise ValueError(f'--source {text}: the file is in a hidden or private document folder, which agents do not read; it cannot be a digest source')
+    if _closed(root,found):raise ValueError(f'--source {text}: the file is in a private document folder, which agents do not read; it cannot be a digest source')
     stored=stored_path(found,prefixes,specs)
     if stored is None:raise ValueError(f'--source {text}: outside the bound folders and registered sources of domain {domain}')
     sha=file_sha256(found)
@@ -165,10 +165,10 @@ def rehash(sources,domain,root,bindings=None):
     return out
 
 def _closed(root,path,policy=None):
-    """Whether a file lies in a hidden or private document folder (folder_policy), or the registry is too damaged to tell."""
+    """Whether a file lies in a private document folder (folder_policy), or the registry is too damaged to tell."""
     from .folder_policy import Policy,real
     policy=policy or Policy(root)
-    return policy.broken or policy.file(real(path))[0] in ('hidden','private')
+    return policy.broken or policy.file(real(path))[0]=='private'
 
 
 def _probe(root,domain,path,bindings,specs):
@@ -187,7 +187,7 @@ def states(listed,domain,root,bindings=None,policy=None,flush=True):
     """{path: state} for the sources or file_hashes of a note: `current` (the file matches the recorded hash), `changed` (read, and it
     differs), `missing` (the bound folder or source is readable and the file is not there), `unavailable` (the folder is not bound or
     the file cannot be read, so nothing can be said), `unchecked` (no hash recorded) or `closed` (the file is in a document folder
-    made hidden or private since: the note's text came from it, so it is withheld until the user reviews the note).
+    made private since: the note's text came from it, so it is withheld until the user reviews the note).
     policy: a folder_policy.Policy to reuse (one per scan over many notes); built here when not given."""
     bindings=bindings if bindings is not None else load_bindings(root)
     specs=None
@@ -202,7 +202,7 @@ def states(listed,domain,root,bindings=None,policy=None,flush=True):
         probes=[path] if path is not None else _probe(root,domain,s['path'],bindings,specs)   # a file deleted after its folder closed is judged too
         gone_source=bool(path is None and named and FOLDER_SOURCE.fullmatch(named[1]) and spec_of(specs or {},named[1]) is None)
         if any(_closed(root,p,policy) for p in probes) or gone_source:
-            out[s['path']]='closed'  # in a hidden or private document folder, or in a document folder whose own source is gone
+            out[s['path']]='closed'  # in a private document folder, or in a document folder whose own source is gone
             continue
         if not s.get('sha256'):
             out[s['path']]='unchecked'
@@ -239,12 +239,12 @@ def stale_note(note,root,bindings=None,policy=None,flush=True):
         swallowed('digests.stale_note',exc,root)
         return ''
 
-CLOSED='WITHHELD: a file this note was made from is now in a hidden or private document folder; the user reviews this note before agents see it again'
+CLOSED='WITHHELD: a file this note was made from is now in a private document folder; the user reviews this note before agents see it again'
 
 
 def mark(hits,root,bindings=None):
     """Give each hit that is a digest with a changed source, or a note with a changed hashed file, a `stale` text, and drop `sources` and `file_hashes` from all of them.
-    A hit made from a file now in a hidden or private document folder keeps no text of its own: its snippet, summary and excerpt become that notice."""
+    A hit made from a file now in a private document folder keeps no text of its own: its snippet, summary and excerpt become that notice."""
     from .folder_policy import Policy
     policy=None
     hashed=False

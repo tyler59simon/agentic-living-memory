@@ -213,9 +213,13 @@ def doctor(root,cwd,explicit=None,domain=None):
             found=problems(directory.name,root)
             if found:unreadable[directory.name]=found
     if (root/'improvement').is_dir():warnings.append('improvement/ holds data from a removed feature; nothing reads it and it is safe to delete')
+    folders_note=None
     try:
-        from .folder_policy import load as load_folders
+        from .folder_policy import REGISTRY as FOLDERS,load as load_folders,old_shape
         load_folders(root)
+        if old_shape(root):   # read as it is, so a note and not a warning (PRIV-1)
+            folders_note=(f'{FOLDERS} is in the shape before PRIV-1 (hidden and the private flag, both read as private); the next '
+                          '`doc folder set` or `doc folder unset`, or `migrate --document-folders`, rewrites it as version 2')
     except ValueError as exc:warnings.append(f'document folders: {exc}: no source excerpt or document folder page is served until it is repaired')
     from .migration import legacy_document_folders
     try:warnings+=legacy_document_folders(root)
@@ -280,7 +284,7 @@ def doctor(root,cwd,explicit=None,domain=None):
     if semantic.get('error'):warnings.append(f"semantic model {semantic['model']} cannot be read ({semantic['error']}); search is lexical-only until it is reinstalled or removed")
     from .extract import probe as extract_probe
     pdf_text=extract_probe(load=True)['pdf']   # optional, like sqlite-vec: off is a state with its reason and how to turn it on, not a warning
-    return {'release':CORE_RELEASE,'install':install,'semantic':{k:semantic[k] for k in ('enabled','model','backend') if k in semantic},'pdf_text':pdf_text,'ok':fts and not pending and not unreadable and (not domain or domain_exists) and not hook_wiring.broken(wired),'problems':unreadable,'interpreter':sys.executable,'python':sys.version.split()[0],'fts5':fts,'root':str(root),'location':location,'domain':domain,'binding':'bound' if domain else 'unbound','domain_data':'present' if domain_exists else 'missing' if domain else 'unbound','index':index,'pending_recovery':pending,'hooks':{'trust':'unknown','last_delivery':last,'wiring':wired},'logs':logged,'capture':'main_agent_via_scripts','protection':'cooperating_agent_governance','notes':counts,'warnings':warnings}
+    return {'release':CORE_RELEASE,'install':install,'semantic':{k:semantic[k] for k in ('enabled','model','backend') if k in semantic},'pdf_text':pdf_text,'ok':fts and not pending and not unreadable and (not domain or domain_exists) and not hook_wiring.broken(wired),'problems':unreadable,'interpreter':sys.executable,'python':sys.version.split()[0],'fts5':fts,'root':str(root),'location':location,'domain':domain,'binding':'bound' if domain else 'unbound','domain_data':'present' if domain_exists else 'missing' if domain else 'unbound','index':index,'pending_recovery':pending,'hooks':{'trust':'unknown','last_delivery':last,'wiring':wired},'logs':logged,'capture':'main_agent_via_scripts','protection':'cooperating_agent_governance','notes':counts,'warnings':warnings,**({'document_folders':{'note':folders_note}} if folders_note else {})}
 
 SECTION_ARGS=('summary','detail','link','action','done','important','section')
 # update only: add to a list section, or replace one labelled bullet, without restating the rest of it.
@@ -539,7 +543,7 @@ def _each_question(query,limit,run):
 
 def _page_hits(root,domains,query,limit):
     """Pages of the document folders of these domains for search and ask, from the knowledge base (core/sources.py): best first within
-    a domain, the domains in the order given. Hidden and private document folders are never indexed."""
+    a domain, the domains in the order given. Private document folders are never indexed."""
     from . import sources
     pages=[]
     for domain in domains:
@@ -777,16 +781,18 @@ def _doc_parsers(p,common):
     q=dsub('undo','Undo a document folder operation')
     q.add_argument('operation_id')
     private(q)
-    q=dsub('folder','Document folders: register a folder and configure agent visibility and privacy')
+    q=dsub('folder','Document folders: register a folder and configure how far agents reach into it')
     fs=q.add_subparsers(dest='folder_action',required=True,metavar='ACTION')
     q=dsub('set','Register a document folder or change its settings',fs)
     q.add_argument('path')
-    q.add_argument('--visibility',choices=['hidden','searchable','injectable'],help='Left out: the folder keeps what Living Memory holds for it (a new one is searchable)')
+    q.add_argument('--visibility',choices=['private','searchable','injectable','hidden'],metavar='{private,searchable,injectable}',
+                   help='private: agents treat the folder as missing. Left out: the folder keeps what Living Memory holds for it (a new one is searchable)')
     pv=q.add_mutually_exclusive_group()
-    pv.add_argument('--private',dest='private',action='store_const',const=True)
-    pv.add_argument('--no-private',dest='private',action='store_const',const=False)
+    pv.add_argument('--private',dest='private',action='store_const',const=True,help=argparse.SUPPRESS)   # --visibility private, its name before PRIV-1 (like --visibility hidden)
+    pv.add_argument('--no-private',dest='private',action='store_const',const=False,
+                    help='Open a private folder: needed with --visibility searchable or injectable, which alone leave it private')
     q.add_argument('--title',metavar='TEXT',help='The name agents see for the folder (at most 200 characters; empty clears it). Left out: kept')
-    q=dsub('unset','Remove a document folder (a hidden or private one stays excluded unless --forget)',fs)
+    q=dsub('unset','Remove a document folder (a private one stays excluded unless --forget)',fs)
     q.add_argument('path')
     q.add_argument('--forget',action='store_true')
 
@@ -1943,7 +1949,7 @@ def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
     from .extract import pdf_available
     return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
-            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1,'files':1,'extract':{'docx':True,'pdf':pdf_available()}}}}   # extract: text of document folder files; the pdf capability above is PDF output
+            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':4,'accept_edited':True,'folder_proposals':1,'files':1,'extract':{'docx':True,'pdf':pdf_available()}}}}   # extract: text of document folder files; the pdf capability above is PDF output
 
 def _cmd_update(args,root,domain,cwd,session,subs):
     from .notes import change

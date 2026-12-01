@@ -390,17 +390,18 @@ class OpenWork(StoreFixture):
         self.assertEqual(result['items'][3]['priority'],'high');self.assertIn('ticked by editing its page',result['hint'])
         self.assertNotIn('ticked by editing',self.cli('open','--pages','none')[1]['hint'])
         self.assertEqual([r['kind'] for r in self.cli('open','--pages','none')[1]['items']],['note'])
-    def test_a_searchable_notebook_needs_pages_searchable_and_hidden_or_private_never_shows(self):
+    def test_a_searchable_notebook_needs_pages_searchable_and_private_never_shows(self):
         self.plan('Release plan',['Ship it']);folder=self.folder_nb('searchable')
         self.assertEqual(self.pages(),[]);self.assertEqual(len(self.pages('--pages','searchable')),3);self.assertEqual(self.pages('--pages','none'),[])
         self.assertEqual(self.pages('--pages','injectable'),[])
         self.cli('--json','doc','folder','set',str(folder),'--visibility','injectable');self.assertEqual(len(self.pages()),3);self.assertEqual(len(self.pages('--pages','searchable')),3)
-        self.folder_nb('hidden');self.assertEqual(self.pages('--pages','searchable'),[])   # at once, before any reindex
-        self.folder_nb('injectable');self.assertEqual(len(self.pages()),3)
+        self.folder_nb('private');self.assertEqual(self.pages('--pages','searchable'),[])   # at once, before any reindex
+        self.folder_nb('injectable');self.assertEqual(self.pages('--pages','searchable'),[])   # still private: --visibility alone never opens it
+        self.cli('--json','doc','folder','set',str(folder),'--visibility','injectable','--no-private');self.assertEqual(len(self.pages()),3)
         self.folder_nb('injectable',name='closed',private=True);self.assertEqual(len(self.pages('--pages','searchable')),3)   # the private one adds nothing
         self.sidecar(folder,visibility='hidden',private=True);self.assertEqual(len(self.pages('--pages','searchable')),3)   # Hivemind's sidecar is ignored
         self.folder_nb('injectable',private=True);self.assertEqual(self.pages('--pages','searchable'),[])   # the registry alone decides, at once
-    def test_hidden_and_private_subfolders_and_dot_folders_and_links_never_show(self):
+    def test_private_subfolders_and_dot_folders_and_links_never_show(self):
         folder=self.folder_nb('injectable')
         policy=lambda name,*flags:self.assertEqual(self.cli('--json','doc','folder','set',str(folder/name),*flags)[0],0)
         for name in ('quiet','secret','open'):
@@ -417,9 +418,9 @@ class OpenWork(StoreFixture):
         finally:db.close()
         self.assertTrue({'quiet/T.md','open/T.md'}<=indexed,indexed);self.assertFalse({p for p in indexed if p.startswith(('secret','.obsidian','.hivemind','linked'))},indexed)   # a private notebook is never indexed
         self.sidecar(folder/'quiet',visibility='hidden',private=True);self.assertEqual(tasks(),['Task in open','Task in quiet'])   # Hivemind's sidecar is ignored
-        policy('quiet','--visibility','hidden');self.assertEqual(tasks(),['Task in open'])   # a policy change shows at once
-        policy('open','--visibility','hidden');self.assertEqual(tasks(),[])
-        policy('quiet','--visibility','injectable');self.assertEqual(tasks(),['Task in quiet'])
+        policy('quiet','--visibility','private');self.assertEqual(tasks(),['Task in open'])   # a policy change shows at once
+        policy('open','--visibility','hidden');self.assertEqual(tasks(),[])   # hidden: private's name before PRIV-1
+        policy('quiet','--visibility','injectable','--no-private');self.assertEqual(tasks(),['Task in quiet'])
     def test_filters_and_sort_apply_to_notes_and_pages_alike(self):
         self.plan('Release plan',['Ship it (due: 2025-05-05, owner: me)','Write docs (owner: Dana)']);self.folder_nb('injectable')
         tasks=lambda *argv:[r['task'] for r in self.cli('open',*argv)[1]['items']]
@@ -479,7 +480,7 @@ class OpenWork(StoreFixture):
         self.folder_nb('injectable',pages='- [ ] Ship it \u23EB (owner: me)\n')
         self.assertEqual([(t['task'],t['owner'],t['priority']) for t in self.pages()],[('Ship it','me','high')])
 
-    def test_nested_cross_domain_and_hidden_folder_notebooks_do_not_leak_and_markdown_suffix_indexes(self):
+    def test_nested_cross_domain_and_private_folder_notebooks_do_not_leak_and_markdown_suffix_indexes(self):
         self.cli('--json','bind','other',str(self.base/'other-proj'))
         folder=self.folder_nb('injectable',pages='- [ ] Outer task\n')
         (folder/'Extra.markdown').write_text('- [ ] Markdown ext task\n',encoding='utf-8')
@@ -488,7 +489,7 @@ class OpenWork(StoreFixture):
         nested_priv=folder/'priv_sub'
         nested_priv.mkdir();(nested_priv/'Priv.md').write_text('- [ ] Private nested task\n',encoding='utf-8')
         self.cli('--json','doc','folder','set',str(nested_other),'--domain','other','--visibility','injectable')
-        self.cli('--json','doc','folder','set',str(nested_priv),'--domain','demo','--visibility','hidden')
+        self.cli('--json','doc','folder','set',str(nested_priv),'--domain','demo','--visibility','private')
         demo_tasks=[r['task'] for r in self.pages()]
         self.assertEqual(sorted(demo_tasks),['Markdown ext task','Outer task'])
         db=docs_index._readonly(self.root,'demo')

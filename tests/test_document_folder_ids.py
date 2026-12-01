@@ -109,12 +109,12 @@ class Sources(test_sources_document_folders.Notebooks):
         self.assertEqual(digests.stale_note({'domain':'demo','id':'x','sources':[old]},self.root),'')
         page.write_text('# Day\n\nSomething else.\n');self.assertEqual(digests.states([old,new],'demo',self.root),{old['path']:'changed',new['path']:'changed'})
         page.unlink();self.assertEqual(digests.states([old,new],'demo',self.root),{old['path']:'missing',new['path']:'missing'})
-        page.write_text('# Day\n\nWalked the wombat cluster dog.\n');self.set(folder,'searchable','--private')
+        page.write_text('# Day\n\nWalked the wombat cluster dog.\n');self.set(folder,'private')
         self.assertEqual(digests.states([old,new],'demo',self.root),{old['path']:'closed',new['path']:'closed'})
 
     def test_a_legacy_digest_never_falls_through_to_an_ordinary_source_named_df(self):
         folder,page=self.outside();new=digests.describe(self.root,'demo',str(page));old=dict(new,path=legacy(new['path']))
-        self.set(folder,'searchable','--private')   # its generated source is gone now
+        self.set(folder,'private')   # its generated source is gone now
         other=self.base/'other';other.mkdir();(other/'Day.md').write_bytes(page.read_bytes())
         self.register(name='dfold',kind='folder',path=str(other))
         for p in self.root.rglob('sources.json'):

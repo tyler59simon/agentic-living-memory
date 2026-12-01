@@ -1,6 +1,7 @@
 """Rehearse schema migration on an isolated copy, never modify the source store. With --document-folders, migrate_document_folders
-runs after it on the same copy and is checked too: no registered folder's policy loosens, the proposal rows stay the same (folder
-ids compared in their df- form), and doctor's document folder warnings are gone."""
+runs after it on the same copy and is checked too: no registered folder's policy loosens (private, then searchable, then
+injectable; hidden and the private flag before PRIV-1 count as private), the registry is version 2, the proposal rows stay the
+same (folder ids compared in their df- form), and doctor's document folder warnings are gone."""
 import argparse,hashlib,json,shutil,sys,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -11,7 +12,7 @@ from core.repository import inventory
 
 def document_folders(root,domains):
     from core import folder_docs
-    from core.folder_policy import Policy,STRICT
+    from core.folder_policy import Policy,STRICT,old_shape
     from core.migration import migrate_document_folders,legacy_document_folders
     def rows():
         # rows give df- ids for both forms, so an nb- record and the identical df- copy the migration keeps alone give one row twice;
@@ -26,8 +27,9 @@ def document_folders(root,domains):
     warnings=legacy_document_folders(root)   # what doctor reports; records the migration had to leave are listed, not a failure
     left=[w for w in warnings if 'run `alm migrate --document-folders`' in w]
     same=rows()==listed
-    return {'ok':not loosened and same and not left,'status':receipt['status'],'summary':receipt['summary'],
-            'loosened':loosened,'proposal_rows_preserved':same,'proposal_rows':len(listed),'doctor_warnings':warnings,'warnings':receipt.get('warnings',[])}
+    current=not old_shape(root)
+    return {'ok':not loosened and same and not left and current,'status':receipt['status'],'summary':receipt['summary'],
+            'loosened':loosened,'registry_current':current,'proposal_rows_preserved':same,'proposal_rows':len(listed),'doctor_warnings':warnings,'warnings':receipt.get('warnings',[])}
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--root',type=Path)

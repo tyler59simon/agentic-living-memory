@@ -60,13 +60,26 @@ class ReadAndPropose(Folder):
         self.put('a.md',b'x')
         code,result=self.cli('doc','read','--file','wiki/a.md','--cwd',str(self.base));self.assertEqual(code,0,result)
 
-    def test_private_reads_as_not_found_and_hidden_is_readable(self):
+    def test_private_reads_as_not_found(self):
         self.put('a.md',b'x')
-        self.set('--visibility','hidden');self.read()
-        self.set('--private')
+        self.set('--visibility','searchable');self.read()
+        self.set('--visibility','private')
         code,text=self.fails('doc','read','--file',str(self.nb/'a.md'));self.assertIn('not_found',text)
         self.fails('doc','propose','--file',str(self.nb/'a.md'),'--body-file',self.body_file(b'y'),'--base-revision',digest(b'x'),actor='subagent')
         self.assertEqual(self.ok('doc','read','--file',str(self.nb/'a.md'),'--include-private')['text'],'x')
+
+    def test_a_folder_hidden_before_priv1_reads_as_not_found(self):
+        # PRIV-1: hidden folders could be read and proposed to by naming the file; now they are private and look missing.
+        self.put('a.md',b'x');self.set('--visibility','searchable');pid=self.propose('a.md',b'y')['id']
+        for entry in ({'visibility':'hidden'},{'visibility':'hidden','private':False},{'visibility':'injectable','private':True}):
+            with self.subTest(entry=entry):
+                (self.root/'document-folders.json').write_text(json.dumps({'version':1,'folders':[{'path':self.nb.resolve().as_posix(),'domain':'demo',**entry}]}),encoding='utf-8')
+                code,text=self.fails('doc','read','--file',str(self.nb/'a.md'));self.assertIn('not_found',text)
+                code,text=self.fails('doc','propose','--file',str(self.nb/'a.md'),'--body-file',self.body_file(b'z'),'--base-revision',digest(b'x'),actor='subagent')
+                self.assertIn('not_found',text)
+                self.assertEqual(self.listing(),[]);self.fails('proposals','show',pid)   # its staged edits are gone from agents' view too
+                self.assertEqual(self.ok('doc','read','--file',str(self.nb/'a.md'),'--include-private')['text'],'x')
+                self.assertEqual([p['id'] for p in self.listing('--include-private')],[pid])
 
     def test_base_revision_rules_and_new_pages(self):
         self.put('a.md',b'one')
@@ -201,7 +214,7 @@ class Settle(Folder):
 
     def test_a_private_folder_hides_its_proposals_from_the_listing(self):
         self.put('a.md',b'one');pid=self.propose('a.md',b'two')['id']
-        self.set('--private')
+        self.set('--visibility','private')
         self.assertEqual(self.listing(),[]);self.assertEqual(self.ok('proposals','--kind','page','--include-private')['proposals'][0]['id'],pid)
         self.fails('proposals','show',pid)
 

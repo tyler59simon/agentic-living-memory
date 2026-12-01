@@ -163,16 +163,17 @@ _LEGACY_RECORD=re.compile(r'(domains/[^/]+/folder-proposals/)(nb-[0-9a-f]{10})/(
 
 def _sidecar(folder):
     """(level, title) from a folder's .hivemind/notebook.json, read as folder_policy.sidecar read it before DOCF-1 stage A;
-    None when the folder has none. One that is there but cannot be read or parsed, or is not a JSON object, is hidden."""
+    None when the folder has none. One that is there but cannot be read or parsed, or is not a JSON object, is private (hidden
+    before PRIV-1)."""
     from .folder_policy import TITLE_MAX,level_of
     path=os.path.join(str(folder),*SIDECAR)
     try:os.stat(path)
     except (FileNotFoundError,NotADirectoryError):return None
-    except OSError:return ('hidden',None)   # there but unreadable (permissions): hidden, never absent
+    except OSError:return ('private',None)   # there but unreadable (permissions): private, never absent
     try:
         with open(path,'rb') as f:data=json.loads(f.read(SIDECAR_BYTES).decode('utf-8-sig'))
     except (OSError,UnicodeDecodeError,ValueError):data=None
-    if not isinstance(data,dict):return ('hidden',None)
+    if not isinstance(data,dict):return ('private',None)
     title=data.get('title') if isinstance(data.get('title'),str) and data['title'].strip() else None
     return level_of(data.get('visibility','searchable'),bool(data.get('private'))),title[:TITLE_MAX].strip() if title else None
 
@@ -180,12 +181,10 @@ def _sidecar(folder):
 def _fold(entry,side):
     """The registry entry made as strict as its sidecar (never less strict than it was), with the sidecar's title when the
     entry has none."""
-    from .folder_policy import STRICT,level_of
+    from .folder_policy import STRICT,entry_level
     level,title=side
     out=dict(entry)
-    if STRICT[level]>STRICT[level_of(entry.get('visibility'),bool(entry.get('private')))]:
-        if level=='private':out['private']=True
-        else:out['visibility']=level
+    if STRICT[level]>STRICT[entry_level(entry)]:out['visibility']=level   # hidden and the private flag are both private since PRIV-1
     if title and not (isinstance(entry.get('title'),str) and entry['title'].strip()):out['title']=title
     return out
 
@@ -211,12 +210,13 @@ def _inherited(folder,seen):
 
 def _registry_moves(root):
     """(changes, summary, entries) for the folder registry: the strictest entry per folder of both registry files, written to
-    document-folders.json with LEGACY_MARKER at the old name. Empty changes when the legacy file holds no registry.
+    document-folders.json with LEGACY_MARKER at the old name. Without a legacy registry, document-folders.json is rewritten
+    only while it is in the shape before PRIV-1 (version 1: hidden, the private flag), as version 2; else changes are empty.
     Sidecars are folded only in that run, the one that moves the legacy registry: an install before document folders still
     read them, and after the move the registry alone decides, so a folder the user loosened since is never closed again by a
     later run (install.py runs this after every install). Each entry takes the level its own and its ancestors' sidecars
     gave it (_inherited), never a less strict one, and its own sidecar's title when it has none. Tombstones are folded too:
-    they are hidden or private already, and a stricter or titled tombstone is what registering the folder again keeps.
+    they are private already, and a stricter or titled tombstone is what registering the folder again keeps.
     A damaged registry raises ValueError."""
     from . import folder_policy as fp
     from .repository import now
@@ -230,11 +230,11 @@ def _registry_moves(root):
         new=_fold(e,side) if side else e
         if new!=e:
             new['updated']=now()
-            folded.append({'folder':e['path'],'level':fp.level_of(e.get('visibility'),bool(e.get('private'))),
-                           'now':fp.level_of(new.get('visibility'),bool(new.get('private'))),'title_added':new.get('title')!=e.get('title')})
+            folded.append({'folder':e['path'],'level':fp.entry_level(e),'now':fp.entry_level(new),'title_added':new.get('title')!=e.get('title')})
         entries.append(new)
-    summary={'registry_moved':moved,'folders':len(entries),'folded':folded}
-    if not moved:return {},summary,entries
+    rewritten=not moved and fp.old_shape(root)   # version 1 (hidden, the private flag) becomes version 2 (PRIV-1)
+    summary={'registry_moved':moved,'registry_rewritten':rewritten,'folders':len(entries),'folded':folded}
+    if not (moved or rewritten):return {},summary,entries
     return fp._changes(root,fp._text(entries)),summary,entries
 
 
@@ -312,7 +312,8 @@ def migrate_document_folders(root=None,resync=True):
     """Bring a store to the document folder layout in one direct, journaled write (DOCF-1 stage C): the registry moves from
     notebook-folders.json to document-folders.json (LEGACY_MARKER at the old name), each registered folder takes the stricter of
     its entry and its Hivemind sidecar (.hivemind/notebook.json, which Living Memory stopped reading in stage A; never loosened,
-    never written), and proposal records move from nb- to df- folders as schema 2. Journals, derived indexes, notes, views and
+    never written), a registry in the shape before PRIV-1 is rewritten as version 2 (hidden and the private flag become
+    visibility private), and proposal records move from nb- to df- folders as schema 2. Journals, derived indexes, notes, views and
     sidecars are left as they are. Nothing legacy: status unchanged and nothing written. resync: start a background
     source-sync for each domain with registered folders after the write (the rehearsal of a copy passes False)."""
     from .repository import store_lock

@@ -834,7 +834,7 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     vector must also be at least the model's threshold from the query (a test file that merely shares the words fails it). An excerpt shown
     earlier this session is not shown again. Reads the index without refreshing it.
     Injectable document folders (NS-2B) share the channel and its rules: their pages come from the same index, each labelled
-    [document folder TITLE]. Searchable, hidden and private document folders never reach it. No further query starts after SOURCE_SECONDS."""
+    [document folder TITLE]. Searchable and private document folders never reach it. No further query starts after SOURCE_SECONDS."""
     from . import sources
     from .folder_policy import Policy
     trace=trace if isinstance(trace,dict) else {}

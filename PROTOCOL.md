@@ -360,7 +360,7 @@ Agents find them with `search QUERY --pages` (and in the `pages` array of a plai
 
 An Edit, Write or apply_patch on any file of a document folder is refused in every agent session (shell writes and copies of the folder are not covered). `proposals` lists, shows, accepts and rejects staged notes and page edits; only the user settles page edits. The PreToolUse hook never allows an agent's `proposals accept|reject` of a page edit: Claude Code, in its `default`, `acceptEdits`, `plan` and `auto` permission modes, asks the user with the start of the diff in the permission prompt, and every other mode and harness refuses the command and tells the agent to ask the user to run it ([DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#who-may-do-what)).
 
-Every other `doc` action (`doc folder`, `doc undo`) is the main actor's: the hook denies it to subagents and to agents in a Hivemind terminal, and never auto-allows it. Private document folders are never shown to agents, hidden ones are never found by `search` or `ask`, and only injectable ones reach prompts, as labelled source excerpts. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
+Every other `doc` action (`doc folder`, `doc undo`) is the main actor's: the hook denies it to subagents and to agents in a Hivemind terminal, and never auto-allows it. Private document folders look missing to every agent command, searchable ones are found by `search` and `ask`, and only injectable ones reach prompts, as labelled source excerpts. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
 
 ## Compaction
 

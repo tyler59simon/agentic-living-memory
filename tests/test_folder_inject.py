@@ -1,5 +1,5 @@
 """Folder notebook excerpts in prompts (NS-2B, design sections 8.3 and 12b): injectable folder notebooks join the prompt hook's source
-excerpt channel with a [document folder TITLE] label; searchable, hidden and private ones never do; subagents and machine prompts get none;
+excerpt channel with a [document folder TITLE] label; searchable and private ones never do; subagents and machine prompts get none;
 SessionStart never shows a page."""
 from test_sources import Kb
 from core import docs_index,runtime
@@ -21,8 +21,8 @@ class Inject(Kb):
         self.assertIn('[document folder ops] Failover.md:',context);self.assertIn('promotes the standby replica',context)
         self.assertNotIn('[document folder ops]',self.prompt(QUESTION))
 
-    def test_searchable_hidden_and_private_notebooks_are_never_injected(self):
-        for n,extra in enumerate((('searchable',),('hidden',),('injectable','--private'))):
+    def test_searchable_and_private_notebooks_are_never_injected(self):
+        for n,extra in enumerate((('searchable',),('private',),('hidden',),('injectable','--private'))):   # hidden and --private: the names before PRIV-1
             with self.subTest(folder=extra):
                 self.folder(*extra);self.assertNotIn('promotes the standby',self.prompt(QUESTION,session=f'f{n}'))
 

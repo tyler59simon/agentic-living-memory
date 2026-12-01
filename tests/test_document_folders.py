@@ -43,13 +43,13 @@ class ReachB(test_sources_document_folders.Notebooks):
         with contextlib.closing(self.db()) as db:
             self.assertFalse(db.execute("SELECT 1 FROM file WHERE source='alias' AND path='notes/Runbook.md'").fetchone())
 
-    def test_P2_the_vault_mirror_stays_hidden_and_cannot_be_registered(self):
+    def test_P2_the_vault_mirror_stays_private_and_cannot_be_registered(self):
         vault=self.base/'vault';managed(self.root,vault);mirror=vault/'Notebooks';mirror.mkdir()
         with self.assertRaisesRegex(ValueError,'Obsidian vault'):folder_policy.set_folder(self.root,str(mirror),'demo','injectable')
         with self.assertRaisesRegex(ValueError,'Obsidian vault'):folder_policy.set_folder(self.root,str(vault),'demo','searchable')
         self.registry({'path':mirror.resolve().as_posix(),'domain':'demo','visibility':'injectable','private':False})
         policy=folder_policy.Policy(self.root)
-        self.assertEqual(policy.folder(folder_policy.real(mirror))[0],'hidden');self.assertEqual(policy.registered_sources('demo'),[])
+        self.assertEqual(policy.folder(folder_policy.real(mirror))[0],'private');self.assertEqual(policy.registered_sources('demo'),[])
 
     def test_P3_duplicate_rows_keep_the_strictest_and_bad_rows_are_damage(self):
         path=self.nb.resolve().as_posix()
@@ -122,7 +122,7 @@ class ReachB(test_sources_document_folders.Notebooks):
     def test_P6_a_private_notebook_file_is_no_digest_source_and_old_digests_are_withheld(self):
         described=digests.describe(self.root,'demo',str(self.nb/'Runbook.md'))
         self.set(self.nb,'searchable','--private')
-        with self.assertRaisesRegex(ValueError,'hidden or private document folder'):digests.describe(self.root,'demo',str(self.nb/'Runbook.md'))
+        with self.assertRaisesRegex(ValueError,'in a private document folder'):digests.describe(self.root,'demo',str(self.nb/'Runbook.md'))
         hit={'domain':'demo','id':'x','title':'Runbook digest','snippet':'Promote the standby wombat cluster','sources':[described]}
         digests.mark([hit],self.root)
         self.assertTrue(hit['withheld']);self.assertEqual(hit['snippet'],'');self.assertIn('WITHHELD',hit['stale'])
@@ -135,8 +135,9 @@ class RestoreB(test_sources_document_folders.Notebooks):
         self.set(self.nb,'searchable');older=(self.root/folder_policy.REGISTRY).read_text()
         self.set(self.nb,'searchable','--private');self.cli('--json','doc','folder','unset',str(self.nb))
         merged=json.loads(folder_policy.merge_registry(self.root,older))['folders']
-        self.assertEqual([(e['private'],e.get('removed')) for e in merged],[(True,True)])
-        self.set(self.nb,'searchable');self.assertTrue(folder_policy.load(self.root)['folders'][0]['private'])
+        self.assertEqual([(e['visibility'],e.get('removed')) for e in merged],[('private',True)])
+        code,result=self.cli('--json','doc','folder','set',str(self.nb));self.assertEqual(code,0,result)   # registered again with no --visibility
+        self.assertEqual(folder_policy.load(self.root)['folders'][0]['visibility'],'private')
 
 
 @own
@@ -196,13 +197,13 @@ class ReachB2(test_sources_document_folders.Notebooks):
     def test_R04_set_unset_and_restore_take_the_strictest_of_duplicate_rows(self):
         path=self.nb.resolve().as_posix()
         loose={'path':path,'domain':'demo','visibility':'injectable','private':False};strict={'path':path,'domain':'demo','visibility':'searchable','private':True}
-        self.registry(loose,strict);self.set(self.nb,'injectable')
-        rows=folder_policy.load(self.root)['folders'];self.assertEqual([r['private'] for r in rows],[True])
+        self.registry(loose,strict);self.cli('--json','doc','folder','set',str(self.nb),'--title','Kept')   # the level kept is the strictest row's
+        rows=folder_policy.load(self.root)['folders'];self.assertEqual([r['visibility'] for r in rows],['private'])
         self.registry(loose,strict);self.cli('--json','doc','folder','unset',str(self.nb))
-        rows=folder_policy.load(self.root)['folders'];self.assertEqual([(r['private'],r.get('removed')) for r in rows],[(True,True)])
+        rows=folder_policy.load(self.root)['folders'];self.assertEqual([(r['visibility'],r.get('removed')) for r in rows],[('private',True)])
         self.registry()
         merged=json.loads(folder_policy.merge_registry(self.root,json.dumps({'version':1,'folders':[strict,loose]})))['folders']
-        self.assertEqual([r['private'] for r in merged],[True])
+        self.assertEqual([r['visibility'] for r in merged],['private'])
 
     def test_R12_a_folder_made_private_drops_its_files_from_the_counts_at_once_and_a_sidecar_does_not(self):
         self.sync();before=self.counts()
@@ -254,11 +255,11 @@ class HistoryB2(test_sources_document_folders.Notebooks):
         code,result=self.cli('--json','undo',loosen['operation_id']);self.assertEqual(code,0,result)
         closed=self.set(self.nb,'searchable','--private')
         code,result=self.cli('--json','undo',closed['operation_id']);self.assertNotEqual(code,0,result);self.assertIn('--include-private',json.dumps(result))
-        stricter=json.dumps({'version':1,'folders':[dict(folder_policy.load(self.root)['folders'][0],visibility='hidden')]})
-        self.assertFalse(folder_policy.loosens(self.root,stricter))
-        self.set(self.nb,'hidden');opened=self.set(self.nb,'searchable','--private')   # undoing this one closes the folder further
+        same=json.dumps({'version':1,'folders':[dict(folder_policy.load(self.root)['folders'][0],visibility='hidden')]})   # hidden before PRIV-1: private too
+        self.assertFalse(folder_policy.loosens(self.root,same))
+        opened=self.set(self.nb,'searchable','--no-private')   # undoing this one closes the folder again
         code,result=self.cli('--json','undo',opened['operation_id']);self.assertEqual(code,0,result)
-        self.assertEqual(folder_policy.load(self.root)['folders'][0].get('visibility'),'hidden')
+        self.assertEqual(folder_policy.load(self.root)['folders'][0].get('visibility'),'private')
 
 
 @own
@@ -344,7 +345,7 @@ class HistoryB3(test_sources_document_folders.Notebooks):
         (pending/'journal.json').write_text(json.dumps(dict(journal,id='interrupted01',state='prepared')))
         code,result=self.cli('--json','recover','interrupted01','--direction','backward')
         self.assertNotEqual(code,0,result);self.assertIn('--include-private',json.dumps(result))
-        self.assertTrue(folder_policy.load(self.root)['folders'][0]['private'])
+        self.assertEqual(folder_policy.load(self.root)['folders'][0]['visibility'],'private')
 
 
 if __name__=='__main__':

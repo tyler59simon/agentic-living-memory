@@ -88,7 +88,15 @@ class PageSettle(Settle):
         self.assertIn('reason: not now',result['ask']);self.assertNotIn('+new line',result['ask'])
 
     def test_a_private_folder_page_is_not_named(self):
-        self.ok('doc','folder','set',str(self.nb),'--private')
+        self.ok('doc','folder','set',str(self.nb),'--visibility','private')
+        self.check_unnamed()
+
+    def test_a_page_of_a_folder_hidden_before_priv1_is_not_named(self):
+        entry={'path':self.nb.resolve().as_posix(),'domain':'demo','visibility':'hidden','title':'Team wiki'}
+        (self.root/'document-folders.json').write_text(json.dumps({'version':1,'folders':[entry]}),encoding='utf-8')
+        self.check_unnamed()
+
+    def check_unnamed(self):
         for extra in ({'permission_mode':'default'},{}):
             with self.subTest(extra=extra):
                 result=self.hook(f'proposals accept {self.pid}',**extra)
