@@ -1,6 +1,6 @@
 # Package metadata and the `alm` entry point for tooling and editable development installs (`pip install -e .`).
 # The supported install is still `install.py`, which copies the code, hooks, templates and assets into the app
-# folder that harness hooks run from; there are no runtime dependencies.
+# folder that harness hooks run from; there are no required runtime dependencies (CONTRIBUTING.md has the rule for optional extras).
 [build-system]
 requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
@@ -11,7 +11,7 @@ dynamic = ["version"]
 description = "Local, harness-independent memory for coding agents: canonical Markdown notes, SQLite FTS5 indexes and native hooks."
 readme = "README.md"
 license = {text = "Apache-2.0"}
-requires-python = ">=3.10,<3.16"
+requires-python = ">=3.11,<3.16"
 dependencies = []
 
 [project.optional-dependencies]

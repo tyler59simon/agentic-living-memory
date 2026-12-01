@@ -6,7 +6,7 @@ See [architecture](ARCHITECTURE.md) for the design, components and known limits.
 
 ## Install and use
 
-Python 3.10 to 3.15 with SQLite FTS5 is required. The interpreter that runs `install.py` is the one the hooks use. From the repository folder on Windows:
+Python 3.11 to 3.15 with SQLite FTS5 is required. The interpreter that runs `install.py` is the one the hooks use. From the repository folder on Windows:
 
 ```powershell
 py -3 living_memory.py setup

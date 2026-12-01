@@ -18,6 +18,26 @@ import subprocess
 import sys
 from pathlib import Path
 
+MIN_PYTHON = (3, 11)
+
+
+def python_error(version=None):
+    """The refusal message for an interpreter older than MIN_PYTHON, or None. The interpreter that runs install.py is the
+    one the hooks use, so a run is checked before anything is imported from core. Only a run: doctor, undo and upgrade
+    import this module and must keep working on an older interpreter."""
+    version = tuple(version or sys.version_info)[:2]
+    if version >= MIN_PYTHON:
+        return None
+    return (f'Agentic Living Memory needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or later; this is Python {version[0]}.{version[1]}. '
+            'Run install.py from the checkout with a newer interpreter and let it rewire the hooks to that interpreter: '
+            '`py -3 install.py --wire-all` on Windows, `python3 install.py --wire-all` elsewhere.')
+
+
+if __name__ == '__main__' and python_error():
+    print(json.dumps({'ok': False, 'error': {'code': 'python_version', 'message': python_error()}}))
+    print(python_error(), file=sys.stderr)
+    raise SystemExit(2)
+
 from core.installer_lifecycle import build_plan as build_lifecycle_plan
 from core.instructions import CONFIG_FILES as CONFIG_NAMES, HARNESSES, harness_home
 

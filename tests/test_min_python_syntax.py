@@ -1,5 +1,5 @@
-"""The package supports Python 3.10, but the suite runs on newer versions. Python 3.12 (PEP 701) lets an f-string reuse its own
-quote inside a replacement field, which is a SyntaxError on 3.10 and 3.11. This test finds such f-strings with the tokenizer.
+"""The package supports Python 3.11, but the suite runs on newer versions. Python 3.12 (PEP 701) lets an f-string reuse its own
+quote inside a replacement field, which is a SyntaxError on 3.11. This test finds such f-strings with the tokenizer.
 It also keeps the core and hook modules that were unpacked to one statement per line from gaining top-level semicolons again."""
 import sys,tokenize,unittest
 from pathlib import Path

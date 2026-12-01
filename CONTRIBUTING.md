@@ -2,7 +2,20 @@
 
 ## Set up
 
-Python 3.10 to 3.15 with SQLite FTS5. There are no runtime dependencies. `sqlite-vec` is optional (`pip install sqlite-vec==0.1.9`).
+Python 3.11 to 3.15 with SQLite FTS5. There are no required runtime dependencies. `sqlite-vec` is optional (`pip install sqlite-vec==0.1.9`).
+
+## Dependencies
+
+Hooks and the core store use the standard library only. A hook starts a Python process on every event, and every third-party import measured for DEPS-1 added 45 to 920 ms to that start.
+
+A feature outside the hook path may use an optional extra (a `[project.optional-dependencies]` entry in `pyproject.toml`). An extra must:
+
+- be imported lazily, inside the function that needs it, never at module level;
+- be probed first with `importlib.util.find_spec`, without importing it;
+- fall back cleanly when it is missing, and report why its feature is off (in the command's result and in `alm doctor`);
+- never be imported by a hook.
+
+`core/vectors.py` shows the probe and fallback: it finds `sqlite-vec` with `find_spec` and reports why native search is off (`vectors.probe()`, `search --explain`). It is also the one exception to the hook rule: the prompt hook may load sqlite-vec's native SQLite extension (`vec0`) from the path `find_spec` gives, but it never imports the `sqlite_vec` Python package. A new extra gets no such exception.
 
 Run from the checkout with `py -3 living_memory.py ...` (Windows) or `python3 living_memory.py ...`. `install.py` installs the copy that harness hooks use; see [INSTALLATION.md](INSTALLATION.md). `pip install -e .` puts an `alm` command on PATH that runs this checkout, which is handy for development but does not wire any hooks.
 
@@ -25,7 +38,7 @@ Docs, comments, commit messages and notes follow [WRITING.md](WRITING.md): plain
 - The full test suite passes on your platform.
 - New behavior has a test; a bug fix has a test that failed before the fix.
 - The JSON output of `alm version` keeps its fields; Hivemind reads them.
-- No new runtime dependency.
+- No new required dependency; an optional extra follows the rules under [Dependencies](#dependencies).
 - Docs that describe the changed behavior are updated, and `CHANGELOG.md` has an entry under the unreleased version.
 
 By contributing, you agree that your contribution is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)).

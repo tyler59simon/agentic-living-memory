@@ -1,6 +1,6 @@
 # Direct installation
 
-After cloning the repository, run `py -3 living_memory.py setup` from its directory. Python 3.10 to 3.15 with SQLite FTS5 is required. Commands in this guide are written for Windows, where `py -3` picks your newest Python 3 (`py -3.13` picks a version); on macOS and Linux see below. The wizard displays the current store and suggests `~/LivingMemory` (for example `C:\Users\you\LivingMemory`). Press Enter or supply a custom absolute local folder. Setup initializes an empty store or connects to an existing valid store. It never merges stores implicitly.
+After cloning the repository, run `py -3 living_memory.py setup` from its directory. Python 3.11 to 3.15 with SQLite FTS5 is required. Commands in this guide are written for Windows, where `py -3` picks your newest Python 3 (`py -3.13` picks a version); on macOS and Linux see below. The wizard displays the current store and suggests `~/LivingMemory` (for example `C:\Users\you\LivingMemory`). Press Enter or supply a custom absolute local folder. Setup initializes an empty store or connects to an existing valid store. It never merges stores implicitly.
 
 The shared pointer is `~/.config/agentic-living-memory/config.json`: `{"version":1,"data_root":"ABSOLUTE_PATH"}`. It is independent of every harness installation. Installers and hooks use the same resolver. `--root` takes precedence over `LIVING_MEMORY_ROOT`, then the legacy `LIVING_MEMORY_HOME` alias, then this configuration. An existing legacy store can be discovered when no shared configuration exists; new harness-specific stores are not created implicitly. Invalid configuration or an unavailable selected directory produces an error rather than a fallback store.
 
@@ -17,12 +17,12 @@ It installs directly, as one journaled write: its journal and ownership record s
 
 Updating or uninstalling a harness preserves the shared pointer and data.
 
-On macOS and Linux, use `python3` (3.10 or later) where this guide says `py -3`, and POSIX paths:
+On macOS and Linux, use `python3` (3.11 or later) where this guide says `py -3`, and POSIX paths:
 - `python3 living_memory.py setup --location ~/LivingMemory --non-interactive`
 - `python3 install.py` (add `--wire-all` to wire every harness found)
 - `alm bind my-project ~/Projects/MyProject` and `alm doctor --cwd ~/Projects/MyProject`
 
-On macOS, the Python from Xcode's Command Line Tools may be older than 3.10; install a current one from python.org or Homebrew. The python.org build needs its `Install Certificates.command` run once before `semantic` can download a model. Store paths are compared ignoring letter case and Unicode spelling, as APFS names files.
+On macOS, the Python from Xcode's Command Line Tools may be older than 3.11; install a current one from python.org or Homebrew. The python.org build needs its `Install Certificates.command` run once before `semantic` can download a model. Store paths are compared ignoring letter case and Unicode spelling, as APFS names files.
 
 ## Updating
 
@@ -33,6 +33,8 @@ Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring command
 4. It lists `next_steps`: the `integrations/setup.py HARNESS --hooks` commands for harnesses whose wiring the new copy changes, or says the wiring is current.
 
 Then restart running harness sessions. When you pull or commit on that branch without installing, each session start says so with a `Living Memory install:` line; it reads the `.git` files only, so it never fetches and never runs git. `doctor` reports the same drift as a warning. The manual route still works: `git pull`, then `install.py` from the checkout. A store schema change is still the separate `migrate --schema` step.
+
+An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs the new `install.py` with that interpreter, which refuses it (`python_version`). Run the checkout's installer with a supported Python instead, which also rewires the hooks to it: `py -3 install.py --wire-all` on Windows, `python3 install.py --wire-all` elsewhere.
 
 ## Starter instruction file
 

@@ -23,6 +23,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Changed
 
+- Python 3.11 is the oldest supported version (`requires-python = ">=3.11,<3.16"`). `install.py` refuses an older interpreter with a `python_version` error before it imports anything. CONTRIBUTING.md states the dependency rule: hooks and the core store use the standard library only, and features outside hooks may use optional extras that load lazily and fall back cleanly.
 - Release hardening: hook guards and archive safety, store size and hot-path speed, CLI and multi-harness usability, and dead code removal and module splits.
 - `install.py` writes the shell profile through a temp file and a rename, and writes a symlinked profile at its target.
 - The manual "Python versions" workflow tests Python 3.14 and 3.15 (not every version from 3.10), installs `sqlite-vec` on every OS, allows 90 minutes per test job, and adds a job that installs the package on fresh Windows, Linux and macOS runners and drives the installed copy. `scripts/installed_smoke.py` runs its hooks with a temporary home.

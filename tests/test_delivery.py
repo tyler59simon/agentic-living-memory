@@ -93,6 +93,15 @@ class Delivery(StoreFixture):
             with patch.object(setup,'ROOT',package):setup.setup(name,home)   # Factory: instructions only
             self.assertIs(needs_rewire(name,setup,package),False,name)
             self.assertIs(needs_rewire(name,setup,moved),True,name)   # the block or the handlers name the package path
+    def test_install_refuses_python_older_than_3_11(self):
+        import install
+        self.assertIsNone(install.python_error((3,11)));self.assertIsNone(install.python_error((3,15,1)))
+        self.assertIn('Python 3.11 or later; this is Python 3.10',install.python_error((3,10,14)))
+        self.assertIn('--wire-all',install.python_error((3,10)))
+    def test_importing_install_on_old_python_does_not_exit(self):
+        import importlib,install
+        with patch.object(sys,'version_info',(3,10,14,'final',0)):importlib.reload(install)   # doctor, undo and upgrade import it
+        importlib.reload(install)
     def test_package_install_rerun_and_uninstall(self):
         import install
         home=self.base/'local'/'agentic-living-memory'
