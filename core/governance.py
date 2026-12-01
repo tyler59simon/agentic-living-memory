@@ -213,7 +213,9 @@ def undo(root,operation_id,include_private=False,revert_files=True):
         for effect in value['effects']:
             p=confined(root,effect['path'])
             current=digest(p.read_bytes()) if p.exists() else None
-            if current!=effect['after_hash']:raise ValueError('Undo conflicts with later edits')
+            if current!=effect['after_hash']:
+                from .migration import moved_record   # a proposal record migrate --document-folders moved: name the way out
+                raise ValueError('Undo conflicts with later edits'+(moved_record(root,effect['path']) if current is None else ''))
             # POSIX: a chmod made since is a later edit too (journals from before after_mode are not checked).
             if current is not None and effect.get('after_mode') is not None and os.name!='nt' and p.stat().st_mode&0o777!=effect['after_mode']&0o777:   # setgid can be cleared by the system
                 raise ValueError(f"Undo conflicts with later edits: the mode of {effect['path']} changed")

@@ -81,7 +81,7 @@ def run(rewire=False):
     current=summary.get('wiring_current') or []
     result.update(files=summary.get('files'),next_steps=steps,wiring_current=current,
                   operation_id=receipt.get('operation_id'),undo=receipt.get('undo'))
-    for key in ('warnings','notice'):
+    for key in ('warnings','notice','migration'):   # migration: the store write install.py made, whose operation undo takes
         if receipt.get(key):result[key]=receipt[key]
     if rewire and steps:
         wired,errors=_rewire(python,steps)

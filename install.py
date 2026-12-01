@@ -8,7 +8,8 @@ Older releases installed into CODEX_HOME/agentic-living-memory; --retire-legacy 
 no harness points at it.
 
 The install also puts an `alm` launcher in ~/.local/bin and, when that folder is not on PATH, adds it (receipt
-keys `launcher` and `path_change`). Undo leaves both: the launcher runs whatever copy is in app/."""
+keys `launcher` and `path_change`). Undo leaves both: the launcher runs whatever copy is in app/. Then the store gets
+`migrate --document-folders` (receipt key `migration`; a failure is a warning, not a failed install)."""
 from __future__ import annotations
 
 import hashlib
@@ -242,9 +243,10 @@ def main() -> int:
         return 0
     if args.apply_plan and (args.apply_plan, args.expected_plan_sha256) != (LEGACY_TOKEN, LEGACY_TOKEN):
         parser.error('install plans were removed on 2026-11-26; run install.py with no options')
+    store = None
     if not (args.uninstall or args.retire_legacy):
         from core.storage import ensure_setup
-        ensure_setup(args.location)
+        store = ensure_setup(args.location)
     if args.retire_legacy:
         result = retire_legacy(homes)
     else:
@@ -257,6 +259,12 @@ def main() -> int:
         if unwired:
             result['unwired'] = unwired
         if not args.uninstall:
+            if isinstance(store, Path):   # the store ensure_setup chose
+                migration = result['migration'] = migrate_store(store)
+                problems = [f"document folder migration failed: {migration['error']}; run alm migrate --document-folders"] if migration.get('error') else []
+                problems += ['migration: ' + w for w in migration.pop('warnings', [])]
+                if problems:
+                    result.setdefault('warnings', []).extend(problems)
             summary = result.get('summary') or {}
             if args.wire_all and summary.get('next_steps'):
                 wired, wire_errors = wire_harnesses(summary['next_steps'])
@@ -272,6 +280,29 @@ def main() -> int:
 
 
 LEGACY_TOKEN = 'direct-install'   # see the --plan transition in main()
+
+
+def migrate_store(root) -> dict:
+    """After an install, bring the store to the current document folder layout (core.migration.migrate_document_folders): one
+    journaled write, or none when nothing is left over. A failure is reported, never raised: the install stands."""
+    try:
+        from core.migration import migrate_document_folders
+        done = migrate_document_folders(root)
+    except Exception as exc:
+        return {'error': f'{type(exc).__name__}: {exc}'}
+    out = {'status': done.get('status')}
+    if done.get('operation_id'):
+        out['operation_id'] = done['operation_id']
+        out['summary'] = done.get('summary')
+    out['warnings'] = list(done.get('warnings') or [])
+    skipped = (done.get('summary') or {}).get('skipped') or []
+    if skipped:   # a store with records that cannot move must not read like a clean one
+        if 'summary' not in out:   # a migrating run lists them in its summary
+            out['skipped'] = skipped
+        out['warnings'].append(f'{len(skipped)} folder proposal record(s) under nb- folders could not be moved; the migration result lists them with the reason')
+    if not out['warnings']:
+        del out['warnings']
+    return out
 
 
 def _refuse_if_in_use(extra_homes=()):

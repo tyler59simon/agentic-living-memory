@@ -217,6 +217,9 @@ def doctor(root,cwd,explicit=None,domain=None):
         from .folder_policy import load as load_folders
         load_folders(root)
     except ValueError as exc:warnings.append(f'notebooks: {exc}: no source excerpt or folder notebook page is served until it is repaired')
+    from .migration import legacy_document_folders
+    try:warnings+=legacy_document_folders(root)
+    except OSError as exc:warnings.append(f'document folders: cannot be checked ({type(exc).__name__})')
     warnings+=[f'{name}: {count} notes; capture and freshness checks scale linearly and may slow hooks' for name,count in counts.items() if count>1500]
     scope=config.get('search_scope',{}) if isinstance(config.get('search_scope',{}),dict) else {}
     from .common import GLOBAL
@@ -729,7 +732,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','logs':'Show the operational log','delete':'Delete one note',
  'rewrite':'Rewrite several note bodies','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
- 'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types or --baseline)','rebuild':'Rebuild search indexes',
+ 'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types, --baseline or --document-folders)','rebuild':'Rebuild search indexes',
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
  'project':'Create or change a project','projects':'List projects','system':'Create or change a system','systems':'List systems','type':'Create, change or retire a custom note type','types':'List note types, built-in and custom','source':'Add or remove a knowledge-base source','sources':'List knowledge-base sources',
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
@@ -1168,6 +1171,7 @@ def build_parser():
     g.add_argument('--schema',action='store_true',help='Upgrade bindings, the tag taxonomy and the schema version')
     g.add_argument('--note-types',action='store_true',help="Rename notes to their type's filename prefix")
     g.add_argument('--baseline',action='store_true',help='Keep the old verification baseline of notes whose checked date predates their last update')
+    g.add_argument('--document-folders',action='store_true',help='Move the folder registry and proposal records to the document folder layout and fold Hivemind folder settings into the registry')
     p=sub('rebuild')
     p.add_argument('name',nargs='?')
     p=sub('rebaseline')
@@ -2541,8 +2545,8 @@ def _cmd_store_ops(args,root,domain,cwd,session,subs):
         from .backup import restore_backup
         return restore_backup(root,args.file)
     if cmd=='migrate':
-        from .migration import migrate_schema,migrate_note_types,migrate_baseline
-        return (migrate_schema if args.schema else migrate_note_types if args.note_types else migrate_baseline)(root)
+        from .migration import migrate_schema,migrate_note_types,migrate_baseline,migrate_document_folders
+        return (migrate_schema if args.schema else migrate_note_types if args.note_types else migrate_document_folders if args.document_folders else migrate_baseline)(root)
     if cmd in {'rebuild','validate'}:
         d=args.name or domain
         if not d:

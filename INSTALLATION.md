@@ -99,6 +99,8 @@ Run the installed `living_memory.py doctor --cwd PROJECT`. It reports interprete
 
 For an existing store, run `migrate --schema` (one journaled write; `undo OPERATION` reverses it). This preserves canonical note bytes and legacy tags. A missing taxonomy receives controlled facets; a legacy flat taxonomy needs a separate `retag`.
 
+Each install also runs `migrate --document-folders` on the store it set up: one journaled write that moves folder notebook data written before document folders to the current layout, or nothing when there is none. The install result reports it under `migration`; a failed migration is a warning, the install still succeeds, and `alm migrate --document-folders` runs it again. NOTEBOOKS.md (Upgrading) says what it changes and how to undo it.
+
 No skill, marketplace registration, sandbox weakening, or additional model service is required. This release does not automatically remove unrelated or policy-protected residue from earlier experiments. See RECOVERY.md before manually restoring an older installation.
 
 **Automatic note maintenance** is installed but off. `maintenance.json` is absent or `enabled: false` until someone runs `maintenance enable`, and neither `install.py`, an upgrade, `restore-backup` nor a relocation turns it on. Enabling it lets a detached worker send redacted notes to the configured model (Sonnet by default, within 10 notes and 1 USD a day); see `NOTE_MAINTENANCE.md`. After an install, `version` lists `maintenance` under `capabilities` and `maintenance status` reports `enabled: false`. Because the generated instruction block changed, run the `integrations/setup.py HARNESS --hooks` steps the install lists for each harness.

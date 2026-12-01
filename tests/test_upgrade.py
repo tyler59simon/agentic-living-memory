@@ -85,6 +85,13 @@ class Upgrade(Checkout):
         from core.render import render
         self.push_from_other();text=render(upgrade.run());lead='& ' if os.name=='nt' else ''
         self.assertIn('Upgraded from',text);self.assertIn('  '+lead+RECEIPT['summary']['next_steps'][0],text);self.assertIn('Restart',text)
+    def test_the_store_migration_of_the_install_is_relayed_with_its_undo(self):
+        from core.render import render
+        migration={'status':'migrated','operation_id':'d-'+'e'*32,'summary':{'registry_moved':True}}
+        self.push_from_other()
+        with patch.object(upgrade,'_install',return_value={**RECEIPT,'migration':migration}):result=upgrade.run()
+        self.assertEqual(result['migration'],migration)
+        self.assertIn('undo d-'+'e'*32,render(result))
 
 class UpgradeCommand(StoreFixture):
     def run_cli(self,*argv):
