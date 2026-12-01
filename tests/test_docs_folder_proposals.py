@@ -208,12 +208,14 @@ class Settle(Folder):
         sidecar=self.nb/'sub'/'.hivemind'/'notebook.json'
         sidecar.parent.mkdir(parents=True,exist_ok=True)
         sidecar.write_text('{"private":true}',encoding='utf-8')
+        self.assertEqual([p['id'] for p in self.listing()],[pid])   # Hivemind's sidecar is ignored
+        self.set('--private',folder=self.nb/'sub')
         self.assertEqual(self.listing(),[])
         self.fails('proposals','show',pid)
         self.fails('proposals','accept',pid)
         self.fails('proposals','reject',pid)
         self.assertEqual(self.ok('proposals','--kind','page','--include-private')['proposals'][0]['id'],pid)
-        sidecar.unlink()
+        self.ok('doc','folder','unset',str(self.nb/'sub'),'--forget')
         (self.root/'notebook-folders.json').write_text('{damaged',encoding='utf-8')
         self.assertEqual(self.listing(),[])
         self.fails('proposals','show',pid)

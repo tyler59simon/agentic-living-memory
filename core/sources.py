@@ -290,14 +290,14 @@ def _eligible(extensions,name,rel,include):
 def walk(base,spec,deadline=None,ordered=True,policy=None):
     """(is_dir, rel path, size, mtime_ns) for every folder and candidate file of a source, in name order unless ordered is False: no
     links, hidden or vendored folders, nothing the top-level .gitignore or the source's exclude globs name. Stops at the deadline.
-    With a folder_policy.Policy, a folder notebook that is hidden or private (or inside one) is not entered, and each notebook
-    sidecar is yielded as a folder entry ending in /.hivemind with the sidecar's time, so a change of policy makes the index stale."""
+    With a folder_policy.Policy, a folder notebook that is hidden or private (or inside one) is not entered; the policy is the
+    registry's alone (Policy.revision makes the index stale when it changes)."""
     base=Path(base)
     rules=gitignore(base)
     include=_patterns(spec.get('include') or [])
     exclude=_patterns(spec.get('exclude') or [])
     extensions=DOC_EXT|(HTML_EXT if spec.get('kind','folder') in {'html-export','git-wiki','confluence','notion'} else CODE_EXT)
-    from .folder_policy import SIDECAR_DIR,stricter
+    from .folder_policy import stricter
     real=policy.real(base) if policy is not None else None   # policy is judged on the folder itself, never on an alias of it
     stack=[('',policy.folder(real)[0] if policy is not None else None)]
     while stack:
@@ -308,14 +308,7 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
             entries=sorted(entries,key=lambda e:e.name,reverse=True) if ordered else list(entries)
         except OSError:continue
         if policy is not None:
-            has=any(e.name==SIDECAR_DIR for e in entries)
-            if has:   # the folder's time changes when notebook.json is added or removed, the file's when it is edited
-                times=[]
-                for marker in (base/rel/SIDECAR_DIR,base/rel/SIDECAR_DIR/'notebook.json'):
-                    try:times.append(os.stat(marker).st_mtime_ns)
-                    except OSError:pass
-                if times:yield True,(f'{rel}/' if rel else '')+SIDECAR_DIR,0,max(times)
-            own=policy.own(os.path.join(real,rel),has) if rel else None   # the base's own policy is in policy.folder(real)
+            own=policy.own(os.path.join(real,rel)) if rel else None   # the base's own policy is in policy.folder(real)
             if own:level=stricter(level,own[0])
             if level in ('hidden','private'):continue
         for entry in entries:
@@ -875,9 +868,9 @@ def _sync(root,domain,name,rebuild):
             db=_create(temp)
         delta=Counter()
         results=[]
-        from .folder_policy import Policy
+        from .folder_policy import REGISTRY,Policy
         policy=Policy(root)
-        if policy.broken:raise ValueError('notebook-folders.json is damaged, so folder notebooks cannot be told apart and nothing is indexed until it is repaired; run doctor')
+        if policy.broken:raise ValueError(f'{REGISTRY} is damaged, so folder notebooks cannot be told apart and nothing is indexed until it is repaired; run doctor')
         for spec in specs:
             results.append(_sync_source(db,spec,delta,force=bool(rebuild and name),policy=policy))
             _apply_vocab(db,delta)
@@ -1106,7 +1099,7 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
     terms) judges each chunk; without it every match counts. near (a minimum cosine) also drops a chunk whose stored vector
     is further from the query than that, listing it in `dropped`; a chunk without a vector is kept. Each hit has its citation (path and line range), symbol or
     heading and a snippet.
-    Folder notebooks (core/folder_policy.py) are judged for every hit as the registry and sidecars say now. Without pages, a hit
+    Folder notebooks (core/folder_policy.py) are judged for every hit as the registry says now. Without pages, a hit
     inside any notebook is left out: those are pages, not sources. With pages, only hits inside a searchable or injectable
     notebook are kept (injectable only, with inject), each with its notebook folder, title and reach. A damaged registry serves nothing.
     policy: a folder_policy.Policy a caller asking several queries reuses."""

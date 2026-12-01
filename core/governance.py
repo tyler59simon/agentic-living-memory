@@ -206,8 +206,9 @@ def undo(root,operation_id,include_private=False,revert_files=True):
     notebook_op=is_notebook_journal(value['effects'])
     # Check and write under one lock: an edit between the check and the write would be overwritten.
     with store_lock(root):
-        from .folder_policy import REGISTRY,loosens
-        if not include_private and (journal_private(root,value,authorize=True) or (REGISTRY in changes and loosens(root,changes[REGISTRY]))):
+        from .folder_policy import REGISTRY_NAMES,reopens
+        registries={name:changes[name] for name in REGISTRY_NAMES if name in changes}   # both files at once: the undo writes them together
+        if not include_private and (journal_private(root,value,authorize=True) or (registries and reopens(root,registries))):
             raise ValueError(f'not_found: operation {operation_id} changed a private notebook; requires --include-private (user or local client)')
         for effect in value['effects']:
             p=confined(root,effect['path'])

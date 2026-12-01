@@ -758,7 +758,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `diff` | `--include-private` |
 | `doc` | none |
 | `doc folder` | none |
-| `doc folder set` | `--no-private`, `--private`, `--visibility` |
+| `doc folder set` | `--no-private`, `--private`, `--title`, `--visibility` |
 | `doc folder unset` | `--forget` |
 | `doc propose` | `--base-revision`, `--body-file`, `--file`, `--include-private`, `--note`, `--session` |
 | `doc read` | `--file`, `--include-private`, `--max-chars` |

@@ -207,7 +207,7 @@ def reject(root, pid, reason=None, include_private=False):
 
 FOLDER_PROPOSALS = re.compile(r"domains/[^/]+/folder-proposals/")   # staged edits of folder notebook pages (folder_docs): their text is outside the store
 # The folder registry and the proposals are Hivemind's bookkeeping. notebook-sync.json is the retired Obsidian page mirror's state: old journals still name it.
-BOOKKEEPING = re.compile(r"notebook-folders\.json|domains/[^/]+/notebook-sync\.json|domains/[^/]+/folder-proposals/.+")
+BOOKKEEPING = re.compile(r"document-folders\.json|notebook-folders\.json|domains/[^/]+/notebook-sync\.json|domains/[^/]+/folder-proposals/.+")
 
 
 def is_private_path(path):

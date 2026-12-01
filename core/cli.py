@@ -780,6 +780,7 @@ def _doc_parsers(p,common):
     pv=q.add_mutually_exclusive_group()
     pv.add_argument('--private',dest='private',action='store_const',const=True)
     pv.add_argument('--no-private',dest='private',action='store_const',const=False)
+    q.add_argument('--title',metavar='TEXT',help='The name agents see for the folder (at most 200 characters; empty clears it). Left out: kept')
     q=dsub('unset','Remove a folder notebook (a hidden or private one stays excluded unless --forget)',fs)
     q.add_argument('path')
     q.add_argument('--forget',action='store_true')
@@ -869,7 +870,7 @@ def _doc(args,root,domain,cwd=None):
         from . import folder_policy
         if args.folder_action=='unset':return folder_policy.unset_folder(root,args.path,args.forget)
         if not domain:raise ValueError(UNBOUND)
-        return folder_policy.set_folder(root,args.path,domain,args.visibility,args.private)
+        return folder_policy.set_folder(root,args.path,domain,args.visibility,args.private,args.title)
     from .governance import undo
     try:journal=read_json(root/'.operations'/args.operation_id/'journal.json',None) if re.fullmatch(r'[A-Za-z0-9_-]{1,100}',args.operation_id) else None
     except ValueError:journal=None
@@ -1926,7 +1927,7 @@ def _cmd_read(args,root,domain,cwd,session,subs):
 def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
     return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
-            'docs':{'version':1,'max_page_bytes':4194304,'folder_policy':2,'accept_edited':True,'folder_proposals':1}}}
+            'docs':{'version':1,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1}}}
 
 def _cmd_update(args,root,domain,cwd,session,subs):
     from .notes import change
@@ -2241,10 +2242,11 @@ def _cmd_recover(args,root,domain,cwd,session,subs):
             pending=read_json(root/'.operations'/args.operation_id/'journal.json',None)
         except ValueError:
             pending=None
-        from .folder_policy import REGISTRY,loosens
+        from .folder_policy import REGISTRY_NAMES,reopens as registry_reopens
         import base64
-        images=[e.get(side) for e in (pending or {}).get('effects') or [] if isinstance(e,dict) and e.get('path')==REGISTRY for side in ('before','after')] if isinstance(pending,dict) else []
-        reopens=any(loosens(root,base64.b64decode(i).decode('utf-8','replace') if i else None) for i in images)
+        effects=[e for e in (pending or {}).get('effects') or [] if isinstance(e,dict) and e.get('path') in REGISTRY_NAMES] if isinstance(pending,dict) else []
+        images=[{e['path']:base64.b64decode(e[side]).decode('utf-8','replace') if e.get(side) else None for e in effects} for side in ('before','after')] if effects else []   # either direction writes the files of one side together
+        reopens=any(registry_reopens(root,i) for i in images)
         if isinstance(pending,dict) and (journal_private(root,pending,authorize=True) or reopens):
             raise ValueError(f'not_found: operation {args.operation_id} changed a private notebook; pass --include-private from a user terminal or local client to recover it')
     result=abandon(root,args.operation_id) if args.abandon else recover(root,args.operation_id,args.direction)

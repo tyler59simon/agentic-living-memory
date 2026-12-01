@@ -1,4 +1,4 @@
-"""Folder notebooks in the knowledge base (NS-2B): the notebook-folders.json registry (`doc folder set|unset`), sidecar policy,
+"""Folder notebooks in the knowledge base (NS-2B): the document-folders.json registry (`doc folder set|unset`) as the only policy,
 the walk that never enters hidden or private notebooks, the serve-time check, folder pages in search and ask, and ingest-scan."""
 import contextlib,json,os,sqlite3,sys,time
 from pathlib import Path
@@ -39,21 +39,25 @@ class Notebooks(Kb):
                 self.set(self.nb,level,*extra);self.sync()
                 self.assertNotIn('notes/Runbook.md',self.indexed());self.assertEqual(self.pages(),[]);self.assertEqual(self.plain(),['docs/plain.md'])
 
-    def test_the_stricter_of_registry_and_sidecar_wins(self):
-        self.set(self.nb,'injectable');self.sidecar(self.nb,visibility='hidden');self.sync()
-        self.assertEqual(self.pages(),[])
-        self.sidecar(self.nb,visibility='injectable',private=True);self.sync();self.assertEqual(self.pages(),[])
-        self.sidecar(self.nb,visibility='searchable',title='Ops book');self.sync()
+    def test_the_registry_alone_decides_and_a_sidecar_is_ignored(self):
+        # Living Memory works without Hivemind: its .hivemind/notebook.json neither hides, opens nor names a folder.
+        self.set(self.nb,'injectable');self.sidecar(self.nb,visibility='hidden',private=True,title='Sidecar title');self.sync()
+        self.assertEqual(self.pages(),['notes/Runbook.md'])
+        self.assertEqual(sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['notebook_title'],'notes')
+        self.set(self.nb,'hidden');self.assertEqual(self.pages(),[])
+        self.set(self.nb,'searchable','--private');self.sync();self.assertEqual(self.pages(),[])
+        self.set(self.nb,'searchable','--no-private','--title','Ops book');self.sync()
         self.assertEqual(sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['notebook_title'],'Ops book')
 
-    def test_a_sidecar_alone_makes_a_notebook_and_a_damaged_one_hides_it(self):
-        self.sidecar(self.nb,visibility='searchable');self.sync();self.assertEqual(self.pages(),['notes/Runbook.md'])
-        (self.nb/'.hivemind'/'notebook.json').write_text('{not json');self.assertEqual(self.pages(),[])   # at once, before a sync
-        self.sync();self.assertNotIn('notes/Runbook.md',self.indexed())
+    def test_a_sidecar_alone_makes_no_notebook(self):
+        self.sidecar(self.nb,visibility='searchable');self.sync()
+        self.assertEqual(self.pages(),[]);self.assertEqual(self.plain(),['docs/plain.md','notes/Runbook.md'])   # an ordinary source folder
+        self.sidecar(self.nb,private=True);self.sync();self.assertIn('notes/Runbook.md',self.indexed())
+        (self.nb/'.hivemind'/'notebook.json').write_text('{not json');self.sync();self.assertIn('notes/Runbook.md',self.indexed())
 
     def test_a_nested_notebook_inherits_the_private_one_above_it(self):
         inner=self.nb/'inner';inner.mkdir();(inner/'Deep.md').write_text('# Deep\n\nThe wombat cluster in depth.\n')
-        self.set(inner,'injectable');self.sidecar(self.nb,private=True);self.sync()
+        self.set(inner,'injectable');self.set(self.nb,'searchable','--private');self.sync()
         self.assertEqual(self.pages(),[]);self.assertNotIn('notes/inner/Deep.md',self.indexed())
 
     def test_made_private_disappears_before_any_sync_and_its_rows_go_at_the_next(self):
@@ -82,10 +86,10 @@ class Notebooks(Kb):
         code,result=self.cli('--json','search','cache','--pages');self.assertEqual(sorted(p['path'] for p in result['pages']),['Nightly.md','Rebuild.md'])
         with patch('core.semantic.threshold',lambda root:None):self.assertGreater(len(sources.search(self.root,'demo','cache',10,pages=True)),len(hits))   # the old padding, to show the test bites
 
-    def test_a_sidecar_edit_makes_the_index_stale(self):
-        self.sidecar(self.nb,visibility='searchable');self.sync();self.assertFalse(sources.stale(self.root,'demo'))
-        time.sleep(0.05);self.sidecar(self.nb,visibility='hidden')
-        self.assertTrue(sources.stale(self.root,'demo'))
+    def test_a_registry_edit_makes_the_index_stale_and_a_sidecar_edit_does_not(self):
+        self.sidecar(self.nb,visibility='searchable');self.set(self.nb,'searchable');self.sync();self.assertFalse(sources.stale(self.root,'demo'))
+        time.sleep(0.05);self.sidecar(self.nb,visibility='hidden',private=True);self.assertFalse(sources.stale(self.root,'demo'))
+        self.set(self.nb,'hidden');self.assertTrue(sources.stale(self.root,'demo'))
 
     def test_a_registered_folder_outside_every_source_is_a_source_of_its_own(self):
         outside=self.base/'journal';outside.mkdir();(outside/'Day.md').write_text('# Day\n\nWalked the wombat cluster dog.\n')
@@ -111,7 +115,7 @@ class Notebooks(Kb):
         self.set(self.nb,'searchable','--private');self.sync()
         code,result=self.cli('--json','doc','folder','unset',str(self.nb));self.assertEqual(result['status'],'tombstone')
         self.assertTrue(folder_policy.load(self.root)['folders'][0]['removed']);self.sync()
-        self.assertNotIn('notes/Runbook.md',self.indexed())   # still excluded: the sidecar may never have been written
+        self.assertNotIn('notes/Runbook.md',self.indexed())   # still excluded: the tombstone keeps it out
         code,result=self.cli('--json','doc','folder','unset',str(self.nb),'--forget');self.assertEqual(result['status'],'removed')
         self.sync();self.assertIn('notes/Runbook.md',self.indexed());self.assertEqual(self.pages(),[]);self.assertEqual(self.plain(),['docs/plain.md','notes/Runbook.md'])
 
@@ -146,7 +150,7 @@ class Notebooks(Kb):
         self.assertIn('kb/docs/plain.md',paths);self.assertFalse([p for p in paths if 'Runbook' in p])
 
     def test_version_reports_folder_policy(self):
-        code,result=self.cli('--json','version');self.assertEqual(result['capabilities']['docs']['folder_policy'],2)   # 2: set keeps what it is not given
+        code,result=self.cli('--json','version');self.assertEqual(result['capabilities']['docs']['folder_policy'],3)   # 2: set keeps what it is not given; 3: the registry alone decides (sidecar ignored) and set takes --title
 
 
 if __name__=='__main__':

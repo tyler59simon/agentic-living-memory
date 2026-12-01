@@ -132,7 +132,7 @@ FOLDER_GUARD='all'
 
 def folder_rule(path,cwd,root):
     """The registry entry of the folder notebook that a .md or .markdown file belongs to, else None. Shell writes, copies of the
-    folder (a git worktree) and folders known only from a .hivemind sidecar are not covered. The registry is cached by its mtime."""
+    folder (a git worktree) and folders the registry does not list are not covered. The registry is cached by its files' mtimes."""
     if path in {'/dev/null','dev/null'}:return None
     try:
         from .folder_docs import locate
@@ -167,7 +167,7 @@ def protected_rule(path,cwd,root):
         if is_within(p,root/'domains'):return 'domains'
         if any(is_within(p,root/part) for part in ('ledger','.views','maintenance','.operations','backups','.turns','brand')):return 'config'
         if path_key(p) in {path_key(x) for x in (root/'bindings.json',root/'tag_taxonomy.json',root/'projects.json',root/'systems.json',root/'sources.json',root/'note_types.json',root/'maintenance.json',root/'views.json',root/'.relocated.json',
-                 root/'notebook-folders.json',config_path())}:return 'config'
+                 root/'document-folders.json',root/'notebook-folders.json',config_path())}:return 'config'
         # Vault edits, archives and deletions are applied at sync, so agents must not write there either.
         return 'vault' if any(is_within(p,v/folder) for v in vault_roots(root) for folder in ('Domains','Archive','Dashboards','Notebooks')) else None
     except (ValueError,OSError):return None

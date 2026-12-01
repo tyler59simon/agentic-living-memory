@@ -169,7 +169,7 @@ class FolderGuard(StoreFixture):
         self.register(private=True);deny=self.hook('Write',{'file_path':page})['deny']
         self.assertIn('private folder notebook',deny);self.assertIn('Tell the user',deny);self.assertNotIn('doc propose',deny)
 
-    def test_apply_patch_crlf_move_to_dot_folders_and_private_sidecar_subfolder(self):
+    def test_apply_patch_crlf_move_to_dot_folders_and_private_subfolder(self):
         page=str(self.nb/'a.md');moved=str(self.nb/'b.md')
         crlf_patch=f'*** Begin Patch\r\n*** Update File: {page}\r\n@@\r\n-old\r\n+new\r\n*** End Patch\r\n'
         self.assertIn('deny',self.hook('apply_patch',{'input':crlf_patch}))
@@ -179,6 +179,10 @@ class FolderGuard(StoreFixture):
         sub=self.nb/'secret'
         (sub/'.hivemind').mkdir(parents=True,exist_ok=True)
         (sub/'.hivemind'/'notebook.json').write_text('{"private":true}',encoding='utf-8')
+        deny=self.hook('Write',{'file_path':str(sub/'note.md')})['deny']
+        self.assertNotIn('private folder notebook',deny);self.assertIn('doc propose',deny)   # Hivemind's sidecar is ignored
+        entries=[{'path':p.resolve().as_posix(),'domain':'demo','visibility':'searchable','private':p==sub} for p in (self.nb,sub)]
+        (self.root/'document-folders.json').write_text(json.dumps({'version':1,'folders':entries}))
         deny=self.hook('Write',{'file_path':str(sub/'note.md')})['deny']
         self.assertIn('private folder notebook',deny);self.assertNotIn('doc propose',deny)
 

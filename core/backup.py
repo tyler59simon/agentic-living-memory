@@ -21,7 +21,7 @@ STALE_HOURS=48
 # Hooks skip automatic snapshots of very large stores; doctor already flags that size.
 AUTO_MAX_NOTES=1500
 TOP_LEVEL=('bindings.json','tag_taxonomy.json','projects.json','systems.json','sources.json','views.json','note_types.json','schema-version.json',
-           'notebook-folders.json')
+           'document-folders.json','notebook-folders.json')   # notebook-folders.json: the folder registry's old name (folder_policy.LEGACY_REGISTRY)
 # Members an older snapshot may hold that the store no longer keeps: verify accepts them and a restore drops them (Changes removed, CON-17;
 # hosted notebooks removed, CON-18: their privacy registry and every file under domains/D/notebooks/).
 LEGACY=('changes.json','notebook-privacy.json')
@@ -297,9 +297,9 @@ def _restore_backup(root,source,max_member_bytes=None,max_total_bytes=None):
                 bcfg['digest_refresh']=dict(bcfg['digest_refresh'],enabled=False)
                 wanted['bindings.json']=canonical_json(bcfg)
         except (OSError,ValueError):pass
-    if 'notebook-folders.json' in wanted:   # a restore never reopens a folder notebook the user made hidden or private since
-        from .folder_policy import merge_registry
-        wanted['notebook-folders.json']=merge_registry(root,wanted['notebook-folders.json'])
+    from .folder_policy import LEGACY_REGISTRY,REGISTRY,restore_texts
+    if REGISTRY in wanted or LEGACY_REGISTRY in wanted:   # a restore never reopens a folder notebook the user made hidden or private since
+        wanted.update(restore_texts(root,wanted.pop(REGISTRY,None),wanted.pop(LEGACY_REGISTRY,None)))   # an older snapshot's registry lands at the new name
     # Notes of covered domains and the top-level files.
     current=[rel for rel in canonical_files(root) if not MAINT.fullmatch(rel) and (rel in TOP_LEVEL or BRAND.fullmatch(rel) or (MEMBER.fullmatch(rel) and rel.split('/')[1] in covered))]
     changes={}

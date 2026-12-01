@@ -1,24 +1,30 @@
 """Folder notebooks (NS-2B, design sections 8.2 and 12b): which folders outside the store are notebooks, and how far agents reach
 into them.
 
-The registry notebook-folders.json (store root; `doc folder set|unset`, journaled and undoable) lists the folder notebooks
-Hivemind knows: canonical path, domain, visibility (hidden, searchable or injectable) and private. A folder's own sidecar,
-`.hivemind/notebook.json`, is a second opinion. The effective policy is the stricter of the two (private, then hidden, then
-searchable, then injectable); a sidecar that cannot be parsed counts as hidden; a folder inside a notebook inherits the strictest
-policy above it. sources.walk applies it when indexing and sources.search again for every hit it serves, so a notebook made
-hidden or private disappears before the next sync. A damaged registry serves nothing from any source until it is repaired."""
+The registry document-folders.json (store root; `doc folder set|unset`, journaled and undoable) lists the folder notebooks:
+canonical path, domain, visibility (hidden, searchable or injectable), private and an optional title. It is the only authority
+on a folder's policy: Living Memory works without Hivemind and reads no file inside the folder for it (Hivemind's
+`.hivemind/notebook.json` is ignored). The registry's earlier name, notebook-folders.json, is still read and its entries count
+with the new file's; for one folder the strictest entry holds (private, then hidden, then searchable, then injectable). Every
+write puts all entries in document-folders.json and LEGACY_MARKER at the old name, which an older install sharing the store
+rejects as damaged, so it serves nothing from folder sources instead of serving them unchecked. A folder inside a notebook
+inherits the strictest policy above it. sources.walk applies it when indexing and sources.search again for every hit it serves,
+so a notebook made hidden or private disappears before the next sync. A damaged registry (either file) serves nothing from any
+source until it is repaired."""
 from __future__ import annotations
 import hashlib,json,os
 from pathlib import Path
 
-REGISTRY='notebook-folders.json'
-SIDECAR_DIR='.hivemind'
+REGISTRY='document-folders.json'
+LEGACY_REGISTRY='notebook-folders.json'   # the registry's name before document folders; read, and written only as LEGACY_MARKER
+REGISTRY_NAMES=(REGISTRY,LEGACY_REGISTRY)
+LEGACY_MARKER=json.dumps({'version':2,'moved_to':REGISTRY},ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n'
+TITLE_MAX=200
 LEVELS=('hidden','searchable','injectable')
 STRICT={None:-1,'injectable':0,'searchable':1,'hidden':2,'private':3}
 SERVED=('searchable','injectable')
 MIRROR='Notebooks'   # <vault>/Notebooks: the retired page mirror (CON-18) put copies there; they stay hidden from agents
 _VAULTS={}   # store root -> (sync-state stamps, vault folders)
-_SIDECARS={}   # sidecar path -> ((mtime_ns, size), (level, title)): re-read only when the file changes
 
 
 def key(path):
@@ -43,20 +49,81 @@ def level_of(visibility,private):
 
 def _valid(e):
     return (isinstance(e,dict) and isinstance(e.get('path'),str) and os.path.isabs(e['path']) and e.get('visibility',LEVELS[1]) in LEVELS
-            and isinstance(e.get('private',False),bool) and isinstance(e.get('removed',False),bool))
+            and isinstance(e.get('private',False),bool) and isinstance(e.get('removed',False),bool) and isinstance(e.get('title',''),str))
+
+
+def _marker(data):return isinstance(data,dict) and 'moved_to' in data and 'folders' not in data
+
+
+def _entries(text,name):
+    """The folder entries of registry file `name` holding `text` (None: no file). LEGACY_MARKER at the legacy name is empty.
+    A damaged one raises ValueError naming the file (an empty file, an entry without an absolute path, with an unknown
+    visibility, with a private flag that is not true or false or with a title that is not text is damage too)."""
+    if text is None:return []
+    try:data=json.loads(text.lstrip('\ufeff'))
+    except (TypeError,ValueError):raise ValueError(f'{name} is damaged; run doctor') from None
+    if name==LEGACY_REGISTRY and _marker(data):return []
+    if not isinstance(data,dict) or not isinstance(data.get('folders'),list) or not all(_valid(e) for e in data['folders']):
+        raise ValueError(f'{name} is damaged; run doctor')
+    return data['folders']
+
+
+def _read(root,name):
+    """The text of one registry file, None when there is none; ValueError when it cannot be read."""
+    try:
+        with open(Path(root)/name,'rb') as f:return f.read().decode('utf-8-sig')
+    except FileNotFoundError:return None
+    except (OSError,UnicodeDecodeError):raise ValueError(f'{name} is damaged; run doctor') from None
+
+
+MOVED_MISSING=(f'{REGISTRY} is missing, but {LEGACY_REGISTRY} says the registry moved there; restore {REGISTRY} '
+               f'(restore-backup), or delete {LEGACY_REGISTRY} to start with no folders registered')
+
+
+def _stamps(root):
+    out=[]
+    for name in REGISTRY_NAMES:
+        try:
+            info=os.stat(Path(root)/name)
+            out.append((info.st_mtime_ns,info.st_size,info.st_ino))
+        except OSError:out.append(None)
+    return tuple(out)
+
+
+def _texts(root):
+    """{name: text or None} of both registry files, read as one state: a write between the two reads (a registry write
+    replaces both) is noticed by their stats and the pair is read again."""
+    for _ in range(5):
+        before=_stamps(root)
+        texts={name:_read(root,name) for name in REGISTRY_NAMES}
+        if _stamps(root)==before:break
+    return texts
+
+
+def _combine(texts):
+    """The folder entries of both registry files ({name: text or None}). LEGACY_MARKER without document-folders.json is
+    damage: the registry moved and its new file is gone, so nothing may be served as if no folder were registered."""
+    folders=[]
+    for name in REGISTRY_NAMES:folders+=_entries(texts.get(name),name)
+    legacy=texts.get(LEGACY_REGISTRY)
+    if texts.get(REGISTRY) is None and legacy is not None:
+        try:moved=_marker(json.loads(legacy.lstrip('﻿')))
+        except ValueError:moved=False
+        if moved:raise ValueError(MOVED_MISSING)
+    return folders
 
 
 def load(root):
-    """The registry as {'version': 1, 'folders': [...]}; a missing file is empty, a damaged one raises ValueError (an entry
-    without an absolute path, with an unknown visibility or with a private flag that is not true or false is damage too)."""
-    path=Path(root)/REGISTRY
-    try:
-        with open(path,'rb') as f:data=json.loads(f.read().decode('utf-8-sig'))
-    except FileNotFoundError:return {'version':1,'folders':[]}
-    except (OSError,UnicodeDecodeError,ValueError):raise ValueError(f'{REGISTRY} is damaged; run doctor') from None
-    if not isinstance(data,dict) or not isinstance(data.get('folders'),list) or not all(_valid(e) for e in data['folders']):
-        raise ValueError(f'{REGISTRY} is damaged; run doctor')
-    return data
+    """The registry as {'version': 1, 'folders': [...]}: the entries of document-folders.json, then those of the legacy
+    notebook-folders.json (callers resolve two entries for one folder with _strictest). A missing file is empty, and so is
+    LEGACY_MARKER at the legacy name while document-folders.json exists; a damaged file raises ValueError naming it."""
+    return {'version':1,'folders':_combine(_texts(root))}
+
+
+def would_have(root,changes):
+    """The folder entries the store would have if each registry file named in `changes` ({name: text, None to delete it})
+    held that text, the other file kept as it is now. A damaged file, live or given, raises ValueError."""
+    return _combine({**_texts(root),**changes})
 
 
 def _strictest(entries):
@@ -70,16 +137,18 @@ def _strictest(entries):
     return out
 
 
-def loosens(root,text):
-    """Whether writing registry `text` (None: deleting it) would make a folder that is hidden or private now less strict:
-    an undo or a restore that would reopen it needs --include-private. A damaged live or given registry counts."""
-    try:live=_strictest(load(root)['folders'])
-    except ValueError:return True
+def loosens(root,text,name=REGISTRY):
+    """Whether writing `text` (None: deleting it) to registry file `name` would make a folder that is hidden or private now
+    less strict: an undo or a restore that would reopen it needs --include-private. A damaged live or given registry counts."""
+    return reopens(root,{name:text})
+
+
+def reopens(root,changes):
+    """loosens for several registry files written together ({name: text or None})."""
     try:
-        given=json.loads(text) if text else {'folders':[]}
-        if not isinstance(given,dict) or not isinstance(given.get('folders'),list) or not all(_valid(e) for e in given['folders']):return True
-    except (TypeError,ValueError):return True
-    new=_strictest(given['folders'])
+        live=_strictest(load(root)['folders'])
+        new=_strictest(would_have(root,changes))
+    except ValueError:return True
     for k,e in live.items():
         level=level_of(e.get('visibility'),bool(e.get('private')))
         if level in ('hidden','private'):
@@ -89,18 +158,17 @@ def loosens(root,text):
 
 
 def merge_registry(root,text):
-    """A registry `text` being restored, keeping every live entry (tombstones too) that is stricter than the restored entry
-    for the same folder, or that the restored registry lacks while it is hidden or private: a restore never reopens a folder
-    the user closed. A damaged live registry is kept as it is; a damaged restored one keeps the live one."""
+    """The document-folders.json text for a registry `text` being restored, keeping every live entry (of either file,
+    tombstones too) that is stricter than the restored entry for the same folder, or that the restored registry lacks while it
+    is hidden or private: a restore never reopens a folder the user closed. A damaged live registry is kept as it is; a damaged
+    restored one keeps the live one."""
     try:live=load(root)['folders']
     except ValueError:
         try:return (Path(root)/REGISTRY).read_bytes().decode('utf-8-sig')
-        except OSError:return text
-    try:
-        given=json.loads(text) if text else {'folders':[]}
-        if not isinstance(given,dict) or not isinstance(given.get('folders'),list) or not all(_valid(e) for e in given['folders']):raise ValueError
+        except (OSError,UnicodeDecodeError):return text
+    try:given=_entries(text,REGISTRY)
     except ValueError:return _text(live)
-    out=_strictest(given['folders'])
+    out=_strictest(given)
     for k,e in _strictest(live).items():
         level=level_of(e.get('visibility'),bool(e.get('private')))
         held=out.get(k)
@@ -108,6 +176,27 @@ def merge_registry(root,text):
             if level in ('hidden','private'):out[k]=e
         elif STRICT[level]>STRICT[level_of(held.get('visibility'),bool(held.get('private')))]:out[k]=e
     return _text(list(out.values()))
+
+
+def restore_texts(root,new,legacy):
+    """{name: text} a backup restore writes for the registry files a snapshot holds (new: its document-folders.json, legacy:
+    its notebook-folders.json, None when it has none): both merged by strictness, then with the live registry by
+    merge_registry, at the new name, and LEGACY_MARKER at the old one. A snapshot holding only the marker holds no registry.
+    Empty when there is nothing to restore or the live registry is damaged (it is kept as it is until it is repaired)."""
+    try:
+        if legacy is not None and _marker(json.loads(legacy.lstrip('\ufeff'))):legacy=None
+    except ValueError:pass
+    if new is None and legacy is None:return {}
+    try:
+        live=_texts(root)
+        for name in REGISTRY_NAMES:_entries(live[name],name)   # a damaged live file stays; a moved registry whose new file is gone is what a restore repairs
+    except ValueError:return {}
+    parts=[]
+    for name,text in ((REGISTRY,new),(LEGACY_REGISTRY,legacy)):
+        try:parts+=[_entries(text,name)] if text is not None else []
+        except ValueError:pass   # a damaged copy restores nothing; the other one (or the live registry) holds
+    text=_text(list(_strictest([e for part in parts for e in part]).values())) if parts else new if new is not None else legacy
+    return {REGISTRY:merge_registry(root,text),LEGACY_REGISTRY:LEGACY_MARKER}
 
 
 def managed_vaults(root):
@@ -130,29 +219,9 @@ def managed_vaults(root):
     return sorted(found)
 
 
-def sidecar(folder):
-    """(level, title) from a folder's .hivemind/notebook.json; None when it has none. One that cannot be parsed is hidden."""
-    path=os.path.join(str(folder),SIDECAR_DIR,'notebook.json')
-    try:info=os.stat(path)
-    except (FileNotFoundError,NotADirectoryError):return None
-    except OSError:return ('hidden',None)   # there but unreadable (permissions): judged as hidden, never as absent
-    stamp=(info.st_mtime_ns,info.st_size)
-    held=_SIDECARS.get(path)
-    if held and held[0]==stamp:return held[1]
-    try:
-        with open(path,'rb') as f:data=json.loads(f.read(256*1024).decode('utf-8-sig'))
-    except (OSError,UnicodeDecodeError,ValueError):data=None
-    if not isinstance(data,dict):found=('hidden',None)
-    else:
-        title=data.get('title') if isinstance(data.get('title'),str) and data['title'].strip() else None
-        found=(level_of(data.get('visibility','searchable'),bool(data.get('private'))),title[:200] if title else None)
-    _SIDECARS[path]=(stamp,found)
-    return found
-
-
 class Policy:
-    """The policy of folders and files as the registry and the sidecars say now. One instance per search or sync: it caches
-    each folder it has judged."""
+    """The policy of folders and files as the registry says now. One instance per search or sync: it caches each folder it
+    has judged."""
     def __init__(self,root):
         self.broken=False
         self.entries={}
@@ -180,13 +249,13 @@ class Policy:
         held=self.entries.get(key(path))
         return held[0] if held else None
 
-    def own(self,path,has_sidecar=None):
-        """(level, title) of this folder as a notebook in its own right, or None. has_sidecar=False skips the file check
-        (the caller's directory listing showed no .hivemind)."""
-        found=sidecar(path) if has_sidecar is not False else None
-        registered=self.registered(path)
-        if found is None and registered is None:return None
-        return stricter(found[0] if found else None,registered),(found[1] if found else None) or os.path.basename(os.path.normpath(str(path)))
+    def own(self,path):
+        """(level, title) of this folder as a registered notebook in its own right, or None. The title is the entry's, else the
+        folder's name."""
+        held=self.entries.get(key(path))
+        if held is None:return None
+        title=held[1].get('title').strip()[:TITLE_MAX] if isinstance(held[1].get('title'),str) else None
+        return held[0],title or os.path.basename(os.path.normpath(str(path)))
 
     def folder(self,path):
         """(level, notebook folder, title) for a folder: the strictest level over it and every folder above it; the notebook is
@@ -204,7 +273,7 @@ class Policy:
 
     def revision(self,top):
         """A hash of the registry entries at, under or above a source folder, and of the policy the folders above it give it
-        (their sidecars included): a source's index is stale when it changes."""
+        (from their registry entries): a source's index is stale when it changes."""
         top=self.real(top)
         k=key(top)
         rows=sorted((p,lvl) for p,(lvl,_) in self.entries.items() if p==k or p.startswith(k+os.sep) or k.startswith(p+os.sep))
@@ -243,15 +312,26 @@ def _canonical_folder(root,path):
     return folder.as_posix()
 
 
-def set_folder(root,path,domain,visibility=None,private=None):
+def _changes(root,text):
+    """What a registry write commits: document-folders.json and, unless it holds it already, LEGACY_MARKER at the old name."""
+    changes={REGISTRY:text}
+    if _read(root,LEGACY_REGISTRY)!=LEGACY_MARKER:changes[LEGACY_REGISTRY]=LEGACY_MARKER
+    return changes
+
+
+def set_folder(root,path,domain,visibility=None,private=None,title=None):
     """Add or change a folder notebook's entry. Unchanged: no write. private None keeps the entry's current value, and
     visibility None keeps the entry's (a tombstone's too) or makes a new one searchable, so registering a folder again never
-    loosens what was kept for it (NS-2C review, P1)."""
+    loosens what was kept for it (NS-2C review, P1). title None keeps the entry's; text sets it and empty text removes it."""
     from .governance import commit
     from .repository import now,store_lock
     from .sources import _bound
     root=Path(root).resolve()
     if visibility is not None and visibility not in LEVELS:raise ValueError('Visibility is hidden, searchable or injectable')
+    if title is not None:
+        if not isinstance(title,str):raise ValueError('The title is text')
+        title=title.strip()
+        if len(title)>TITLE_MAX:raise ValueError(f'The title is at most {TITLE_MAX} characters')
     with store_lock(root):
         canonical=_canonical_folder(root,path)
         named=_bound(root,domain)
@@ -261,20 +341,24 @@ def set_folder(root,path,domain,visibility=None,private=None):
         if visibility is None:   # kept from the entry; one Living Memory cannot read counts as hidden
             visibility=('searchable' if old is None else old.get('visibility') if old.get('visibility') in LEVELS else 'hidden')
         entry={'path':canonical,'domain':named,'visibility':visibility,'private':bool(old and old.get('private')) if private is None else bool(private)}   # a tombstone's private flag holds too
+        if title is None:title=old.get('title') if old else None
+        if title:entry['title']=title
         rows=[e for e in entries if key(real(e['path']))==k]
-        if len(rows)==1 and not old.get('removed') and {f:old.get(f) for f in ('path','domain','visibility','private')}==entry:
+        fields=('path','domain','visibility','private','title')
+        if len(rows)==1 and not old.get('removed') and {f:old.get(f) for f in fields}=={f:entry.get(f) for f in fields}:
             return {'ok':True,'status':'unchanged','folder':entry}   # unchanged only with no duplicate row left to fold
         entry['updated']=now()
-        receipt=commit(root,{REGISTRY:_text([e for e in entries if key(real(e['path']))!=k]+[entry])},'doc_folder',[],
-                       {'folder':canonical,'domain':named,'visibility':visibility,'private':entry['private'],'files':1})
+        changes=_changes(root,_text([e for e in entries if key(real(e['path']))!=k]+[entry]))
+        receipt=commit(root,changes,'doc_folder',[],
+                       {'folder':canonical,'domain':named,'visibility':visibility,'private':entry['private'],'title':entry.get('title'),'files':len(changes)})
     _spawn(root,named)
     if old and old.get('domain') and old.get('domain')!=named:_spawn(root,old['domain'])   # moved: the old domain drops its source too
     return dict(receipt,status='set',folder=entry)
 
 
 def unset_folder(root,path,forget=False):
-    """Remove a folder notebook's entry. A hidden or private one stays as a tombstone (removed: true), so the folder stays out
-    of reach even where its sidecar could not be written, unless forget."""
+    """Remove a folder notebook's entry. A hidden or private one stays as a tombstone (removed: true), unless forget: a source
+    that holds the folder still leaves it out, and registering it again keeps its private flag and visibility."""
     from .governance import commit
     from .repository import now,store_lock
     root=Path(root).resolve()
@@ -288,7 +372,8 @@ def unset_folder(root,path,forget=False):
         keep=level in ('hidden','private') and not forget
         if keep and old.get('removed') and len([e for e in entries if key(real(e['path']))==k])==1:return {'ok':True,'status':'unchanged','folder':old}
         rest=[e for e in entries if key(real(e['path']))!=k]+([dict(old,removed=True,updated=now())] if keep else [])
-        receipt=commit(root,{REGISTRY:_text(rest)},'doc_folder',[],{'folder':old['path'],'removed':True,'tombstone':keep,'files':1})
+        changes=_changes(root,_text(rest))
+        receipt=commit(root,changes,'doc_folder',[],{'folder':old['path'],'removed':True,'tombstone':keep,'files':len(changes)})
     _spawn(root,old.get('domain'))
     return dict(receipt,status='tombstone' if keep else 'removed',folder=old['path'])
 

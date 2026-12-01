@@ -1,5 +1,5 @@
 """Pages of folder notebooks (CON-9): `doc read --file` and `doc propose --file` for the Markdown files of a registered folder
-outside the store (notebook-folders.json, folder_policy).
+outside the store (document-folders.json, folder_policy).
 
 Agents never write such a page. They stage the whole new text as a proposal under `domains/D/folder-proposals/<nb>/<id>.json`
 (journaled and undoable) and the user settles it in Hivemind. An accept writes the page with
@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64,hashlib,json,os,uuid
 from pathlib import Path
 from . import docs
-from .folder_policy import REGISTRY,Policy,_strictest,key,level_of,load,real
+from .folder_policy import REGISTRY_NAMES,Policy,_strictest,key,level_of,load,real
 from .repository import digest,now,store_lock
 from .safe_put import _bytes,_put,_safe,_sha
 
@@ -21,15 +21,17 @@ _REGISTRY={}   # store root -> (registry stamp, {compare key: entry}): the hook 
 
 def registered(root):
     """{compare key of the resolved folder: entry} of the registered folder notebooks that are not removed. Cached until the
-    registry file changes. A damaged registry raises ValueError."""
-    path=Path(root)/REGISTRY
-    try:
-        info=os.stat(path)
-        stamp=(info.st_mtime_ns,info.st_size)
-    except OSError:stamp=None
+    registry files change (document-folders.json and the legacy name). A damaged registry raises ValueError."""
+    stamps=[]
+    for name in REGISTRY_NAMES:
+        try:
+            info=os.stat(Path(root)/name)
+            stamps.append((info.st_mtime_ns,info.st_size))
+        except OSError:stamps.append(None)
+    stamp=tuple(stamps)
     held=_REGISTRY.get(str(root))
     if held and held[0]==stamp:return held[1]
-    found={} if stamp is None else {k:e for k,e in _strictest(load(root)['folders']).items() if not e.get('removed')}
+    found={} if not any(stamps) else {k:e for k,e in _strictest(load(root)['folders']).items() if not e.get('removed')}
     _REGISTRY[str(root)]=(stamp,found)
     return found
 

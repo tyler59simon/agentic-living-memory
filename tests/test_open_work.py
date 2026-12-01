@@ -398,24 +398,28 @@ class OpenWork(StoreFixture):
         self.folder_nb('hidden');self.assertEqual(self.pages('--pages','searchable'),[])   # at once, before any reindex
         self.folder_nb('injectable');self.assertEqual(len(self.pages()),3)
         self.folder_nb('injectable',name='closed',private=True);self.assertEqual(len(self.pages('--pages','searchable')),3)   # the private one adds nothing
-        self.sidecar(folder,visibility='hidden');self.assertEqual(self.pages('--pages','searchable'),[])   # the stricter sidecar wins
-        (folder/'.hivemind'/'notebook.json').write_text('{not json');self.assertEqual(self.pages('--pages','searchable'),[])
+        self.sidecar(folder,visibility='hidden',private=True);self.assertEqual(len(self.pages('--pages','searchable')),3)   # Hivemind's sidecar is ignored
+        self.folder_nb('injectable',private=True);self.assertEqual(self.pages('--pages','searchable'),[])   # the registry alone decides, at once
     def test_hidden_and_private_subfolders_and_dot_folders_and_links_never_show(self):
         folder=self.folder_nb('injectable')
-        for name,value in (('quiet',{'visibility':'hidden'}),('secret',{'visibility':'injectable','private':True}),('open',{'visibility':'injectable'})):
-            (folder/name).mkdir();(folder/name/'T.md').write_text(f'- [ ] Task in {name} \U0001F4C5 2020-02-02\n',encoding='utf-8');self.sidecar(folder/name,**value)
+        policy=lambda name,*flags:self.assertEqual(self.cli('--json','doc','folder','set',str(folder/name),*flags)[0],0)
+        for name in ('quiet','secret','open'):
+            (folder/name).mkdir();(folder/name/'T.md').write_text(f'- [ ] Task in {name} \U0001F4C5 2020-02-02\n',encoding='utf-8')
+        policy('secret','--visibility','injectable','--private')
         for dot in ('.obsidian','.hivemind/deep'):
             (folder/dot).mkdir(parents=True,exist_ok=True);(folder/dot/'T.md').write_text('- [ ] Task in a dot folder\n',encoding='utf-8')
         outside=self.base/'outside';outside.mkdir();(outside/'T.md').write_text('- [ ] Task through a link\n',encoding='utf-8')
         linked=junction(folder/'linked',outside)
         tasks=lambda:sorted(r['task'] for r in self.pages() if r['path']!='Plan.md')
-        self.assertEqual(tasks(),['Task in open'])
+        self.assertEqual(tasks(),['Task in open','Task in quiet'])
         db=docs_index._readonly(self.root,'demo')
         try:indexed={p for (p,) in db.execute('SELECT path FROM file')}
         finally:db.close()
-        self.assertTrue({'quiet/T.md','secret/T.md'}<=indexed);self.assertFalse({p for p in indexed if p.startswith(('.obsidian','.hivemind','linked'))},indexed)   # the policy is judged when served, so they stay indexed
-        self.sidecar(folder/'open',visibility='hidden');self.assertEqual(tasks(),[])   # a policy change shows at once
-        self.sidecar(folder/'quiet',visibility='injectable');self.assertEqual(tasks(),['Task in quiet'])   # the page was indexed all along
+        self.assertTrue({'quiet/T.md','open/T.md'}<=indexed,indexed);self.assertFalse({p for p in indexed if p.startswith(('secret','.obsidian','.hivemind','linked'))},indexed)   # a private notebook is never indexed
+        self.sidecar(folder/'quiet',visibility='hidden',private=True);self.assertEqual(tasks(),['Task in open','Task in quiet'])   # Hivemind's sidecar is ignored
+        policy('quiet','--visibility','hidden');self.assertEqual(tasks(),['Task in open'])   # a policy change shows at once
+        policy('open','--visibility','hidden');self.assertEqual(tasks(),[])
+        policy('quiet','--visibility','injectable');self.assertEqual(tasks(),['Task in quiet'])
     def test_filters_and_sort_apply_to_notes_and_pages_alike(self):
         self.plan('Release plan',['Ship it (due: 2025-05-05, owner: me)','Write docs (owner: Dana)']);self.folder_nb('injectable')
         tasks=lambda *argv:[r['task'] for r in self.cli('open',*argv)[1]['items']]
@@ -439,10 +443,10 @@ class OpenWork(StoreFixture):
         (folder/'Plan.md').write_text(self.PLAN+'- [ ] Added later \U0001F4C5 2019-01-01\n',encoding='utf-8')
         with patch('core.clock.today',return_value=date(2026,11,22)):text=self.start('indexed')
         self.assertIn('1 overdue',text);self.assertIn('Overdue: Pay invoice (due 2020-01-01) Plan.md:3',text);self.assertNotIn('Added later',text)   # not reindexed
-        self.sidecar(folder,visibility='searchable')
+        self.cli('--json','doc','folder','set',str(folder),'--visibility','searchable')
         with patch('core.clock.today',return_value=date(2026,11,22)):text=self.start('searchable-now')
         self.assertNotIn('Overdue',text)
-        self.sidecar(folder,visibility='injectable');(self.root/'domains'/'demo'/'docs.sqlite3').write_bytes(b'not a database')
+        self.cli('--json','doc','folder','set',str(folder),'--visibility','injectable');(self.root/'domains'/'demo'/'docs.sqlite3').write_bytes(b'not a database')
         with patch('core.clock.today',return_value=date(2026,11,22)):text=self.start('damaged')
         self.assertNotIn('Overdue',text)   # fails open: no page tasks, no error
     def test_a_page_task_alone_makes_the_overdue_line_and_header(self):

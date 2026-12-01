@@ -59,13 +59,13 @@ class ReachB(test_sources_notebooks.Notebooks):
             with self.subTest(bad=bad):
                 self.registry(bad);self.assertTrue(folder_policy.Policy(self.root).broken)
 
-    def test_P3_an_unreadable_sidecar_is_hidden_and_a_damaged_registry_stops_indexing(self):
-        self.sidecar(self.nb,visibility='searchable');folder_policy._SIDECARS.clear()
+    def test_P3_a_sidecar_is_never_read_and_a_damaged_registry_stops_indexing(self):
+        self.set(self.nb,'searchable');self.sidecar(self.nb,visibility='hidden',private=True)
         real_stat=os.stat
         def stat(path,*a,**k):
             if str(path).endswith('notebook.json'):raise PermissionError('denied')
             return real_stat(path,*a,**k)
-        with patch('core.folder_policy.os.stat',stat):self.assertEqual(folder_policy.sidecar(self.nb),('hidden',None))
+        with patch('core.folder_policy.os.stat',stat):self.assertEqual(folder_policy.Policy(self.root).own(folder_policy.real(self.nb)),('searchable','notes'))
         (self.root/folder_policy.REGISTRY).write_text('{not json')
         with self.assertRaisesRegex(ValueError,'damaged'):self.sync()
         self.assertFalse(sources.stale(self.root,'demo'))
@@ -95,14 +95,14 @@ class ReachB(test_sources_notebooks.Notebooks):
         self.set(outer,'searchable');self.set(inner,'searchable')
         self.assertEqual(sorted(Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('notebook')),['book','outer'])
 
-    def test_S3_a_removed_sidecar_and_a_sidecar_above_the_source_make_it_stale(self):
-        self.sidecar(self.nb,visibility='searchable');self.sync();self.assertFalse(sources.stale(self.root,'demo'))
-        time.sleep(0.05);(self.nb/'.hivemind'/'notebook.json').unlink()
+    def test_S3_an_unset_and_an_entry_above_the_source_make_it_stale_and_a_sidecar_does_not(self):
+        self.set(self.nb,'searchable');self.sync();self.assertFalse(sources.stale(self.root,'demo'))
+        time.sleep(0.05);self.cli('--json','doc','folder','unset',str(self.nb))
         self.assertTrue(sources.stale(self.root,'demo'))
-        inner=self.nb/'inner';inner.mkdir();folder_policy._SIDECARS.clear()
+        inner=self.nb/'inner';inner.mkdir()
         before=folder_policy.Policy(self.root).revision(inner)
-        self.sidecar(self.nb,visibility='hidden');folder_policy._SIDECARS.clear()
-        self.assertNotEqual(folder_policy.Policy(self.root).revision(inner),before)
+        self.sidecar(self.nb,visibility='hidden');self.assertEqual(folder_policy.Policy(self.root).revision(inner),before)
+        self.set(self.nb,'hidden');self.assertNotEqual(folder_policy.Policy(self.root).revision(inner),before)
 
     def test_S4_an_unset_folder_source_serves_nothing_before_the_next_sync(self):
         outside=self.base/'journal';outside.mkdir();(outside/'Day.md').write_text('# Day\n\nWalked the wombat cluster dog.\n')
@@ -143,7 +143,7 @@ class HistoryB(test_sources_notebooks.Notebooks):
         receipt=self.set(self.nb,'searchable','--private')
         row=next(r for r in governance.history(self.root,limit=50) if r['operation_id']==receipt['operation_id'])
         self.assertEqual((row['files'],row['summary']),([],None))
-        code,diff=self.cli('--json','diff',receipt['operation_id']);self.assertEqual(diff,[{'redacted':True}])
+        code,diff=self.cli('--json','diff',receipt['operation_id']);self.assertEqual(diff,[{'redacted':True}]*2)   # document-folders.json and the marker at the old name
         code,diff=self.cli('--json','diff',receipt['operation_id'],'--include-private');self.assertIn('notes',json.dumps(diff))
         self.assertTrue(docs.is_private_path('domains/demo/notebook-sync.json'))
 
@@ -202,9 +202,10 @@ class ReachB2(test_sources_notebooks.Notebooks):
         merged=json.loads(folder_policy.merge_registry(self.root,json.dumps({'version':1,'folders':[strict,loose]})))['folders']
         self.assertEqual([r['private'] for r in merged],[True])
 
-    def test_R12_a_new_private_sidecar_drops_its_files_from_the_counts_at_once(self):
+    def test_R12_a_folder_made_private_drops_its_files_from_the_counts_at_once_and_a_sidecar_does_not(self):
         self.sync();before=self.counts()
-        self.sidecar(self.nb,visibility='searchable',private=True);folder_policy._SIDECARS.clear()
+        self.sidecar(self.nb,visibility='searchable',private=True);self.assertEqual(self.counts(),before)
+        self.set(self.nb,'searchable','--private')
         after=self.counts();self.assertLess(after[0],before[0]);self.assertLess(after[1],before[1])
 
     def test_R13_include_globs_never_count_as_covering_a_notebook_and_a_page_is_served_once(self):
@@ -226,10 +227,10 @@ class ReachB2(test_sources_notebooks.Notebooks):
             if '"nbold"' in text:p.write_text(text.replace('"nbold"','"nb-0123456789"'),encoding='utf-8')
         self.sync();self.assertIn('Old.md',self.plain('zeppelin marmalade'))
 
-    def test_R14_a_notebook_source_left_after_unset_serves_nothing_under_a_searchable_sidecar(self):
+    def test_R14_a_notebook_source_left_after_unset_serves_nothing_under_a_searchable_parent(self):
         parent=self.base/'parent';outside=parent/'journal';outside.mkdir(parents=True);(outside/'Day.md').write_text('# Day\n\nzeppelin marmalade walk\n')
         self.set(outside,'searchable');self.sync();self.assertIn('Day.md',self.pages('zeppelin marmalade'))
-        self.sidecar(parent,visibility='searchable');folder_policy._SIDECARS.clear()
+        self.set(parent,'searchable')
         self.cli('--json','doc','folder','unset',str(outside))
         self.assertNotIn('Day.md',self.pages('zeppelin marmalade'))
 
