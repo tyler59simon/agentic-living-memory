@@ -11,14 +11,14 @@ from .note_types import NOTE_TYPES
 from .instructions import FALLBACK_PROTOCOL,AUTO_MEMORY,fallback_usage,installed
 from .shell_guard import (
     SCRIPT,GLOBAL_OPTIONS,VALUE_OPTIONS,ALLOWED_SUBCOMMANDS,MUTATING_SUBCOMMANDS,
-    HIVEMIND_GOVERNED,HIVEMIND_DENY,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,SUBAGENT_DENY,
+    HIVEMIND_GOVERNED,HIVEMIND_DENY,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
     SHELL_META,POWERSHELL_META,STOP_PARSING,POWERSHELL_QUOTES,SHELL_GRAMMARS,
     SHELL_WRAPPERS,PREFIX_COMMANDS,INTERPRETER,ASSIGNMENT,PAGE_ID,FILE_OPTIONS,
     READONLY_SIMPLE,READONLY_GIT,VARIABLE_PARAMETER,FOREACH_PROPERTIES,FIND_WRITERS,NULL_SINKS,
     SHELL_KEYWORDS,SHELL_CLOSERS,SED_FLAGS,SED_SAFE,AWK_UNSAFE,XARGS_VALUED,UNIQ_VALUED,
     active,_norm,shell_command,shell_grammar,_words,_parsed,_option_width,_subcommand,memory_subcommand,
     _names_memory,_doc_action,doc_write,serve_command,_command_words,_memory_option_words,include_private,
-    _settles_page,page_settle,_subcommand_rest,config_write,hivemind_governed,_option_values,remote_sync,
+    _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,hivemind_governed,_option_values,remote_sync,
     views_write,_json_format,wiki_build,wiki_write,pdf_build,pdf_prompted,pdf_write,maintenance_write,maintenance_paid,rebaseline_write,
     proposals_write,taxonomy_write,memory_write,subagent_write_verb,auto_allowed,
     _positional,_sed_script_safe,_sed_readonly,_awk_readonly,_xargs_command,_readonly_segment,_shell_pipelines,
@@ -1070,7 +1070,7 @@ def process(harness,event,payload,root=None):
         if logs.content_allowed(root) and not info.get('off'):
             args=payload.get('tool_input',payload.get('toolArgs',payload.get('toolArguments')))
             found['content']=logs.content({'prompt':payload.get('prompt') or payload.get('user_prompt') or payload.get('userPrompt') or payload.get('transformedPrompt'),
-                                           'tool_input':args,**{k:result.get(k) for k in ('context','deny','allow','continue_reason','warning','instructions')}})
+                                           'tool_input':args,**{k:result.get(k) for k in ('context','deny','ask','allow','continue_reason','warning','instructions')}})
         return found
     try:result=_process(harness,event,payload,root,info)
     except Exception as exc:
@@ -1078,7 +1078,7 @@ def process(harness,event,payload,root=None):
         raise
     finally:repository.LOCK_TIMEOUT=previous
     context=result.get('context') or result.get('instructions')
-    outcome=sorted(k for k in ('context','deny','allow','continue_reason','warning','instructions') if result.get(k))
+    outcome=sorted(k for k in ('context','deny','ask','allow','continue_reason','warning','instructions') if result.get(k))
     # Most tool calls get no decision and no context; those rows (about three in four) are kept at debug only (LOG-1).
     level='warning' if result.get('warning') else 'debug' if event=='pre-tool-use' and not outcome else 'info'
     logs.write(level,'hook',event,root,**fields(),outcome=outcome,context_chars=len(context) if isinstance(context,str) else None,**extra(result))
@@ -1094,7 +1094,75 @@ def _parse_tool(payload):
     text=shell_command(args) if name in SHELL_TOOLS else ''
     return name,args,text,shell_grammar(name)
 
-def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail):
+# Claude Code permission modes in which a hook's ask shows the user a prompt. bypassPermissions may skip it (undocumented) and
+# dontAsk denies it, so those, any other mode and a missing one are refused instead (the user's decision of 2026-12-01).
+ASK_MODES={'default','acceptEdits','plan','auto'}
+SETTLE_DIFF_LINES=40   # how much of a page edit's diff the permission prompt shows
+SETTLE_DIFF_CHARS=3000
+# Control characters and bidirectional overrides: page text must not move the cursor or reorder the prompt it is shown in.
+PROMPT_UNSAFE=re.compile(r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]')
+
+def _settle_summary(root,action,pid,reason):
+    """(one-line summary, lines that follow) of a page edit about to be settled: its folder, page, domain and diff size, then
+    the start of its diff (accept) or the reason given (reject), and what a cut diff leaves out. A private folder's page is not
+    named and its diff not shown."""
+    from . import docs,folder_docs
+    try:domain,_,_,value=docs._find_proposal(root,pid)
+    except (ValueError,OSError):return 'no pending page edit has this id',[]
+    if folder_docs.hidden(root,value):return 'a page edit in a private folder; diff not shown',[]
+    folder,entry=folder_docs.folder_of(root,value)
+    title=(entry or {}).get('title') or Path(value['folder']).name or value['folder']
+    diff=folder_docs.page_diff(value,SETTLE_DIFF_LINES,SETTLE_DIFF_CHARS)
+    head=f"{title} / {value.get('path')} in domain {domain}"+(f", +{diff['added']} -{diff['removed']} lines" if diff['text'] is not None else '')
+    lines=[]
+    if value.get('status')!='pending':lines.append(f"It is already {value.get('status')}.")
+    if folder is None:lines.append('Its document folder is no longer registered.')
+    if action=='reject':lines.append('reason: '+(' '.join(str(reason or '').split())[:200] or '(none given)'))
+    elif diff['text'] is None:lines.append(f"No diff: {diff['reason']}.")
+    else:
+        if diff['text']:lines.append(diff['text'])
+        if diff['truncated']:lines.append(f"Truncated: {diff['note']}; alm proposals show {pid} shows up to 400 lines.")
+    return head,lines
+
+def _other_store(options,cwd,root):
+    """Whether a --root option names a store other than `root` (resolved against the command's working folder)."""
+    for option,value in options:
+        if option!='--root':continue
+        if not value:return True
+        path=Path(os.path.expandvars(value)).expanduser()
+        try:
+            if (path if path.is_absolute() else Path(cwd)/path).resolve()!=Path(root).resolve():return True
+        except (OSError,ValueError,RuntimeError):return True
+    return False
+
+def _page_settle(harness,name,text,grammar,root,payload,detail,cwd):
+    """A main agent's `proposals accept|reject` of a page edit, which only the user settles: in Claude Code the hook asks the
+    user, with the change in the permission prompt; every other host and mode refuses it. Never allowed. An edited accept and
+    a settle in another store (--root) are refused everywhere, since the prompt could not show what they write."""
+    found=page_settle(text,grammar)
+    if not found:
+        if not page_settle_unparsed(text,grammar):return None
+        detail.update(tool=name,decision='deny:page-settle')
+        return {'deny':PAGE_SETTLE_DENY.format(id='ID')}
+    action,pid,options=found
+    names={option for option,_ in options}
+    if action=='accept' and '--edited' in names:
+        detail.update(tool=name,decision='deny:page-settle-edited')
+        return {'deny':PAGE_SETTLE_EDITED+' '+PAGE_SETTLE_DENY.format(id=pid).removeprefix('Living Memory: ')}
+    if _other_store(options,cwd,root):
+        detail.update(tool=name,decision='deny:page-settle-store')
+        return {'deny':PAGE_SETTLE_OTHER_STORE+' '+PAGE_SETTLE_DENY.format(id=pid).removeprefix('Living Memory: ')}
+    given=[value for option,value in options if option=='--reason']   # argparse keeps the last one
+    head,lines=_settle_summary(root,action,pid,given[-1] if given else None)
+    mode=str(payload.get('permission_mode') or payload.get('permissionMode') or '')
+    if harness=='claude' and mode in ASK_MODES:
+        detail.update(tool=name,decision='ask:page-settle')
+        return {'ask':PROMPT_UNSAFE.sub('','\n'.join([f'Living Memory: {action} page edit {pid}? {head}.']+lines))}
+    detail.update(tool=name,decision='deny:page-settle')
+    hint=f' In Claude Code they can type ! alm proposals {action} {pid} at the prompt.' if harness=='claude' else ''
+    return {'deny':PROMPT_UNSAFE.sub('',PAGE_SETTLE_DENY.format(id=pid)+hint+f' Page edit {pid}: {head}.')}
+
+def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail,harness=None):
     """All security/governance pre-tool-use denials; runs before both off-mode and unbound-directory returns (REL-S1)."""
     rule=next((r for r in (protected_rule(p,cwd,root) for p in raw_paths(args)) if r),None) if name not in READ_TOOLS and name not in SHELL_TOOLS else None
     if rule:
@@ -1124,6 +1192,9 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
         if sub=='source-sync' and remote_sync(text,grammar,root):
             detail.update(tool=name,subcommand=sub,network=True,decision='deny:subagent')
             return {'deny':'Living Memory: syncing a remote source reaches the network and is not run by subagents; ask the main agent to run source-sync.'}
+    if text:
+        settle=_page_settle(harness,name,text,grammar,root,payload,detail,cwd)
+        if settle is not None:return settle
     return None
 
 def _process(harness,event,payload,root=None,info=None):
@@ -1141,7 +1212,7 @@ def _process(harness,event,payload,root=None,info=None):
     info['domain']=domain
     tool_info=_parse_tool(payload) if event=='pre-tool-use' else None
     if tool_info is not None:
-        denied=_pre_tool_guards(*tool_info,cwd,root,domain,state,payload,detail)
+        denied=_pre_tool_guards(*tool_info,cwd,root,domain,state,payload,detail,harness)
         if denied is not None:return denied
     off=session_off(state)
     if off:

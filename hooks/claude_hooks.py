@@ -13,10 +13,12 @@ def handle(event,payload,harness='claude'):
     result=process(harness,event,payload)
     out={}
     if result.get('context'):out['hookSpecificOutput']={'hookEventName':NAMES.get(event,event),'additionalContext':result['context']}
-    for decision in ('deny','allow'):
+    for decision in ('deny','ask','allow'):
         if result.get(decision):
-            # A file hint (additionalContext) and a permission decision travel together.
-            out.setdefault('hookSpecificOutput',{'hookEventName':'PreToolUse'}).update(permissionDecision=decision,permissionDecisionReason=result[decision])
+            # A file hint (additionalContext) and a permission decision travel together. The runtime asks only Claude Code;
+            # any other host on this wire shape (Factory) is refused instead, never left to run the call.
+            native=decision if decision!='ask' or harness=='claude' else 'deny'
+            out.setdefault('hookSpecificOutput',{'hookEventName':'PreToolUse'}).update(permissionDecision=native,permissionDecisionReason=result[decision])
             break
     if result.get('continue_reason'):
         if harness=='claude':

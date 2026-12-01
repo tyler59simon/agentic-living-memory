@@ -181,7 +181,7 @@ def show_proposal(root, pid, include_private=False):
     from . import folder_docs
     _, _, _, value = _find_proposal(root, pid)
     folder_docs.check_visible(root, value, include_private)
-    return {"ok": True, "proposal": value}
+    return {"ok": True, "proposal": dict(value, diff=folder_docs.page_diff(value, 400, 40_000))}
 
 
 def accept(root, pid, expected=None, include_private=False, body=None):

@@ -14,7 +14,8 @@ def handle(event,payload):
     body={'hookEventName':EVENTS.get(event,event)}
     out={}
     if result.get('context'):body['additionalContext']=result['context']
-    if result.get('deny'):body.update(permissionDecision='deny',permissionDecisionReason=result['deny'])
+    refused=result.get('deny') or result.get('ask')   # Codex parses ask but runs the call, so an ask is refused here
+    if refused:body.update(permissionDecision='deny',permissionDecisionReason=refused)
     if len(body)>1:out['hookSpecificOutput']=body
     if result.get('continue_reason'):out.update(decision='block',reason=result['continue_reason'])
     if result.get('warning'):out['systemMessage']=result['warning']

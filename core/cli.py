@@ -1457,6 +1457,9 @@ def main(argv=None):
             raise ValueError('--include-private is not available to subagents; private document folders are excluded.')
         if _IN_BATCH[0] and getattr(args,'include_private',False):
             raise ValueError('--include-private is not accepted inside batch: the hook checks only the outer command; run it on its own')
+        # Only the user settles a page edit, and the hook sees only the outer batch command: no actor settles one through batch.
+        if _IN_BATCH[0] and args.command=='proposals' and args.action in {'accept','reject'} and _proposal_kind(getattr(args,'id',None))=='page':
+            raise ValueError(f'proposals {args.action} of a page edit is not accepted inside batch: the hook checks only the outer command, and only the user settles a page edit; run it on its own')
         if args.command=='proposals' and args.action=='accept' and _proposal_kind(getattr(args,'id',None))=='note':args=_accept_note(parser,args)   # one command for both kinds; a note runs as the capture it always was
         if args.command=='help':
             from .instructions import help_topic

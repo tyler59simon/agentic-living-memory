@@ -17,9 +17,10 @@ def handle(event,payload):
     if result.get('context'):
         if event=='user-prompt':out['modifiedTransformedPrompt']=str(payload.get('transformedPrompt',payload.get('prompt','')))+'\n\n'+result['context']
         else:out['additionalContext']=result['context']
-    for decision in ('deny','allow'):
+    for decision in ('deny','ask','allow'):
         if result.get(decision):
-            out.update(permissionDecision=decision,permissionDecisionReason=result[decision])
+            # The runtime asks only Claude Code; an ask here is refused, never left to run the call.
+            out.update(permissionDecision='deny' if decision=='ask' else decision,permissionDecisionReason=result[decision])
             break
     if result.get('continue_reason'):out.update(decision='block',reason=result['continue_reason'])
     return out

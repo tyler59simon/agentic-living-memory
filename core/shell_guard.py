@@ -45,6 +45,16 @@ DOC_AGENT_ACTIONS = {'read', 'propose'}
 PRIVATE_DENY = 'Living Memory: private document folders are excluded from agent sessions, so --include-private is not available here.'
 SERVE_DENY = 'Living Memory: serve is the request server for apps such as Hivemind, not for agents; run the command itself.'
 SUBAGENT_DENY = 'Living Memory: subagents are read-only. Stage the finding with propose for the main agent instead of running '
+# A main agent's `proposals accept|reject` of a page edit: only the user settles it (the user's decision of 2026-12-01). Claude
+# Code asks the user in its permission prompt (runtime._page_settle); every other host and mode gets this refusal.
+PAGE_SETTLE_DENY = (
+    'Living Memory: page edits in document folders are settled only by the user, not by an agent. Show the user the change '
+    '(alm proposals show {id} gives it with a diff) and ask them to run alm proposals accept {id} or alm proposals reject {id} themselves.'
+)
+# Settles the hook cannot show truthfully, refused in every host and mode: an edited accept writes a merge the prompt would
+# not show, and --root names a store other than the one the hook looked in.
+PAGE_SETTLE_EDITED = 'Living Memory: proposals accept --edited writes your merge, not the staged edit the hook could show the user, so the user runs an edited accept themselves.'
+PAGE_SETTLE_OTHER_STORE = 'Living Memory: this command settles a page edit in another store (--root), which the hook cannot show the user.'
 
 
 def active(script):
@@ -351,8 +361,10 @@ def _command_words(text, ps):
     return [c for c in commands if c], nested
 
 
-def _memory_option_words(text, ps, depth=0):
-    """The option words (unquoted, starting with --) of every living_memory.py or alm command in a shell command line."""
+def _memory_commands(text, ps, depth=0):
+    """The argument words [(word, quoted)] of every living_memory.py or alm command in a shell command line, those run inside
+    $( ), backticks and a shell wrapper's quoted argument included; None when a quote is left open or the nesting is too deep.
+    Another program's arguments that only mention a memory command do not count."""
     if depth > 4:
         return None
     scanned = _command_words(text, ps)
@@ -361,7 +373,7 @@ def _memory_option_words(text, ps, depth=0):
     work, nested = scanned
     found = []
     for inner in nested:
-        words = _memory_option_words(inner, ps, depth + 1)
+        words = _memory_commands(inner, ps, depth + 1)
         if words is None:
             return None
         found += words
@@ -382,7 +394,7 @@ def _memory_option_words(text, ps, depth=0):
         if first.removesuffix('.exe') in SHELL_WRAPPERS:
             for word, quoted in head[1:]:
                 if quoted:
-                    inner = _memory_option_words(word, ps, depth + 1)
+                    inner = _memory_commands(word, ps, depth + 1)
                     if inner is None:
                         return None
                     found += inner
@@ -399,8 +411,14 @@ def _memory_option_words(text, ps, depth=0):
                     rest = head[k + 1:]
                 break
         if rest is not None:
-            found += [w for w, quoted in rest if not quoted and w.startswith('--')]
+            found.append(rest)
     return found
+
+
+def _memory_option_words(text, ps):
+    """The option words (unquoted, starting with --) of every living_memory.py or alm command in a shell command line."""
+    commands = _memory_commands(text, ps)
+    return None if commands is None else [w for rest in commands for w, quoted in rest if not quoted and w.startswith('--')]
 
 
 def include_private(text, grammar):
@@ -421,16 +439,118 @@ def include_private(text, grammar):
 
 
 PAGE_ID = re.compile(r'[a-f0-9]{12}')
+# The options of `proposals` (before its action) and of `proposals accept` and `proposals reject` as cli.build_parser defines
+# them: (options that take a value, options that take none). VALUE_OPTIONS, --json and --help come with each.
+PROPOSAL_OPTIONS = {
+    None: (('--kind', '--status', '--session', '--folder-id', '--notebook'), ('--include-private',)),
+    'accept': (('--session', '--turn', '--expected-revision', '--body-file'), ('--rule', '--pin', '--edited', '--include-private')),
+    'reject': (('--reason', '--session'), ('--include-private',)),
+}
 
 
 def _settles_page(words):
-    """True when these words accept or reject a page edit (a 12-digit hex ID); a staged note's 8-digit ID is the main agent's to settle."""
+    """True when these tokens accept or reject a page edit (a 12-digit hex ID): the fallback for text the parser cannot read.
+    Any 12-digit token counts, an option's value too, so it errs toward refusing."""
     return bool({'accept', 'reject'} & set(words)) and any(PAGE_ID.fullmatch(w) for w in words)
 
 
+def _option_name(word, values, flags):
+    """The option argparse reads an option word as (`--opt=value` by the part before =): its full name, or the one option it
+    abbreviates. None for an unknown option or an ambiguous abbreviation, which argparse refuses, so the command does nothing."""
+    name = word.partition('=')[0]
+    names = values + VALUE_OPTIONS + flags + ('--json', '--help')
+    if name in names:
+        return name
+    found = [option for option in names if option.startswith(name)]
+    return found[0] if len(found) == 1 else None
+
+
+def _settle_args(words):
+    """(action, id, options) when these argument words run `proposals accept|reject`, else None. The action is the first word
+    after `proposals` that is not an option and the id the next one (None when it is missing); option values are skipped, so
+    `proposals reject abcd1234 --reason deadbeef0000` settles staged note abcd1234. options lists (full option name, value or
+    None) in order, the global options before `proposals` included."""
+    options = []
+    index = 0
+    while index < len(words) and words[index].startswith('-'):
+        word = words[index]
+        width = _option_width(word)
+        name = word.partition('=')[0]
+        if width == 2 and name not in GLOBAL_OPTIONS:
+            name = next(o for o in VALUE_OPTIONS if o.startswith(name))
+        options.append((name, word.partition('=')[2] if '=' in word else words[index + 1] if width == 2 and index + 1 < len(words) else None))
+        index += width
+    if index >= len(words) or words[index] != 'proposals':
+        return None
+    rest = words[index + 1:]
+    action = pid = None
+    index = 0
+    positional = False
+    while index < len(rest):
+        word = rest[index]
+        index += 1
+        if not positional and word == '--':
+            positional = True
+        elif not positional and word.startswith('-') and word != '-':
+            values, flags = PROPOSAL_OPTIONS[action]
+            name = _option_name(word, values, flags)
+            takes = name in values + VALUE_OPTIONS and '=' not in word
+            value = word.partition('=')[2] if '=' in word else rest[index] if takes and index < len(rest) else None
+            options.append((name or word, value))
+            index += takes
+        elif action is None:
+            if word not in ('accept', 'reject'):
+                return None
+            action = word
+        elif pid is None:
+            pid = word
+    return (action, pid, options) if action else None
+
+
+def _page_settle_words(words):
+    """(action, page edit id) when these argument words run `proposals accept|reject` on a page edit (12 hex digits), else
+    None. A staged note's 8-digit id is the main agent's to settle."""
+    found = _settle_args(words)
+    return (found[0], found[1]) if found and found[1] and PAGE_ID.fullmatch(found[1]) else None
+
+
 def page_settle(text, grammar):
-    """True when an exact `proposals` command accepts or rejects a page edit."""
-    return any(_subcommand(words) == 'proposals' and _settles_page(words) for words in _parsed(text, grammar) or [])
+    """(action, page edit id, options) when an exact `proposals` command accepts or rejects a page edit, else None; options
+    as _settle_args gives them."""
+    for words in _parsed(text, grammar) or []:
+        found = _settle_args(words)
+        if found and found[1] and PAGE_ID.fullmatch(found[1]):
+            return found
+    return None
+
+
+NOTE_ID = re.compile(r'[a-f0-9]{8}')
+# A word the shell or PowerShell may expand at run time: a variable, a command or a pattern.
+EXPANDED = re.compile(r'[$`%*?\[]')
+
+
+def page_settle_unparsed(text, grammar):
+    """True when a memory command the parser cannot read (one of a chain or pipe, one with an expansion) may settle a page
+    edit: it accepts or rejects anything but a literal staged note id (8 hex digits), or holds accept or reject beside a word
+    expanded at run time. Only the memory commands of the line count, not another program's arguments that mention one; a
+    line whose quotes cannot be read is judged by its tokens the way hivemind_governed judges it."""
+    if _parsed(text, grammar):
+        return False
+    for g in (grammar,) if grammar in SHELL_GRAMMARS else SHELL_GRAMMARS:
+        commands = _memory_commands(text, g == 'powershell')
+        if commands is None:
+            tokens = [t for t in re.split(r'''[\s;&|()"'`{}<>=,]+''', text) if t]
+            if _names_memory(tokens) and 'proposals' in tokens and _settles_page(tokens):
+                return True
+            continue
+        for rest in commands:
+            words = [w for w, _ in rest]
+            found = _settle_args(words)
+            if found and not (found[1] and NOTE_ID.fullmatch(found[1])):
+                return True
+            if {'accept', 'reject'} & set(words) and any(EXPANDED.search(w) for w in words):
+                return True
+    return False
 
 
 def _subcommand_rest(words, name):
@@ -464,7 +584,7 @@ def hivemind_governed(text, grammar):
             or (sub == 'taxonomy' and 'add' in (_subcommand_rest(words, 'taxonomy') or ()))
             or (sub == 'config' and 'set' in (_subcommand_rest(words, 'config') or ()))
             or (sub == 'doc' and _doc_action(words) not in DOC_AGENT_ACTIONS)
-            or (sub == 'proposals' and _settles_page(words))
+            or (sub == 'proposals' and _page_settle_words(words))
             for sub, words in zip(subs, parsed)
         )
     tokens = [t for t in re.split(r'''[\s;&|()"'`{}<>=,]+''', text) if t]

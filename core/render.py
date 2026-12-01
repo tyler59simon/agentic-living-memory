@@ -1,11 +1,15 @@
 """Plain text for a person at a terminal. Agents, apps and pipes get the JSON result instead (cli._emit)."""
 from __future__ import annotations
-import json,os,textwrap
+import json,os,re,textwrap
 WIDTH=88
 LISTS=('results','notes','items','sources','pages')
 TRAILER=('hint','warnings','quality_warnings','rule_warning','pin_warning')
 
 def _s(v):return v if isinstance(v,str) else json.dumps(v,ensure_ascii=False)
+# Characters that can move the cursor, recolor or reorder a terminal: C0 controls but tab and line feed, a CR not before LF,
+# DEL, C1 controls and bidirectional overrides. _kv shows them escaped (a page edit's diff and body are agent text).
+TERMINAL_UNSAFE=re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f‪-‮⁦-⁩]|\r(?!\n)')
+def _esc(text):return TERMINAL_UNSAFE.sub(lambda m:m[0].encode('unicode_escape').decode('ascii'),text)
 def _wrap(text,indent='   '):return textwrap.wrap(' '.join(str(text).split()),WIDTH,initial_indent=indent,subsequent_indent=indent)
 def _ts(value):
     text=str(value or '')
@@ -42,14 +46,14 @@ def _kv(value,depth=0):
             if isinstance(v,(dict,list)) and v:
                 out.append(f'{pad}{k}:')
                 out+=_kv(v,depth+1)
-            else:out.append(f'{pad}{k}: {_s(v)}')
+            else:out.append(f'{pad}{k}: {_esc(_s(v))}')
     elif isinstance(value,list):
         for v in value:
             if isinstance(v,(dict,list)):
                 out.append(pad+'-')
                 out+=_kv(v,depth+1)
-            else:out.append(f'{pad}- {_s(v)}')
-    else:out.append(pad+_s(value))
+            else:out.append(f'{pad}- {_esc(_s(v))}')
+    else:out.append(pad+_esc(_s(value)))
     return out
 
 def _direct(r):

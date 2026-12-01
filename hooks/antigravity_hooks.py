@@ -125,8 +125,8 @@ def _tool(payload, base, root):
     if tool_cwd is not None:
         data['cwd'] = str(tool_cwd)
     result = process('antigravity', 'pre-tool-use', data, root)
-    if result.get('deny'):
-        return {'decision': 'deny', 'reason': result['deny']}
+    if result.get('deny') or result.get('ask'):   # the runtime asks only Claude Code; an ask here is refused
+        return {'decision': 'deny', 'reason': result.get('deny') or result['ask']}
     if result.get('allow'):
         # auto_approve skips the prompt the default policy would show but still honors rules the user configured.
         return {'decision': 'auto_approve', 'reason': result['allow']}

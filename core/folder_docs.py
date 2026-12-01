@@ -282,6 +282,58 @@ def _old_state(value):
     return value.get('base_revision'),(base64.b64decode(value['base']) if value.get('base') else None)
 
 
+DIFF_INPUT_LINES=2000   # page_diff compares at most this much of each text: difflib is slow on large inputs
+DIFF_INPUT_CHARS=200_000
+NO_NEWLINE='\\ No newline at end of file'
+
+
+def _diff_lines(text):
+    """(lines with their LF, cut) of a text for page_diff: line ends as LF, a BOM dropped, at most DIFF_INPUT_CHARS and
+    DIFF_INPUT_LINES. The last line keeps having no LF when the text has none; a cut text's last line gets one."""
+    import re
+    text=text.lstrip('﻿').replace('\r\n','\n').replace('\r','\n')
+    cut=len(text)>DIFF_INPUT_CHARS
+    lines=re.findall(r'[^\n]*\n|[^\n]+\Z',text[:DIFF_INPUT_CHARS])
+    if len(lines)>DIFF_INPUT_LINES:lines,cut=lines[:DIFF_INPUT_LINES],True
+    if cut and lines and not lines[-1].endswith('\n'):lines[-1]+='\n'
+    return lines,cut
+
+
+def page_diff(value,max_lines=40,max_chars=3000):
+    """{added, removed, text, truncated} of a page proposal: a unified diff, labelled with the page path, from the page as the
+    proposal was made against (`base`; an empty base is an empty page, and a new page has none) to its new text (`body`), with
+    `\\ No newline at end of file` under a last line that has no line end. Each side is cut to DIFF_INPUT_LINES and
+    DIFF_INPUT_CHARS first and the diff to max_lines and max_chars; when either cut is made, `truncated` is true and `note`
+    says what was left out, and the counts are those of the compared text. A page over KEEP_BYTES kept no base: `text` and the
+    counts are None then, and `reason` says why."""
+    import difflib
+    base=value.get('base')
+    if base is None and value.get('base_revision') is not None:
+        return {'added':None,'removed':None,'text':None,'truncated':False,'reason':'the page was over 1 MiB when the edit was proposed, so its old text was not kept'}
+    try:old=base64.b64decode(base).decode('cp1252' if value.get('encoding')=='cp1252' else 'utf-8',errors='replace') if base else ''
+    except (ValueError,TypeError):
+        return {'added':None,'removed':None,'text':None,'truncated':False,'reason':'the kept page text cannot be decoded'}
+    (a,cut_a),(b,cut_b)=_diff_lines(old),_diff_lines(str(value.get('body') or ''))
+    rel=value.get('path') if isinstance(value.get('path'),str) else 'page'
+    raw=list(difflib.unified_diff(a,b,'a/'+rel,'b/'+rel,n=2))
+    added=sum(1 for l in raw[2:] if l.startswith('+'))
+    removed=sum(1 for l in raw[2:] if l.startswith('-'))
+    lines=[]
+    for line in raw:
+        lines+=[line[:-1]] if line.endswith('\n') else [line,NO_NEWLINE]
+    kept,size=[],0
+    for line in lines:
+        if len(kept)>=max_lines or size+len(line)+1>max_chars:break
+        kept.append(line)
+        size+=len(line)+1
+    result={'added':added,'removed':removed,'text':'\n'.join(kept),'truncated':cut_a or cut_b or len(kept)<len(lines)}
+    limit=f'the first {DIFF_INPUT_LINES:,} lines and {DIFF_INPUT_CHARS:,} characters of each side'
+    if (cut_a or cut_b) and not raw:result['note']=f'{limit} are the same; the change lies beyond them'
+    elif cut_a or cut_b:result['note']=f'only {limit} were compared; more of the change may lie beyond them'+(', and the diff is cut here' if len(kept)<len(lines) else '')
+    elif len(kept)<len(lines):result['note']=f'the diff is cut after {len(kept)} of its {len(lines)} lines; the rest of the change lies beyond what is shown'
+    return result
+
+
 def rows(root,domains,nb=None,include_private=False,status='pending',session=None):
     """Listing rows of the folder proposals of these domains, of one folder with `nb` (its df- or nb- id). Orphaned: the folder is not registered any more. Applied: for an
     accepted one, whether the page was written (it is not when the process stopped between the two steps; proposals accept finishes it)."""
