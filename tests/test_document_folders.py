@@ -74,9 +74,11 @@ class ReachB(test_sources_document_folders.Notebooks):
         outside=self.base/'journal';child=outside/'child';child.mkdir(parents=True);(child/'Day.md').write_text('# Day\n\nwombat cluster\n')
         self.set(outside,'searchable','--private');self.set(child,'searchable')
         self.assertFalse([s for s in sources.resolve(self.root,'demo') if s.get('document_folder')])
+        sub=self.nb/'sub';sub.mkdir();(sub/'Deep.md').write_text('# Deep\n\nwombat cluster in depth\n')
         self.set(self.nb,'searchable');self.sync()
-        count=lambda:next((r['files'],r['chunks']) for r in sources.listing(self.root,'demo')['sources'] if r['name']=='kb')
-        before=count();self.set(self.nb,'searchable','--private');after=count()
+        name=next(s['name'] for s in sources.resolve(self.root,'demo') if s.get('document_folder'))   # the folder's own source holds its files (stage E)
+        count=lambda:next((r['files'],r['chunks']) for r in sources.listing(self.root,'demo')['sources'] if r['name']==name)
+        before=count();self.set(sub,'searchable','--private');after=count()
         self.assertLess(after[0],before[0]);self.assertLess(after[1],before[1])   # judged as the registry says now, not as the last sync saw
 
     def test_S1_refused_rows_never_push_a_visible_page_out_of_the_candidates(self):

@@ -34,10 +34,17 @@ LANG={'.py':'python','.java':'java','.cs':'java','.scala':'java','.kt':'kotlin',
 OTHER_CODE=frozenset('.c .h .cpp .hpp .cc .rb .php .swift .sh .ps1 .bat .yml .yaml .toml .xml .gradle .properties .cfg .ini'.split())
 CODE_EXT=frozenset(LANG)|OTHER_CODE
 BARE_DOCS=frozenset({'readme','changelog','contributing','architecture','notice','authors'})
+# A document folder's source takes every file but these, which are never read: images, archives, audio and video, executables and
+# libraries, fonts, office files other than text, and PDF and Word documents (no text extraction yet). Other binaries are read and
+# dropped by their NUL bytes.
+BINARY_EXT=frozenset('''.png .jpg .jpeg .gif .bmp .tif .tiff .ico .webp .heic .psd .zip .7z .rar .tar .gz .tgz .bz2 .xz .zst .jar .war
+ .mp3 .wav .flac .ogg .m4a .aac .mp4 .mov .avi .mkv .webm .wmv .exe .dll .so .dylib .bin .msi .o .a .lib .pdb .class .pyc .pyd .wasm
+ .ttf .otf .woff .woff2 .eot .doc .xls .xlsx .ppt .pptx .odt .ods .odp .pdf .docx .sqlite .sqlite3 .db .iso .dmg .img'''.split())
 MAX_FILES=100000   # per source: a larger tree is indexed up to here, in walk order, and doctor-style warnings say so
 READERS=8
 READ_BATCH=200
 SPAWN_COOLDOWN=300
+FOLDER_WALK=2   # what a document folder's source takes (stage E: any text file, no dot paths, enclosing ignore rules, no other domain's folder); in its config, so a change reindexes it
 STALE_SECONDS=0.1
 DISCOVER_DIRS=3000
 DISCOVER_DEPTH=3
@@ -185,7 +192,7 @@ def resolve(root,domain,bindings=None,deadline=None):
     return kept
 
 def _covered(path,specs):
-    """Whether a source walks into this folder and indexes all its Markdown pages: one rooted at or above it (links and junctions
+    """Whether a source walks into this folder and indexes all its files: one rooted at or above it (links and junctions
     resolved) with no hidden, vendored, ignored or excluded folder between, and no include globs."""
     from .folder_policy import key,real
     path=real(path)
@@ -205,22 +212,51 @@ def _covered(path,specs):
     return False
 
 def _folder_sources(root,domain,specs):
-    """A folder source for each registered document folder of the domain (searchable or injectable) that no other source walks
-    into: implicit sources switched off, a repo deeper than DISCOVER_DEPTH, a folder inside a hidden one, or outside every bound
-    folder. Named df-<hash of the path> (nb- before document folders); source roots inside it are left to their own source."""
+    """A folder source for each registered document folder of the domain (searchable or injectable), unless the source of a
+    document folder above it walks into it. Other sources never walk into a document folder (walk), so a document folder inside
+    a bound repo is indexed once, by its own source. Named df-<hash of the path> (nb- before document folders)."""
     from .folder_policy import Policy,key,real
     try:policy=Policy(root)
     except Exception:return []
     if policy.broken:return []
     out=[]
     for path,_ in sorted(policy.registered_sources(domain),key=lambda e:len(key(e[0]))):   # outer folders first: a document folder inside one is walked by it
-        if _covered(path,specs+out) or not Path(path).is_dir():continue
+        if _covered(path,out) or not Path(path).is_dir():continue
         k=key(real(path))
-        inner=['/'+os.path.relpath(real(s['path']),real(path)).replace(os.sep,'/') for s in specs if s.get('kind') not in REMOTE and isinstance(s.get('path'),str)
-               and not s.get('include') and not s.get('exclude') and key(real(s['path'])).startswith(k.rstrip(os.sep)+os.sep)]   # left to a source that takes every file there; one with globs may not, so both walk it
+        parents=[{'path':Path(s['path']).as_posix(),'exclude':list(s.get('exclude') or [])} for s in specs
+                 if s.get('kind') not in REMOTE and isinstance(s.get('path'),str) and not s.get('include') and key(real(s['path']))!=k
+                 and k.startswith(key(real(s['path'])).rstrip(os.sep)+os.sep)]   # the sources it was split out of: their ignore rules still hold inside it
         out.append({'name':'df-'+hashlib.sha256(k.encode()).hexdigest()[:10],'domain':domain,'kind':'folder','path':Path(path).as_posix(),
-                    'include':[],'exclude':sorted(inner),'implicit':False,'document_folder':True})
+                    'include':[],'exclude':[],'implicit':False,'document_folder':True,'walk':FOLDER_WALK,'parents':parents})
     return out
+
+def _outer_rules(base,spec):
+    """[(prefix, gitignore rules, exclude regexes)] that a document folder's walk applies besides its own .gitignore: those of each
+    source it was split out of (its top-level .gitignore and exclude globs) and the .gitignore of every folder between that
+    source's root and the document folder, each matched against the path from its own folder."""
+    out=[]
+    base=Path(os.path.realpath(base))
+    for parent in spec.get('parents') or []:
+        top=Path(os.path.realpath(parent['path']))
+        try:rel=base.relative_to(top)
+        except ValueError:continue
+        parts=rel.parts
+        out.append((rel.as_posix()+'/',gitignore(top),_patterns(parent.get('exclude') or [])))
+        for i in range(1,len(parts)):
+            folder=top.joinpath(*parts[:i])
+            rules=gitignore(folder)
+            if rules:out.append(('/'.join(parts[i:])+'/',rules,[]))
+    return out
+
+def _gitignores(base,spec):
+    """The .gitignore files whose edits change what a source's walk takes: its own and, for a document folder, those _outer_rules reads."""
+    found=[Path(base)/'.gitignore']
+    for parent in spec.get('parents') or []:
+        top=Path(os.path.realpath(parent['path']))
+        try:parts=Path(os.path.realpath(base)).relative_to(top).parts
+        except ValueError:continue
+        found+=[top.joinpath(*parts[:i])/'.gitignore' for i in range(len(parts))]
+    return found
 
 # ---- gitignore, globs and the walk ----------------------------------------------------------------------------------
 def _glob_re(pattern):
@@ -280,9 +316,11 @@ def _patterns(globs):return [r[0] for r in map(_compile,globs) if r]
 def _any(regexes,rel):return any(r.match(rel) for r in regexes)
 
 def _eligible(extensions,name,rel,include):
-    """Whether a file is a candidate: matched by an include glob, else of a kind's default extensions (exts: the walk's set of them)."""
+    """Whether a file is a candidate: matched by an include glob, else of a kind's default extensions (exts: the walk's set of them;
+    None: a document folder's, any file but BINARY_EXT)."""
     if include:return _any(include,rel)
     name=name.lower()
+    if extensions is None:return os.path.splitext(name)[1] not in BINARY_EXT
     dot=name.rfind('.')
     if dot<=0:return name in BARE_DOCS
     return name[dot:] in extensions and not name.endswith(('.min.js','.min.css','.map'))
@@ -290,15 +328,21 @@ def _eligible(extensions,name,rel,include):
 def walk(base,spec,deadline=None,ordered=True,policy=None):
     """(is_dir, rel path, size, mtime_ns) for every folder and candidate file of a source, in name order unless ordered is False: no
     links, hidden or vendored folders, nothing the top-level .gitignore or the source's exclude globs name. Stops at the deadline.
-    With a folder_policy.Policy, a document folder that is hidden or private (or inside one) is not entered; the policy is the
-    registry's alone (Policy.revision makes the index stale when it changes)."""
+    With a folder_policy.Policy, a document folder that is hidden or private (or inside one) is not entered, and a source that is
+    not a document folder's own enters no registered document folder at all; the policy is the registry's alone (Policy.revision
+    makes the index stale when it changes)."""
     base=Path(base)
     rules=gitignore(base)
     include=_patterns(spec.get('include') or [])
     exclude=_patterns(spec.get('exclude') or [])
-    extensions=DOC_EXT|(HTML_EXT if spec.get('kind','folder') in {'html-export','git-wiki','confluence','notion'} else CODE_EXT)
-    from .folder_policy import stricter
+    folder=bool(spec.get('document_folder'))
+    outer=_outer_rules(base,spec) if folder else []
+    def skipped(path,is_dir):
+        return ignored(rules,path,is_dir) or _any(exclude,path) or any(ignored(r,prefix+path,is_dir) or _any(x,prefix+path) for prefix,r,x in outer)
+    extensions=None if folder else DOC_EXT|(HTML_EXT if spec.get('kind','folder') in {'html-export','git-wiki','confluence','notion'} else CODE_EXT)
+    from .folder_policy import no_dot_parts,stricter
     real=policy.real(base) if policy is not None else None   # policy is judged on the folder itself, never on an alias of it
+    if policy is not None and not folder and policy.live(real,above=True):return   # all of it is a document folder's, served by that folder's source
     stack=[('',policy.folder(real)[0] if policy is not None else None)]
     while stack:
         rel,level=stack.pop()
@@ -315,10 +359,12 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
             path=f'{rel}/{entry.name}' if rel else entry.name
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name in SKIP_DIRS or (entry.name.startswith('.') and entry.name!='.github') or ignored(rules,path,True) or _any(exclude,path) or getattr(entry,'is_junction',bool)():continue
+                    if entry.name in SKIP_DIRS or (entry.name.startswith('.') and (folder or entry.name!='.github')) or skipped(path,True) or getattr(entry,'is_junction',bool)():continue
+                    if policy is not None and not folder and policy.live(os.path.join(real,path)):continue   # a document folder's files are its own source's
+                    if policy is not None and folder and (policy.live_entry(os.path.join(real,path)) or {}).get('domain',spec.get('domain'))!=spec.get('domain'):continue   # another domain's document folder: its own source
                     stack.append((path,level))  # not the scan's cached time: a folder's is updated lazily
                     yield True,path,0,os.stat(entry.path).st_mtime_ns
-                elif entry.is_file(follow_symlinks=False) and _eligible(extensions,entry.name,path,include) and not ignored(rules,path,False) and not _any(exclude,path):
+                elif entry.is_file(follow_symlinks=False) and _eligible(extensions,entry.name,path,include) and not (folder and not no_dot_parts(path)) and not skipped(path,False):
                     info=entry.stat()
                     yield False,path,info.st_size,info.st_mtime_ns
             except OSError:continue
@@ -681,7 +727,10 @@ def _apply_vocab(db,delta):
     db.execute('DELETE FROM vocab WHERE df<=0')
     delta.clear()
 
-def _config(spec):return hashlib.sha256(canonical_json([spec['kind'],spec['path'],spec.get('include') or [],spec.get('exclude') or []]).encode()).hexdigest()[:16]
+def _config(spec):
+    """The fingerprint of what a source's walk takes; a document folder's also holds its walk version and parents, so a change of either reindexes it."""
+    fields=[spec['kind'],spec['path'],spec.get('include') or [],spec.get('exclude') or []]+([spec.get('walk'),spec.get('parents') or []] if spec.get('document_folder') else [])
+    return hashlib.sha256(canonical_json(fields).encode()).hexdigest()[:16]
 
 def _read(base,rel,size):
     """A file's bytes; None for one over MAX_BYTES (not read), False for one that cannot be read."""
@@ -717,7 +766,7 @@ def _sync_source(db,spec,delta,force=False,policy=None):
     began=time.time()
     known=db.execute('SELECT config FROM source WHERE name=?',(name,)).fetchone()
     count=dict.fromkeys(('added','changed','removed','unchanged','skipped','redacted'),0)
-    from .folder_policy import real
+    from .folder_policy import kind_of,real
     if force or (known and known[0]!=config) or moved(recorded(db,'real:'),name,real(base)):   # rows read from another folder are not this one's
         for (file_id,) in db.execute('SELECT id FROM file WHERE source=?',(name,)).fetchall():_drop_file(db,file_id,delta)
         db.execute('DELETE FROM file WHERE source=?',(name,))
@@ -748,15 +797,17 @@ def _sync_source(db,spec,delta,force=False,policy=None):
                 chunks=[]
                 redacted=0
                 if data is False:continue   # unreadable now: left as it was
+                encoding=None
                 if data is None:reason='large'
                 elif b'\0' in data[:8192]:reason='binary'
+                elif spec.get('document_folder') and (encoding:=kind_of(rel,data)[1]) is None:reason='binary'   # as doc read judges it
                 else:
                     digest=hashlib.sha256(data).hexdigest()
                     if old and old[3]==digest:
                         db.execute('UPDATE file SET mtime_ns=?,size=? WHERE id=?',(mtime,size,old[0]))
                         count['unchanged']+=1
                         continue
-                    text,redacted=redact_text(_decode(data))
+                    text,redacted=redact_text(data.decode('utf-8-sig' if encoding=='utf-8' else encoding) if encoding else _decode(data))
                     chunks=chunk_file(rel,text,spec['kind'])
                 if old:
                     _drop_file(db,old[0],delta)
@@ -987,7 +1038,7 @@ def stale(root,domain,bindings=None,limit=STALE_SECONDS):
             oldest=min(oldest,began)
             top=Path(spec['path'])
             if spec['kind'] in REMOTE and not top.is_dir():continue   # not pulled yet: nothing to read
-            if top.stat().st_mtime_ns>cutoff or any(g.is_file() and g.stat().st_mtime_ns>cutoff for g in (top/'.git'/'HEAD',top/'.git'/'index',top/'.gitignore')):return True   # a commit, checkout or add; an edited .gitignore moves no folder's time
+            if top.stat().st_mtime_ns>cutoff or any(g.is_file() and g.stat().st_mtime_ns>cutoff for g in (top/'.git'/'HEAD',top/'.git'/'index',*_gitignores(top,spec))):return True   # a commit, checkout or add; an edited .gitignore moves no folder's time
             for _,_,_,mtime in walk(top,spec,deadline,False,policy):
                 if mtime>cutoff:return True
         # A tree too big to walk in the time cap goes unchecked past its start, so an index older than a day is refreshed anyway.
@@ -1123,7 +1174,7 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
             entry=policy.entries.get(key(root_now))
             if not pages or level is None or entry is None or entry[0] not in SERVED or entry[1].get('domain')!=domain:return False
         if not pages:ok=level is None
-        else:ok=level in SERVED and not (inject and level!='injectable')
+        else:ok=level in SERVED and not (inject and level!='injectable') and policy.domain_of(os.path.join(root_now,path))==domain   # a nested folder of another domain is that domain's
         if not ok:return False
         if first.setdefault(key(os.path.join(root_now,path)),source)!=source:return False   # a file two sources index is served once, before any limit
         if pages:owners[(source,path)]=(folder,title,level)

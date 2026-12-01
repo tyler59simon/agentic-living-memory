@@ -45,10 +45,12 @@ class ReadAndPropose(Folder):
         journal=self.journal(staged['operation_id']);self.assertEqual(journal['kind'],'doc_propose');self.assertEqual((journal['meta']['document_folder'],journal['meta']['folder_id']),(True,self.nid));self.assertNotIn('folder_notebook',journal['meta'])
         self.assertFalse((self.root/'domains'/'demo'/'docs.sqlite3').exists())   # a folder notebook has no store index to refresh
 
-    def test_markdown_extensions_only_and_only_registered_folders(self):
+    def test_any_file_of_a_registered_folder_and_only_registered_folders(self):
         self.put('a.markdown',b'one');self.put('a.txt',b'two')
         self.ok('doc','read','--file',str(self.nb/'a.markdown'))
-        for target in (self.nb/'a.txt',self.base/'elsewhere.md',self.base/'wiki'/'missing'/'x.markdown'):
+        read=self.read('a.txt');self.assertEqual((read['text'],read['format'],read['read_only']),('two','text',False))   # stage E: any file is a page
+        self.propose('a.txt',b'three')
+        for target in (self.base/'elsewhere.md',self.base/'wiki'/'missing'/'x.markdown',self.nb/'.hidden'/'x.txt'):
             with self.subTest(target=target):
                 code,text=self.fails('doc','read','--file',str(target));self.assertIn('not_found',text)
         self.fails('doc','read','demo','nb1','a.md','--file',str(self.nb/'a.markdown'))   # one form or the other

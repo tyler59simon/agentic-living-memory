@@ -1,5 +1,7 @@
-"""Pages of document folders (CON-9): `doc read --file` and `doc propose --file` for the Markdown files of a registered folder
-outside the store (document-folders.json, folder_policy).
+"""Pages of document folders (CON-9): `doc read --file` and `doc propose --file` for the files of a registered folder outside
+the store (document-folders.json, folder_policy). Any file outside dot-folders is a page (stage E): agents read every one and
+stage edits to text files (UTF-8, or cp1252, which an accept writes back as cp1252). Binary files, PDF and Word documents and
+Hivemind's rich pages are read only (folder_policy.kind_of).
 
 Agents never write such a page. They stage the whole new text as a proposal under `domains/D/folder-proposals/<folder id>/<id>.json`
 (journaled and undoable) and the user settles it in Hivemind or with `proposals accept|reject` in a terminal. An accept writes the page with
@@ -10,11 +12,11 @@ from __future__ import annotations
 import base64,hashlib,json,os,uuid
 from pathlib import Path
 from . import docs
-from .folder_policy import REGISTRY_NAMES,Policy,_strictest,key,level_of,load,normalize_id,real
+from .folder_policy import READ_ONLY_LABEL,REGISTRY_NAMES,SNIFF_BYTES,Policy,_strictest,key,kind_of,level_of,load,no_dot_parts,normalize_id,real,text_encoding
 from .repository import digest,now,store_lock
 from .safe_put import _bytes,_put,_safe,_sha
 
-SUFFIXES=('.md','.markdown')
+SUFFIXES=('.md','.markdown')   # the pages whose tasks and titles count (docs_index); every file is a page for read and propose
 KEEP_BYTES=1024*1024   # a proposal keeps the page it was made against, and an accept the page it replaced, up to this size
 _REGISTRY={}   # store root -> (registry stamp, {compare key: entry}): the hook asks on every edit
 
@@ -36,31 +38,38 @@ def registered(root):
     return found
 
 
-def _no_dot_parts(rel):
-    return not any(part.startswith('.') for part in rel.split('/'))
-
-
 def locate(root,file,cwd=None):
     """(entry, real folder, page path relative to it) of the nearest registered document folder above `file`, or None. The file
-    need not exist. Only .md and .markdown files outside dot-folders are pages; any other file gives None."""
-    if not str(file).casefold().endswith(SUFFIXES):return None
+    need not exist. Any file outside dot-folders is a page, except the memory store and anything in it (a store inside a
+    document folder keeps its own write path and guard). A path under no registered folder, as written or resolved, costs one
+    realpath and no read."""
     found=registered(root)
     if not found:return None
     path=Path(os.path.expandvars(str(file))).expanduser()
     path=Path(os.path.abspath(path if path.is_absolute() else Path(cwd or os.getcwd())/path))
+    resolved=Path(real(path))
+    tops=[k.rstrip(os.sep)+os.sep for k in found]
+    if not any(key(p).startswith(top) for p in (path,resolved) for top in tops):return None
+    if _in_store(root,path) or _in_store(root,resolved):return None
     def find_in(p):
         for folder in p.parents:
             entry=found.get(key(real(folder)))
             if entry is not None:
                 rel=p.relative_to(folder).as_posix()
-                if not _no_dot_parts(rel):return None
+                if not no_dot_parts(rel):return None
                 return entry,Path(real(folder)),rel
         return None
     hit=find_in(path)
     if hit is not None:return hit
-    resolved=Path(real(path))
     if key(resolved)!=key(path):return find_in(resolved)
     return None
+
+
+def _in_store(root,path):
+    """Whether a path is the memory store or lies in it (links resolved for the store, as given for the path)."""
+    store=key(real(root))
+    k=key(path)
+    return k==store or k.startswith(store.rstrip(os.sep)+os.sep)
 
 
 def folder_id(folder):
@@ -71,7 +80,7 @@ def folder_id(folder):
 def resolve(root,file,cwd=None,include_private=False):
     """The document folder page `file` names, as a dict (domain, folder, id, rel, full, level). A private folder looks like no
     folder at all unless include_private, so its path is not given away."""
-    missing=f'not_found: {file} is not a page of a document folder (a .md or .markdown file in a registered folder)'
+    missing=f'not_found: {file} is not a file of a document folder (a file in a registered folder, outside dot-folders)'
     hit=locate(root,file,cwd)
     if hit is None:raise ValueError(missing)
     entry,folder,rel=hit
@@ -84,15 +93,75 @@ def resolve(root,file,cwd=None,include_private=False):
     return {'domain':entry['domain'],'folder':entry['path'],'id':folder_id(folder),'rel':rel,'full':full,'base':folder}
 
 
+READ_ONLY_REASON={'pdf':'text extraction from PDF files is not available yet; agents cannot change this file',
+                  'docx':'text extraction from Word documents is not available yet; agents cannot change this file',
+                  'binary':'a binary file has no text to show; agents cannot change it',
+                  'rich':'a Hivemind rich page; agents can read its text but not change it',
+                  'large':f'too large to change (over {docs.MAX_PAGE_BYTES // (1024 * 1024)} MiB): the text is cut there, and agents cannot change this file'}
+
+
+def read_only(rel,kind):
+    """The refusal for a change to a file agents may only read."""
+    return f'read_only: {rel} is a {READ_ONLY_LABEL[kind]} of a document folder; agents can read it with doc read --file but not change it; tell the user'
+
+
 def read_file(root,file,cwd=None,max_chars=None,include_private=False):
+    """A file of a document folder: `format` (text, rich, pdf, docx or binary), `read_only` with a `reason` for every format but
+    text, `encoding` and `text` for text and rich files (null for the others). `revision` is the hash of the raw bytes, streamed:
+    memory holds at most docs.MAX_PAGE_BYTES of a text file and SNIFF_BYTES of any other. A text file over MAX_PAGE_BYTES is read
+    only, its text cut there (`truncated`)."""
+    import codecs
     hit=resolve(root,file,cwd,include_private)
-    try:data=hit['full'].read_bytes()
+    full=hit['full']
+    try:
+        updated=full.stat().st_mtime
+        with open(full,'rb') as f:
+            sha=hashlib.sha256()
+            head=f.read(SNIFF_BYTES)
+            kind=kind_of(hit['rel'],None)[0]   # pdf and docx by extension
+            keep=head+f.read(max(0,docs.MAX_PAGE_BYTES-len(head))) if kind not in ('pdf','docx') and b'\0' not in head else None
+            sha.update(head if keep is None else keep)
+            size=len(head if keep is None else keep)
+            large=keep is not None and len(keep)>docs.MAX_PAGE_BYTES
+            for chunk in iter(lambda:f.read(1<<20),b''):
+                sha.update(chunk);size+=len(chunk);large=True
+            if large and keep is not None:keep=keep[:docs.MAX_PAGE_BYTES]
     except FileNotFoundError:raise ValueError(f"not_found: no page {hit['rel']}") from None
-    text=data.decode('utf-8',errors='replace')
-    result={'ok':True,'origin':'folder','domain':hit['domain'],'folder_id':hit['id'],'folder':hit['folder'],'path':hit['rel'],'file':hit['full'].as_posix(),
-            'text':text,'revision':digest(data),'size':len(data),'updated':docs._iso(hit['full'].stat().st_mtime)}
-    if max_chars is not None and len(text)>max_chars:result.update(text=text[:max_chars],truncated=True)
+    encoding=None
+    if keep is None:kind='binary' if kind not in ('pdf','docx') else kind
+    else:kind,encoding=kind_of(hit['rel'],keep,final=not large)
+    text=codecs.getincrementaldecoder(encoding)().decode(keep,not large) if encoding else None
+    result={'ok':True,'origin':'folder','domain':hit['domain'],'folder_id':hit['id'],'folder':hit['folder'],'path':hit['rel'],'file':full.as_posix(),
+            'format':kind,'read_only':kind!='text' or large,'text':text,'revision':sha.hexdigest(),'size':size,'updated':docs._iso(updated)}
+    if encoding:result['encoding']=encoding
+    if result['read_only']:result['reason']=READ_ONLY_REASON['large' if large and encoding else kind]
+    if large and encoding:result['truncated']=True
+    if max_chars is not None and text is not None and len(text)>max_chars:result.update(text=text[:max_chars],truncated=True)
     return result
+
+
+def _target_encoding(rel,data):
+    """The encoding a page edit is written in: the file's own (utf-8 or cp1252; a new file is UTF-8). A file agents may only read
+    (binary, PDF, Word, a Hivemind rich page, or a new file named like one) is refused."""
+    kind,encoding=kind_of(rel,data)
+    if kind!='text':raise ValueError(read_only(rel,kind))
+    return encoding
+
+
+def _not_large(rel,path):
+    """Refuse a change to a file over docs.MAX_PAGE_BYTES before reading it: doc read shows only its start."""
+    try:size=os.stat(path).st_size
+    except FileNotFoundError:return
+    if size>docs.MAX_PAGE_BYTES:raise ValueError(read_only(rel,'large'))
+
+
+def _encoded(rel,text,encoding):
+    """The bytes of page text in the target's encoding; a character cp1252 cannot hold is refused."""
+    if encoding!='cp1252':return text.encode('utf-8')
+    try:return text.encode('cp1252')
+    except UnicodeEncodeError as exc:
+        raise ValueError(f'{rel} is a cp1252 file and the new text holds {exc.object[exc.start]!r} (U+{ord(exc.object[exc.start]):04X}), which cp1252 cannot hold; '
+                         'leave it out or ask the user to save the file as UTF-8') from None
 
 
 def _b64(data):return base64.b64encode(data).decode('ascii') if data is not None and len(data)<=KEEP_BYTES else None
@@ -106,15 +175,18 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
     if note is not None and (not isinstance(note,str) or len(note)>2000):raise ValueError('A proposal note is at most 2000 characters')
     with store_lock(root):
         hit=resolve(root,file,cwd,include_private)
+        _not_large(hit['rel'],hit['full'])
         data=_bytes(hit['full'])
         current=_sha(data)
+        encoding=_target_encoding(hit['rel'],data)   # a read-only file is refused before any revision check
         if current is not None and base_revision is None:raise ValueError('--base-revision is required for a page that exists: read it first')
         if base_revision is not None and current!=base_revision:raise ValueError(f"stale_revision: {hit['rel']} changed since revision {base_revision[:12]}; read it again")
+        _encoded(hit['rel'],body.decode('utf-8'),encoding)   # refused now, not at the accept
         pid=uuid.uuid4().hex[:12]
         domain,nb=hit['domain'],hit['id']
         value={'schema':2,'kind':'folder','id':pid,'domain':domain,'folder_id':nb,'folder':hit['folder'],'path':hit['rel'],'base_revision':base_revision,
                'base':_b64(data),'body':body.decode('utf-8'),'note':note,'created':now(),'status':'pending',
-               'session':hashlib.sha256(session.encode()).hexdigest()[:16] if session else None}
+               'session':hashlib.sha256(session.encode()).hexdigest()[:16] if session else None,**({'encoding':encoding} if encoding!='utf-8' else {})}   # no encoding: UTF-8
         rel=_rel(domain,nb,pid)
         receipt=docs._commit(root,{rel:docs._proposal_text(value)},'doc_propose',_meta(domain,nb),{'domain':domain,'folder_id':nb,'path':hit['rel'],'proposal':pid},{rel:None})
         receipt.update(id=pid,status='proposed',next=f"Only the user settles it: in Hivemind, or from a terminal with alm proposals accept {pid} or alm proposals reject {pid}")
@@ -135,13 +207,13 @@ def _meta(domain,nb,**more):return {'domain':domain,'folder_id':normalize_id(nb)
 
 def _page(value,strict=True):
     """(page path relative to the folder, checked) of a stored proposal: the file is outside the store, so a hand-edited path
-    must not climb out of the folder. strict=False checks traversal/dot-segments/suffix without rejecting pre-existing names."""
+    must not climb out of the folder. strict=False checks traversal and dot-segments without rejecting pre-existing names."""
     rel=value.get('path')
-    if not isinstance(rel,str) or not rel or '\\' in rel or '\x00' in rel or not rel.casefold().endswith(SUFFIXES):
-        raise ValueError('The proposal does not name a Markdown page')
+    if not isinstance(rel,str) or not rel or '\\' in rel or '\x00' in rel:
+        raise ValueError('The proposal does not name a file of the folder')
     parts=rel.split('/')
     if any(part in ('','.','..') or part.startswith('.') for part in parts):
-        raise ValueError('The proposal does not name a Markdown page')
+        raise ValueError('The proposal does not name a file of the folder')
     if strict:
         for part in parts:docs._check_part(part)
     return rel
@@ -236,8 +308,10 @@ def accept(root,pid,file,value,expected=None,include_private=False,body=None):
     rel=_page(value,strict=False)
     path=_safe(folder,rel)
     if path is None:raise ValueError('Links and junctions are not allowed inside a document folder')
+    if _in_store(root,path) or _in_store(root,real(path)):raise ValueError(f'{rel} is in the memory store, which is not a document folder; reject proposal {pid}')
     if not path.exists():
         for part in rel.split('/'):docs._check_part(part)
+    _not_large(rel,path)
     domain,nb=file.parts[-4],file.parts[-2]  # where _find_proposal found it, not what the record says
     prel=_rel(domain,nb,pid)
     data=_bytes(path)
@@ -247,7 +321,8 @@ def accept(root,pid,file,value,expected=None,include_private=False,body=None):
         if current==value.get('revision'):return {'ok':True,'unchanged':True,'revision':current}
         if value.get('edited'):raise ValueError(f"Proposal {pid} was accepted with an edit and its page was not written; undo the accept and accept it again")
         if current!=old:raise ValueError(f'stale_revision: {rel} changed since the accept; undo the accept or write the merge yourself')
-        text=str(value.get('body') or '').encode('utf-8')
+        text=_encoded(rel,str(value.get('body') or ''),value.get('encoding') or 'utf-8')   # as the accept recorded it: a record without encoding was written as UTF-8
+        if digest(text)!=value.get('revision'):raise ValueError(f'Proposal {pid} was accepted as revision {str(value.get("revision"))[:12]}, and its text does not give those bytes; undo the accept and accept it again')
         if not _put(folder,rel,text,current):raise ValueError(f'stale_revision: {rel} changed while the proposal was applied; read it again')
         return {'ok':True,'revision':digest(text),'finished':True}
     warnings=docs._check_body(body) if body is not None else []
@@ -257,8 +332,11 @@ def accept(root,pid,file,value,expected=None,include_private=False,body=None):
             raise ValueError(f'stale_revision: {rel} changed since the merge was made; read it again and merge again' if expected else f'stale_revision: {rel} exists now; read it and merge again')
     elif current!=value.get('base_revision'):raise ValueError(f'stale_revision: {rel} changed since the proposal was made; read both and write the merge')
     elif expected is not None and current!=expected:raise ValueError(f'stale_revision: {rel} is not at revision {expected[:12]}')
-    text=body if edited else str(value.get('body') or '').encode('utf-8')
-    settled=dict(value,domain=domain,**_where(value,nb),status='accepted',settled=now(),revision=digest(text),**({'edited':True,'previous_revision':current,'previous':_b64(data)} if edited else {}))
+    encoding=_target_encoding(rel,data)   # the page's own encoding; cp1252 stays cp1252
+    text=_encoded(rel,body.decode('utf-8') if edited else str(value.get('body') or ''),encoding)
+    settled={k:v for k,v in value.items() if k!='encoding'}
+    settled=dict(settled,domain=domain,**_where(value,nb),status='accepted',settled=now(),revision=digest(text),**({'encoding':encoding} if encoding!='utf-8' else {}),
+                 **({'edited':True,'previous_revision':current,'previous':_b64(data)} if edited else {}))   # encoding: what the write used, so finishing it writes the same bytes
     receipt=docs._commit(root,{prel:docs._proposal_text(settled)},'doc_accept',_meta(domain,nb,proposal=pid),{'domain':domain,'folder_id':normalize_id(nb),'path':rel,'proposal':pid,**({'edited':True} if edited else {})},
                          {prel:digest(file.read_bytes())})
     try:written=_put(folder,rel,text,current)
@@ -297,6 +375,7 @@ def revert_accept(root,journal,include_private=False):
     rel=_page(new_record,strict=False)
     path=_safe(folder,rel)
     if path is None:raise ValueError('Links and junctions are not allowed inside a document folder')
+    if _in_store(root,path) or _in_store(root,real(path)):raise ValueError(f'{rel} is in the memory store, which is not a document folder, so it is not put back')
     old_hash,old_bytes=_old_state(new_record)
     revision=new_record.get('revision')
     current=_sha(_bytes(path))

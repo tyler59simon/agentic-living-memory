@@ -154,11 +154,14 @@ class FolderGuard(StoreFixture):
         with patch.object(runtime,'FOLDER_GUARD','off'):self.assertNotIn('deny',self.hook('Write',{'file_path':page}))
         self.assertEqual(runtime.FOLDER_GUARD,'all')
 
-    def test_other_files_other_folders_and_copies_are_allowed(self):
-        for tool,path in (('Edit',self.nb/'a.txt'),('Write',self.nb/'notes.json'),('Edit',self.base/'elsewhere'/'a.md'),('Write',self.base/'wiki-copy'/'a.md'),('Read',self.nb/'a.md'),('Grep',self.nb/'a.md')):
+    def test_other_folders_and_copies_are_allowed_and_any_file_of_the_folder_is_denied(self):
+        for tool,path in (('Edit',self.base/'elsewhere'/'a.md'),('Write',self.base/'wiki-copy'/'a.md'),('Read',self.nb/'a.md'),('Grep',self.nb/'a.md')):
             with self.subTest(tool=tool,path=path):self.assertNotIn('deny',self.hook(tool,{'file_path':str(path)}))
+        for tool,path in (('Edit',self.nb/'a.txt'),('Write',self.nb/'notes.json')):   # stage E: every file of a document folder is a page
+            with self.subTest(tool=tool,path=path):self.assertIn('doc propose --file',self.hook(tool,{'file_path':str(path)})['deny'])
         self.assertNotIn('deny',self.hook('Bash',{'command':f'echo x > "{self.nb/"a.md"}"'}))   # shell writes are not covered
-        self.assertIsNone(runtime.folder_rule(str(self.nb/'a.txt'),str(self.base),self.root))
+        self.assertEqual(runtime.folder_rule(str(self.nb/'a.txt'),str(self.base),self.root)['kind'],'text')
+        self.assertIsNone(runtime.folder_rule(str(self.base/'elsewhere'/'a.txt'),str(self.base),self.root))
         self.assertEqual(runtime.folder_rule(str(self.nb/'a.md'),str(self.base),self.root)['domain'],'demo')
         self.assertEqual(runtime.folder_rule('wiki/a.md',str(self.base),self.root)['domain'],'demo')   # relative to the working folder
 

@@ -28,6 +28,42 @@ _VAULTS={}   # store root -> (sync-state stamps, vault folders)
 FOLDER_ID=re.compile(r'(?:df|nb)-[0-9a-f]{10}')   # a document folder's id: df- and 10 hex digits of its compare key; nb- is the same id written before document folders
 
 
+# What agents may do with a file of a document folder (stage E): text files are read and proposed to; these are read only.
+SNIFF_BYTES=8192   # a NUL byte here makes a file binary
+READ_ONLY_EXT={'.pdf':'pdf','.docx':'docx','.hmdoc':'rich','.canvas':'rich'}   # PDF, Word, and Hivemind's rich JSON pages (text, but not agents' to change)
+READ_ONLY_LABEL={'binary':'binary file','pdf':'PDF','docx':'Word document','rich':'Hivemind rich page','large':'text file over 4 MiB'}
+
+
+def no_dot_parts(rel):
+    """Whether no part of a '/'-separated path inside a document folder starts with a dot: `.env`, `.github/x` and `.obsidian/x`
+    are no pages (doc read refuses them and the folder's source never indexes them)."""
+    return not any(part.startswith('.') for part in str(rel).split('/'))
+
+
+def text_encoding(data,final=True):
+    """'utf-8' (a BOM allowed) or 'cp1252' when `data` is text, else None: no NUL byte in the first SNIFF_BYTES, then strict
+    UTF-8, else strict cp1252 (whose five undefined bytes 0x81 0x8D 0x8F 0x90 0x9D make a file binary). final=False judges the
+    first bytes of a longer file: a character cut at the end is not an error."""
+    import codecs
+    if b'\0' in data[:SNIFF_BYTES]:return None
+    for encoding in ('utf-8','cp1252'):
+        try:codecs.getincrementaldecoder(encoding)().decode(data,final)
+        except UnicodeDecodeError:continue
+        return encoding
+    return None
+
+
+def kind_of(name,data,final=True):
+    """(kind, encoding) of a document folder file: ('text', 'utf-8' or 'cp1252'), ('rich', encoding) for a .hmdoc or .canvas
+    file of text, ('pdf', None) and ('docx', None) by extension, else ('binary', None). data None (no file yet) is judged by its
+    name alone: a new text file is UTF-8."""
+    kind=READ_ONLY_EXT.get(os.path.splitext(str(name))[1].casefold(),'text')
+    if kind in ('pdf','docx'):return kind,None
+    if data is None:return kind,'utf-8'
+    encoding=text_encoding(data,final)
+    return (kind,encoding) if encoding else ('binary',None)
+
+
 def normalize_id(value):
     """The df- form of a document folder id: nb-X and df-X name the same folder. Any other value is returned unchanged."""
     return 'df-'+value[3:] if isinstance(value,str) and value.startswith('nb-') and FOLDER_ID.fullmatch(value) else value
@@ -254,6 +290,29 @@ class Policy:
         """The registry's level for exactly this folder, or None."""
         held=self.entries.get(key(path))
         return held[0] if held else None
+
+    def live_entry(self,path):
+        """The registry entry of exactly this folder when it is a registered document folder that is not removed and not the
+        vault mirror, else None."""
+        held=self.entries.get(key(path))
+        return held[1] if held and not held[1].get('removed') and not held[1].get('mirror') else None
+
+    def live(self,path,above=False):
+        """Whether this folder (with above, also a folder above it) is a registered document folder that is not removed and not
+        the vault mirror: other sources do not walk into it, since its files are served by its own df- source."""
+        p=os.path.normpath(os.path.abspath(str(path)))
+        while True:
+            if self.live_entry(p) is not None:return True
+            parent=os.path.dirname(p)
+            if not above or parent==p:return False
+            p=parent
+
+    def domain_of(self,path):
+        """The domain of the nearest registered document folder at or above a file's folder (any entry), else None: a page is
+        served only by the domain that folder names, so a folder of another domain nested in this one's is not served here."""
+        folder=self.file(path)[1]
+        held=self.entries.get(key(folder)) if folder else None
+        return held[1].get('domain') if held else None
 
     def own(self,path):
         """(level, title) of this folder as a registered document folder in its own right, or None. The title is the entry's, else the

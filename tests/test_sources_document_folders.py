@@ -23,7 +23,7 @@ class Notebooks(Kb):
 
     def test_a_searchable_notebook_is_served_as_pages_never_as_sources(self):
         self.set(self.nb,'searchable');self.sync()
-        self.assertEqual(self.pages(),['notes/Runbook.md']);self.assertEqual(self.plain(),['docs/plain.md'])
+        self.assertEqual(self.pages(),['Runbook.md']);self.assertEqual(self.plain(),['docs/plain.md'])   # its own df- source, not the repo's (stage E)
         hit=sources.search(self.root,'demo','wombat standby',5,pages=True)[0]
         self.assertEqual((hit['folder'],hit['folder_title'],hit['reach']),(self.nb.resolve().as_posix(),'notes','searchable'))
         code,result=self.cli('--json','search','--sources','wombat cluster');self.assertEqual([h['path'] for h in result['results']],['docs/plain.md'])
@@ -42,7 +42,7 @@ class Notebooks(Kb):
     def test_the_registry_alone_decides_and_a_sidecar_is_ignored(self):
         # Living Memory works without Hivemind: its .hivemind/notebook.json neither hides, opens nor names a folder.
         self.set(self.nb,'injectable');self.sidecar(self.nb,visibility='hidden',private=True,title='Sidecar title');self.sync()
-        self.assertEqual(self.pages(),['notes/Runbook.md'])
+        self.assertEqual(self.pages(),['Runbook.md'])
         self.assertEqual(sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['folder_title'],'notes')
         self.set(self.nb,'hidden');self.assertEqual(self.pages(),[])
         self.set(self.nb,'searchable','--private');self.sync();self.assertEqual(self.pages(),[])
@@ -64,13 +64,13 @@ class Notebooks(Kb):
         source=self.base/'tiny';hashes=write_model(source)
         models=patch.dict(semantic.MODELS,{'tiny':{'repo':'none/tiny','revision':'0','min_similarity':0.45,'files':hashes}},clear=True);models.start();self.addCleanup(models.stop)
         self.addCleanup(semantic._unload);semantic.install(self.root,'tiny',source)
-        self.set(self.nb,'searchable');self.assertTrue(self.sync()['vectors']['embedded']);self.assertIn('notes/Runbook.md',self.indexed())
+        self.set(self.nb,'searchable');self.assertTrue(self.sync()['vectors']['embedded']);self.assertIn('Runbook.md',self.indexed())
         self.set(self.nb,'searchable','--private')
         self.assertEqual(self.pages(),[]);self.assertEqual(self.pages('failover promote standby'),[])   # lexical and semantic hits alike
         self.assertTrue(sources.stale(self.root,'demo'))   # the policy revision changed
-        self.sync();self.assertNotIn('notes/Runbook.md',self.indexed())
+        self.sync();self.assertFalse({'Runbook.md','notes/Runbook.md'}&self.indexed())
         self.set(self.nb,'searchable','--no-private')
-        self.assertTrue(sources.stale(self.root,'demo'));self.sync();self.assertIn('notes/Runbook.md',self.indexed())
+        self.assertTrue(sources.stale(self.root,'demo'));self.sync();self.assertIn('Runbook.md',self.indexed())
 
     def test_with_a_model_a_page_found_only_by_meaning_must_reach_the_models_threshold(self):
         # Without a floor the nearest SEMANTIC_TOP chunks filled every result: each page came back with score -0.0 and relevance 0.0.
@@ -81,8 +81,8 @@ class Notebooks(Kb):
         (self.nb/'Rebuild.md').write_text('# Rebuild\n\nRebuild rebuild.\n')   # no word of the query, but the same direction in the model
         self.set(self.nb,'searchable');self.sync()
         hits=sources.search(self.root,'demo','cache',10,pages=True);found={h['path']:h for h in hits}
-        self.assertEqual(sorted(found),['notes/Nightly.md','notes/Rebuild.md'])   # Weather.md and Runbook.md are no match in meaning
-        self.assertGreater(found['notes/Nightly.md']['relevance'],0);self.assertEqual(found['notes/Rebuild.md']['relevance'],0.0)   # still found by meaning alone
+        self.assertEqual(sorted(found),['Nightly.md','Rebuild.md'])   # Weather.md and Runbook.md are no match in meaning
+        self.assertGreater(found['Nightly.md']['relevance'],0);self.assertEqual(found['Rebuild.md']['relevance'],0.0)   # still found by meaning alone
         code,result=self.cli('--json','search','cache','--pages');self.assertEqual(sorted(p['path'] for p in result['pages']),['Nightly.md','Rebuild.md'])
         with patch('core.semantic.threshold',lambda root:None):self.assertGreater(len(sources.search(self.root,'demo','cache',10,pages=True)),len(hits))   # the old padding, to show the test bites
 
@@ -97,8 +97,8 @@ class Notebooks(Kb):
         self.set(outside,'searchable');self.set(hidden_repo,'searchable');self.set(self.nb,'searchable')
         names={s['name']:s for s in sources.resolve(self.root,'demo')}
         own=[s for s in names.values() if s.get('document_folder')]
-        self.assertEqual(sorted(Path(s['path']).name for s in own),['.private-stuff','journal'])   # notes/ is walked by the repo source
-        self.sync();self.assertEqual(self.pages(),['Day.md','In dot.md','notes/Runbook.md'])
+        self.assertEqual(sorted(Path(s['path']).name for s in own),['.private-stuff','journal','notes'])   # notes/ too: the repo source never walks into it (stage E)
+        self.sync();self.assertEqual(self.pages(),['Day.md','In dot.md','Runbook.md'])
         code,result=self.cli('--json','doc','folder','unset',str(outside));self.assertEqual(code,0,result)
         self.assertNotIn('journal',json.dumps(sources.resolve(self.root,'demo')));self.sync();self.assertNotIn('Day.md',self.pages())
 

@@ -354,11 +354,11 @@ For the rest of the session, a capture or update with `--session` that repeats s
 
 ## Document folders
 
-The pages of document folders are not notes. A document folder is a folder outside the store that the user registered; its pages are its Markdown files.
+The pages of document folders are not notes. A document folder is a folder outside the store that the user registered; its pages are its files (outside dot-folders). Binary files, PDF and Word documents and Hivemind rich pages (`.hmdoc`, `.canvas`) are read-only; the other pages are text.
 
-Agents find them with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`), read them with `doc read --file PATH`, and change them only with `doc propose --file PATH`, which stages the whole new text against the revision they read; the user accepts or rejects it in Hivemind or from a terminal with `alm proposals accept|reject`.
+Agents find them with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`), read them with `doc read --file PATH`, and change a text page only with `doc propose --file PATH`, which stages the whole new text against the revision they read; the user accepts or rejects it in Hivemind or from a terminal with `alm proposals accept|reject`.
 
-An Edit, Write or apply_patch on one is refused in every agent session (shell writes and copies of the folder are not covered). `proposals` lists, shows, accepts and rejects staged notes and page edits; only the user settles page edits.
+An Edit, Write or apply_patch on any file of a document folder is refused in every agent session (shell writes and copies of the folder are not covered). `proposals` lists, shows, accepts and rejects staged notes and page edits; only the user settles page edits.
 
 Every other `doc` action (`doc folder`, `doc undo`) is the main actor's: the hook denies it to subagents and to agents in a Hivemind terminal, and never auto-allows it. Private document folders are never shown to agents, hidden ones are never found by `search` or `ask`, and only injectable ones reach prompts, as labelled source excerpts. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
 

@@ -753,19 +753,19 @@ def _grouped_commands():
     return '\n\n'.join(heading+':\n'+'\n'.join(f'  {name:<{width}}{HELP.get(name,"")}' for name in names) for heading,names in HELP_GROUPS)
 
 def _doc_parsers(p,common):
-    """The `doc` command group: `doc ACTION ...`. Pages are the Markdown files of document folders (--file)."""
+    """The `doc` command group: `doc ACTION ...`. Pages are the files of document folders (--file); only text files take proposals."""
     ds=p.add_subparsers(dest='doc_action',required=True,metavar='ACTION')
     def dsub(name,text,parent=ds):
         q=parent.add_parser(name,description=text,help=text)
         common(q,True)
         return q
-    def folder_page(q):q.add_argument('--file',metavar='PATH',required=True,help='A page of a document folder (absolute, or relative to the working folder)')
+    def folder_page(q):q.add_argument('--file',metavar='PATH',required=True,help='A file of a document folder (absolute, or relative to the working folder)')
     def private(q):q.add_argument('--include-private',action='store_true',help='Include private document folders (user or local client only; refused to agents)')
-    q=dsub('read','Read a page of a document folder')
+    q=dsub('read','Read a file of a document folder (binary, PDF and Word files give no text)')
     folder_page(q)
     q.add_argument('--max-chars',type=int)
     private(q)
-    q=dsub('propose','Stage an edit of a document folder page for the user to review (agents may run it)')
+    q=dsub('propose','Stage an edit of a text file of a document folder for the user to review (agents may run it)')
     folder_page(q)
     q.add_argument('--base-revision',help='The revision you read; leave out for a new page')
     q.add_argument('--body-file',type=Path)
@@ -1934,7 +1934,7 @@ def _cmd_read(args,root,domain,cwd,session,subs):
 def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
     return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
-            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1}}}
+            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1,'files':1}}}
 
 def _cmd_update(args,root,domain,cwd,session,subs):
     from .notes import change

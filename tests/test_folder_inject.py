@@ -18,7 +18,7 @@ class Inject(Kb):
 
     def test_an_injectable_folder_notebook_is_injected_with_its_label_once_a_session(self):
         self.folder('injectable');context=self.prompt(QUESTION)
-        self.assertIn('[document folder ops] ops/Failover.md:',context);self.assertIn('promotes the standby replica',context)
+        self.assertIn('[document folder ops] Failover.md:',context);self.assertIn('promotes the standby replica',context)
         self.assertNotIn('[document folder ops]',self.prompt(QUESTION))
 
     def test_searchable_hidden_and_private_notebooks_are_never_injected(self):

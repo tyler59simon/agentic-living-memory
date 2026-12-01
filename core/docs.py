@@ -128,6 +128,8 @@ def _check_body(body):
         text = body.decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("A page is UTF-8 text") from None
+    if "\x00" in text:
+        raise ValueError("A page is text: a NUL character makes it binary")
     found = find_secret(text)
     return [f"possible credential ({found[0]} at character {found[1]}); pages keep it as written"] if found else []
 

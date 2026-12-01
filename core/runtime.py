@@ -126,32 +126,53 @@ STORE_WRITE_DENY=('Change memory only through the Living Memory script (CMD): ne
 
 def protected(path,cwd,root):return protected_rule(path,cwd,root) is not None
 
-# Who may not edit a page of a document folder (a registered folder of Markdown outside the store) directly: 'all' agent sessions,
+# Who may not edit a file of a document folder (a registered folder outside the store) directly: 'all' agent sessions,
 # 'hivemind' (only the agent terminals Hivemind starts) or 'off'. They stage the edit with doc propose --file instead.
 FOLDER_GUARD='all'
 
 def folder_rule(path,cwd,root):
-    """The registry entry of the document folder that a .md or .markdown file belongs to, else None. Shell writes, copies of the
-    folder (a git worktree) and folders the registry does not list are not covered. The registry is cached by its files' mtimes."""
+    """The registry entry of the document folder that a file belongs to (any file outside dot-folders), with `effective_level`
+    and `kind` (folder_policy.kind_of: text, or a read-only binary, pdf, docx or rich; `large` for a text file over the 4 MiB a
+    proposal may hold), else None. Shell writes, copies of the folder (a git worktree) and folders the registry does not list are
+    not covered. The registry is cached by its files' mtimes, and only a regular file inside a registered folder is read, at most
+    its first SNIFF_BYTES; a link, a junction (on the way or at the end) or a pipe or device is judged by its name alone."""
     if path in {'/dev/null','dev/null'}:return None
     try:
         from .folder_docs import locate
-        from .folder_policy import Policy,level_of,stricter
+        from .folder_policy import SNIFF_BYTES,Policy,kind_of,level_of,stricter
         hit=locate(root,path,cwd)
         if not hit:return None
         entry,folder,rel=hit
         policy=Policy(root)
         base=level_of(entry.get('visibility'),bool(entry.get('private')))
         eff='private' if policy.broken else stricter(base,policy.file(folder/rel)[0])
-        return dict(entry,effective_level=eff)
+        kind=kind_of(rel,None)[0]
+        if kind=='text':   # judged by its first bytes: a new file is text
+            import stat
+            from .docs import MAX_PAGE_BYTES
+            from .safe_put import _safe
+            full=_safe(folder,rel)
+            try:info=os.lstat(full) if full is not None else None
+            except OSError:info=None
+            if info is not None and stat.S_ISREG(info.st_mode):
+                if info.st_size>MAX_PAGE_BYTES:kind='large'
+                else:
+                    try:
+                        with open(full,'rb') as f:kind=kind_of(rel,f.read(SNIFF_BYTES),final=False)[0]
+                    except OSError:pass
+        return dict(entry,effective_level=eff,kind=kind)
     except (ValueError,OSError):return None
 
 def folder_deny(path,entry,cmd):
-    """The refusal for an agent that edits a page of a document folder directly."""
-    from .folder_policy import level_of
+    """The refusal for an agent that edits a file of a document folder directly."""
+    from .folder_policy import READ_ONLY_LABEL,level_of
     if entry.get('effective_level')=='private' or level_of(entry.get('visibility'),bool(entry.get('private')))=='private':
-        return f'Living Memory: {path} is a page of a private document folder; agents may not change it. Tell the user.'
-    return (f'Living Memory: {path} is a page of document folder {entry.get("path")}. Read it with {cmd} doc read --file "{path}", then stage your edit with '
+        return f'Living Memory: {path} is a file of a private document folder; agents may not change it. Tell the user.'
+    kind=entry.get('kind','text')
+    if kind!='text':
+        return (f'Living Memory: {path} is a {READ_ONLY_LABEL.get(kind,"read-only file")} of document folder {entry.get("path")}; agents can read it with '
+                f'{cmd} doc read --file "{path}" but not change it. Tell the user.')
+    return (f'Living Memory: {path} is a file of document folder {entry.get("path")}. Read it with {cmd} doc read --file "{path}", then stage your edit with '
             f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, in Hivemind or from a terminal with alm proposals accept|reject.')
 
 def protected_rule(path,cwd,root):
