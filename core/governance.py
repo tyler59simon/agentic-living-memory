@@ -8,7 +8,7 @@ from .repository import roll_forward_pending,canonical_json,confined,digest,read
 
 
 def reconciled_domains(paths):
-    """The domains whose notes a change to `paths` can affect: every `domains/D/...` path except a folder notebook proposal's."""
+    """The domains whose notes a change to `paths` can affect: every `domains/D/...` path except a document folder proposal's."""
     out=set()
     for p in paths:
         parts=Path(p).parts
@@ -109,7 +109,7 @@ def history(root,note_id=None,limit=20,include_private=False):
             value=read_json(path)
             summary,actor=operation_label(entries.get(value['id']),value['id'],str(value['kind']))
             row={'operation_id':value['id'],'kind':value['kind'],'state':value['state'],'created':value['created'],'files':[e['path'] for e in value['effects']],'summary':summary,'actor':actor,**({'user':value['os_user']} if isinstance(value.get('os_user'),str) and value['os_user'] else {})}
-            # Operations on folder notebook bookkeeping show no paths and no summary unless the caller passes --include-private.
+            # Operations on document folder bookkeeping show no paths and no summary unless the caller passes --include-private.
             if not include_private and journal_private(root,value):
                 kept=[f for f in row['files'] if not is_private_path(f)]
                 row.update(files=kept,redacted=len(row['files'])-len(kept),summary=None)
@@ -178,7 +178,7 @@ def merge(root,payload):
         return commit(root,changes,'merge',[domain],{'target':target_ref,'sources':named,'files':len(changes)})
 
 def undo(root,operation_id,include_private=False,revert_files=True):
-    """revert_files: for the accept of a folder notebook proposal, put the page outside the store back first (folder_docs.revert_accept)."""
+    """revert_files: for the accept of a document folder proposal, put the page outside the store back first (folder_docs.revert_accept)."""
     if not __import__('re').fullmatch(r'[A-Za-z0-9_-]{1,100}',operation_id):raise ValueError('Invalid operation ID')
     root=Path(root).resolve()
     journal=root/'.operations'/operation_id/'journal.json'
@@ -209,7 +209,7 @@ def undo(root,operation_id,include_private=False,revert_files=True):
         from .folder_policy import REGISTRY_NAMES,reopens
         registries={name:changes[name] for name in REGISTRY_NAMES if name in changes}   # both files at once: the undo writes them together
         if not include_private and (journal_private(root,value,authorize=True) or (registries and reopens(root,registries))):
-            raise ValueError(f'not_found: operation {operation_id} changed a private notebook; requires --include-private (user or local client)')
+            raise ValueError(f'not_found: operation {operation_id} changed a private document folder; requires --include-private (user or local client)')
         for effect in value['effects']:
             p=confined(root,effect['path'])
             current=digest(p.read_bytes()) if p.exists() else None
@@ -235,15 +235,15 @@ def undo(root,operation_id,include_private=False,revert_files=True):
         try:check_undo(root,changes)
         except ValueError as exc:raise ValueError('Undo would break notes that use a custom type: '+str(exc)+'; retype those notes first') from None
         kind=str(value['kind'])
-        while kind.startswith('undo:'):   # an undo of X: the folder notebook checks below look at X's kind
+        while kind.startswith('undo:'):   # an undo of X: the document folder checks below look at X's kind
             try:kind=str(read_json(root/'.operations'/kind[5:]/'journal.json')['kind'])
             except (ValueError,KeyError,TypeError):break
         if folder_op:
             folder=is_folder_meta(value.get('meta'))
-            if folder and kind=='doc_accept' and str(value['kind']).startswith('undo:'):raise ValueError('The page of a folder notebook proposal is not put back by undoing an undo; accept the proposal again')
+            if folder and kind=='doc_accept' and str(value['kind']).startswith('undo:'):raise ValueError('The page of a document folder proposal is not put back by undoing an undo; accept the proposal again')
             from .folder_docs import revert_accept
             again=revert_accept(root,value,include_private) if folder and revert_files and str(value['kind'])=='doc_accept' else None
-            # A `doc-` id and the journal's meta: notebook retention covers the undo, and doc undo still knows it after its parent is pruned.
+            # A `doc-` id and the journal's meta: document folder retention covers the undo, and doc undo still knows it after its parent is pruned.
             new_id=DOC_OP_PREFIX+uuid.uuid4().hex
             try:receipt=commit(root,changes,'undo:'+operation_id,domains,guards=guards,operation_id=new_id,meta=value.get('meta'),modes=modes)
             except BaseException:

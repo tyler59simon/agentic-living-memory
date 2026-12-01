@@ -1,4 +1,4 @@
-"""Shared helpers for the pages of folder notebooks (core/folder_docs.py): staged page edits, journaled commits, journal
+"""Shared helpers for the pages of document folders (core/folder_docs.py): staged page edits, journaled commits, journal
 retention and the privacy of their operations. Hosted notebooks, which kept their pages inside the store, were retired in CON-18.
 
 A staged page edit is a record under `domains/D/folder-proposals/<folder id>/<id>.json` (df-; nb- for records written before). Every write is one journaled transaction
@@ -52,7 +52,7 @@ def _commit(root, changes, kind, meta, summary, expected=None):
 
 
 def prune_journals(root, keep=KEEP_VERSIONS, days=KEEP_DAYS):
-    """Retention for notebook operations: a finished `doc-` operation is deleted once it is not among the newest `keep`
+    """Retention for document folder operations: a finished `doc-` operation is deleted once it is not among the newest `keep`
     operations of any file it changed, or once it is older than `days`, whichever comes first. A folder proposal's journal holds
     the page text before and after, so without a bound a page edited often would grow the store without limit.
     Returns how many were removed."""
@@ -152,7 +152,7 @@ def _read_proposal(file):
 
 
 def _find_proposal(root, pid):
-    """(domain, notebook, file, record) of a folder notebook page proposal. Domain and notebook come from where the file is
+    """(domain, folder id, file, record) of a document folder page proposal. Domain and folder id come from where the file is
     stored, never from the record's own fields."""
     if not isinstance(pid, str) or not PROPOSAL_ID.fullmatch(pid):
         raise ValueError("A proposal id is 12 hexadecimal characters")
@@ -168,7 +168,7 @@ def _find_proposal(root, pid):
 
 
 def proposals(root, domains, nb=None, include_private=False, status="pending", limit=50, session=None):
-    """Page proposals of the folder notebooks of these domains (folder_docs.rows). session limits them to one session."""
+    """Page proposals of the document folders of these domains (folder_docs.rows). session limits them to one session."""
     from . import folder_docs
     rows = folder_docs.rows(root, domains, nb, include_private, status, session)
     rows.sort(key=lambda r: str(r["created"]), reverse=True)
@@ -205,13 +205,13 @@ def reject(root, pid, reason=None, include_private=False):
 
 # ----------------------------------------------------------------------------------------------- privacy
 
-FOLDER_PROPOSALS = re.compile(r"domains/[^/]+/folder-proposals/")   # staged edits of folder notebook pages (folder_docs): their text is outside the store
+FOLDER_PROPOSALS = re.compile(r"domains/[^/]+/folder-proposals/")   # staged edits of document folder pages (folder_docs): their text is outside the store
 # The folder registry and the proposals are Hivemind's bookkeeping. notebook-sync.json is the retired Obsidian page mirror's state: old journals still name it.
 BOOKKEEPING = re.compile(r"document-folders\.json|notebook-folders\.json|domains/[^/]+/notebook-sync\.json|domains/[^/]+/folder-proposals/.+")
 
 
 def is_private_path(path):
-    """Whether `path` is bookkeeping about folder notebooks: shown in history and diff only with --include-private."""
+    """Whether `path` is bookkeeping about document folders: shown in history and diff only with --include-private."""
     return bool(BOOKKEEPING.fullmatch(str(path).replace("\\", "/").casefold()))
 
 
@@ -230,7 +230,7 @@ def redact_summary(summary):
 
 
 def is_folder_journal(effects):
-    """Whether an operation changed only folder notebook proposals: a document folder operation, whatever its kind."""
+    """Whether an operation changed only document folder proposals: a document folder operation, whatever its kind."""
     paths = [e.get("path") for e in effects or [] if isinstance(e, dict)]
     return bool(paths) and all(isinstance(p, str) and FOLDER_PROPOSALS.match(p) for p in paths)
 
@@ -241,7 +241,7 @@ def is_folder_meta(meta):
 
 
 def record_index(root, operation_id, paths, created=None):
-    """The small doc.json beside a notebook operation's journal that retention reads instead of the journal."""
+    """The small doc.json beside a document folder operation's journal that retention reads instead of the journal."""
     try:
         target = Path(root) / ".operations" / operation_id / "doc.json"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -251,7 +251,7 @@ def record_index(root, operation_id, paths, created=None):
 
 
 def _folder_proposal_private(root, journal):
-    """Whether any folder-proposal effect in `journal` belongs to a private folder notebook or cannot be decoded (fail closed)."""
+    """Whether any folder-proposal effect in `journal` belongs to a private document folder or cannot be decoded (fail closed)."""
     import base64
     from . import folder_docs
     effects = [e for e in (journal.get("effects") or []) if isinstance(e, dict) and FOLDER_PROPOSALS.match(str(e.get("path", "")))]
@@ -276,7 +276,7 @@ def _folder_proposal_private(root, journal):
 
 
 def journal_private(root, journal, authorize=False):
-    """Whether an operation touched a private folder notebook. Without `authorize` (what history shows) any bookkeeping path
+    """Whether an operation touched a private document folder. Without `authorize` (what history shows) any bookkeeping path
     counts. With it (whether the operation may be undone or recovered without --include-private) only a folder proposal of a
     private or unreadable folder does: the registry and the proposals are otherwise open to the main actor."""
     if not isinstance(journal, dict):

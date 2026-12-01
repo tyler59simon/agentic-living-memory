@@ -91,7 +91,7 @@ class Sources(test_sources_document_folders.Notebooks):
     def test_source_add_refuses_both_prefixes(self):
         for name in ('df-0123456789','nb-0123456789'):
             code,result=self.cli('--json','source','add',stdin=json.dumps({'name':name,'kind':'folder','path':str(self.base)}))
-            self.assertNotEqual(code,0);self.assertIn('kept for folder notebooks',json.dumps(result))
+            self.assertNotEqual(code,0);self.assertIn('kept for document folders',json.dumps(result))
 
     def test_a_folder_source_is_named_df_with_folder_origin(self):
         folder,_=self.outside()

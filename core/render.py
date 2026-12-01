@@ -80,7 +80,7 @@ def _rows(r):
     for key in LISTS:
         rows=[x for x in r[key] if isinstance(x,dict)] if isinstance(r.get(key),list) else []   # open's `notes` is a count
         if rows:
-            lines+=([''] if lines else [])+({'sources':['Sources:'],'pages':['Notebook pages:']}.get(key,[]))
+            lines+=([''] if lines else [])+({'sources':['Sources:'],'pages':['Document folder pages:']}.get(key,[]))
             for n,row in enumerate(rows,1):lines+=_row(row,n if key=='results' or 'rank' in row else 0)
     return lines or ['No matches.']
 
@@ -220,7 +220,7 @@ def render(result):
     else:lines=_kv({k:v for k,v in result.items() if k not in TRAILER})
     if result.get('operation_id') and result.get('undo') and not lines[0].startswith('Done ('):lines+=['',f"Operation {result['operation_id']}. Undo it with: alm {result['undo']}"]
     elif result.get('operation_id') and result.get('undo'):lines+=['',f"Undo it with: alm {result['undo']}"]
-    if result.get('pages_stale'):lines+=['','Notebook pages: the index was not fully brought up to date in time; run the command again for complete results.']
+    if result.get('pages_stale'):lines+=['','Document folder pages: the index was not fully brought up to date in time; run the command again for complete results.']
     for key in TRAILER:
         if key=='warnings' and 'fts5' in result:continue   # _doctor already rendered warnings at the top
         for item in result.get(key) if isinstance(result.get(key),list) else [result[key]] if result.get(key) else []:lines+=_wrap(f'{key}: {item}',indent='')

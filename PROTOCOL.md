@@ -352,15 +352,15 @@ Text the user wraps in `<private>…</private>` may be used for the task but mus
 
 For the rest of the session, a capture or update with `--session` that repeats such a span in its title, context or any body section fails with a `private_content` conflict (exit 5) naming the section. Like the rest of the governance this is cooperative: vault edits and commands without `--session` are not checked (`core/private.py`).
 
-## Notebook pages
+## Document folders
 
-Notebook pages are not notes. The pages are the Markdown files of folder notebooks, registered folders outside the store.
+The pages of document folders are not notes. A document folder is a folder outside the store that the user registered; its pages are its Markdown files.
 
-Agents find them with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`), read them with `doc read --file PATH`, and change them only with `doc propose --file PATH`, which stages the whole new text against the revision they read; the user accepts or rejects it in Hivemind.
+Agents find them with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`), read them with `doc read --file PATH`, and change them only with `doc propose --file PATH`, which stages the whole new text against the revision they read; the user accepts or rejects it in Hivemind or from a terminal with `alm proposals accept|reject`.
 
 An Edit, Write or apply_patch on one is refused in every agent session (shell writes and copies of the folder are not covered). `proposals` lists, shows, accepts and rejects staged notes and page edits; only the user settles page edits.
 
-Every other `doc` action (`doc folder`, `doc undo`) is the main actor's: the hook denies it to subagents and to agents in a Hivemind terminal, and never auto-allows it. Private notebooks are never shown to agents, hidden ones are never found by `search` or `ask`, and only injectable ones reach prompts, as labelled source excerpts. See [NOTEBOOKS.md](NOTEBOOKS.md).
+Every other `doc` action (`doc folder`, `doc undo`) is the main actor's: the hook denies it to subagents and to agents in a Hivemind terminal, and never auto-allows it. Private document folders are never shown to agents, hidden ones are never found by `search` or `ask`, and only injectable ones reach prompts, as labelled source excerpts. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
 
 ## Compaction
 

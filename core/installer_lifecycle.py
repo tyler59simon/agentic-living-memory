@@ -40,7 +40,7 @@ ROOT_DOCUMENTS = (
     "OBSIDIAN.md", "TAGGING.md", "VALIDATION.md", "AGENTS.md",
     "bindings.example.json", "tag_taxonomy.example.json", "install.py",
     "living_memory.py", "PROTOCOL.md",
-    "ARCHITECTURE.md", "SCRIPT_REFERENCE.md", "RECOVERY.md", "NOTE_TYPES.md", "NOTE_MAINTENANCE.md", "NOTEBOOKS.md",
+    "ARCHITECTURE.md", "SCRIPT_REFERENCE.md", "RECOVERY.md", "NOTE_TYPES.md", "NOTE_MAINTENANCE.md", "DOCUMENT_FOLDERS.md",
     "WRITING.md", "templates/CLAUDE.md", "templates/AGENTS.md", "templates/GEMINI.md",
     "LICENSE", "NOTICE", "SECURITY.md",
 )

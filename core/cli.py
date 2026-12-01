@@ -216,7 +216,7 @@ def doctor(root,cwd,explicit=None,domain=None):
     try:
         from .folder_policy import load as load_folders
         load_folders(root)
-    except ValueError as exc:warnings.append(f'notebooks: {exc}: no source excerpt or folder notebook page is served until it is repaired')
+    except ValueError as exc:warnings.append(f'document folders: {exc}: no source excerpt or document folder page is served until it is repaired')
     from .migration import legacy_document_folders
     try:warnings+=legacy_document_folders(root)
     except OSError as exc:warnings.append(f'document folders: cannot be checked ({type(exc).__name__})')
@@ -372,7 +372,7 @@ DIRECT_WRITES={'archive','rewrite','remap','promote','source','project','system'
 BULK_WRITES={'delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown'}
 # Run by hand, a vault sync applies the deletions, archives and resolves found in the vault (automatic hook syncs do not come through here).
 VAULT_SYNCS={'sync','overlay-build','overlay-sync-all'}
-# Folder notebook writes: main actor only, and never from an agent inside a Hivemind terminal. `doc propose` stays open to agents.
+# Document folder writes: main actor only, and never from an agent inside a Hivemind terminal. `doc propose` stays open to agents.
 DOC_WRITES={'undo','folder'}   # runtime.DOC_WRITE_ACTIONS; runtime loads lazily here
 SERVE_API=4
 SERVE_LIMIT=2*1024*1024
@@ -536,8 +536,8 @@ def _each_question(query,limit,run):
     return [dict(question=q,**run(q,min(limit,3))) for q in found[:MAX_QUESTIONS]] if found else None
 
 def _page_hits(root,domains,query,limit):
-    """Pages of the registered folder notebooks of these domains for search and ask, from the knowledge base (core/sources.py): best first within
-    a domain, the domains in the order given. Hidden and private notebooks are never indexed."""
+    """Pages of the document folders of these domains for search and ask, from the knowledge base (core/sources.py): best first within
+    a domain, the domains in the order given. Hidden and private document folders are never indexed."""
     from . import sources
     pages=[]
     for domain in domains:
@@ -738,7 +738,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
  'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
  'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings',
- 'help':'Protocol details by topic','version':'Version and command list','doc':'Folder notebook pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
+ 'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
@@ -753,38 +753,38 @@ def _grouped_commands():
     return '\n\n'.join(heading+':\n'+'\n'.join(f'  {name:<{width}}{HELP.get(name,"")}' for name in names) for heading,names in HELP_GROUPS)
 
 def _doc_parsers(p,common):
-    """The `doc` command group: `doc ACTION ...`. Pages are the Markdown files of registered folder notebooks (--file)."""
+    """The `doc` command group: `doc ACTION ...`. Pages are the Markdown files of document folders (--file)."""
     ds=p.add_subparsers(dest='doc_action',required=True,metavar='ACTION')
     def dsub(name,text,parent=ds):
         q=parent.add_parser(name,description=text,help=text)
         common(q,True)
         return q
-    def folder_page(q):q.add_argument('--file',metavar='PATH',required=True,help='A page of a folder notebook (absolute, or relative to the working folder)')
-    def private(q):q.add_argument('--include-private',action='store_true',help='Include private notebooks (user or local client only; refused to agents)')
-    q=dsub('read','Read a page of a folder notebook')
+    def folder_page(q):q.add_argument('--file',metavar='PATH',required=True,help='A page of a document folder (absolute, or relative to the working folder)')
+    def private(q):q.add_argument('--include-private',action='store_true',help='Include private document folders (user or local client only; refused to agents)')
+    q=dsub('read','Read a page of a document folder')
     folder_page(q)
     q.add_argument('--max-chars',type=int)
     private(q)
-    q=dsub('propose','Stage an edit of a folder notebook page for the user to review (agents may run it)')
+    q=dsub('propose','Stage an edit of a document folder page for the user to review (agents may run it)')
     folder_page(q)
     q.add_argument('--base-revision',help='The revision you read; leave out for a new page')
     q.add_argument('--body-file',type=Path)
     q.add_argument('--note')
     q.add_argument('--session')
     private(q)
-    q=dsub('undo','Undo a notebook operation')
+    q=dsub('undo','Undo a document folder operation')
     q.add_argument('operation_id')
     private(q)
-    q=dsub('folder','Folder notebooks: configure agent visibility and privacy')
+    q=dsub('folder','Document folders: register a folder and configure agent visibility and privacy')
     fs=q.add_subparsers(dest='folder_action',required=True,metavar='ACTION')
-    q=dsub('set','Add or change a folder notebook',fs)
+    q=dsub('set','Register a document folder or change its settings',fs)
     q.add_argument('path')
     q.add_argument('--visibility',choices=['hidden','searchable','injectable'],help='Left out: the folder keeps what Living Memory holds for it (a new one is searchable)')
     pv=q.add_mutually_exclusive_group()
     pv.add_argument('--private',dest='private',action='store_const',const=True)
     pv.add_argument('--no-private',dest='private',action='store_const',const=False)
     q.add_argument('--title',metavar='TEXT',help='The name agents see for the folder (at most 200 characters; empty clears it). Left out: kept')
-    q=dsub('unset','Remove a folder notebook (a hidden or private one stays excluded unless --forget)',fs)
+    q=dsub('unset','Remove a document folder (a hidden or private one stays excluded unless --forget)',fs)
     q.add_argument('path')
     q.add_argument('--forget',action='store_true')
 
@@ -808,7 +808,7 @@ def _doc_body(args,required=False):
     if absent:return b''
     return stream.buffer.read(MAX_PAGE_BYTES+1) if hasattr(stream,'buffer') else stream.read().encode('utf-8')
 
-_IN_BATCH=[0]   # >0 while batch runs its items: they may not ask for private notebooks
+_IN_BATCH=[0]   # >0 while batch runs its items: they may not ask for private document folders
 
 def _proposal_kind(pid):
     from .proposals import kind_of
@@ -824,7 +824,7 @@ def _accept_note(parser,args):
     return cap
 
 def _proposals(args,root):
-    """`proposals list|show|accept|reject` for staged notes (8 hex digits, core/proposals.py) and page edits (12, core/docs.py, folder notebooks)."""
+    """`proposals list|show|accept|reject` for staged notes (8 hex digits, core/proposals.py) and page edits (12, core/docs.py, document folders)."""
     from . import proposals,docs
     from .folder_policy import normalize_id
     private=getattr(args,'include_private',False)
@@ -879,9 +879,9 @@ def _doc(args,root,domain,cwd=None):
     from .governance import undo
     try:journal=read_json(root/'.operations'/args.operation_id/'journal.json',None) if re.fullmatch(r'[A-Za-z0-9_-]{1,100}',args.operation_id) else None
     except ValueError:journal=None
-    # Judged by what the operation changed, not by its kind: an undo of an undo stays a notebook operation after its parent is pruned.
-    if not isinstance(journal,dict) or not docs.is_folder_journal(journal.get('effects')):raise ValueError(f'not_found: {args.operation_id} is not a notebook operation; use undo for others')
-    if not private and docs.journal_private(root,journal,authorize=True):raise ValueError(f'not_found: {args.operation_id} is not a notebook operation; use undo for others')
+    # Judged by what the operation changed, not by its kind: an undo of an undo stays a document folder operation after its parent is pruned.
+    if not isinstance(journal,dict) or not docs.is_folder_journal(journal.get('effects')):raise ValueError(f'not_found: {args.operation_id} is not a document folder operation; use undo for others')
+    if not private and docs.journal_private(root,journal,authorize=True):raise ValueError(f'not_found: {args.operation_id} is not a document folder operation; use undo for others')
     return undo(root,args.operation_id,private)
 
 def build_parser():
@@ -959,7 +959,7 @@ def build_parser():
     p.add_argument('--from-proposal',metavar='ID',help='Save this staged note edited: give the whole note (title and content) beside it. To save it as staged run proposals accept ID')
     p=sub('propose')
     capture_flags(p)
-    PRIV_HELP='Include private notebooks (user or local client only; refused to agents)'
+    PRIV_HELP='Include private document folders (user or local client only; refused to agents)'
     p=sub('proposals')
     ps=p.add_subparsers(dest='action',required=True,metavar='ACTION')
     q=ps.add_parser('list',description='List staged notes and page edits',help='List proposals (default)')
@@ -1000,7 +1000,7 @@ def build_parser():
     p.add_argument('--rebuild',action='store_true',help='Rebuild the search index first')
     p.add_argument('--sources',action='store_true',help='Source excerpts from the project knowledge base only')
     p.add_argument('--explain',action='store_true',help='Add why each note was found: backend, scores, gate and the section the prompt hook would deliver')
-    p.add_argument('--pages',action='store_true',help='Pages of registered folder notebooks only (with --all-domains: every domain)')
+    p.add_argument('--pages',action='store_true',help='Pages of document folders only (with --all-domains: every domain)')
     p.add_argument('--transcript',action='store_true',help="This session's own transcript, for detail a compaction summarized away; needs --session")
     p.add_argument('--session',help='--transcript: the session ID')
     p.add_argument('--all',action='store_true',help='--transcript: search the whole transcript, not only what precedes the latest compaction')
@@ -1061,7 +1061,7 @@ def build_parser():
     p.add_argument('--due-by',metavar='DATE',help='Only items with a due date on or before DATE (YYYY-MM-DD)')
     p.add_argument('--owner',help='Only items owned by this name (case-insensitive)')
     p.add_argument('--sort',choices=['updated','due'],default='updated',help='updated: newest note first (default); due: earliest due date first, undated items last')
-    p.add_argument('--pages',choices=['injectable','searchable','none'],default='injectable',help='Which notebook page tasks join the list: injectable (default: injectable folder notebooks), searchable (searchable ones too) or none (notes only)')
+    p.add_argument('--pages',choices=['injectable','searchable','none'],default='injectable',help='Which document folder page tasks join the list: injectable (default: injectable document folders), searchable (searchable ones too) or none (notes only)')
     p.add_argument('--limit',type=int,default=50)
     p.add_argument('--all-domains',action='store_true',help='Every domain folder, not parents and global only')
     p.add_argument('--tag',action='append',default=[],help='Only notes with this tag (repeatable: all must match); page tasks have no tags, so none are listed then')
@@ -1444,12 +1444,12 @@ def main(argv=None):
                                                     or (args.command=='proposals' and args.action in {'accept','reject'} and _proposal_kind(getattr(args,'id',None))=='page')):
             from .runtime import HIVEMIND_DENY
             raise ValueError('hivemind: '+HIVEMIND_DENY)
-        # Private notebooks stay out of agent sessions; only a user terminal or local client without HIVEMIND_SESSION asks for them (NS-2A).
+        # Private document folders stay out of agent sessions; only a user terminal or local client without HIVEMIND_SESSION asks for them (NS-2A).
         if os.environ.get('HIVEMIND_SESSION') and getattr(args,'include_private',False):
-            raise ValueError('hivemind: --include-private is not available in agent sessions; private notebooks are excluded.')
+            raise ValueError('hivemind: --include-private is not available in agent sessions; private document folders are excluded.')
         # The hook refuses the flag to every agent; the CLI refuses it to a declared subagent too, for hosts without the hook.
         if getattr(args,'actor',None)=='subagent' and getattr(args,'include_private',False):
-            raise ValueError('--include-private is not available to subagents; private notebooks are excluded.')
+            raise ValueError('--include-private is not available to subagents; private document folders are excluded.')
         if _IN_BATCH[0] and getattr(args,'include_private',False):
             raise ValueError('--include-private is not accepted inside batch: the hook checks only the outer command; run it on its own')
         if args.command=='proposals' and args.action=='accept' and _proposal_kind(getattr(args,'id',None))=='note':args=_accept_note(parser,args)   # one command for both kinds; a note runs as the capture it always was
@@ -1494,7 +1494,7 @@ def main(argv=None):
         if cmd=='taxonomy' and args.action=='add' and args.actor in {'subagent','viewer'}:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only; run taxonomy add as --actor main')
         if cmd=='proposals' and args.action in {'accept','reject'} and args.actor in {'subagent','viewer'}:raise ValueError(f'Only the main agent settles proposals; run proposals {args.action} as --actor main')
         if cmd=='doc' and args.doc_action in DOC_WRITES and args.actor in {'subagent','viewer'}:
-            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' only read notebook pages'+('; stage an edit with doc propose' if args.actor=='subagent' else '')+'; run writes as --actor main')
+            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' only read document folder pages'+('; stage an edit with doc propose' if args.actor=='subagent' else '')+'; run writes as --actor main')
         if cmd=='doc' and args.doc_action=='propose' and args.actor=='viewer':raise ValueError('Viewers are read-only; run doc propose as --actor main or --actor subagent')
         if args.actor=='viewer' and cmd not in VIEWER:raise ValueError('Viewers are read-only; run changes as --actor main')
         if cmd=='views' and (args.action or 'list')!='list' and args.actor in {'subagent','viewer'} and not (args.action=='render' and getattr(args,'format',None)=='json' and not getattr(args,'out',None)):
@@ -2255,7 +2255,7 @@ def _cmd_recover(args,root,domain,cwd,session,subs):
         images=[{e['path']:base64.b64decode(e[side]).decode('utf-8','replace') if e.get(side) else None for e in effects} for side in ('before','after')] if effects else []   # either direction writes the files of one side together
         reopens=any(registry_reopens(root,i) for i in images)
         if isinstance(pending,dict) and (journal_private(root,pending,authorize=True) or reopens):
-            raise ValueError(f'not_found: operation {args.operation_id} changed a private notebook; pass --include-private from a user terminal or local client to recover it')
+            raise ValueError(f'not_found: operation {args.operation_id} changed a private document folder; pass --include-private from a user terminal or local client to recover it')
     result=abandon(root,args.operation_id) if args.abandon else recover(root,args.operation_id,args.direction)
     row=read_json(root/'.operations'/args.operation_id/'journal.json')
     from .governance import reconciled_domains

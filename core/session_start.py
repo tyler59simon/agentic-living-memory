@@ -230,7 +230,7 @@ def _user_brief(root):
         return None
 
 def _page_overdue(root,domains,today):
-    """[(due, task, 'path:line')] of the open page tasks of injectable folder notebooks that are past due, from the page
+    """[(due, task, 'path:line')] of the open page tasks of injectable document folders that are past due, from the page
     index as it is: SessionStart never reindexes, and any error means no page tasks."""
     try:
         from . import docs_index

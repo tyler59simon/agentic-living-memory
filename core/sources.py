@@ -87,7 +87,7 @@ def source_write(root,action,payload,domain=None):
             return commit(root,{'sources.json':_registry(entries,implicit)},'source_implicit',[],{'domain':named,'enabled':payload['enabled'],'files':1})
         name=payload.get('name')
         if not isinstance(name,str) or not SLUG.fullmatch(name):raise ValueError('name must match [a-z0-9][a-z0-9-]{0,39}')
-        if action=='add' and FOLDER_SOURCE.fullmatch(name):raise ValueError('names like df- or nb- and ten hex digits are kept for folder notebooks')
+        if action=='add' and FOLDER_SOURCE.fullmatch(name):raise ValueError('names like df- or nb- and ten hex digits are kept for document folders')
         if action=='add' and len(name)<2:raise ValueError('name must be at least 2 characters: `w:Page.md` reads as a Windows drive, so a one-letter source could not be named in a digest\'s `sources`')
         if action=='remove':
             if name not in {s['name'] for s in entries}:raise ValueError(f'Unknown source {name}')
@@ -200,12 +200,12 @@ def _covered(path,specs):
         rules=gitignore(root)
         exclude=_patterns(s.get('exclude') or [])
         if any(ignored(rules,'/'.join(parts[:i+1]),True) or _any(exclude,'/'.join(parts[:i+1])) for i in range(len(parts))):continue
-        if s.get('include'):continue   # include globs may take some pages and not others: the notebook gets a source of its own
+        if s.get('include'):continue   # include globs may take some pages and not others: the document folder gets a source of its own
         return True
     return False
 
 def _folder_sources(root,domain,specs):
-    """A folder source for each registered folder notebook of the domain (searchable or injectable) that no other source walks
+    """A folder source for each registered document folder of the domain (searchable or injectable) that no other source walks
     into: implicit sources switched off, a repo deeper than DISCOVER_DEPTH, a folder inside a hidden one, or outside every bound
     folder. Named df-<hash of the path> (nb- before document folders); source roots inside it are left to their own source."""
     from .folder_policy import Policy,key,real
@@ -213,7 +213,7 @@ def _folder_sources(root,domain,specs):
     except Exception:return []
     if policy.broken:return []
     out=[]
-    for path,_ in sorted(policy.registered_sources(domain),key=lambda e:len(key(e[0]))):   # outer folders first: a notebook inside one is walked by it
+    for path,_ in sorted(policy.registered_sources(domain),key=lambda e:len(key(e[0]))):   # outer folders first: a document folder inside one is walked by it
         if _covered(path,specs+out) or not Path(path).is_dir():continue
         k=key(real(path))
         inner=['/'+os.path.relpath(real(s['path']),real(path)).replace(os.sep,'/') for s in specs if s.get('kind') not in REMOTE and isinstance(s.get('path'),str)
@@ -290,7 +290,7 @@ def _eligible(extensions,name,rel,include):
 def walk(base,spec,deadline=None,ordered=True,policy=None):
     """(is_dir, rel path, size, mtime_ns) for every folder and candidate file of a source, in name order unless ordered is False: no
     links, hidden or vendored folders, nothing the top-level .gitignore or the source's exclude globs name. Stops at the deadline.
-    With a folder_policy.Policy, a folder notebook that is hidden or private (or inside one) is not entered; the policy is the
+    With a folder_policy.Policy, a document folder that is hidden or private (or inside one) is not entered; the policy is the
     registry's alone (Policy.revision makes the index stale when it changes)."""
     base=Path(base)
     rules=gitignore(base)
@@ -870,7 +870,7 @@ def _sync(root,domain,name,rebuild):
         results=[]
         from .folder_policy import REGISTRY,Policy
         policy=Policy(root)
-        if policy.broken:raise ValueError(f'{REGISTRY} is damaged, so folder notebooks cannot be told apart and nothing is indexed until it is repaired; run doctor')
+        if policy.broken:raise ValueError(f'{REGISTRY} is damaged, so document folders cannot be told apart and nothing is indexed until it is repaired; run doctor')
         for spec in specs:
             results.append(_sync_source(db,spec,delta,force=bool(rebuild and name),policy=policy))
             _apply_vocab(db,delta)
@@ -925,7 +925,7 @@ def listing(root,domain=None,bindings=None):
     policy=Policy(root)
     db=_readonly(root,domain) if domain else None
     if db:
-        try:   # counts leave out the files of notebooks that are hidden or private now, and rows read from a folder a link no longer reaches
+        try:   # counts leave out the files of document folders that are hidden or private now, and rows read from a folder a link no longer reaches
             reals=recorded(db,'real:')
             roots={n:policy.real(r) for n,r in db.execute('SELECT name,root FROM source')}
             counted={}
@@ -978,7 +978,7 @@ def stale(root,domain,bindings=None,limit=STALE_SECONDS):
         if {s['name']:_config(s) for s in specs}!=held:return True
         from .folder_policy import key as _key
         if any(reals.get(s['name']) and _key(reals[s['name']])!=_key(policy.real(s['path'])) for s in specs if s['kind'] not in REMOTE):return True   # a link or junction retargeted
-        if any(policies.get(s['name'])!=policy.revision(s['path']) for s in specs if s['kind'] not in REMOTE):return True   # a folder notebook's reach changed
+        if any(policies.get(s['name'])!=policy.revision(s['path']) for s in specs if s['kind'] not in REMOTE):return True   # a document folder's reach changed
         oldest=info['epoch']
         for spec in specs:
             try:began=float(epochs.get(spec['name']) or 0)   # when this source's own last sync began (none: an index from before that was kept)
@@ -1099,9 +1099,9 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
     terms) judges each chunk; without it every match counts. near (a minimum cosine) also drops a chunk whose stored vector
     is further from the query than that, listing it in `dropped`; a chunk without a vector is kept. Each hit has its citation (path and line range), symbol or
     heading and a snippet.
-    Folder notebooks (core/folder_policy.py) are judged for every hit as the registry says now. Without pages, a hit
-    inside any notebook is left out: those are pages, not sources. With pages, only hits inside a searchable or injectable
-    notebook are kept (injectable only, with inject), each with its notebook folder, title and reach. A damaged registry serves nothing.
+    Document folders (core/folder_policy.py) are judged for every hit as the registry says now. Without pages, a hit
+    inside any document folder is left out: those are pages, not sources. With pages, only hits inside a searchable or injectable
+    document folder are kept (injectable only, with inject), each with its document folder, title and reach. A damaged registry serves nothing.
     policy: a folder_policy.Policy a caller asking several queries reuses."""
     from .folder_policy import Policy,SERVED
     db=_readonly(root,domain)
@@ -1119,7 +1119,7 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
         root_now=policy.real(top)
         if moved(reals,source,root_now):return False   # the source's folder now resolves elsewhere: its rows were read from another folder
         level,folder,title=policy.file(os.path.join(root_now,path))
-        if origins.get(source) in FOLDER_ORIGINS:   # a registered folder notebook's own source: pages only, while this domain still lists it
+        if origins.get(source) in FOLDER_ORIGINS:   # a registered document folder's own source: pages only, while this domain still lists it
             entry=policy.entries.get(key(root_now))
             if not pages or level is None or entry is None or entry[0] not in SERVED or entry[1].get('domain')!=domain:return False
         if not pages:ok=level is None

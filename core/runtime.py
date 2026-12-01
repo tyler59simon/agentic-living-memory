@@ -126,12 +126,12 @@ STORE_WRITE_DENY=('Change memory only through the Living Memory script (CMD): ne
 
 def protected(path,cwd,root):return protected_rule(path,cwd,root) is not None
 
-# Who may not edit a page of a folder notebook (a registered folder of Markdown outside the store) directly: 'all' agent sessions,
+# Who may not edit a page of a document folder (a registered folder of Markdown outside the store) directly: 'all' agent sessions,
 # 'hivemind' (only the agent terminals Hivemind starts) or 'off'. They stage the edit with doc propose --file instead.
 FOLDER_GUARD='all'
 
 def folder_rule(path,cwd,root):
-    """The registry entry of the folder notebook that a .md or .markdown file belongs to, else None. Shell writes, copies of the
+    """The registry entry of the document folder that a .md or .markdown file belongs to, else None. Shell writes, copies of the
     folder (a git worktree) and folders the registry does not list are not covered. The registry is cached by its files' mtimes."""
     if path in {'/dev/null','dev/null'}:return None
     try:
@@ -147,12 +147,12 @@ def folder_rule(path,cwd,root):
     except (ValueError,OSError):return None
 
 def folder_deny(path,entry,cmd):
-    """The refusal for an agent that edits a page of a folder notebook directly."""
+    """The refusal for an agent that edits a page of a document folder directly."""
     from .folder_policy import level_of
     if entry.get('effective_level')=='private' or level_of(entry.get('visibility'),bool(entry.get('private')))=='private':
-        return f'Living Memory: {path} is a page of a private folder notebook; agents may not change it. Tell the user.'
-    return (f'Living Memory: {path} is a page of folder notebook {entry.get("path")}. Read it with {cmd} doc read --file "{path}", then stage your edit with '
-            f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; the user reviews it with proposals accept|reject (or in a connected UI).')
+        return f'Living Memory: {path} is a page of a private document folder; agents may not change it. Tell the user.'
+    return (f'Living Memory: {path} is a page of document folder {entry.get("path")}. Read it with {cmd} doc read --file "{path}", then stage your edit with '
+            f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, in Hivemind or from a terminal with alm proposals accept|reject.')
 
 def protected_rule(path,cwd,root):
     """Which canonical location a path falls in: 'domains', 'config' or 'vault'; None when it is not protected."""
@@ -812,8 +812,8 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     be carried by the chunk: SOURCE_GATE of their weight and at least two terms (three for a long prompt). With a semantic model the chunk's
     vector must also be at least the model's threshold from the query (a test file that merely shares the words fails it). An excerpt shown
     earlier this session is not shown again. Reads the index without refreshing it.
-    Injectable folder notebooks (NS-2B) share the channel and its rules: their pages come from the same index, each labelled
-    [document folder TITLE]. Searchable, hidden and private notebooks never reach it. No further query starts after SOURCE_SECONDS."""
+    Injectable document folders (NS-2B) share the channel and its rules: their pages come from the same index, each labelled
+    [document folder TITLE]. Searchable, hidden and private document folders never reach it. No further query starts after SOURCE_SECONDS."""
     from . import sources
     from .folder_policy import Policy
     trace=trace if isinstance(trace,dict) else {}
@@ -848,7 +848,7 @@ def prompt_sources(prompt,root,domain,state,trace=None):
             trace['cut_by_time']=True
             return True
         return False
-    # Every query asks the sources index first, then folder notebook pages; the time is checked before every search, so pages never take the sources' time.
+    # Every query asks the sources index first, then document folder pages; the time is checked before every search, so pages never take the sources' time.
     searches=[(q,'source') for q,_ in queries]+[(q,'folder') for q,_ in queries]
     for query,kind in searches:
         if late():break

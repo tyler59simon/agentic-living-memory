@@ -1,15 +1,15 @@
-"""Folder notebooks (NS-2B, design sections 8.2 and 12b): which folders outside the store are notebooks, and how far agents reach
-into them.
+"""Document folders (NS-2B, design sections 8.2 and 12b; called folder notebooks before DOCF-1): which folders outside the store
+are document folders, and how far agents reach into them.
 
-The registry document-folders.json (store root; `doc folder set|unset`, journaled and undoable) lists the folder notebooks:
+The registry document-folders.json (store root; `doc folder set|unset`, journaled and undoable) lists the document folders:
 canonical path, domain, visibility (hidden, searchable or injectable), private and an optional title. It is the only authority
 on a folder's policy: Living Memory works without Hivemind and reads no file inside the folder for it (Hivemind's
 `.hivemind/notebook.json` is ignored). The registry's earlier name, notebook-folders.json, is still read and its entries count
 with the new file's; for one folder the strictest entry holds (private, then hidden, then searchable, then injectable). Every
 write puts all entries in document-folders.json and LEGACY_MARKER at the old name, which an older install sharing the store
-rejects as damaged, so it serves nothing from folder sources instead of serving them unchecked. A folder inside a notebook
-inherits the strictest policy above it. sources.walk applies it when indexing and sources.search again for every hit it serves,
-so a notebook made hidden or private disappears before the next sync. A damaged registry (either file) serves nothing from any
+rejects as damaged, so it serves nothing from folder sources instead of serving them unchecked. A folder inside a document
+folder inherits the strictest policy above it. sources.walk applies it when indexing and sources.search again for every hit it serves,
+so a document folder made hidden or private disappears before the next sync. A damaged registry (either file) serves nothing from any
 source until it is repaired."""
 from __future__ import annotations
 import hashlib,json,os,re
@@ -256,7 +256,7 @@ class Policy:
         return held[0] if held else None
 
     def own(self,path):
-        """(level, title) of this folder as a registered notebook in its own right, or None. The title is the entry's, else the
+        """(level, title) of this folder as a registered document folder in its own right, or None. The title is the entry's, else the
         folder's name."""
         held=self.entries.get(key(path))
         if held is None:return None
@@ -264,8 +264,8 @@ class Policy:
         return held[0],title or os.path.basename(os.path.normpath(str(path)))
 
     def folder(self,path):
-        """(level, notebook folder, title) for a folder: the strictest level over it and every folder above it; the notebook is
-        the nearest notebook folder at or above it. (None, None, None) outside every notebook."""
+        """(level, document folder, title) for a folder: the strictest level over it and every folder above it; the document folder is
+        the nearest registered folder at or above it. (None, None, None) outside every document folder."""
         k=key(path)
         if k in self._folders:return self._folders[k]
         parent=os.path.dirname(os.path.normpath(os.path.abspath(str(path))))
@@ -310,11 +310,11 @@ def _canonical_folder(root,path):
     if not folder.is_dir():raise ValueError(f'not a folder: {folder}')
     from .paths import is_within
     store=Path(root).resolve()
-    if is_within(folder,store):raise ValueError('A folder notebook cannot be inside the memory store; Living Memory notebooks live there')
-    for vault in managed_vaults(root):   # the vault's notes and its Notebooks mirror are copies of memory, not notebooks
+    if is_within(folder,store):raise ValueError('A document folder cannot be inside the memory store')
+    for vault in managed_vaults(root):   # the vault's notes and its Notebooks mirror are copies of memory, not document folders
         vault=Path(real(vault))
         if is_within(folder,vault) or is_within(vault,folder):
-            raise ValueError(f'A folder notebook cannot be, hold or lie inside the Obsidian vault Living Memory manages ({vault.as_posix()})')
+            raise ValueError(f'A document folder cannot be, hold or lie inside the Obsidian vault Living Memory manages ({vault.as_posix()})')
     return folder.as_posix()
 
 
@@ -326,7 +326,7 @@ def _changes(root,text):
 
 
 def set_folder(root,path,domain,visibility=None,private=None,title=None):
-    """Add or change a folder notebook's entry. Unchanged: no write. private None keeps the entry's current value, and
+    """Add or change a document folder's entry. Unchanged: no write. private None keeps the entry's current value, and
     visibility None keeps the entry's (a tombstone's too) or makes a new one searchable, so registering a folder again never
     loosens what was kept for it (NS-2C review, P1). title None keeps the entry's; text sets it and empty text removes it."""
     from .governance import commit
@@ -363,7 +363,7 @@ def set_folder(root,path,domain,visibility=None,private=None,title=None):
 
 
 def unset_folder(root,path,forget=False):
-    """Remove a folder notebook's entry. A hidden or private one stays as a tombstone (removed: true), unless forget: a source
+    """Remove a document folder's entry. A hidden or private one stays as a tombstone (removed: true), unless forget: a source
     that holds the folder still leaves it out, and registering it again keeps its private flag and visibility."""
     from .governance import commit
     from .repository import now,store_lock
@@ -373,7 +373,7 @@ def unset_folder(root,path,forget=False):
         entries=load(root)['folders']
         k=key(Path(path).expanduser().resolve())
         old=_strictest(entries).get(k)
-        if old is None:raise ValueError(f'not_found: no folder notebook {path}')
+        if old is None:raise ValueError(f'not_found: no document folder {path}')
         level=level_of(old.get('visibility'),bool(old.get('private')))
         keep=level in ('hidden','private') and not forget
         if keep and old.get('removed') and len([e for e in entries if key(real(e['path']))==k])==1:return {'ok':True,'status':'unchanged','folder':old}

@@ -113,7 +113,7 @@ class FolderOperationPrivacy(Fixture):
 
     def test_doc_undo_refuses_operations_that_are_not_notebook_operations(self):
         made=self.ok('capture','--title','A note','--summary','Plain note.','--subject','project','--concern','architecture')
-        code,text=self.fails('doc','undo',made['operation_id']);self.assertIn('not a notebook operation',text)
+        code,text=self.fails('doc','undo',made['operation_id']);self.assertIn('not a document folder operation',text)
 
 
 if __name__=='__main__':

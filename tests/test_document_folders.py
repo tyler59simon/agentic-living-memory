@@ -109,7 +109,7 @@ class ReachB(test_sources_document_folders.Notebooks):
         self.set(outside,'searchable');self.sync()
         self.cli('--json','doc','folder','unset',str(outside))
         self.assertNotIn('Day.md',self.plain('walked wombat dog'));self.assertNotIn('Day.md',self.pages('walked wombat dog'))
-        with self.assertRaisesRegex(ValueError,'kept for folder notebooks'):
+        with self.assertRaisesRegex(ValueError,'kept for document folders'):
             sources.manage(self.root,'demo','add',{'name':'nb-0123456789','kind':'folder','path':str(outside)}) if hasattr(sources,'manage') else self._add('nb-0123456789',outside)
 
     def _add(self,name,path):
@@ -120,7 +120,7 @@ class ReachB(test_sources_document_folders.Notebooks):
     def test_P6_a_private_notebook_file_is_no_digest_source_and_old_digests_are_withheld(self):
         described=digests.describe(self.root,'demo',str(self.nb/'Runbook.md'))
         self.set(self.nb,'searchable','--private')
-        with self.assertRaisesRegex(ValueError,'hidden or private notebook'):digests.describe(self.root,'demo',str(self.nb/'Runbook.md'))
+        with self.assertRaisesRegex(ValueError,'hidden or private document folder'):digests.describe(self.root,'demo',str(self.nb/'Runbook.md'))
         hit={'domain':'demo','id':'x','title':'Runbook digest','snippet':'Promote the standby wombat cluster','sources':[described]}
         digests.mark([hit],self.root)
         self.assertTrue(hit['withheld']);self.assertEqual(hit['snippet'],'');self.assertIn('WITHHELD',hit['stale'])

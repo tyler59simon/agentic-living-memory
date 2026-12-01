@@ -99,7 +99,7 @@ Run the installed `living_memory.py doctor --cwd PROJECT`. It reports interprete
 
 For an existing store, run `migrate --schema` (one journaled write; `undo OPERATION` reverses it). This preserves canonical note bytes and legacy tags. A missing taxonomy receives controlled facets; a legacy flat taxonomy needs a separate `retag`.
 
-Each install also runs `migrate --document-folders` on the store it set up: one journaled write that moves folder notebook data written before document folders to the current layout, or nothing when there is none. The install result reports it under `migration`; a failed migration is a warning, the install still succeeds, and `alm migrate --document-folders` runs it again. NOTEBOOKS.md (Upgrading) says what it changes and how to undo it.
+Each install also runs `migrate --document-folders` on the store it set up: one journaled write that moves data written before document folders (when they were called folder notebooks) to the current layout, or nothing when there is none. The install result reports it under `migration`; a failed migration is a warning, the install still succeeds, and `alm migrate --document-folders` runs it again. [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#upgrading) says what it changes and how to undo it.
 
 No skill, marketplace registration, sandbox weakening, or additional model service is required. This release does not automatically remove unrelated or policy-protected residue from earlier experiments. See RECOVERY.md before manually restoring an older installation.
 

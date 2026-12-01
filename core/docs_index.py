@@ -1,14 +1,14 @@
-"""Folder notebook pages, the derived index: domains/<D>/docs.sqlite3.
+"""Document folder pages, the derived index: domains/<D>/docs.sqlite3.
 
-It holds the task lines of the pages of each registered folder notebook (core/folder_policy.py), named df- plus ten hex digits as in
+It holds the task lines of the pages of each registered document folder (core/folder_policy.py), named df- plus ten hex digits as in
 sources._folder_sources (nb- in an index written before document folders: read as its df- id and renamed at the next refresh), so `open` and SessionStart can list them. Search of those pages is served from the sources index, so there are
-no chunks, search text, vocabulary or vectors here: one `source` row per notebook, a `file` row per page and a `task` row per task line.
-The index is never canonical and never backed up. Freshness does not hang on any write path: `open` first stat-walks the domain's folder
-notebooks for at most WALK_SECONDS, resuming from a cursor, then reindexes changed pages for at most INDEX_SECONDS, and reports
-`pages_stale` when work is left. SessionStart reads the index as it is. Each call walks at least one notebook and indexes at least one
+no chunks, search text, vocabulary or vectors here: one `source` row per document folder, a `file` row per page and a `task` row per task line.
+The index is never canonical and never backed up. Freshness does not hang on any write path: `open` first stat-walks the domain's document
+folders for at most WALK_SECONDS, resuming from a cursor, then reindexes changed pages for at most INDEX_SECONDS, and reports
+`pages_stale` when work is left. SessionStart reads the index as it is. Each call walks at least one document folder and indexes at least one
 page, even past those budgets, so it always makes progress; of several domains, only the one that had that allowance longest ago gets it.
 A page that cannot be read is retried after the others and keeps `pages_stale` true; a folder that cannot be listed keeps the rows of the
-pages under it until it can be. Only notebooks that are searchable or injectable now are listed, judged for each page by the strictest
+pages under it until it can be. Only document folders that are searchable or injectable now are listed, judged for each page by the strictest
 policy over its folder; a folder that is hidden or private now is not listed and its rows are dropped. A dot folder, a link and a page over
 sources.MAX_BYTES are not walked."""
 from __future__ import annotations
@@ -38,7 +38,7 @@ def db_path(root,domain):return Path(root)/'domains'/domain/'docs.sqlite3'
 
 
 def _document_folders(root,domain,policy=None):
-    """{name: real folder} of the registered folder notebooks of a domain that agents may reach now (searchable or injectable,
+    """{name: real folder} of the registered document folders of a domain that agents may reach now (searchable or injectable,
     none inside a hidden or private folder), named df- plus 10 hex of the folder as sources._folder_sources names them.
     A broken registry has none. policy: a folder_policy.Policy the caller reads for the whole call."""
     from .folder_policy import Policy,key
@@ -54,8 +54,8 @@ def _document_folders(root,domain,policy=None):
 
 
 def _walk_pages(folder,deadline=None,unread=None,inner=()):
-    """{page path: (size, mtime_ns)} of a folder notebook's Markdown pages (no dot folders, links, pages over sources.MAX_BYTES or the folders
-    of the other notebooks, `inner`: their compare keys), or None past the deadline. Raises OSError when the notebook folder itself cannot be
+    """{page path: (size, mtime_ns)} of a document folder's Markdown pages (no dot folders, links, pages over sources.MAX_BYTES or the folders
+    of the other document folders, `inner`: their compare keys), or None past the deadline. Raises OSError when the document folder itself cannot be
     listed. A subfolder that cannot be listed is added to `unread` (its pages are unknown, not gone); without that list it raises too."""
     from .docs import _is_link
     from .folder_policy import key
@@ -206,7 +206,7 @@ def title_of(text,rel):
 
 
 def under(rel,folders):
-    """Whether a page path lies in one of these folders (paths within a notebook)."""
+    """Whether a page path lies in one of these folders (paths within a document folder)."""
     return any(rel.startswith(f+'/') for f in folders)
 
 
@@ -232,7 +232,7 @@ def _index_page(db,nb,folder,rel,size,mtime,old):
 
 
 def refresh(root,domain,walk_until=None,index_until=None,rebuild=False,lock_timeout=0,progress=True):
-    """Bring the index up to date within the deadlines (time.monotonic() values; None: no limit). progress: walk one notebook and index
+    """Bring the index up to date within the deadlines (time.monotonic() values; None: no limit). progress: walk one document folder and index
     one page even past the deadlines. Returns {stale, indexed, removed}, with `error` when the index could not be opened or replaced
     (another process held it, or Windows refused to replace a file a reader has open); stale is True then, and when work was left."""
     root=Path(root)
@@ -240,7 +240,7 @@ def refresh(root,domain,walk_until=None,index_until=None,rebuild=False,lock_time
     if not db_path(root,domain).is_file() and not _document_folders(root,domain):return result
     try:
         with _lock(root,domain,lock_timeout):
-            present=_document_folders(root,domain)   # under the lock: a notebook another process just indexed is not mistaken for a gone one
+            present=_document_folders(root,domain)   # under the lock: a document folder another process just indexed is not mistaken for a gone one
             db=_open_writable(root,domain,rebuild)
             try:return _refresh(db,root,domain,present,walk_until,index_until,result,progress)
             finally:db.close()
@@ -250,7 +250,7 @@ def refresh(root,domain,walk_until=None,index_until=None,rebuild=False,lock_time
 
 
 def _refresh(db,root,domain,present,walk_until,index_until,result,progress=True):
-    """present: the folder notebooks of the domain, {name: real folder}."""
+    """present: the document folders of the domain, {name: real folder}."""
     from .folder_policy import Policy,key
     all_registered={k for k,(_,e) in Policy(root).entries.items() if not e.get('removed')} if present else set()
     held={n for (n,) in db.execute('SELECT name FROM source')}
@@ -278,8 +278,8 @@ def _refresh(db,root,domain,present,walk_until,index_until,result,progress=True)
             cut=nb
             break
         skipped=[]
-        try:listing=_walk_pages(present[nb],walk_until if (walked or not progress) else None,skipped,all_registered-{key(present[nb])})   # the first notebook is finished, so a call makes progress
-        except OSError:  # this notebook cannot be listed now: its rows stay as they are
+        try:listing=_walk_pages(present[nb],walk_until if (walked or not progress) else None,skipped,all_registered-{key(present[nb])})   # the first document folder is finished, so a call makes progress
+        except OSError:  # this document folder cannot be listed now: its rows stay as they are
             unread+=1
             continue
         unread+=bool(skipped)
@@ -323,8 +323,8 @@ def _refresh(db,root,domain,present,walk_until,index_until,result,progress=True)
 
 # ---- who may see what -----------------------------------------------------------------------------------------------
 def visible(root,domain,policy):
-    """{notebook: (title, visibility)} of the registered folder notebooks of the domain that agents may reach now: searchable or injectable
-    by `policy` (a folder_policy.Policy). A hidden or private folder notebook is never listed, whoever asks. Pages are judged one by one."""
+    """{folder id: (title, visibility)} of the registered document folders of the domain that agents may reach now: searchable or injectable
+    by `policy` (a folder_policy.Policy). A hidden or private document folder is never listed, whoever asks. Pages are judged one by one."""
     out={}
     for nb,folder in _document_folders(root,domain,policy).items():
         level,_,title=policy.folder(folder)
@@ -363,7 +363,7 @@ def refresh_all(root,domains):
 
 # ---- tasks ----------------------------------------------------------------------------------------------------------
 def task_rows(root,domains,open_only=False,limit=500,refresh=True,levels=None):
-    """(tasks, stale): task lines of the folder notebook pages agents may see: folder_id, path, line, text (as written), task (as shown),
+    """(tasks, stale): task lines of the document folder pages agents may see: folder_id, path, line, text (as written), task (as shown),
     done, due, owner, priority. refresh=False reads the index as it is, which is what SessionStart does (stale is False then, and an
     index that is missing or of another VERSION gives no rows). levels: only pages served at one of these levels (default all). Each
     page is judged by the strictest policy over its folder and the folders above it."""

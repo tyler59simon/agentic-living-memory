@@ -1,8 +1,8 @@
-"""Pages of folder notebooks (CON-9): `doc read --file` and `doc propose --file` for the Markdown files of a registered folder
+"""Pages of document folders (CON-9): `doc read --file` and `doc propose --file` for the Markdown files of a registered folder
 outside the store (document-folders.json, folder_policy).
 
 Agents never write such a page. They stage the whole new text as a proposal under `domains/D/folder-proposals/<folder id>/<id>.json`
-(journaled and undoable) and the user settles it in Hivemind. An accept writes the page with
+(journaled and undoable) and the user settles it in Hivemind or with `proposals accept|reject` in a terminal. An accept writes the page with
 safe_put._put, which keeps its bytes (CRLF, BOM) and never overwrites a save made meanwhile; an undo puts the old bytes back
 while the page still holds what the accept wrote. Folder proposals are bookkeeping for history: docs.BOOKKEEPING hides them
 unless --include-private."""
@@ -20,7 +20,7 @@ _REGISTRY={}   # store root -> (registry stamp, {compare key: entry}): the hook 
 
 
 def registered(root):
-    """{compare key of the resolved folder: entry} of the registered folder notebooks that are not removed. Cached until the
+    """{compare key of the resolved folder: entry} of the registered document folders that are not removed. Cached until the
     registry files change (document-folders.json and the legacy name). A damaged registry raises ValueError."""
     stamps=[]
     for name in REGISTRY_NAMES:
@@ -41,7 +41,7 @@ def _no_dot_parts(rel):
 
 
 def locate(root,file,cwd=None):
-    """(entry, real folder, page path relative to it) of the nearest registered folder notebook above `file`, or None. The file
+    """(entry, real folder, page path relative to it) of the nearest registered document folder above `file`, or None. The file
     need not exist. Only .md and .markdown files outside dot-folders are pages; any other file gives None."""
     if not str(file).casefold().endswith(SUFFIXES):return None
     found=registered(root)
@@ -69,16 +69,16 @@ def folder_id(folder):
 
 
 def resolve(root,file,cwd=None,include_private=False):
-    """The folder notebook page `file` names, as a dict (domain, folder, id, rel, full, level). A private folder looks like no
+    """The document folder page `file` names, as a dict (domain, folder, id, rel, full, level). A private folder looks like no
     folder at all unless include_private, so its path is not given away."""
-    missing=f'not_found: {file} is not a page of a registered folder notebook (a .md or .markdown file in one)'
+    missing=f'not_found: {file} is not a page of a document folder (a .md or .markdown file in a registered folder)'
     hit=locate(root,file,cwd)
     if hit is None:raise ValueError(missing)
     entry,folder,rel=hit
     level=Policy(root).file(folder/rel)[0]
     if 'private' in (level,level_of(entry.get('visibility'),bool(entry.get('private')))) and not include_private:raise ValueError(missing)
     full=_safe(folder,rel)
-    if full is None:raise ValueError('Links and junctions are not allowed inside a notebook')
+    if full is None:raise ValueError('Links and junctions are not allowed inside a document folder')
     if not full.exists():
         for part in rel.split('/'):docs._check_part(part)   # a new page's name must be one every system can hold
     return {'domain':entry['domain'],'folder':entry['path'],'id':folder_id(folder),'rel':rel,'full':full,'base':folder}
@@ -99,7 +99,7 @@ def _b64(data):return base64.b64encode(data).decode('ascii') if data is not None
 
 
 def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=None,include_private=False):
-    """Stage an edit of a folder notebook page for the user (agents may run it): the base revision must match, a page is at most 4 MiB, and the page as it
+    """Stage an edit of a document folder page for the user (agents may run it): the base revision must match, a page is at most 4 MiB, and the page as it
     was read is kept with the proposal so Hivemind can merge against it."""
     root=Path(root).resolve()
     warnings=docs._check_body(body)
@@ -117,7 +117,7 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
                'session':hashlib.sha256(session.encode()).hexdigest()[:16] if session else None}
         rel=_rel(domain,nb,pid)
         receipt=docs._commit(root,{rel:docs._proposal_text(value)},'doc_propose',_meta(domain,nb),{'domain':domain,'folder_id':nb,'path':hit['rel'],'proposal':pid},{rel:None})
-        receipt.update(id=pid,status='proposed',next=f"The user reviews it with proposals accept {pid} or proposals reject {pid} (or in a connected UI)")
+        receipt.update(id=pid,status='proposed',next=f"Only the user settles it: in Hivemind, or from a terminal with alm proposals accept {pid} or alm proposals reject {pid}")
         if warnings:receipt.setdefault('warnings',[]).extend(warnings)
         return receipt
 
@@ -148,7 +148,7 @@ def _page(value,strict=True):
 
 
 def folder_of(root,value):
-    """(real folder, entry) of the registered folder notebook a proposal is for; (None, None) when it is no longer registered."""
+    """(real folder, entry) of the registered document folder a proposal is for; (None, None) when it is no longer registered."""
     folder=value.get('folder')
     if not isinstance(folder,str):return None,None
     try:entry=registered(root).get(key(real(folder)))
@@ -232,10 +232,10 @@ def accept(root,pid,file,value,expected=None,include_private=False,body=None):
     status=value.get('status')
     if status not in ('pending','accepted'):raise ValueError(f'Proposal {pid} is {status}')
     folder,_=folder_of(root,value)
-    if folder is None:raise ValueError(f"not_found: the folder notebook {value.get('folder')} is no longer registered; reject proposal {pid}")
+    if folder is None:raise ValueError(f"not_found: the document folder {value.get('folder')} is no longer registered; reject proposal {pid}")
     rel=_page(value,strict=False)
     path=_safe(folder,rel)
-    if path is None:raise ValueError('Links and junctions are not allowed inside a notebook')
+    if path is None:raise ValueError('Links and junctions are not allowed inside a document folder')
     if not path.exists():
         for part in rel.split('/'):docs._check_part(part)
     domain,nb=file.parts[-4],file.parts[-2]  # where _find_proposal found it, not what the record says
@@ -293,10 +293,10 @@ def revert_accept(root,journal,include_private=False):
     if not isinstance(new_record,dict):return None
     check_visible(root,new_record,include_private)
     folder,_=folder_of(root,new_record)
-    if folder is None:raise ValueError(f"not_found: the folder notebook {new_record.get('folder')} is no longer registered, so its page cannot be put back; restore it from backups or version history")
+    if folder is None:raise ValueError(f"not_found: the document folder {new_record.get('folder')} is no longer registered, so its page cannot be put back; restore it from backups or version history")
     rel=_page(new_record,strict=False)
     path=_safe(folder,rel)
-    if path is None:raise ValueError('Links and junctions are not allowed inside a notebook')
+    if path is None:raise ValueError('Links and junctions are not allowed inside a document folder')
     old_hash,old_bytes=_old_state(new_record)
     revision=new_record.get('revision')
     current=_sha(_bytes(path))

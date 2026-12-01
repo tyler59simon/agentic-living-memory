@@ -1,4 +1,4 @@
-"""Writing a file outside the store without ever losing a save made meanwhile (the Obsidian mirror and folder notebook pages).
+"""Writing a file outside the store without ever losing a save made meanwhile (the Obsidian mirror and document folder pages).
 
 Nothing here follows a link or junction, and a file is replaced only while it still holds the bytes the decision was made on."""
 from __future__ import annotations

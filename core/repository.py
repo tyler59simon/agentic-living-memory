@@ -654,7 +654,7 @@ def transaction(root, changes, kind, expected=None, operation_id=None, skip_unch
 
     skip_unchanged (derived files only): leave out files that already hold these exact bytes, and
     write no journal at all when nothing is left, so a sync that changed nothing leaves no trace.
-    meta: a small JSON object kept in the journal (notebook operations record their domain and notebook)."""
+    meta: a small JSON object kept in the journal (document folder operations record their domain and folder id)."""
     root = Path(root).resolve()
     operation_id = operation_id or uuid.uuid4().hex
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", operation_id):

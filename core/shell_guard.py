@@ -35,14 +35,14 @@ HIVEMIND_GOVERNED = {
 }
 HIVEMIND_DENY = (
     'Undo, setup, upgrade, the direct writes (archive, rewrite, remap, promote, taxonomy add, source, project, system, type), the bulk writes (delete, merge, retag, '
-    'migrate, restore-backup, import, ingest, overlay-teardown), a vault sync run by hand and folder notebook writes (settling a page proposal included) are for the user to do in Hivemind, '
+    'migrate, restore-backup, import, ingest, overlay-teardown), a vault sync run by hand and document folder writes (settling a page proposal included) are for the user to do in Hivemind, '
     'not for an agent. Stage a page edit with doc propose; for the rest, tell the user what to change.'
 )
 # `doc` actions that write. `doc propose` is missing on purpose: it only stages an edit for the user, so agents may run it.
 DOC_WRITE_ACTIONS = {'undo', 'folder'}
 # What agents may run. Anything else after `doc`, an unknown word included, counts as a write.
 DOC_AGENT_ACTIONS = {'read', 'propose'}
-PRIVATE_DENY = 'Living Memory: private notebooks are excluded from agent sessions, so --include-private is not available here.'
+PRIVATE_DENY = 'Living Memory: private document folders are excluded from agent sessions, so --include-private is not available here.'
 SERVE_DENY = 'Living Memory: serve is the request server for apps such as Hivemind, not for agents; run the command itself.'
 SUBAGENT_DENY = 'Living Memory: subagents are read-only. Stage the finding with propose for the main agent instead of running '
 
@@ -404,7 +404,7 @@ def _memory_option_words(text, ps, depth=0):
 
 
 def include_private(text, grammar):
-    """True when a memory command asks for private notebooks: --include-private or an argparse abbreviation of it (3+ chars)."""
+    """True when a memory command asks for private document folders: --include-private or an argparse abbreviation of it (3+ chars)."""
     def flag(word):
         name = word.partition('=')[0]
         return len(name) >= 3 and name.startswith('--') and '--include-private'.startswith(name)
