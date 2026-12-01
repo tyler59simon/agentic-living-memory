@@ -11,7 +11,7 @@ from core.repository import digest,read_json,transaction
 class Version(Fixture):
     def test_version_reports_api_4_and_no_hosted_docs_keys(self):
         result=self.ok('version');self.assertEqual(result['api'],4);self.assertEqual(SERVE_API,4)
-        self.assertEqual(sorted(result['capabilities']['docs']),['accept_edited','files','folder_policy','folder_proposals','max_page_bytes','version'])
+        self.assertEqual(sorted(result['capabilities']['docs']),['accept_edited','extract','files','folder_policy','folder_proposals','max_page_bytes','version'])   # extract: stage F
 
 
 

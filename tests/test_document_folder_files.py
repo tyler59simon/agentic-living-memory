@@ -7,7 +7,7 @@ from unittest.mock import patch
 from test_docs_folder_proposals import Folder
 from docfixture import junction
 from test_sources import Kb
-from core import folder_docs,folder_policy,runtime,sources
+from core import extract,folder_docs,folder_policy,runtime,sources
 from core.repository import digest
 
 
@@ -70,7 +70,7 @@ class Files(Folder):
                 self.assertEqual((read['format'],read['read_only'],read['revision']),(kind,True,digest(data)));self.assertTrue(read['reason'])
                 if kind=='rich':self.assertEqual((read['text'],read['encoding']),(data.decode(),'utf-8'))
                 else:self.assertIsNone(read['text']);self.assertNotIn('encoding',read)
-                if kind in ('pdf','docx'):self.assertIn('not available yet',read['reason'])
+                if kind in ('pdf','docx'):self.assertRegex(read['reason'],r'^(pdf_off|damaged): ')   # stage F: no text in these bytes (test_document_folder_extract)
                 code,text=self.fails('doc','propose','--file',str(self.nb/rel),'--base-revision',digest(data),'--body-file',self.body_file(b'text'),actor='subagent')
                 self.assertIn('read_only',text);self.assertIn('tell the user',text)
                 self.assertEqual((self.nb/rel).read_bytes(),data)
@@ -149,7 +149,8 @@ class Index(Kb):
         rows=self.rows();name=own[0]['name']
         self.assertFalse([r for r in rows if r[0]!=name and r[1].startswith('book/')],rows)   # the repo source holds nothing inside it
         mine={p:skipped for s,p,skipped in rows if s==name}
-        self.assertEqual(mine,{'Guide.md':None,'sub/notes.txt':None,'tool.xyz':None,'legacy.ini':None,'blob.dat':'binary'})   # no PDF yet
+        pdf='damaged' if extract.pdf_available() else 'pdf_off'   # stage F reads PDF text; these bytes hold none
+        self.assertEqual(mine,{'Guide.md':None,'sub/notes.txt':None,'tool.xyz':None,'legacy.ini':None,'blob.dat':'binary','paper.pdf':pdf})
         hits=sources.search(self.root,'demo','narwhal ledger',10,pages=True)
         self.assertEqual(sorted(h['path'] for h in hits),['Guide.md','legacy.ini','sub/notes.txt','tool.xyz'])
         self.assertIn('café',next(h for h in hits if h['path']=='legacy.ini')['snippet'])
@@ -163,7 +164,8 @@ class Index(Kb):
         def spy(base,rel,size):
             read.append(rel);return real(base,rel,size)
         with patch.object(sources,'_read',spy):self.sync()
-        self.assertIn('a.md',read);self.assertFalse({'photo.jpg','archive.zip','memo.docx'}&set(read),read)
+        self.assertIn('a.md',read);self.assertFalse({'photo.jpg','archive.zip','memo.docx'}&set(read),read)   # stage F: a Word document is read alone, not with its batch
+        self.assertIn('memo.docx',[p for _,p,_ in self.rows()])
         self.assertNotIn('photo.jpg',[p for _,p,_ in self.rows()])
 
 

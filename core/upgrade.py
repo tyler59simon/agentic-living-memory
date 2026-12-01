@@ -4,7 +4,8 @@ It pulls the checkout (fast-forward only, on the remote's default branch, with n
 checkout's install.py, which installs the package as one journaled write (undo OPERATION reverses it). install.py runs in its
 own process, with the Python that made the install: the checkout's new code must do the install, and install.py refuses to run
 from inside the installed copy. The result relays the install's `next_steps` (the harnesses whose wiring the new copy changes)
-and `wiring_current`."""
+and `wiring_current`, and `pdf_text` (whether the optional pypdf package gives PDF text; install.py asks only on a terminal, so
+here only --pdf installs it)."""
 from __future__ import annotations
 import json,sys
 from pathlib import Path
@@ -42,7 +43,22 @@ def _rewire(python,steps):
     import install
     return install.wire_harnesses(steps,python=python)
 
-def run(rewire=False):
+PDF_CODE='import json,sys;sys.path.insert(0,sys.argv[1]);import install;print(json.dumps(install.pdf_text(True)))'
+
+def _pdf_text(python,folder):
+    """(pdf_text, warning or None) of `install.pdf_text(True)` from the installed copy in `folder`, run by the recorded interpreter
+    `python`, so pip installs pypdf into the Python the install uses and the probe asks that Python."""
+    code,out,err=_run([python,'-c',PDF_CODE,str(folder)],folder,INSTALL_TIMEOUT)
+    found=_last_json(out)
+    if code or not isinstance(found,list) or len(found)!=2 or not isinstance(found[0],dict):
+        lines=[line for line in err.strip().splitlines() if line.strip()]
+        reason=f'pypdf could not be installed with {python}: '+(lines[-1] if lines else f'exit {code}')
+        return {'enabled':False,'reason':reason},reason
+    return found[0],found[1]
+
+def run(rewire=False,pdf=None):
+    """pdf: True (--pdf) or False (--no-pdf) is passed to install.py, which never asks here (no terminal); when the copy is
+    current, --pdf installs pypdf through the installed copy's install.py, run by the recorded interpreter."""
     stamp=installed_stamp()
     if not stamp or not stamp.get('source') or not stamp.get('commit'):
         raise ValueError('upgrade works from an installed copy made from a git checkout; this copy records none. Run install.py from your checkout instead.')
@@ -65,23 +81,26 @@ def run(rewire=False):
         import install   # the installed copy's own install.py: its next_steps() checks wiring against this copy
         steps,current=install.next_steps()
         result['next_steps'],result['wiring_current']=steps,current
+        if pdf:
+            result['pdf_text'],warning=_pdf_text(python,Path(install.__file__).resolve().parent)
+            if warning:result['warnings']=[warning]
         if rewire and steps:
             wired,errors=_rewire(python,steps)
             result['rewired']=wired
-            if errors:result['warnings']=['rewire failed: '+e for e in errors]
+            if errors:result.setdefault('warnings',[]).extend('rewire failed: '+e for e in errors)   # after a pypdf warning, if any
             else:
                 result['next_steps']=[]
                 result['wiring_current']=sorted(set(current)|set(wired))
         return {**result,'status':'current','commits':0}
     count=_git(source,'rev-list','--count',f'{old}..{new}')
     result['commits']=int(count) if count and count.isdigit() else None
-    receipt=_install(python,source)
+    receipt=_install(python,source,*({True:['--pdf'],False:['--no-pdf']}.get(pdf,[])))
     summary=receipt.get('summary') or {}
     steps=summary.get('next_steps') or []
     current=summary.get('wiring_current') or []
     result.update(files=summary.get('files'),next_steps=steps,wiring_current=current,
                   operation_id=receipt.get('operation_id'),undo=receipt.get('undo'))
-    for key in ('warnings','notice','migration'):   # migration: the store write install.py made, whose operation undo takes
+    for key in ('warnings','notice','migration','pdf_text'):   # migration: the store write install.py made, whose operation undo takes
         if receipt.get(key):result[key]=receipt[key]
     if rewire and steps:
         wired,errors=_rewire(python,steps)

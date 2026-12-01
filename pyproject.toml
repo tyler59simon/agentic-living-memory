@@ -16,6 +16,7 @@ dependencies = []
 
 [project.optional-dependencies]
 vec = ["sqlite-vec>=0.1.6,<0.2"]
+pdf = ["pypdf>=6,<8"]
 
 [project.scripts]
 alm = "core.cli:main"

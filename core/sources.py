@@ -35,16 +35,17 @@ OTHER_CODE=frozenset('.c .h .cpp .hpp .cc .rb .php .swift .sh .ps1 .bat .yml .ya
 CODE_EXT=frozenset(LANG)|OTHER_CODE
 BARE_DOCS=frozenset({'readme','changelog','contributing','architecture','notice','authors'})
 # A document folder's source takes every file but these, which are never read: images, archives, audio and video, executables and
-# libraries, fonts, office files other than text, and PDF and Word documents (no text extraction yet). Other binaries are read and
-# dropped by their NUL bytes.
+# libraries, fonts and office files other than text. Other binaries are read and dropped by their NUL bytes. PDF and Word (.docx)
+# documents are read whole, with no MAX_BYTES cap, and indexed by their extracted text (core/extract.py, stage F).
 BINARY_EXT=frozenset('''.png .jpg .jpeg .gif .bmp .tif .tiff .ico .webp .heic .psd .zip .7z .rar .tar .gz .tgz .bz2 .xz .zst .jar .war
  .mp3 .wav .flac .ogg .m4a .aac .mp4 .mov .avi .mkv .webm .wmv .exe .dll .so .dylib .bin .msi .o .a .lib .pdb .class .pyc .pyd .wasm
- .ttf .otf .woff .woff2 .eot .doc .xls .xlsx .ppt .pptx .odt .ods .odp .pdf .docx .sqlite .sqlite3 .db .iso .dmg .img'''.split())
+ .ttf .otf .woff .woff2 .eot .doc .xls .xlsx .ppt .pptx .odt .ods .odp .sqlite .sqlite3 .db .iso .dmg .img'''.split())
+EXTRACTED=frozenset({'.pdf','.docx'})   # a document folder's files whose text core/extract.py reads
 MAX_FILES=100000   # per source: a larger tree is indexed up to here, in walk order, and doctor-style warnings say so
 READERS=8
 READ_BATCH=200
 SPAWN_COOLDOWN=300
-FOLDER_WALK=2   # what a document folder's source takes (stage E: any text file, no dot paths, enclosing ignore rules, no other domain's folder); in its config, so a change reindexes it
+FOLDER_WALK=3   # what a document folder's source takes (stage E: any text file, no dot paths, enclosing ignore rules, no other domain's folder; stage F: PDF and Word text); in its config, so a change reindexes it
 STALE_SECONDS=0.1
 DISCOVER_DIRS=3000
 DISCOVER_DEPTH=3
@@ -600,14 +601,14 @@ def _symbols(a,b):
     if not a or a==b or b.startswith((a+' > ',a+'.')):return b or a
     return (a+'; '+b)[:SYMBOL_MAX] if b else a
 
-def pack(units,docs=False):
+def pack(units,docs=False,merge=True):
     """[(symbol, line_start, line_end, text)]: small neighbouring units merge (a heading alone, in a document; under
-    MIN_UNIT characters, in code), large ones split at line boundaries into chunks of about TARGET characters, each
+    MIN_UNIT characters, in code) unless merge is False (a PDF's pages), large ones split at line boundaries into chunks of about TARGET characters, each
     starting with a few lines of the previous one (OVERLAP characters)."""
     merged=[]
     small=150 if docs else MIN_UNIT
     for symbol,rows in units:
-        if merged and _size(merged[-1][1])<small and _size(merged[-1][1])+_size(rows)<=TARGET:merged[-1]=(_symbols(merged[-1][0],symbol),merged[-1][1]+rows)
+        if merge and merged and _size(merged[-1][1])<small and _size(merged[-1][1])+_size(rows)<=TARGET:merged[-1]=(_symbols(merged[-1][0],symbol),merged[-1][1]+rows)
         else:merged.append((symbol,list(rows)))
     out=[]
     for symbol,rows in merged:
@@ -635,14 +636,26 @@ def pack(units,docs=False):
         if cur:emit()
     return out
 
+def page_units(text):
+    """[('Page N', rows)] of a PDF's extracted text, whose pages core/extract.py joins with a form feed and a newline; the line
+    numbers run on across pages."""
+    units=[]
+    line=1
+    for n,page in enumerate(text.split('\f\n'),1):
+        lines=page.split('\n')
+        units.append((f'Page {n}',[(line+i,l.rstrip()) for i,l in enumerate(lines)]))
+        line+=len(lines)
+    return units
+
 def chunk_file(rel,text,kind='folder'):
     """[{symbol, line_start, line_end, text, kind}] for one file's (already redacted) text; kind is the extraction:
-    'html', 'doc' (headings), 'code' or 'text'."""
+    'html', 'doc' (headings; a PDF's pages), 'code' or 'text'."""
     ext=os.path.splitext(rel)[1].lower()
     text=text.replace('\r\n','\n').replace('\r','\n')
     rows=[(i+1,l.rstrip()) for i,l in enumerate(text.split('\n'))]
     if ext in HTML_EXT:units,how=heading_units(html_rows(text),'md'),'html'
-    elif ext in {'.md','.markdown'}:units,how=heading_units(rows,'md'),'doc'
+    elif ext in {'.md','.markdown','.docx'}:units,how=heading_units(rows,'md'),'doc'   # a Word document's extracted text is Markdown
+    elif ext=='.pdf':units,how=page_units(text),'doc'
     elif ext=='.rst':units,how=heading_units(rows,'rst'),'doc'
     elif ext in {'.adoc','.asciidoc'}:units,how=heading_units(rows,'adoc'),'doc'
     elif ext in LANG:units,how=code_units(rows,LANG[ext]),'code'
@@ -650,7 +663,7 @@ def chunk_file(rel,text,kind='folder'):
     if kind=='git-wiki' and how in {'doc','html'}:   # a wiki page is named by its file: Retry-Policy.md is "Retry Policy"
         title=re.sub(r'[-_+]+',' ',os.path.splitext(rel.rsplit('/',1)[-1])[0]).strip()
         units=[(s or title,r) for s,r in units]
-    return [{'symbol':s,'line_start':a,'line_end':b,'text':t,'kind':how} for s,a,b,t in pack(units,how in {'doc','html'})]
+    return [{'symbol':s,'line_start':a,'line_end':b,'text':t,'kind':how} for s,a,b,t in pack(units,how in {'doc','html'},merge=ext!='.pdf')]   # a PDF page is never merged: its chunks cite it alone
 
 def symbol_units(rel,text):
     """[(symbol, line_start, line_end, text)] of a file's definitions (code) or headings (documents), one per unit and not merged or split as
@@ -738,6 +751,19 @@ def _read(base,rel,size):
     try:return (base/rel).read_bytes()
     except OSError:return False
 
+LATER=object()   # a batch's slot for a PDF or Word document, read on its own by _document
+
+def _document(base,rel):
+    """(sha256, bytes) of a PDF or Word document, read whole; a PDF while PDF text is off is only hashed as it streams (bytes None).
+    (None, None) when it cannot be read."""
+    from .extract import pdf_available
+    try:
+        if rel.lower().endswith('.pdf') and not pdf_available():
+            with open(base/rel,'rb') as f:return hashlib.file_digest(f,'sha256').hexdigest(),None
+        data=(base/rel).read_bytes()
+        return hashlib.sha256(data).hexdigest(),data
+    except OSError:return None,None
+
 def _pages(folder):
     """{page id: {title, url, path, ...}} from a remote source's cache manifest ({} without a readable one)."""
     try:found=read_json(Path(folder)/'manifest.json',{}).get('pages')
@@ -772,7 +798,12 @@ def _sync_source(db,spec,delta,force=False,policy=None):
         db.execute('DELETE FROM file WHERE source=?',(name,))
     db.execute('INSERT INTO source(name,kind,root,implicit,config) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,root=excluded.root,implicit=excluded.implicit,config=excluded.config',
                (name,spec['kind'],spec['path'],int(bool(spec.get('implicit'))),config))
-    have={path:(i,m,s,h) for i,path,m,s,h in db.execute('SELECT id,path,mtime_ns,size,sha256 FROM file WHERE source=?',(name,))}
+    have={path:(i,m,s,h,k) for i,path,m,s,h,k in db.execute('SELECT id,path,mtime_ns,size,sha256,skipped FROM file WHERE source=?',(name,))}
+    folder=bool(spec.get('document_folder'))
+    if folder and any(v[4]=='pdf_off' for v in have.values()):   # a PDF skipped while pypdf was missing is read again once it is installed
+        from .extract import pdf_available
+        retry=pdf_available()
+    else:retry=False
     seen=set()
     todo=[]
     pages={p.get('path'):(p.get('url') or None,p.get('title')) for p in (_pages(base) if spec['kind'] in REMOTE else {}).values() if isinstance(p,dict)}   # a page's URL and title, for its citation
@@ -783,22 +814,40 @@ def _sync_source(db,spec,delta,force=False,policy=None):
             break
         seen.add(rel)
         old=have.get(rel)
-        if old and (old[1],old[2])==(mtime,size):count['unchanged']+=1
+        if old and (old[1],old[2])==(mtime,size) and not (retry and old[4]=='pdf_off'):count['unchanged']+=1
         else:todo.append((rel,size,mtime,old))
+    def extracted(rel):return folder and os.path.splitext(rel)[1].lower() in EXTRACTED
     # Opening a file is the slow part (virus scanners, network drives) and waits without the GIL, so a batch is read by several threads.
+    # A PDF or Word document has no size cap, so it is not read with its batch but alone, when its turn comes, and dropped after.
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(READERS) as pool:
         for start in range(0,len(todo),READ_BATCH):
             group=todo[start:start+READ_BATCH]
-            raw=list(pool.map(lambda item:_read(base,item[0],item[1]),group))
+            raw=list(pool.map(lambda item:LATER if extracted(item[0]) else _read(base,item[0],item[1]),group))
             for (rel,size,mtime,old),data in zip(group,raw):
                 reason=None
                 digest=None
                 chunks=[]
                 redacted=0
+                if data is LATER:
+                    digest,data=_document(base,rel)
+                    if digest is None:continue   # unreadable now: left as it was
                 if data is False:continue   # unreadable now: left as it was
                 encoding=None
-                if data is None:reason='large'
+                if data is None and digest is None:reason='large'
+                elif extracted(rel):   # a PDF or Word document: its text, whatever its size; a skipped one keeps its hash, so only a change or pypdf arriving reads it again
+                    if old and old[3]==digest and not (retry and old[4]=='pdf_off'):
+                        db.execute('UPDATE file SET mtime_ns=?,size=? WHERE id=?',(mtime,size,old[0]))
+                        count['unchanged']+=1
+                        continue
+                    from .extract import text as extract_text,pdf_off
+                    try:
+                        if data is None:raise ValueError(pdf_off())
+                        text,redacted=redact_text(extract_text(rel,data))
+                        chunks=chunk_file(rel,text,spec['kind'])
+                    except ValueError as exc:reason=str(exc).partition(':')[0]   # pdf_off, encrypted or damaged
+                    except Exception:reason='damaged'   # anything else one document raises costs that document only
+                    data=text=None
                 elif b'\0' in data[:8192]:reason='binary'
                 elif spec.get('document_folder') and (encoding:=kind_of(rel,data)[1]) is None:reason='binary'   # as doc read judges it
                 else:
@@ -835,7 +884,8 @@ def _sync_source(db,spec,delta,force=False,policy=None):
     if policy is not None:_set_meta(db,'policy:'+name,policy.revision(spec['path']))
     _set_meta(db,'real:'+name,real(base))  # what the rows were read from, and why
     _set_meta(db,'origin:'+name,'folder' if spec.get('document_folder') else 'source')
-    return dict(count,name=name,files=files,chunks=chunks)
+    locked=[p for (p,) in db.execute("SELECT path FROM file WHERE source=? AND skipped='encrypted' ORDER BY path",(name,))] if folder else []
+    return dict(count,name=name,files=files,chunks=chunks,**({'encrypted':locked} if locked else {}))
 
 def _embed(db,root,deadline):
     """Vectors for chunks that have none, while a model is installed: only changed chunks, at most EMBED_MAX and EMBED_SECONDS per sync."""
@@ -947,7 +997,10 @@ def _sync(root,domain,name,rebuild):
     finally:
         if db is not None:db.close()
         if temp and os.path.exists(temp):os.unlink(temp)
-    return {'ok':True,'domain':domain,'rebuilt':fresh,'sources':results,'files':totals[0],'chunks':totals[1],'vectors':vectors,'ms':round((time.perf_counter()-clock)*1000)}
+    from .extract import probe
+    pdf=probe()['pdf']   # whether this sync could read PDF text, and how to turn it on when it could not
+    return {'ok':True,'domain':domain,'rebuilt':fresh,'sources':results,'files':totals[0],'chunks':totals[1],'vectors':vectors,
+            'pdf_text':{k:v for k,v in pdf.items() if k in ('enabled','reason')},'ms':round((time.perf_counter()-clock)*1000)}
 
 # ---- state, listing, staleness and the background sync --------------------------------------------------------------
 def state(root,domain):

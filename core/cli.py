@@ -278,7 +278,9 @@ def doctor(root,cwd,explicit=None,domain=None):
     installed_warning=source_warning(install)
     if installed_warning:warnings.append(installed_warning)
     if semantic.get('error'):warnings.append(f"semantic model {semantic['model']} cannot be read ({semantic['error']}); search is lexical-only until it is reinstalled or removed")
-    return {'release':CORE_RELEASE,'install':install,'semantic':{k:semantic[k] for k in ('enabled','model','backend') if k in semantic},'ok':fts and not pending and not unreadable and (not domain or domain_exists) and not hook_wiring.broken(wired),'problems':unreadable,'interpreter':sys.executable,'python':sys.version.split()[0],'fts5':fts,'root':str(root),'location':location,'domain':domain,'binding':'bound' if domain else 'unbound','domain_data':'present' if domain_exists else 'missing' if domain else 'unbound','index':index,'pending_recovery':pending,'hooks':{'trust':'unknown','last_delivery':last,'wiring':wired},'logs':logged,'capture':'main_agent_via_scripts','protection':'cooperating_agent_governance','notes':counts,'warnings':warnings}
+    from .extract import probe as extract_probe
+    pdf_text=extract_probe(load=True)['pdf']   # optional, like sqlite-vec: off is a state with its reason and how to turn it on, not a warning
+    return {'release':CORE_RELEASE,'install':install,'semantic':{k:semantic[k] for k in ('enabled','model','backend') if k in semantic},'pdf_text':pdf_text,'ok':fts and not pending and not unreadable and (not domain or domain_exists) and not hook_wiring.broken(wired),'problems':unreadable,'interpreter':sys.executable,'python':sys.version.split()[0],'fts5':fts,'root':str(root),'location':location,'domain':domain,'binding':'bound' if domain else 'unbound','domain_data':'present' if domain_exists else 'missing' if domain else 'unbound','index':index,'pending_recovery':pending,'hooks':{'trust':'unknown','last_delivery':last,'wiring':wired},'logs':logged,'capture':'main_agent_via_scripts','protection':'cooperating_agent_governance','notes':counts,'warnings':warnings}
 
 SECTION_ARGS=('summary','detail','link','action','done','important','section')
 # update only: add to a list section, or replace one labelled bullet, without restating the rest of it.
@@ -909,6 +911,9 @@ def build_parser():
     p.add_argument('--source',type=Path,help='Move the store from this folder (default: the configured store) to --location')
     p=sub('upgrade')
     p.add_argument('--rewire',action='store_true',help='Also run any harness wiring updates reported by the install')
+    g=p.add_mutually_exclusive_group()
+    g.add_argument('--pdf',dest='pdf',action='store_const',const=True,default=None,help='Also install the optional pypdf package (PDF text in document folders) with pip')
+    g.add_argument('--no-pdf',dest='pdf',action='store_const',const=False,help='Pass --no-pdf to install.py: pypdf is not installed')
     from .instructions import TOPICS
     p=sub('help')
     p.add_argument('topic',nargs='?',choices=list(TOPICS))
@@ -1465,7 +1470,7 @@ def main(argv=None):
         if args.command=='upgrade':
             if args.actor in {'subagent','viewer'}:raise ValueError('Subagents are read-only' if args.actor=='subagent' else 'Viewers are read-only')
             from .upgrade import run as upgrade
-            _emit(upgrade(rewire=args.rewire),args)
+            _emit(upgrade(rewire=args.rewire,pdf=args.pdf),args)
             return 0
         if args.command=='version':   # needs no store, so it works before setup
             _emit(_cmd_version(args,None,None,cwd,None,subs),args)
@@ -1933,8 +1938,9 @@ def _cmd_read(args,root,domain,cwd,session,subs):
 
 def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
+    from .extract import pdf_available
     return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
-            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1,'files':1}}}
+            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1,'files':1,'extract':{'docx':True,'pdf':pdf_available()}}}}   # extract: text of document folder files; the pdf capability above is PDF output
 
 def _cmd_update(args,root,domain,cwd,session,subs):
     from .notes import change

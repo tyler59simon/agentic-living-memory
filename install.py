@@ -9,7 +9,9 @@ no harness points at it.
 
 The install also puts an `alm` launcher in ~/.local/bin and, when that folder is not on PATH, adds it (receipt
 keys `launcher` and `path_change`). Undo leaves both: the launcher runs whatever copy is in app/. Then the store gets
-`migrate --document-folders` (receipt key `migration`; a failure is a warning, not a failed install)."""
+`migrate --document-folders` (receipt key `migration`; a failure is a warning, not a failed install). Last, an install offers
+the optional pypdf package, which gives PDF text in document folders (receipt key `pdf_text`): it asks on a terminal, --pdf
+installs it without asking and --no-pdf never asks; a decline or a pip failure leaves PDF text off and the install stands."""
 from __future__ import annotations
 
 import hashlib
@@ -175,6 +177,64 @@ def wire_harnesses(steps, python=None) -> tuple:
     return wired, errors
 
 
+PIP_TIMEOUT = 300
+
+
+def _pdf_probe() -> dict:
+    """pypdf in this interpreter, probed afresh so an install a moment ago counts ({'enabled', 'version'?, 'reason'?}). A user
+    site folder that pip created during this run is not on sys.path yet, so it is added first."""
+    import site
+    user = site.getusersitepackages() if site.ENABLE_USER_SITE else None
+    if user and os.path.isdir(user) and user not in sys.path:
+        sys.path.append(user)
+    from core.extract import probe
+    return probe(fresh=True, load=True)['pdf']
+
+
+def _run_pip(argv):
+    """pip's CompletedProcess, output captured. Tests replace it: they never run pip."""
+    return subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=PIP_TIMEOUT)
+
+
+def pdf_text(choice=None) -> tuple:
+    """(pdf_text result, warning or None): offer the optional pypdf package (PDF text in document folders) to the interpreter
+    that runs install.py, which is the one the install records. choice True (--pdf) installs it without asking, False (--no-pdf)
+    never asks, None asks only on a terminal (stdin and stdout; the prompt goes to stderr, stdout carries the JSON result).
+    Declining, being offline or a pip failure leaves PDF text off; the install carries on."""
+    from core.extract import PDF_REQUIREMENT
+    state = _pdf_probe()
+    if state['enabled']:
+        return {'enabled': True, **({'version': state['version']} if state.get('version') else {})}, None
+    if choice is False:
+        return {'enabled': False, 'reason': '--no-pdf: ' + state['reason']}, None
+    if choice is None:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            return {'enabled': False, 'reason': state['reason']}, None
+        print(f'PDF text in document folders needs the optional pypdf package. Install {PDF_REQUIREMENT} into {sys.executable} with pip now? [y/N] ',
+              end='', file=sys.stderr, flush=True)
+        try:
+            answer = input().strip().casefold()
+        except EOFError:
+            answer = ''
+        if answer not in ('y', 'yes'):
+            return {'enabled': False, 'reason': 'declined: ' + state['reason']}, None
+    argv = [sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check', PDF_REQUIREMENT]
+    try:
+        done = _run_pip(argv)
+        failure = None if done.returncode == 0 else ((done.stderr or done.stdout or '').strip().splitlines() or [f'exit {done.returncode}'])[-1]
+    except subprocess.TimeoutExpired:
+        failure = f'pip did not finish in {PIP_TIMEOUT} s'
+    except (OSError, subprocess.SubprocessError) as exc:
+        failure = str(exc) or type(exc).__name__
+    state = _pdf_probe() if failure is None else state
+    if failure is None and not state['enabled']:
+        failure = 'pip finished, but this Python still cannot use pypdf'
+    if failure:
+        reason = f'pip install {PDF_REQUIREMENT} failed ({failure}). ' + state['reason']
+        return {'enabled': False, 'reason': reason}, reason
+    return {'enabled': True, **({'version': state['version']} if state.get('version') else {})}, None
+
+
 def unwire_all(extra_homes=(), folder=None) -> tuple:
     """Unwire every harness whose config references `folder` (default INSTALL_DIR). Returns (unwired, errors)."""
     marker = os.path.normcase(str(folder or INSTALL_DIR) + os.sep)
@@ -213,6 +273,10 @@ def main() -> int:
     parser.add_argument('--retire-legacy', action='store_true', help=f'Remove the old copy in {LEGACY_DIR}')
     parser.add_argument('--home', action='append', default=[], metavar='HARNESS=PATH',
                         help='A harness home set up with setup.py --home PATH; uninstall and retirement check it too (repeatable)')
+    pdf = parser.add_mutually_exclusive_group()
+    pdf.add_argument('--pdf', dest='pdf', action='store_const', const=True, default=None,
+                     help='Install the optional pypdf package (PDF text in document folders) with pip without asking')
+    pdf.add_argument('--no-pdf', dest='pdf', action='store_const', const=False, help='Do not offer to install pypdf')
     # The upgrader installed before 2026-11-26 runs `--plan`, then `--apply-plan ID --expected-plan-sha256 DIGEST` (its
     # `upgrade --plan` stops after the first). For that one upgrade --plan writes nothing and names a token, and --apply-plan
     # with that token installs directly; neither is offered otherwise.
@@ -234,6 +298,8 @@ def main() -> int:
         parser.error('--purge goes with --uninstall')
     if args.wire_all and (args.uninstall or args.retire_legacy):
         parser.error('--wire-all cannot be combined with --uninstall or --retire-legacy')
+    if args.pdf is not None and (args.uninstall or args.retire_legacy or args.plan or args.apply_plan):
+        parser.error('--pdf and --no-pdf go with an install only')
     if args.plan:
         steps, current = next_steps()   # read-only; the old upgrader shows these from this reply only
         summary = {'files': len(_package_changes(INSTALL_DIR, False)), 'next_steps': steps, 'wiring_current': current}
@@ -265,6 +331,10 @@ def main() -> int:
                 problems += ['migration: ' + w for w in migration.pop('warnings', [])]
                 if problems:
                     result.setdefault('warnings', []).extend(problems)
+            if not args.apply_plan:   # the old upgrader's direct install is not offered pypdf
+                result['pdf_text'], warning = pdf_text(args.pdf)
+                if warning:
+                    result.setdefault('warnings', []).append(warning)
             summary = result.get('summary') or {}
             if args.wire_all and summary.get('next_steps'):
                 wired, wire_errors = wire_harnesses(summary['next_steps'])

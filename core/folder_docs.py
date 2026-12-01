@@ -1,7 +1,7 @@
 """Pages of document folders (CON-9): `doc read --file` and `doc propose --file` for the files of a registered folder outside
 the store (document-folders.json, folder_policy). Any file outside dot-folders is a page (stage E): agents read every one and
-stage edits to text files (UTF-8, or cp1252, which an accept writes back as cp1252). Binary files, PDF and Word documents and
-Hivemind's rich pages are read only (folder_policy.kind_of).
+stage edits to text files (UTF-8, or cp1252, which an accept writes back as cp1252). Binary files, PDF and Word documents (whose
+text core/extract.py reads) and Hivemind's rich pages are read only (folder_policy.kind_of).
 
 Agents never write such a page. They stage the whole new text as a proposal under `domains/D/folder-proposals/<folder id>/<id>.json`
 (journaled and undoable) and the user settles it in Hivemind or with `proposals accept|reject` in a terminal. An accept writes the page with
@@ -93,8 +93,8 @@ def resolve(root,file,cwd=None,include_private=False):
     return {'domain':entry['domain'],'folder':entry['path'],'id':folder_id(folder),'rel':rel,'full':full,'base':folder}
 
 
-READ_ONLY_REASON={'pdf':'text extraction from PDF files is not available yet; agents cannot change this file',
-                  'docx':'text extraction from Word documents is not available yet; agents cannot change this file',
+READ_ONLY_REASON={'pdf':'the text extracted from a PDF, page by page (a form feed between pages); agents can read it but not change this file',
+                  'docx':'the text of a Word document as Markdown (headings, list items, tables); agents can read it but not change this file',
                   'binary':'a binary file has no text to show; agents cannot change it',
                   'rich':'a Hivemind rich page; agents can read its text but not change it',
                   'large':f'too large to change (over {docs.MAX_PAGE_BYTES // (1024 * 1024)} MiB): the text is cut there, and agents cannot change this file'}
@@ -107,9 +107,11 @@ def read_only(rel,kind):
 
 def read_file(root,file,cwd=None,max_chars=None,include_private=False):
     """A file of a document folder: `format` (text, rich, pdf, docx or binary), `read_only` with a `reason` for every format but
-    text, `encoding` and `text` for text and rich files (null for the others). `revision` is the hash of the raw bytes, streamed:
-    memory holds at most docs.MAX_PAGE_BYTES of a text file and SNIFF_BYTES of any other. A text file over MAX_PAGE_BYTES is read
-    only, its text cut there (`truncated`)."""
+    text, `encoding` and `text` for text and rich files, the extracted `text` of a PDF or Word document (core/extract.py; null,
+    with the reason, when PDF text is off or the file is encrypted or damaged), null for a binary file. `revision` is the hash of
+    the raw bytes, streamed: memory holds at most docs.MAX_PAGE_BYTES of a text file, SNIFF_BYTES of a binary one and the whole of
+    a PDF or Word document (no size cap: its text is extracted from all of it). A text file over MAX_PAGE_BYTES is read only, its
+    text cut there (`truncated`)."""
     import codecs
     hit=resolve(root,file,cwd,include_private)
     full=hit['full']
@@ -119,25 +121,43 @@ def read_file(root,file,cwd=None,max_chars=None,include_private=False):
             sha=hashlib.sha256()
             head=f.read(SNIFF_BYTES)
             kind=kind_of(hit['rel'],None)[0]   # pdf and docx by extension
+            failed=None
+            if kind=='pdf':
+                from .extract import pdf_available,pdf_off
+                if not pdf_available():failed=pdf_off()   # no extraction: the file is hashed as it streams, like a binary one
+            whole=head+f.read() if kind in ('pdf','docx') and not failed else None
             keep=head+f.read(max(0,docs.MAX_PAGE_BYTES-len(head))) if kind not in ('pdf','docx') and b'\0' not in head else None
-            sha.update(head if keep is None else keep)
-            size=len(head if keep is None else keep)
+            held=whole if whole is not None else head if keep is None else keep
+            sha.update(held)
+            size=len(held)
             large=keep is not None and len(keep)>docs.MAX_PAGE_BYTES
             for chunk in iter(lambda:f.read(1<<20),b''):
                 sha.update(chunk);size+=len(chunk);large=True
             if large and keep is not None:keep=keep[:docs.MAX_PAGE_BYTES]
     except FileNotFoundError:raise ValueError(f"not_found: no page {hit['rel']}") from None
     encoding=None
-    if keep is None:kind='binary' if kind not in ('pdf','docx') else kind
-    else:kind,encoding=kind_of(hit['rel'],keep,final=not large)
-    text=codecs.getincrementaldecoder(encoding)().decode(keep,not large) if encoding else None
+    if failed:text=None
+    elif whole is not None:
+        from .extract import text as extracted
+        try:text=extracted(hit['rel'],whole)
+        except ValueError as exc:text,failed=None,str(exc)
+    else:
+        if keep is None:kind='binary'
+        else:kind,encoding=kind_of(hit['rel'],keep,final=not large)
+        text=codecs.getincrementaldecoder(encoding)().decode(keep,not large) if encoding else None
     result={'ok':True,'origin':'folder','domain':hit['domain'],'folder_id':hit['id'],'folder':hit['folder'],'path':hit['rel'],'file':full.as_posix(),
             'format':kind,'read_only':kind!='text' or large,'text':text,'revision':sha.hexdigest(),'size':size,'updated':docs._iso(updated)}
     if encoding:result['encoding']=encoding
-    if result['read_only']:result['reason']=READ_ONLY_REASON['large' if large and encoding else kind]
+    if result['read_only']:result['reason']=_unread(failed) if failed else READ_ONLY_REASON['large' if large and encoding else kind]
     if large and encoding:result['truncated']=True
     if max_chars is not None and text is not None and len(text)>max_chars:result.update(text=text[:max_chars],truncated=True)
     return result
+
+
+def _unread(error):
+    """The reason of a PDF or Word document whose text cannot be shown: extract's message, which starts with its code (pdf_off,
+    encrypted or damaged)."""
+    return f'{error}; agents cannot change this file'
 
 
 def _target_encoding(rel,data):

@@ -110,7 +110,23 @@ def _upgrade(r):
     migration=r.get('migration') or {}
     if migration.get('operation_id'):lines+=['',f"Store migrated to the document folder layout; undo {migration['operation_id']} reverses it."]
     elif migration.get('error'):lines+=['',f"Document folder migration failed: {migration['error']}; run alm migrate --document-folders."]
+    pdf=r.get('pdf_text') or {}
+    if pdf.get('enabled'):lines+=['','PDF text is on'+(f" (pypdf {pdf['version']})." if pdf.get('version') else '.')]
+    elif pdf.get('reason') and pdf['reason'] not in (r.get('warnings') or []):lines+=['']+_wrap(pdf['reason'],indent='')   # a pip failure is a warning, shown below
     if r.get('restart'):lines+=['',r['restart']]
+    return lines
+
+def _source_sync(r):
+    """`source-sync`: totals, each source's counts and encrypted PDFs, and whether PDF text was on (and how to turn it on)."""
+    lines=[f"Source sync of {r.get('domain')}: {r.get('files')} files, {r.get('chunks')} chunks indexed"+(' (rebuilt)' if r.get('rebuilt') else '')+'.']
+    for s in r.get('sources') or []:
+        if not isinstance(s,dict):continue
+        counts=', '.join(f'{s[k]} {k}' for k in ('added','changed','removed','unchanged','skipped') if s.get(k))
+        lines.append(f"- {s.get('name')}: {s.get('files')} files, {s.get('chunks')} chunks"+(f' ({counts})' if counts else ''))
+        locked=s.get('encrypted') or []
+        if locked:lines+=_wrap(f"{len(locked)} encrypted PDF(s) skipped: "+', '.join(locked[:10])+(f' and {len(locked)-10} more' if len(locked)>10 else ''))
+    pdf=r.get('pdf_text') or {}
+    lines+=['PDF text: on.'] if pdf.get('enabled') else _wrap(pdf.get('reason') or 'PDF text: off.',indent='')
     return lines
 
 def _review(r):
@@ -134,6 +150,8 @@ def _doctor(r):
     lines.append(f"Store: {r.get('root')}  (domain: {r.get('domain') or 'unbound'}, index: {r.get('index')})")
     sem=r.get('semantic') or {}
     lines.append(f"Python: {r.get('python')}  FTS5: {'yes' if r.get('fts5') else 'no'}  Semantic: {sem.get('backend','lexical')}"+(f" ({sem['model']})" if sem.get('model') else ''))
+    pdf=r.get('pdf_text') or {}
+    if pdf:lines+=['PDF text: on'+(f" (pypdf {pdf['version']})" if pdf.get('version') else '')] if pdf.get('enabled') else _wrap(pdf.get('reason') or 'PDF text: off',indent='')
     if isinstance(r.get('notes'),dict) and r['notes']:
         lines.append('Notes: '+', '.join(f'{d}={c}' for d,c in sorted(r['notes'].items())))
     wiring=(r.get('hooks') or {}).get('wiring') or {}
@@ -199,6 +217,7 @@ def render(result):
     if isinstance(result.get('markdown'),str):lines=[result['markdown'].rstrip()]   # recap, history --markdown: already written for a person
     elif result.get('status') in ('current','upgraded') and 'branch' in result and 'source' in result:lines=_upgrade(result)
     elif 'fts5' in result and 'hooks' in result and 'warnings' in result:lines=_doctor(result)
+    elif 'pdf_text' in result and 'rebuilt' in result and isinstance(result.get('sources'),list):lines=_source_sync(result)
     elif 'due' in result and 'counts' in result and isinstance(result.get('notes'),list):lines=_review(result)
     elif 'enabled' in result and 'domains' in result and 'limits' in result and 'accounting' in result:lines=_maintenance_status(result)
     elif isinstance(result.get('domains'),list) and 'aliases' in result:lines=_domains(result)

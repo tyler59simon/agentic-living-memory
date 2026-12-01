@@ -2,7 +2,7 @@
 
 ## Set up
 
-Python 3.11 to 3.15 with SQLite FTS5. There are no required runtime dependencies. `sqlite-vec` is optional (`pip install sqlite-vec==0.1.9`).
+Python 3.11 to 3.15 with SQLite FTS5. There are no required runtime dependencies. `sqlite-vec` is optional (`pip install sqlite-vec==0.1.9`), and so is `pypdf` for PDF text in document folders (`pip install "pypdf>=6,<8"`, the `pdf` extra). Tests that need pypdf are skipped without it.
 
 ## Dependencies
 
@@ -15,7 +15,7 @@ A feature outside the hook path may use an optional extra (a `[project.optional-
 - fall back cleanly when it is missing, and report why its feature is off (in the command's result and in `alm doctor`);
 - never be imported by a hook.
 
-`core/vectors.py` shows the probe and fallback: it finds `sqlite-vec` with `find_spec` and reports why native search is off (`vectors.probe()`, `search --explain`). It is also the one exception to the hook rule: the prompt hook may load sqlite-vec's native SQLite extension (`vec0`) from the path `find_spec` gives, but it never imports the `sqlite_vec` Python package. A new extra gets no such exception.
+`core/vectors.py` shows the probe and fallback: it finds `sqlite-vec` with `find_spec` and reports why native search is off (`vectors.probe()`, `search --explain`). It is also the one exception to the hook rule: the prompt hook may load sqlite-vec's native SQLite extension (`vec0`) from the path `find_spec` gives, but it never imports the `sqlite_vec` Python package. A new extra gets no such exception. `core/extract.py` follows the same pattern for `pypdf` (`pdf_available`, `probe`), and a test checks that no hook module imports it.
 
 Run from the checkout with `py -3 living_memory.py ...` (Windows) or `python3 living_memory.py ...`. `install.py` installs the copy that harness hooks use; see [INSTALLATION.md](INSTALLATION.md). `pip install -e .` puts an `alm` command on PATH that runs this checkout, which is handy for development but does not wire any hooks.
 
