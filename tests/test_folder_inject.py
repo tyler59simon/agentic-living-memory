@@ -1,5 +1,5 @@
 """Folder notebook excerpts in prompts (NS-2B, design sections 8.3 and 12b): injectable folder notebooks join the prompt hook's source
-excerpt channel with a [notebook TITLE] label; searchable, hidden and private ones never do; subagents and machine prompts get none;
+excerpt channel with a [document folder TITLE] label; searchable, hidden and private ones never do; subagents and machine prompts get none;
 SessionStart never shows a page."""
 from test_sources import Kb
 from core import docs_index,runtime
@@ -18,8 +18,8 @@ class Inject(Kb):
 
     def test_an_injectable_folder_notebook_is_injected_with_its_label_once_a_session(self):
         self.folder('injectable');context=self.prompt(QUESTION)
-        self.assertIn('[notebook ops] ops/Failover.md:',context);self.assertIn('promotes the standby replica',context)
-        self.assertNotIn('[notebook ops]',self.prompt(QUESTION))
+        self.assertIn('[document folder ops] ops/Failover.md:',context);self.assertIn('promotes the standby replica',context)
+        self.assertNotIn('[document folder ops]',self.prompt(QUESTION))
 
     def test_searchable_hidden_and_private_notebooks_are_never_injected(self):
         for n,extra in enumerate((('searchable',),('hidden',),('injectable','--private'))):
@@ -28,8 +28,8 @@ class Inject(Kb):
 
     def test_subagents_and_machine_prompts_get_no_notebook_excerpt(self):
         self.folder('injectable')
-        self.assertNotIn('[notebook',self.prompt(QUESTION,session='sub',agent_id='a1'))
-        self.assertNotIn('[notebook',self.prompt('<task-notification>'+QUESTION+'</task-notification>',session='m'))
+        self.assertNotIn('[document folder',self.prompt(QUESTION,session='sub',agent_id='a1'))
+        self.assertNotIn('[document folder',self.prompt('<task-notification>'+QUESTION+'</task-notification>',session='m'))
 
     def test_the_hook_never_builds_the_page_index(self):
         self.folder('injectable');docs_index.db_path(self.root,'demo').unlink(missing_ok=True)

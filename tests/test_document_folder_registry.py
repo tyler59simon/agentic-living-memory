@@ -153,12 +153,12 @@ class Registry(Kb):
 
     def test_title_is_set_kept_cleared_and_names_the_pages(self):
         self.set(self.nb,'--visibility','searchable','--title','  Ops book  ');self.sync()
-        title=lambda:sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['notebook_title']
+        title=lambda:sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['folder_title']
         self.assertEqual(title(),'Ops book');self.assertEqual(json.loads(self.text(REGISTRY))['folders'][0]['title'],'Ops book')
         self.assertEqual(self.set(self.nb,'--visibility','searchable','--title','Ops book')['status'],'unchanged')
         kept=self.set(self.nb,'--visibility','injectable');self.assertEqual(kept['folder']['title'],'Ops book');self.assertEqual(title(),'Ops book')
         changed=self.set(self.nb,'--title','Runbooks');self.assertEqual(changed['status'],'set');self.assertEqual(title(),'Runbooks')
-        code,result=self.cli('--json','ask','wombat cluster');self.assertEqual(next(p for p in result['pages'] if p['origin']=='folder')['notebook_title'],'Runbooks')
+        code,result=self.cli('--json','ask','wombat cluster');self.assertEqual(next(p for p in result['pages'] if p['origin']=='folder')['folder_title'],'Runbooks')
         cleared=self.set(self.nb,'--title','');self.assertNotIn('title',cleared['folder']);self.assertEqual(title(),'notes')   # the folder's name
         self.assertNotIn('title',json.loads(self.text(REGISTRY))['folders'][0])
         code,result=self.cli('--json','doc','folder','set',str(self.nb),'--title','x'*201);self.assertNotEqual(code,0,result)

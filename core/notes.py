@@ -8,7 +8,7 @@ from .common import memory_root,canonical_domain
 from .repository import inventory,parse,serialize,validate,read_json,transaction,reconcile,store_lock,now,digest,clean_files,clean_commands,clean_sources
 from .note_types import prefix_for,normalize,effective_type,default_review_by,keep_baseline,KEYED_TYPES,takes_actions,check_type
 from .note_format import format_body,without_actions,summary_text,note_takes_actions
-from .digests import stale_note
+from .digests import stale_note,source_identity,key_identity
 
 # Fields an agent may change directly (journaled and undoable, no plan) with `update`.
 UPDATABLE=('title','body','tags','type','context','review_by','files','commands','sources','pinned','rule','distinct_from')
@@ -712,10 +712,11 @@ def _promote_existing(note,source,root,origin_ref=None):
 DIGEST_KEY='digest:'   # capture_key of a digest note: digest:<path>:<sha256 of that file's content>
 
 def _redigested(existing,sources,skip):
-    """Ids of the active notes that digest exactly these source paths with other content hashes: digesting a changed file replaces its old digest."""
-    new={s['path']:s['sha256'] for s in clean_sources(sources)}
+    """Ids of the active notes that digest exactly these source paths with other content hashes: digesting a changed file replaces its old digest.
+    Paths are compared as digests.source_identity gives them, so a digest of `nb-X:rel` is replaced by one of `df-X:rel`."""
+    new={source_identity(s['path']):s['sha256'] for s in clean_sources(sources)}
     return [n['id'] for n in existing if n.get('status','active')=='active' and n['id'] not in skip and n.get('sources')
-            and (old:={s['path']:s['sha256'] for s in n['sources']})!=new and set(old)==set(new)]
+            and (old:={source_identity(s['path']):s['sha256'] for s in n['sources']})!=new and set(old)==set(new)]
 
 def _carry_pointers(body,files,old_notes,dest):
     """(body, files, carried links, carried files) with the replaced notes' Links bullets and files added after
@@ -973,7 +974,7 @@ def capture(title,body,tags,domain,root=None,**metadata):
         digesting=bool(metadata.get('sources'))
         if digesting:supersedes+=_redigested(existing,metadata['sources'],set(supersedes))
         for note in existing:
-            if key and note.get('capture_key')==key and not (key.startswith(DIGEST_KEY) and note.get('status','active')!='active'):
+            if key and key_identity(note.get('capture_key'))==key_identity(key) and not (key.startswith(DIGEST_KEY) and note.get('status','active')!='active'):
                 # A digest key names a file and its hash: the same file content is already digested, whatever the new wording.
                 # A superseding capture stores the submitted body plus the links it inherited; compare against that.
                 sent={body.strip()}

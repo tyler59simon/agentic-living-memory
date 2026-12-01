@@ -1,7 +1,7 @@
 """Folder notebook pages, the derived index: domains/<D>/docs.sqlite3.
 
-It holds the task lines of the pages of each registered folder notebook (core/folder_policy.py), named nb- plus ten hex digits as in
-sources._notebook_sources, so `open` and SessionStart can list them. Search of those pages is served from the sources index, so there are
+It holds the task lines of the pages of each registered folder notebook (core/folder_policy.py), named df- plus ten hex digits as in
+sources._folder_sources (nb- in an index written before document folders: read as its df- id and renamed at the next refresh), so `open` and SessionStart can list them. Search of those pages is served from the sources index, so there are
 no chunks, search text, vocabulary or vectors here: one `source` row per notebook, a `file` row per page and a `task` row per task line.
 The index is never canonical and never backed up. Freshness does not hang on any write path: `open` first stat-walks the domain's folder
 notebooks for at most WALK_SECONDS, resuming from a cursor, then reindexes changed pages for at most INDEX_SECONDS, and reports
@@ -17,7 +17,7 @@ from pathlib import Path
 from . import sources
 from .common import file_lock
 from .paths import is_os_junk
-from .folder_policy import SERVED
+from .folder_policy import SERVED,normalize_id
 
 VERSION=3   # 2: the task table has owner and priority; 3: no chunk, search or property tables (hosted notebooks retired); an index of another VERSION is replaced by _open_writable
 WALK_SECONDS=0.2
@@ -37,9 +37,9 @@ MAX_TASKS=500
 def db_path(root,domain):return Path(root)/'domains'/domain/'docs.sqlite3'
 
 
-def _folder_notebooks(root,domain,policy=None):
+def _document_folders(root,domain,policy=None):
     """{name: real folder} of the registered folder notebooks of a domain that agents may reach now (searchable or injectable,
-    none inside a hidden or private folder), named nb- plus 10 hex of the folder as sources._notebook_sources names them.
+    none inside a hidden or private folder), named df- plus 10 hex of the folder as sources._folder_sources names them.
     A broken registry has none. policy: a folder_policy.Policy the caller reads for the whole call."""
     from .folder_policy import Policy,key
     try:
@@ -48,7 +48,7 @@ def _folder_notebooks(root,domain,policy=None):
         out={}
         for path,_ in policy.registered_sources(domain):
             folder=policy.real(path)
-            if os.path.isdir(folder):out['nb-'+hashlib.sha256(key(folder).encode()).hexdigest()[:10]]=Path(folder)
+            if os.path.isdir(folder):out['df-'+hashlib.sha256(key(folder).encode()).hexdigest()[:10]]=Path(folder)
         return out
     except (OSError,ValueError):return {}
 
@@ -237,10 +237,10 @@ def refresh(root,domain,walk_until=None,index_until=None,rebuild=False,lock_time
     (another process held it, or Windows refused to replace a file a reader has open); stale is True then, and when work was left."""
     root=Path(root)
     result={'stale':False,'indexed':0,'removed':0}
-    if not db_path(root,domain).is_file() and not _folder_notebooks(root,domain):return result
+    if not db_path(root,domain).is_file() and not _document_folders(root,domain):return result
     try:
         with _lock(root,domain,lock_timeout):
-            present=_folder_notebooks(root,domain)   # under the lock: a notebook another process just indexed is not mistaken for a gone one
+            present=_document_folders(root,domain)   # under the lock: a notebook another process just indexed is not mistaken for a gone one
             db=_open_writable(root,domain,rebuild)
             try:return _refresh(db,root,domain,present,walk_until,index_until,result,progress)
             finally:db.close()
@@ -253,6 +253,12 @@ def _refresh(db,root,domain,present,walk_until,index_until,result,progress=True)
     """present: the folder notebooks of the domain, {name: real folder}."""
     from .folder_policy import Policy,key
     all_registered={k for k,(_,e) in Policy(root).entries.items() if not e.get('removed')} if present else set()
+    held={n for (n,) in db.execute('SELECT name FROM source')}
+    for old in sorted(held):   # an nb- source written before document folders takes its df- name, so its pages need no reindex
+        new=normalize_id(old)
+        if new!=old and new in present and new not in held:
+            db.execute('UPDATE source SET name=? WHERE name=?',(new,old));db.execute('UPDATE file SET source=? WHERE source=?',(new,old))
+            held=held-{old}|{new}
     for (gone,) in db.execute('SELECT name FROM source').fetchall():
         if gone not in present:
             for (file_id,) in db.execute('SELECT id FROM file WHERE source=?',(gone,)).fetchall():
@@ -320,7 +326,7 @@ def visible(root,domain,policy):
     """{notebook: (title, visibility)} of the registered folder notebooks of the domain that agents may reach now: searchable or injectable
     by `policy` (a folder_policy.Policy). A hidden or private folder notebook is never listed, whoever asks. Pages are judged one by one."""
     out={}
-    for nb,folder in _folder_notebooks(root,domain,policy).items():
+    for nb,folder in _document_folders(root,domain,policy).items():
         level,_,title=policy.folder(folder)
         if level in SERVED:out[nb]=(title or nb,level)
     return out
@@ -343,7 +349,7 @@ def refresh_all(root,domains):
     walk_until=start+WALK_SECONDS
     index_until=walk_until+INDEX_SECONDS
     stale=False
-    wanted=[d for d in domains if db_path(root,d).is_file() or _folder_notebooks(root,d)]
+    wanted=[d for d in domains if db_path(root,d).is_file() or _document_folders(root,d)]
     from .common import atomic_write
     had=_allowances(root)
     order=sorted(wanted,key=lambda d:had.get(d,0.0))
@@ -357,7 +363,7 @@ def refresh_all(root,domains):
 
 # ---- tasks ----------------------------------------------------------------------------------------------------------
 def task_rows(root,domains,open_only=False,limit=500,refresh=True,levels=None):
-    """(tasks, stale): task lines of the folder notebook pages agents may see: notebook, path, line, text (as written), task (as shown),
+    """(tasks, stale): task lines of the folder notebook pages agents may see: folder_id, path, line, text (as written), task (as shown),
     done, due, owner, priority. refresh=False reads the index as it is, which is what SessionStart does (stale is False then, and an
     index that is missing or of another VERSION gives no rows). levels: only pages served at one of these levels (default all). Each
     page is judged by the strictest policy over its folder and the folders above it."""
@@ -370,9 +376,10 @@ def task_rows(root,domains,open_only=False,limit=500,refresh=True,levels=None):
         allowed=visible(root,domain,policy)
         db=_readonly(root,domain) if allowed else None
         if db is None:continue
-        where=_folder_notebooks(root,domain,policy)
+        where=_document_folders(root,domain,policy)
         try:
             for nb,path,title,line,done,text,due,owner,priority in db.execute('SELECT f.source,f.path,f.title,t.line,t.done,t.text,t.due,t.owner,t.priority FROM task t JOIN file f ON f.id=t.file_id ORDER BY f.source,f.path,t.line'):
+                nb=normalize_id(nb)   # an index written before document folders names the folder nb-
                 if nb not in allowed or nb not in where or (open_only and done):continue
                 level,owner_folder,_=policy.file(os.path.join(where[nb],*path.split('/')))
                 if level not in SERVED:continue
@@ -380,7 +387,7 @@ def task_rows(root,domains,open_only=False,limit=500,refresh=True,levels=None):
                     reg=policy.entries.get(key(owner_folder))
                     if reg is not None and not reg[1].get('removed'):continue
                 if levels is not None and level not in levels:continue
-                out.append({'domain':domain,'notebook':nb,'path':path,'title':title,'line':line,'done':bool(done),'text':text,'task':item_fields(text)[0],'due':due,'owner':owner,'priority':priority})
+                out.append({'domain':domain,'folder_id':nb,'path':path,'title':title,'line':line,'done':bool(done),'text':text,'task':item_fields(text)[0],'due':due,'owner':owner,'priority':priority})
         finally:db.close()
-    out.sort(key=lambda t:(t['done'],t['due'] is None,t['due'] or '',t['domain'],t['notebook'],t['path'],t['line']))
+    out.sort(key=lambda t:(t['done'],t['due'] is None,t['due'] or '',t['domain'],t['folder_id'],t['path'],t['line']))
     return (out if limit is None else out[:limit]),stale

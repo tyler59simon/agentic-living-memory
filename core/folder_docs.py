@@ -1,7 +1,7 @@
 """Pages of folder notebooks (CON-9): `doc read --file` and `doc propose --file` for the Markdown files of a registered folder
 outside the store (document-folders.json, folder_policy).
 
-Agents never write such a page. They stage the whole new text as a proposal under `domains/D/folder-proposals/<nb>/<id>.json`
+Agents never write such a page. They stage the whole new text as a proposal under `domains/D/folder-proposals/<folder id>/<id>.json`
 (journaled and undoable) and the user settles it in Hivemind. An accept writes the page with
 safe_put._put, which keeps its bytes (CRLF, BOM) and never overwrites a save made meanwhile; an undo puts the old bytes back
 while the page still holds what the accept wrote. Folder proposals are bookkeeping for history: docs.BOOKKEEPING hides them
@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64,hashlib,json,os,uuid
 from pathlib import Path
 from . import docs
-from .folder_policy import REGISTRY_NAMES,Policy,_strictest,key,level_of,load,real
+from .folder_policy import REGISTRY_NAMES,Policy,_strictest,key,level_of,load,normalize_id,real
 from .repository import digest,now,store_lock
 from .safe_put import _bytes,_put,_safe,_sha
 
@@ -63,13 +63,13 @@ def locate(root,file,cwd=None):
     return None
 
 
-def notebook_id(folder):
-    """The id docs_index and sources give a folder notebook: nb- and 10 hex digits of its compare key."""
-    return 'nb-'+hashlib.sha256(key(real(folder)).encode()).hexdigest()[:10]
+def folder_id(folder):
+    """The id docs_index and sources give a document folder: df- and 10 hex digits of its compare key (nb- before document folders)."""
+    return 'df-'+hashlib.sha256(key(real(folder)).encode()).hexdigest()[:10]
 
 
 def resolve(root,file,cwd=None,include_private=False):
-    """The folder notebook page `file` names, as a dict (domain, folder, nb, rel, full, level). A private folder looks like no
+    """The folder notebook page `file` names, as a dict (domain, folder, id, rel, full, level). A private folder looks like no
     folder at all unless include_private, so its path is not given away."""
     missing=f'not_found: {file} is not a page of a registered folder notebook (a .md or .markdown file in one)'
     hit=locate(root,file,cwd)
@@ -81,7 +81,7 @@ def resolve(root,file,cwd=None,include_private=False):
     if full is None:raise ValueError('Links and junctions are not allowed inside a notebook')
     if not full.exists():
         for part in rel.split('/'):docs._check_part(part)   # a new page's name must be one every system can hold
-    return {'domain':entry['domain'],'folder':entry['path'],'nb':notebook_id(folder),'rel':rel,'full':full,'base':folder}
+    return {'domain':entry['domain'],'folder':entry['path'],'id':folder_id(folder),'rel':rel,'full':full,'base':folder}
 
 
 def read_file(root,file,cwd=None,max_chars=None,include_private=False):
@@ -89,7 +89,7 @@ def read_file(root,file,cwd=None,max_chars=None,include_private=False):
     try:data=hit['full'].read_bytes()
     except FileNotFoundError:raise ValueError(f"not_found: no page {hit['rel']}") from None
     text=data.decode('utf-8',errors='replace')
-    result={'ok':True,'origin':'folder','domain':hit['domain'],'notebook':hit['nb'],'folder':hit['folder'],'path':hit['rel'],'file':hit['full'].as_posix(),
+    result={'ok':True,'origin':'folder','domain':hit['domain'],'folder_id':hit['id'],'folder':hit['folder'],'path':hit['rel'],'file':hit['full'].as_posix(),
             'text':text,'revision':digest(data),'size':len(data),'updated':docs._iso(hit['full'].stat().st_mtime)}
     if max_chars is not None and len(text)>max_chars:result.update(text=text[:max_chars],truncated=True)
     return result
@@ -111,12 +111,12 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
         if current is not None and base_revision is None:raise ValueError('--base-revision is required for a page that exists: read it first')
         if base_revision is not None and current!=base_revision:raise ValueError(f"stale_revision: {hit['rel']} changed since revision {base_revision[:12]}; read it again")
         pid=uuid.uuid4().hex[:12]
-        domain,nb=hit['domain'],hit['nb']
-        value={'schema':1,'kind':'folder','id':pid,'domain':domain,'notebook':nb,'folder':hit['folder'],'path':hit['rel'],'base_revision':base_revision,
+        domain,nb=hit['domain'],hit['id']
+        value={'schema':2,'kind':'folder','id':pid,'domain':domain,'folder_id':nb,'folder':hit['folder'],'path':hit['rel'],'base_revision':base_revision,
                'base':_b64(data),'body':body.decode('utf-8'),'note':note,'created':now(),'status':'pending',
                'session':hashlib.sha256(session.encode()).hexdigest()[:16] if session else None}
         rel=_rel(domain,nb,pid)
-        receipt=docs._commit(root,{rel:docs._proposal_text(value)},'doc_propose',_meta(domain,nb),{'domain':domain,'notebook':nb,'path':hit['rel'],'proposal':pid},{rel:None})
+        receipt=docs._commit(root,{rel:docs._proposal_text(value)},'doc_propose',_meta(domain,nb),{'domain':domain,'folder_id':nb,'path':hit['rel'],'proposal':pid},{rel:None})
         receipt.update(id=pid,status='proposed',next=f"The user reviews it with proposals accept {pid} or proposals reject {pid} (or in a connected UI)")
         if warnings:receipt.setdefault('warnings',[]).extend(warnings)
         return receipt
@@ -125,7 +125,12 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
 def _rel(domain,nb,pid):return f'domains/{domain}/folder-proposals/{nb}/{pid}.json'
 
 
-def _meta(domain,nb,**more):return {'domain':domain,'notebook':nb,'folder_notebook':True,**more}
+def _where(value,nb):
+    """The folder field a settled record keeps: a schema 1 record its `notebook` (the folder it lies in), a newer one `folder_id`."""
+    return {'notebook':nb} if 'notebook' in value and 'folder_id' not in value else {'folder_id':normalize_id(nb)}
+
+
+def _meta(domain,nb,**more):return {'domain':domain,'folder_id':normalize_id(nb),'document_folder':True,**more}
 
 
 def _page(value,strict=True):
@@ -186,14 +191,15 @@ def _old_state(value):
 
 
 def rows(root,domains,nb=None,include_private=False,status='pending',session=None):
-    """Listing rows of the folder proposals of these domains. Orphaned: the folder is not registered any more. Applied: for an
+    """Listing rows of the folder proposals of these domains, of one folder with `nb` (its df- or nb- id). Orphaned: the folder is not registered any more. Applied: for an
     accepted one, whether the page was written (it is not when the process stopped between the two steps; proposals accept finishes it)."""
     out=[]
     policy=Policy(root)
     wanted=hashlib.sha256(session.encode()).hexdigest()[:16] if session else None
+    nb=normalize_id(nb)
     for domain in domains:
         for file in sorted(Path(root).glob(f'domains/{domain}/folder-proposals/*/*.json')):
-            if not docs.PROPOSAL_ID.fullmatch(file.stem) or (nb and file.parts[-2]!=nb):continue
+            if not docs.PROPOSAL_ID.fullmatch(file.stem) or (nb and normalize_id(file.parts[-2])!=nb):continue   # a schema 1 record lies under its nb- folder
             cursor=Path(root)
             if any(docs._is_link(cursor:=cursor/part) for part in ('domains',domain,'folder-proposals',file.parts[-2])) or docs._is_link(file):continue
             value=docs._read_proposal(file)
@@ -204,8 +210,8 @@ def rows(root,domains,nb=None,include_private=False,status='pending',session=Non
             if folder is not None:
                 try:safe=_safe(folder,_page(value,strict=False))
                 except ValueError:safe=None
-            row={k:value.get(k) for k in ('id','domain','notebook','path','base_revision','note','created','status','reason','settled','edited','folder')}
-            row.update(domain=domain,notebook=file.parts[-2],size=len(str(value.get('body') or '').encode()),orphaned=entry is None,
+            row={k:value.get(k) for k in ('id','domain','path','base_revision','note','created','status','reason','settled','edited','folder')}
+            row.update(domain=domain,folder_id=normalize_id(file.parts[-2]),size=len(str(value.get('body') or '').encode()),orphaned=entry is None,
                        file=safe.as_posix() if safe is not None else None,applied=False)
             if value.get('status')=='accepted':
                 try:current=_sha(_bytes(safe)) if safe is not None else None
@@ -252,8 +258,8 @@ def accept(root,pid,file,value,expected=None,include_private=False,body=None):
     elif current!=value.get('base_revision'):raise ValueError(f'stale_revision: {rel} changed since the proposal was made; read both and write the merge')
     elif expected is not None and current!=expected:raise ValueError(f'stale_revision: {rel} is not at revision {expected[:12]}')
     text=body if edited else str(value.get('body') or '').encode('utf-8')
-    settled=dict(value,domain=domain,notebook=nb,status='accepted',settled=now(),revision=digest(text),**({'edited':True,'previous_revision':current,'previous':_b64(data)} if edited else {}))
-    receipt=docs._commit(root,{prel:docs._proposal_text(settled)},'doc_accept',_meta(domain,nb,proposal=pid),{'domain':domain,'notebook':nb,'path':rel,'proposal':pid,**({'edited':True} if edited else {})},
+    settled=dict(value,domain=domain,**_where(value,nb),status='accepted',settled=now(),revision=digest(text),**({'edited':True,'previous_revision':current,'previous':_b64(data)} if edited else {}))
+    receipt=docs._commit(root,{prel:docs._proposal_text(settled)},'doc_accept',_meta(domain,nb,proposal=pid),{'domain':domain,'folder_id':normalize_id(nb),'path':rel,'proposal':pid,**({'edited':True} if edited else {})},
                          {prel:digest(file.read_bytes())})
     try:written=_put(folder,rel,text,current)
     except BaseException:
@@ -272,9 +278,9 @@ def reject(root,pid,file,value,reason=None,include_private=False):
     if value.get('status')!='pending':raise ValueError(f"Proposal {pid} is {value.get('status')}")
     domain,nb=file.parts[-4],file.parts[-2]  # where _find_proposal found it, not what the record says
     prel=_rel(domain,nb,pid)
-    settled=dict(value,domain=domain,notebook=nb,status='rejected',settled=now(),reason=(reason or '')[:200] or None)
+    settled=dict(value,domain=domain,**_where(value,nb),status='rejected',settled=now(),reason=(reason or '')[:200] or None)
     return docs._commit(root,{prel:docs._proposal_text(settled)},'doc_reject',_meta(domain,nb),
-                        {'domain':domain,'notebook':nb,'proposal':pid},{prel:digest(file.read_bytes())})
+                        {'domain':domain,'folder_id':normalize_id(nb),'proposal':pid},{prel:digest(file.read_bytes())})
 
 
 def revert_accept(root,journal,include_private=False):

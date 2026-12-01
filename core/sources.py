@@ -87,7 +87,7 @@ def source_write(root,action,payload,domain=None):
             return commit(root,{'sources.json':_registry(entries,implicit)},'source_implicit',[],{'domain':named,'enabled':payload['enabled'],'files':1})
         name=payload.get('name')
         if not isinstance(name,str) or not SLUG.fullmatch(name):raise ValueError('name must match [a-z0-9][a-z0-9-]{0,39}')
-        if action=='add' and NOTEBOOK_SOURCE.fullmatch(name):raise ValueError('names like nb- and ten hex digits are kept for folder notebooks')
+        if action=='add' and FOLDER_SOURCE.fullmatch(name):raise ValueError('names like df- or nb- and ten hex digits are kept for folder notebooks')
         if action=='add' and len(name)<2:raise ValueError('name must be at least 2 characters: `w:Page.md` reads as a Windows drive, so a one-letter source could not be named in a digest\'s `sources`')
         if action=='remove':
             if name not in {s['name'] for s in entries}:raise ValueError(f'Unknown source {name}')
@@ -172,7 +172,7 @@ def resolve(root,domain,bindings=None,deadline=None):
     found=[_located(root,s) for s in registry['sources'] if s.get('domain')==domain and s.get('kind') in KINDS and (s['kind'] in REMOTE or isinstance(s.get('path'),str))]
     taken={s['name'] for s in found}
     if registry.get('implicit',{}).get(domain,True) is not False:found+=[s for s in implicit_sources(domain,bindings,deadline) if s['name'] not in taken]
-    found+=_notebook_sources(root,domain,found)
+    found+=_folder_sources(root,domain,found)
     store=Path(root).resolve()
     kept=[]
     for spec in found:   # the memory store is not project source, whatever folder it sits in
@@ -204,10 +204,10 @@ def _covered(path,specs):
         return True
     return False
 
-def _notebook_sources(root,domain,specs):
+def _folder_sources(root,domain,specs):
     """A folder source for each registered folder notebook of the domain (searchable or injectable) that no other source walks
     into: implicit sources switched off, a repo deeper than DISCOVER_DEPTH, a folder inside a hidden one, or outside every bound
-    folder. Named nb-<hash of the path>; source roots inside it are left to their own source."""
+    folder. Named df-<hash of the path> (nb- before document folders); source roots inside it are left to their own source."""
     from .folder_policy import Policy,key,real
     try:policy=Policy(root)
     except Exception:return []
@@ -218,8 +218,8 @@ def _notebook_sources(root,domain,specs):
         k=key(real(path))
         inner=['/'+os.path.relpath(real(s['path']),real(path)).replace(os.sep,'/') for s in specs if s.get('kind') not in REMOTE and isinstance(s.get('path'),str)
                and not s.get('include') and not s.get('exclude') and key(real(s['path'])).startswith(k.rstrip(os.sep)+os.sep)]   # left to a source that takes every file there; one with globs may not, so both walk it
-        out.append({'name':'nb-'+hashlib.sha256(k.encode()).hexdigest()[:10],'domain':domain,'kind':'folder','path':Path(path).as_posix(),
-                    'include':[],'exclude':sorted(inner),'implicit':False,'notebook':True})
+        out.append({'name':'df-'+hashlib.sha256(k.encode()).hexdigest()[:10],'domain':domain,'kind':'folder','path':Path(path).as_posix(),
+                    'include':[],'exclude':sorted(inner),'implicit':False,'document_folder':True})
     return out
 
 # ---- gitignore, globs and the walk ----------------------------------------------------------------------------------
@@ -783,7 +783,7 @@ def _sync_source(db,spec,delta,force=False,policy=None):
     _set_meta(db,'epoch:'+name,began)
     if policy is not None:_set_meta(db,'policy:'+name,policy.revision(spec['path']))
     _set_meta(db,'real:'+name,real(base))  # what the rows were read from, and why
-    _set_meta(db,'origin:'+name,'notebook' if spec.get('notebook') else 'source')
+    _set_meta(db,'origin:'+name,'folder' if spec.get('document_folder') else 'source')
     return dict(count,name=name,files=files,chunks=chunks)
 
 def _embed(db,root,deadline):
@@ -1119,7 +1119,7 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
         root_now=policy.real(top)
         if moved(reals,source,root_now):return False   # the source's folder now resolves elsewhere: its rows were read from another folder
         level,folder,title=policy.file(os.path.join(root_now,path))
-        if origins.get(source)=='notebook':   # a registered folder notebook's own source: pages only, while this domain still lists it
+        if origins.get(source) in FOLDER_ORIGINS:   # a registered folder notebook's own source: pages only, while this domain still lists it
             entry=policy.entries.get(key(root_now))
             if not pages or level is None or entry is None or entry[0] not in SERVED or entry[1].get('domain')!=domain:return False
         if not pages:ok=level is None
@@ -1132,7 +1132,7 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
     finally:db.close()
     for h in hits if pages else ():
         folder,title,level=owners[(h['source'],h['path'])]
-        h.update(notebook=Path(folder).as_posix(),notebook_title=title,reach=level)
+        h.update(folder=Path(folder).as_posix(),folder_title=title,reach=level)
     return hits
 
 def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,keep=None):
@@ -1211,7 +1211,8 @@ def _chunk_similarity(db,root,query,ids):
         return {r:semantic.cosine(wanted,semantic.from_blob(b)) for r,b in db.execute(f"SELECT rowid,vec FROM vec WHERE rowid IN ({','.join('?'*len(ids))})",ids) if b}
     except (sqlite3.Error,ValueError,struct.error):return {}
 
-NOTEBOOK_SOURCE=re.compile(r'nb-[0-9a-f]{10}')   # the name of a registered folder notebook's own source (_notebook_sources)
+FOLDER_SOURCE=re.compile(r'(?:df|nb)-[0-9a-f]{10}')   # the name of a registered document folder's own source (_folder_sources): df-, or nb- in an index or digest written before
+FOLDER_ORIGINS=('folder','notebook')   # origin meta of a document folder's own source; 'notebook' in an index synced before, until its next sync
 SEMANTIC_TOP=20   # chunks the meaning channel contributes to an explicit question
 CANDIDATE_SCAN=600   # rows search_db reads per query form when keep() refuses some, before it stops looking
 

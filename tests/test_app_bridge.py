@@ -29,6 +29,7 @@ class AppBridge(StoreFixture):
         self.assertFalse({'list','links','recall','plan'}&set(result['commands']))
         self.assertEqual(result['capabilities']['proposals'],1)   # one command for staged notes and page edits
         self.assertEqual(result['capabilities']['docs']['folder_proposals'],1)   # doc read|propose --file for folder notebook pages
+        self.assertEqual(result['capabilities']['docs']['version'],2)   # 2: df- folder ids and the folder_id field (DOCF-1 stage B)
 
     def test_list_pages_filters_and_reports_revisions(self):
         a=self.note('Cache','The local cache is rebuildable.');b=self.note('Queue','The queue is durable.',type='decision')

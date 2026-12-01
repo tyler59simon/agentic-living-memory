@@ -539,12 +539,12 @@ def _page_hits(root,domains,query,limit):
     pages=[]
     for domain in domains:
         for h in sources.search(root,domain,query,limit,pages=True):
-            rel=Path(h['file']).relative_to(h['notebook']).as_posix() if Path(h['file']).is_relative_to(h['notebook']) else h['path']
+            rel=Path(h['file']).relative_to(h['folder']).as_posix() if Path(h['file']).is_relative_to(h['folder']) else h['path']
             try:revision=hashlib.sha256(Path(h['file']).read_bytes()).hexdigest()
             except OSError:revision=None
-            pages.append({'origin':'folder','domain':domain,'notebook':h['notebook'],'notebook_title':h['notebook_title'],'title':Path(rel).stem,'path':rel,
+            pages.append({'origin':'folder','domain':domain,'folder':h['folder'],'folder_title':h['folder_title'],'title':Path(rel).stem,'path':rel,
                           'file':h['file'],'heading':h['symbol'],'snippet':h['snippet'],'line_start':h['line_start'],'line_end':h['line_end'],'revision':revision,
-                          'score':h['score'],'relevance':h['relevance'],'label':'notebook page'})
+                          'score':h['score'],'relevance':h['relevance'],'label':'document'})
     return pages[:limit]
 
 def _ask(root,domain,query,limit):
@@ -813,7 +813,7 @@ def _proposal_kind(pid):
 
 def _accept_note(parser,args):
     """`proposals accept ID` for a staged note: the code path of `capture --from-proposal ID` with nothing beside it. --rule and --pin go with it."""
-    stray=[flag for flag,given in (('--edited',getattr(args,'edited',False)),('--body-file',getattr(args,'body_file',None)),('--expected-revision',getattr(args,'expected_revision',None)),('--reason',getattr(args,'reason',None)),('--include-private',getattr(args,'include_private',False)),('--notebook',getattr(args,'notebook',None))) if given]
+    stray=[flag for flag,given in (('--edited',getattr(args,'edited',False)),('--body-file',getattr(args,'body_file',None)),('--expected-revision',getattr(args,'expected_revision',None)),('--reason',getattr(args,'reason',None)),('--include-private',getattr(args,'include_private',False)),('--folder-id',getattr(args,'folder_id',None))) if given]
     if stray:raise ValueError(', '.join(stray)+' belong to a page edit, not a staged note')
     cap=parser.parse_args(['capture','--from-proposal',args.id])
     for name in ('root','domain','cwd','json','actor','session','turn','rule','pin'):setattr(cap,name,getattr(args,name,None))
@@ -823,17 +823,19 @@ def _accept_note(parser,args):
 def _proposals(args,root):
     """`proposals list|show|accept|reject` for staged notes (8 hex digits, core/proposals.py) and page edits (12, core/docs.py, folder notebooks)."""
     from . import proposals,docs
+    from .folder_policy import normalize_id
     private=getattr(args,'include_private',False)
     if args.action=='list':
         rows=[]
-        if args.kind=='note' and args.notebook:raise ValueError('--notebook belongs to page edits, not staged notes')
-        if args.kind in ('note','all') and not args.notebook:
+        folder_id=normalize_id(args.folder_id)   # an nb- id names the same folder as its df- form
+        if args.kind=='note' and folder_id:raise ValueError('--folder-id belongs to page edits, not staged notes')
+        if args.kind in ('note','all') and not folder_id:
             want_domain=canonical_domain(args.domain,root) if args.domain else None
             rows+=[dict(proposals.listing(r),kind='note') for r in proposals.rows(root,'any' if args.status=='all' else args.status,args.session)
                    if not want_domain or r.get('domain')==want_domain]
         if args.kind in ('page','all'):
             names=[canonical_domain(args.domain,root)] if args.domain else [d['name'] for d in list_domains(root)['domains'] if (root/'domains'/d['name']/'folder-proposals').is_dir()]
-            rows+=[dict(r,kind='page') for r in docs.proposals(root,names,args.notebook,private,args.status,session=args.session)['proposals']]
+            rows+=[dict(r,kind='page') for r in docs.proposals(root,names,folder_id,private,args.status,session=args.session)['proposals']]
         return {'ok':True,'kind':args.kind,'status':args.status,'proposals':rows,
                 'next':'proposals show ID reads one; proposals accept ID saves it (a note as staged, a page edit as proposed); proposals reject ID --reason R drops it; capture --from-proposal ID with a whole note saves an edited note'}
     if not args.id:raise ValueError(f'proposals {args.action} needs the proposal ID')
@@ -875,7 +877,7 @@ def _doc(args,root,domain,cwd=None):
     try:journal=read_json(root/'.operations'/args.operation_id/'journal.json',None) if re.fullmatch(r'[A-Za-z0-9_-]{1,100}',args.operation_id) else None
     except ValueError:journal=None
     # Judged by what the operation changed, not by its kind: an undo of an undo stays a notebook operation after its parent is pruned.
-    if not isinstance(journal,dict) or not docs.is_notebook_journal(journal.get('effects')):raise ValueError(f'not_found: {args.operation_id} is not a notebook operation; use undo for others')
+    if not isinstance(journal,dict) or not docs.is_folder_journal(journal.get('effects')):raise ValueError(f'not_found: {args.operation_id} is not a notebook operation; use undo for others')
     if not private and docs.journal_private(root,journal,authorize=True):raise ValueError(f'not_found: {args.operation_id} is not a notebook operation; use undo for others')
     return undo(root,args.operation_id,private)
 
@@ -962,7 +964,8 @@ def build_parser():
     q.add_argument('--kind',choices=['note','page','all'],default='all',help='Staged notes, page edits or both (default all)')
     q.add_argument('--status',choices=['pending','accepted','rejected','all'],default='pending',help='Which proposals (default pending)')
     q.add_argument('--session',help='Only this session')
-    q.add_argument('--notebook',help='Only page edits of this notebook (--domain narrows them to a domain)')
+    q.add_argument('--folder-id',help='Only page edits of this document folder, by its df- id (--domain narrows them to a domain)')
+    q.add_argument('--notebook',dest='folder_id',help=argparse.SUPPRESS)   # the flag's name before document folders; kept for one release
     q.add_argument('--include-private',action='store_true',help=PRIV_HELP)
     q=ps.add_parser('show',description='Show one proposal',help='Show one proposal')
     common(q,True)
@@ -1927,7 +1930,7 @@ def _cmd_read(args,root,domain,cwd,session,subs):
 def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
     return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
-            'docs':{'version':1,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1}}}
+            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':3,'accept_edited':True,'folder_proposals':1}}}
 
 def _cmd_update(args,root,domain,cwd,session,subs):
     from .notes import change
@@ -2102,10 +2105,10 @@ def _cmd_open(args,root,domain,cwd,session,subs):
         from . import docs_index
         names=[d['name'] for d in list_domains(root)['domains']] if args.all_domains else list(dict.fromkeys(scope))
         rows,stale=docs_index.task_rows(root,names,open_only=True,levels=('injectable','searchable') if args.pages=='searchable' else ('injectable',),limit=None)
-        for t in sorted(rows,key=lambda t:(t['domain'],t['notebook'],t['path'],t['line'])):
+        for t in sorted(rows,key=lambda t:(t['domain'],t['folder_id'],t['path'],t['line'])):
             fields={k:t[k] for k in ('due','owner','priority')}
             if wanted(fields):
-                items.append({'kind':'page','domain':t['domain'],'notebook':t['notebook'],'path':t['path'],'title':t['title'],'line':t['line'],'item':t['text'],'task':t['task'],**fields,'overdue':t['due']<today if t['due'] else None})
+                items.append({'kind':'page','domain':t['domain'],'folder_id':t['folder_id'],'path':t['path'],'title':t['title'],'line':t['line'],'item':t['text'],'task':t['task'],**fields,'overdue':t['due']<today if t['due'] else None})
     if args.sort=='due':
         items.sort(key=lambda row:(row['due'] is None,row['due'] or ''))
     result={'ok':True,'domain':None if args.all_domains else domain,'notes':len({row['ref'] for row in items if row['kind']=='note'}),'count':len(items),'items':items[:max(1,min(500,args.limit))],

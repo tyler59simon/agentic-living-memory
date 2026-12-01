@@ -383,9 +383,9 @@ class OpenWork(StoreFixture):
         code,result=self.cli('open','--sort','due');self.assertEqual(code,0,result);self.assertNotIn('pages_stale',result)
         self.assertEqual([(r['kind'],r['task'],r['due']) for r in result['items']],[('page','Pay invoice','2020-01-01'),('note','Ship it','2025-05-05'),('page','Call Sam','2030-01-01'),('page','Order cake',None)])
         first=result['items'][0]
-        self.assertEqual(first,{'kind':'page','domain':'demo','notebook':first['notebook'],'path':'Plan.md','title':'Plan','line':3,'item':'Pay invoice \U0001F4C5 2020-01-01','task':'Pay invoice',
+        self.assertEqual(first,{'kind':'page','domain':'demo','folder_id':first['folder_id'],'path':'Plan.md','title':'Plan','line':3,'item':'Pay invoice \U0001F4C5 2020-01-01','task':'Pay invoice',
                                 'due':'2020-01-01','owner':None,'priority':None,'overdue':True})
-        self.assertRegex(first['notebook'],r'^nb-[0-9a-f]{10}$');self.assertEqual((result['count'],result['notes']),(4,1))
+        self.assertRegex(first['folder_id'],r'^df-[0-9a-f]{10}$');self.assertEqual((result['count'],result['notes']),(4,1))
         call=result['items'][2];self.assertEqual((call['owner'],call['overdue'],call['line']),('me',False,4))
         self.assertEqual(result['items'][3]['priority'],'high');self.assertIn('ticked by editing its page',result['hint'])
         self.assertNotIn('ticked by editing',self.cli('open','--pages','none')[1]['hint'])
@@ -470,11 +470,11 @@ class OpenWork(StoreFixture):
             try:return db.execute(sql).fetchall()
             finally:db.close()
         self.assertEqual({n for (n,) in query("SELECT name FROM sqlite_master WHERE type IN ('table','view')")},{'meta','source','file','task'})
-        self.assertEqual(query("SELECT count(*) FROM task t JOIN file f ON f.id=t.file_id WHERE f.source LIKE 'nb-%'"),[(1,)])
+        self.assertEqual(query("SELECT count(*) FROM task t JOIN file f ON f.id=t.file_id WHERE f.source LIKE 'df-%'"),[(1,)])
         self.assertEqual(query("SELECT value FROM meta WHERE key='version'"),[(str(docs_index.VERSION),)]);self.assertEqual(docs_index.VERSION,3)
         # Unregistering drops the rows of a page that never had chunks.
         self.cli('--json','doc','folder','unset',str(self.base/'vault'));self.pages()
-        self.assertEqual(query("SELECT count(*) FROM file WHERE source LIKE 'nb-%'"),[(0,)])
+        self.assertEqual(query("SELECT count(*) FROM file WHERE source LIKE 'df-%'"),[(0,)])
     def test_open_carries_owner_and_priority_of_a_folder_page_task(self):
         self.folder_nb('injectable',pages='- [ ] Ship it \u23EB (owner: me)\n')
         self.assertEqual([(t['task'],t['owner'],t['priority']) for t in self.pages()],[('Ship it','me','high')])

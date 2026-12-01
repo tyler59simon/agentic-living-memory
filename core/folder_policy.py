@@ -12,7 +12,7 @@ inherits the strictest policy above it. sources.walk applies it when indexing an
 so a notebook made hidden or private disappears before the next sync. A damaged registry (either file) serves nothing from any
 source until it is repaired."""
 from __future__ import annotations
-import hashlib,json,os
+import hashlib,json,os,re
 from pathlib import Path
 
 REGISTRY='document-folders.json'
@@ -25,6 +25,12 @@ STRICT={None:-1,'injectable':0,'searchable':1,'hidden':2,'private':3}
 SERVED=('searchable','injectable')
 MIRROR='Notebooks'   # <vault>/Notebooks: the retired page mirror (CON-18) put copies there; they stay hidden from agents
 _VAULTS={}   # store root -> (sync-state stamps, vault folders)
+FOLDER_ID=re.compile(r'(?:df|nb)-[0-9a-f]{10}')   # a document folder's id: df- and 10 hex digits of its compare key; nb- is the same id written before document folders
+
+
+def normalize_id(value):
+    """The df- form of a document folder id: nb-X and df-X name the same folder. Any other value is returned unchanged."""
+    return 'df-'+value[3:] if isinstance(value,str) and value.startswith('nb-') and FOLDER_ID.fullmatch(value) else value
 
 
 def key(path):

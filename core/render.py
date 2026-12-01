@@ -21,7 +21,7 @@ def _ref(row):
 def _row(row,n):
     head=f'{n}. ' if n else '- '
     name=row.get('title') or row.get('path') or row.get('file') or row.get('source') or _ref(row)
-    if row.get('label')=='notebook page':name=f"{name}  ({row.get('domain')}/{row.get('notebook')}/{row.get('path')}:{row.get('line_start')})"
+    if row.get('label')=='document':name=f"{name}  ({row.get('domain')}/{row.get('folder')}/{row.get('path')}:{row.get('line_start')})"
     meta=', '.join(str(row[k])[:10] if k in ('updated','date') else str(row[k]) for k in ('type','updated','date','status') if row.get(k))
     rev=_rev(row)
     tail='  '.join(p for p in (f'[{meta}]' if meta else '',_ref(row) if row.get('title') and _ref(row) else '',rev) if p)

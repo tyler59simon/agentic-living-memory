@@ -200,10 +200,10 @@ def undo(root,operation_id,include_private=False,revert_files=True):
         if e['before'] is None:return None
         try:return base64.b64decode(e['before']).decode()
         except UnicodeDecodeError:raise ValueError(f"{operation_id} changed {e['path']}, which was not UTF-8 text; hosted notebooks were retired (CON-18), so it cannot be undone") from None
-    from .docs import is_notebook_journal,DOC_OP_PREFIX,record_index,journal_private
+    from .docs import is_folder_journal,is_folder_meta,DOC_OP_PREFIX,record_index,journal_private
     changes={e['path']:before(e) for e in value['effects']}
     domains=reconciled_domains(changes)
-    notebook_op=is_notebook_journal(value['effects'])
+    folder_op=is_folder_journal(value['effects'])
     # Check and write under one lock: an edit between the check and the write would be overwritten.
     with store_lock(root):
         from .folder_policy import REGISTRY_NAMES,reopens
@@ -236,8 +236,8 @@ def undo(root,operation_id,include_private=False,revert_files=True):
         while kind.startswith('undo:'):   # an undo of X: the folder notebook checks below look at X's kind
             try:kind=str(read_json(root/'.operations'/kind[5:]/'journal.json')['kind'])
             except (ValueError,KeyError,TypeError):break
-        if notebook_op:
-            folder=(value.get('meta') or {}).get('folder_notebook')
+        if folder_op:
+            folder=is_folder_meta(value.get('meta'))
             if folder and kind=='doc_accept' and str(value['kind']).startswith('undo:'):raise ValueError('The page of a folder notebook proposal is not put back by undoing an undo; accept the proposal again')
             from .folder_docs import revert_accept
             again=revert_accept(root,value,include_private) if folder and revert_files and str(value['kind'])=='doc_accept' else None

@@ -25,11 +25,11 @@ class Notebooks(Kb):
         self.set(self.nb,'searchable');self.sync()
         self.assertEqual(self.pages(),['notes/Runbook.md']);self.assertEqual(self.plain(),['docs/plain.md'])
         hit=sources.search(self.root,'demo','wombat standby',5,pages=True)[0]
-        self.assertEqual((hit['notebook'],hit['notebook_title'],hit['reach']),(self.nb.resolve().as_posix(),'notes','searchable'))
+        self.assertEqual((hit['folder'],hit['folder_title'],hit['reach']),(self.nb.resolve().as_posix(),'notes','searchable'))
         code,result=self.cli('--json','search','--sources','wombat cluster');self.assertEqual([h['path'] for h in result['results']],['docs/plain.md'])
         code,result=self.cli('--json','ask','wombat cluster');self.assertEqual(code,0,result)
         page=next(p for p in result['pages'] if p['origin']=='folder')
-        self.assertEqual((page['path'],page['notebook'],page['label']),('Runbook.md',self.nb.resolve().as_posix(),'notebook page'))
+        self.assertEqual((page['path'],page['folder'],page['label']),('Runbook.md',self.nb.resolve().as_posix(),'document'))
         self.assertEqual(page['revision'],__import__('hashlib').sha256((self.nb/'Runbook.md').read_bytes()).hexdigest())
         self.assertNotIn('Runbook',json.dumps(result['sources']))
 
@@ -43,11 +43,11 @@ class Notebooks(Kb):
         # Living Memory works without Hivemind: its .hivemind/notebook.json neither hides, opens nor names a folder.
         self.set(self.nb,'injectable');self.sidecar(self.nb,visibility='hidden',private=True,title='Sidecar title');self.sync()
         self.assertEqual(self.pages(),['notes/Runbook.md'])
-        self.assertEqual(sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['notebook_title'],'notes')
+        self.assertEqual(sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['folder_title'],'notes')
         self.set(self.nb,'hidden');self.assertEqual(self.pages(),[])
         self.set(self.nb,'searchable','--private');self.sync();self.assertEqual(self.pages(),[])
         self.set(self.nb,'searchable','--no-private','--title','Ops book');self.sync()
-        self.assertEqual(sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['notebook_title'],'Ops book')
+        self.assertEqual(sources.search(self.root,'demo','wombat standby',5,pages=True)[0]['folder_title'],'Ops book')
 
     def test_a_sidecar_alone_makes_no_notebook(self):
         self.sidecar(self.nb,visibility='searchable');self.sync()
@@ -96,7 +96,7 @@ class Notebooks(Kb):
         hidden_repo=self.repo/'.private-stuff';hidden_repo.mkdir();(hidden_repo/'In dot.md').write_text('# Dot\n\nwombat cluster inside a dot folder\n')
         self.set(outside,'searchable');self.set(hidden_repo,'searchable');self.set(self.nb,'searchable')
         names={s['name']:s for s in sources.resolve(self.root,'demo')}
-        own=[s for s in names.values() if s.get('notebook')]
+        own=[s for s in names.values() if s.get('document_folder')]
         self.assertEqual(sorted(Path(s['path']).name for s in own),['.private-stuff','journal'])   # notes/ is walked by the repo source
         self.sync();self.assertEqual(self.pages(),['Day.md','In dot.md','notes/Runbook.md'])
         code,result=self.cli('--json','doc','folder','unset',str(outside));self.assertEqual(code,0,result)

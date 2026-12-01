@@ -72,6 +72,26 @@ def _specs(root,domain,bindings):
     from . import sources
     return {s['name']:s for s in sources.resolve(root,domain,bindings)}
 
+def spec_of(specs,name):
+    """The source `name` names in a stored `name:rel` path. A document folder's nb- id (digests written before document folders) names only its
+    generated df- folder source: never an ordinary source called df-X, so a folder that went hidden or private (its source gone) gives None."""
+    from .folder_policy import normalize_id
+    if name in specs:return specs[name]
+    spec=specs.get(normalize_id(name)) if normalize_id(name)!=name else None
+    return spec if spec is not None and spec.get('document_folder') else None
+
+def source_identity(path):
+    """A stored source path as compared between digests: `nb-X:rel` (written before document folders) and `df-X:rel` are one source."""
+    from .folder_policy import FOLDER_ID,normalize_id
+    named=NAMED.match(str(path))
+    return f'{normalize_id(named[1])}:{named[2]}' if named and FOLDER_ID.fullmatch(named[1]) else path
+
+def key_identity(key):
+    """A capture key as compared: a digest key `digest:<path>:<sha256>` with its path as source_identity gives it; any other key unchanged."""
+    if not isinstance(key,str) or not key.startswith('digest:'):return key
+    path,sep,sha=key[7:].rpartition(':')
+    return 'digest:'+source_identity(path)+sep+sha if sep else key
+
 def _inside(path,base):
     try:return path.resolve().relative_to(Path(base).resolve()).as_posix()
     except (OSError,ValueError):return None
@@ -95,7 +115,7 @@ def locate(root,domain,path,bindings=None,specs=None):
     if '..' in path.replace('\\','/').split('/'):return None,True
     if Path(path).is_absolute():return (Path(path),True) if Path(path).is_file() else (None,False)
     if named:
-        spec=(specs if specs is not None else _specs(root,domain,bindings)).get(named[1])
+        spec=spec_of(specs if specs is not None else _specs(root,domain,bindings),named[1])
         base=Path(spec['path']) if spec else None
         rel=named[2]
         found=(base/rel) if base is not None else None
@@ -114,7 +134,7 @@ def describe(root,domain,value,cwd=None,bindings=None):
     prefixes=domain_prefixes(domain,bindings)
     specs=_specs(root,domain,bindings)
     found=None
-    if NAMED.match(text) and NAMED.match(text)[1] in specs:found=locate(root,domain,text,bindings,specs)[0]
+    if NAMED.match(text) and spec_of(specs,NAMED.match(text)[1]):found=locate(root,domain,text,bindings,specs)[0]
     else:
         given=Path(os.path.expandvars(text)).expanduser()
         options=[given] if given.is_absolute() else [p/given for p in prefixes]+([Path(cwd)/given] if cwd else [])
@@ -158,7 +178,7 @@ def _probe(root,domain,path,bindings,specs):
     if '..' in path.replace('\\','/').split('/'):return []
     if Path(path).is_absolute():return [Path(path)]
     if named:
-        spec=(specs if specs is not None else _specs(root,domain,bindings)).get(named[1])
+        spec=spec_of(specs if specs is not None else _specs(root,domain,bindings),named[1])
         return [Path(spec['path'])/named[2]] if spec else []
     return [prefix/path for prefix in domain_prefixes(domain,bindings)]
 
@@ -176,11 +196,11 @@ def states(listed,domain,root,bindings=None,policy=None,flush=True):
         if NAMED.match(s['path']) and specs is None:specs=_specs(root,domain,bindings)
         path,known=locate(root,domain,s['path'],bindings,specs)
         from .folder_policy import Policy
-        from .sources import NOTEBOOK_SOURCE
+        from .sources import FOLDER_SOURCE
         policy=policy or Policy(root)
         named=NAMED.match(s['path'])
         probes=[path] if path is not None else _probe(root,domain,s['path'],bindings,specs)   # a file deleted after its folder closed is judged too
-        gone_source=bool(path is None and named and NOTEBOOK_SOURCE.fullmatch(named[1]) and named[1] not in (specs or {}))
+        gone_source=bool(path is None and named and FOLDER_SOURCE.fullmatch(named[1]) and spec_of(specs or {},named[1]) is None)
         if any(_closed(root,p,policy) for p in probes) or gone_source:
             out[s['path']]='closed'  # in a hidden or private notebook, or in a folder notebook whose own source is gone
             continue
@@ -352,14 +372,14 @@ def scan(root,domain,source=None,limit=50,changed_only=False,bindings=None):
     digests={}
     for n in inventory(domain,root):
         if n.get('status','active')=='active':
-            for s in n.get('sources') or []:digests.setdefault(s['path'],[]).append((str(n.get('updated') or ''),n,s['sha256']))
+            for s in n.get('sources') or []:digests.setdefault(source_identity(s['path']),[]).append((str(n.get('updated') or ''),n,s['sha256']))
     counts={'new':0,'stale':0,'current':0,'skipped':0}
     items=[]
     skipped=skips(root,domain)
     for r in rows:
         status,ref='new',None
-        if r['path'] in digests:
-            found=sorted(digests[r['path']],key=lambda d:d[0],reverse=True)
+        if source_identity(r['path']) in digests:
+            found=sorted(digests[source_identity(r['path'])],key=lambda d:d[0],reverse=True)
             live=file_sha256(bases[r['source']]/r['rel'])
             current=next((d for d in found if d[2]==live),None)
             pick=current or found[0]

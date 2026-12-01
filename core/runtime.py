@@ -332,7 +332,7 @@ def _prune_journals(root):
                 if vault and Path(vault).is_dir():roots.add(str(vault))
             out={r:prune_journals(Path(r)) for r in sorted(roots)}
             from .docs import prune_journals as prune_page_journals
-            out['notebook_operations']=prune_page_journals(root)
+            out['document_folder_operations']=prune_page_journals(root)
             # Plans were removed on 2026-11-26; their leftover files go. A harness home is not ours: only files shaped like a plan are touched.
             for folder in sorted(roots):remove_leftover_plans(Path(folder))
             for home in _old_plan_folders():remove_leftover_plans(home,require_plan=True)
@@ -813,7 +813,7 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     vector must also be at least the model's threshold from the query (a test file that merely shares the words fails it). An excerpt shown
     earlier this session is not shown again. Reads the index without refreshing it.
     Injectable folder notebooks (NS-2B) share the channel and its rules: their pages come from the same index, each labelled
-    [notebook TITLE]. Searchable, hidden and private notebooks never reach it. No further query starts after SOURCE_SECONDS."""
+    [document folder TITLE]. Searchable, hidden and private notebooks never reach it. No further query starts after SOURCE_SECONDS."""
     from . import sources
     from .folder_policy import Policy
     trace=trace if isinstance(trace,dict) else {}
@@ -866,7 +866,7 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     lines=[]
     room=SOURCE_BUDGET-len(head)
     for h in fresh:
-        label=f"- {'[notebook '+h['notebook_title']+'] ' if h.get('notebook_title') else ''}{h['citation'] if h.get('url') else h['path']+':'+str(h['line_start'])+'-'+str(h['line_end'])}"+(f" {h['symbol']}" if h['symbol'] else '')+' — '
+        label=f"- {'[document folder '+h['folder_title']+'] ' if h.get('folder_title') else ''}{h['citation'] if h.get('url') else h['path']+':'+str(h['line_start'])+'-'+str(h['line_end'])}"+(f" {h['symbol']}" if h['symbol'] else '')+' — '
         snippet=' '.join(h['snippet'].split())
         space=max(80,room//(len(fresh)-len(lines))-len(label)-2)
         if len(snippet)>space:

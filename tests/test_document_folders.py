@@ -3,7 +3,7 @@ NS-2B (rounds 1 to 3), kept when hosted notebooks were retired (CON-18). Each te
 import contextlib,json,os,subprocess,time
 from pathlib import Path
 from unittest.mock import patch
-import test_sources_notebooks
+import test_sources_document_folders
 from core import digests,docs,folder_policy,governance,runtime,sources
 from core.init_domain import init_domain
 from core.repository import read_json
@@ -32,7 +32,7 @@ def managed(root,vault,domain='demo'):
 
 
 @own
-class ReachB(test_sources_notebooks.Notebooks):
+class ReachB(test_sources_document_folders.Notebooks):
     def registry(self,*entries):(self.root/folder_policy.REGISTRY).write_text(json.dumps({'version':1,'folders':list(entries)}))
 
     def test_P1_a_source_rooted_at_a_junction_is_judged_as_the_folder_it_reaches(self):
@@ -73,7 +73,7 @@ class ReachB(test_sources_notebooks.Notebooks):
     def test_P7_a_child_of_a_private_folder_gets_no_source_and_listing_hides_old_counts(self):
         outside=self.base/'journal';child=outside/'child';child.mkdir(parents=True);(child/'Day.md').write_text('# Day\n\nwombat cluster\n')
         self.set(outside,'searchable','--private');self.set(child,'searchable')
-        self.assertFalse([s for s in sources.resolve(self.root,'demo') if s.get('notebook')])
+        self.assertFalse([s for s in sources.resolve(self.root,'demo') if s.get('document_folder')])
         self.set(self.nb,'searchable');self.sync()
         count=lambda:next((r['files'],r['chunks']) for r in sources.listing(self.root,'demo')['sources'] if r['name']=='kb')
         before=count();self.set(self.nb,'searchable','--private');after=count()
@@ -90,10 +90,10 @@ class ReachB(test_sources_notebooks.Notebooks):
     def test_S2_coverage_respects_include_globs_and_nested_notebooks_get_one_source(self):
         code=self.base/'code';book=code/'book';book.mkdir(parents=True);(book/'B.md').write_text('# B\n\nwombat cluster\n')
         self.register(name='code',kind='folder',path=str(code),include=['**/*.py']);self.set(book,'searchable')
-        self.assertEqual([Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('notebook')],['book'])
+        self.assertEqual([Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('document_folder')],['book'])
         outer=self.base/'outer';inner=outer/'inner';inner.mkdir(parents=True)
         self.set(outer,'searchable');self.set(inner,'searchable')
-        self.assertEqual(sorted(Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('notebook')),['book','outer'])
+        self.assertEqual(sorted(Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('document_folder')),['book','outer'])
 
     def test_S3_an_unset_and_an_entry_above_the_source_make_it_stale_and_a_sidecar_does_not(self):
         self.set(self.nb,'searchable');self.sync();self.assertFalse(sources.stale(self.root,'demo'))
@@ -128,7 +128,7 @@ class ReachB(test_sources_notebooks.Notebooks):
 
 
 @own
-class RestoreB(test_sources_notebooks.Notebooks):
+class RestoreB(test_sources_document_folders.Notebooks):
     def test_D3_a_restore_and_a_re_registration_keep_a_folder_private(self):
         self.set(self.nb,'searchable');older=(self.root/folder_policy.REGISTRY).read_text()
         self.set(self.nb,'searchable','--private');self.cli('--json','doc','folder','unset',str(self.nb))
@@ -138,7 +138,7 @@ class RestoreB(test_sources_notebooks.Notebooks):
 
 
 @own
-class HistoryB(test_sources_notebooks.Notebooks):
+class HistoryB(test_sources_document_folders.Notebooks):
     def test_P5_registry_and_mirror_state_changes_are_redacted_for_agents(self):
         receipt=self.set(self.nb,'searchable','--private')
         row=next(r for r in governance.history(self.root,limit=50) if r['operation_id']==receipt['operation_id'])
@@ -149,7 +149,7 @@ class HistoryB(test_sources_notebooks.Notebooks):
 
 
 @own
-class ReachB2(test_sources_notebooks.Notebooks):
+class ReachB2(test_sources_document_folders.Notebooks):
     def registry(self,*entries):(self.root/folder_policy.REGISTRY).write_text(json.dumps({'version':1,'folders':list(entries)}))
 
     def counts(self,name='kb'):return next((r['files'],r['chunks']) for r in sources.listing(self.root,'demo')['sources'] if r['name']==name)
@@ -168,7 +168,7 @@ class ReachB2(test_sources_notebooks.Notebooks):
         outside=self.base/'journal';outside.mkdir();(outside/'Day.md').write_text('# Day\n\nwombat cluster\n')
         self.set(outside,'searchable');self.sync()
         named=digests.describe(self.root,'demo',str(outside/'Day.md'))
-        if not sources.NOTEBOOK_SOURCE.fullmatch(named['path'].split(':',1)[0]):self.skipTest('the page was not named by its notebook source')
+        if not sources.FOLDER_SOURCE.fullmatch(named['path'].split(':',1)[0]):self.skipTest('the page was not named by its notebook source')
         self.set(outside,'searchable','--private')   # the folder's own source is no longer resolved
         hit={'domain':'demo','id':'y','title':'Day digest','snippet':'wombat cluster','sources':[named]}
         digests.mark([hit],self.root);self.assertTrue(hit.get('withheld'),hit)
@@ -211,7 +211,7 @@ class ReachB2(test_sources_notebooks.Notebooks):
     def test_R13_include_globs_never_count_as_covering_a_notebook_and_a_page_is_served_once(self):
         code=self.base/'code';book=code/'book';book.mkdir(parents=True);(book/'B.md').write_text('# B\n\nzeppelin marmalade\n')
         self.register(name='code',kind='folder',path=str(code),include=['**/p*.md']);self.set(book,'searchable')
-        self.assertEqual([Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('notebook')],['book'])
+        self.assertEqual([Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('document_folder')],['book'])
         self.sync();hits=sources.search(self.root,'demo','zeppelin marmalade',10,pages=True)
         self.assertEqual([h['path'] for h in hits],['B.md'])
         self.register(name='code2',kind='folder',path=str(code),include=['**/*.md']);self.sync()
@@ -246,7 +246,7 @@ class ReachB2(test_sources_notebooks.Notebooks):
 
 
 @own
-class HistoryB2(test_sources_notebooks.Notebooks):
+class HistoryB2(test_sources_document_folders.Notebooks):
     def test_R20_only_a_registry_change_that_reopens_a_closed_folder_needs_include_private(self):
         self.set(self.nb,'searchable');loosen=self.set(self.nb,'injectable')
         code,result=self.cli('--json','undo',loosen['operation_id']);self.assertEqual(code,0,result)
@@ -260,7 +260,7 @@ class HistoryB2(test_sources_notebooks.Notebooks):
 
 
 @own
-class ReachB3(test_sources_notebooks.Notebooks):
+class ReachB3(test_sources_document_folders.Notebooks):
     def registry(self,*entries):(self.root/folder_policy.REGISTRY).write_text(json.dumps({'version':1,'folders':list(entries)}))
 
     def test_F01_a_deleted_page_under_any_bound_folder_is_judged(self):
@@ -334,7 +334,7 @@ class ReachB3(test_sources_notebooks.Notebooks):
 
 
 @own
-class HistoryB3(test_sources_notebooks.Notebooks):
+class HistoryB3(test_sources_document_folders.Notebooks):
     def test_F08_recovering_a_registry_change_backward_into_a_looser_one_needs_include_private(self):
         open_=self.set(self.nb,'searchable');closed=self.set(self.nb,'searchable','--private')
         journal=read_json(self.root/'.operations'/closed['operation_id']/'journal.json')

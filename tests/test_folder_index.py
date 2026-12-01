@@ -3,14 +3,14 @@ the allowance that goes round the domains, as the NS-2B reviews tested them (I, 
 import contextlib,json,os,sqlite3,time
 from pathlib import Path
 from unittest.mock import patch
-import test_sources_notebooks
-from test_folder_notebooks import own
+import test_sources_document_folders
+from test_document_folders import own
 from core import docs_index,sources
 from core.init_domain import init_domain
 
 
 @own
-class Index(test_sources_notebooks.Notebooks):
+class Index(test_sources_document_folders.Notebooks):
     def setUp(self):
         super().setUp()
         self.set(self.nb,'injectable');(self.nb/'Good.md').write_text('# Good\n\n- [ ] good task\n');(self.nb/'Bad.md').write_text('# Bad\n\n- [ ] bad task\n')
@@ -51,7 +51,7 @@ class Index(test_sources_notebooks.Notebooks):
         self.assertTrue(result['stale']);self.assertIn('in use',result['error'])
 
     def test_I4_the_notebook_inventory_is_taken_under_the_lock_and_a_failed_listing_removes_nothing(self):
-        held=[False];real_lock=docs_index._lock;real_nb=docs_index._folder_notebooks
+        held=[False];real_lock=docs_index._lock;real_nb=docs_index._document_folders
         @contextlib.contextmanager
         def lock(*a,**k):
             with real_lock(*a,**k):
@@ -60,8 +60,8 @@ class Index(test_sources_notebooks.Notebooks):
                 finally:held[0]=False
         def inventory(*a,**k):
             self.assertTrue(held[0],'inventory taken outside the index lock');return real_nb(*a,**k)
-        with patch('core.docs_index._lock',lock),patch('core.docs_index._folder_notebooks',inventory):docs_index.refresh(self.root,'demo')
-        with patch('core.docs_index._folder_notebooks',return_value={}):result=docs_index.refresh(self.root,'demo')
+        with patch('core.docs_index._lock',lock),patch('core.docs_index._document_folders',inventory):docs_index.refresh(self.root,'demo')
+        with patch('core.docs_index._document_folders',return_value={}):result=docs_index.refresh(self.root,'demo')
         self.assertFalse(result['stale']);self.assertEqual(result['removed'],3)   # the notebook is gone from the registry: its rows go
         docs_index.refresh(self.root,'demo');self.assertEqual(self.rows(),{'Runbook.md','Good.md','Bad.md'})
 

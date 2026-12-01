@@ -129,7 +129,7 @@ def _root_present(root, domain, path, bindings):
     from .common import domain_prefixes
     named = digests.NAMED.match(path)
     if named:
-        spec = digests._specs(root, domain, bindings).get(named[1])
+        spec = digests.spec_of(digests._specs(root, domain, bindings), named[1])
         return bool(spec) and Path(spec['path']).is_dir()
     prefixes = domain_prefixes(domain, bindings)
     return bool(prefixes) and all(p.is_dir() for p in prefixes)

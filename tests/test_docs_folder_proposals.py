@@ -15,7 +15,7 @@ class Folder(Fixture):
         self.nb=self.base/'wiki';self.nb.mkdir()
         spawn=patch('core.folder_policy._spawn');spawn.start();self.addCleanup(spawn.stop)   # no background source-sync in a unit test
         self.set()
-        self.nid=folder_docs.notebook_id(self.nb)
+        self.nid=folder_docs.folder_id(self.nb)
     def set(self,*extra,folder=None):self.ok('doc','folder','set',str(folder or self.nb),*extra)
     def put(self,rel,data):
         path=self.nb/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data);return path
@@ -32,17 +32,17 @@ class ReadAndPropose(Folder):
     def test_read_a_registered_page_and_stage_an_edit(self):
         self.put('a.md',PAGE)
         read=self.read()
-        self.assertEqual((read['origin'],read['domain'],read['notebook'],read['path']),('folder','demo',self.nid,'a.md'))
+        self.assertEqual((read['origin'],read['domain'],read['folder_id'],read['path']),('folder','demo',self.nid,'a.md'))
         self.assertEqual((read['revision'],read['size']),(digest(PAGE),len(PAGE)));self.assertEqual(read['text'].encode(),PAGE)
         self.assertEqual(read['file'],(self.nb.resolve()/'a.md').as_posix());self.assertEqual(read['folder'],self.nb.resolve().as_posix())
         new=PAGE+b'Agent line\r\n'
         staged=self.ok('doc','propose','--file',str(self.nb/'a.md'),'--base-revision',read['revision'],'--note','add a line','--body-file',self.body_file(new),actor='subagent')
         self.assertEqual(self.nb.joinpath('a.md').read_bytes(),PAGE)   # nothing written to the page
         value=self.record(staged['id'])
-        self.assertEqual((value['kind'],value['schema'],value['status'],value['path'],value['note']),('folder',1,'pending','a.md','add a line'))
+        self.assertEqual((value['kind'],value['schema'],value['status'],value['path'],value['note']),('folder',2,'pending','a.md','add a line'))
         self.assertEqual((value['base_revision'],base64.b64decode(value['base'])),(digest(PAGE),PAGE));self.assertEqual(value['body'].encode(),new)
-        self.assertEqual((value['notebook'],value['folder']),(self.nid,self.nb.resolve().as_posix()))
-        journal=self.journal(staged['operation_id']);self.assertEqual(journal['kind'],'doc_propose');self.assertTrue(journal['meta']['folder_notebook'])
+        self.assertEqual((value['schema'],value['folder_id'],value['folder']),(2,self.nid,self.nb.resolve().as_posix()))
+        journal=self.journal(staged['operation_id']);self.assertEqual(journal['kind'],'doc_propose');self.assertEqual((journal['meta']['document_folder'],journal['meta']['folder_id']),(True,self.nid));self.assertNotIn('folder_notebook',journal['meta'])
         self.assertFalse((self.root/'domains'/'demo'/'docs.sqlite3').exists())   # a folder notebook has no store index to refresh
 
     def test_markdown_extensions_only_and_only_registered_folders(self):
@@ -105,7 +105,7 @@ class Settle(Folder):
         body=b'\xef\xbb\xbf# Title\r\n\r\nEdited\r\n'
         pid=self.propose('a.md',body)['id']
         row=self.listing()[0]
-        self.assertEqual((row['id'],row['kind'],row['notebook'],row['path'],row['status'],row['orphaned'],row['applied']),(pid,'page',self.nid,'a.md','pending',False,False))
+        self.assertEqual((row['id'],row['kind'],row['folder_id'],row['path'],row['status'],row['orphaned'],row['applied']),(pid,'page',self.nid,'a.md','pending',False,False))
         self.assertEqual((row['folder'],row['file'],row['size']),(self.nb.resolve().as_posix(),(self.nb.resolve()/'a.md').as_posix(),len(body)))
         self.assertEqual(self.ok('proposals','show',pid)['proposal']['body'].encode(),body);self.assertEqual(self.ok('proposals','show',pid)['kind'],'page')
         self.fails('proposals','accept',pid,actor='subagent');self.fails('proposals','accept',pid,actor='viewer')
@@ -263,11 +263,11 @@ class Settle(Folder):
         accepted=self.propose('a.md',b'two')['id'];rejected=self.propose('b.md',b'two')['id']
         for pid in (accepted,rejected):
             path=self.root/'domains'/'demo'/'folder-proposals'/self.nid/f'{pid}.json';value=json.loads(path.read_text())
-            value.update(domain='evil',notebook='nb-0000000000');path.write_text(json.dumps(value))
+            value.update(domain='evil',folder_id='df-0000000000');path.write_text(json.dumps(value))
         done=self.ok('proposals','accept',accepted);self.ok('proposals','reject',rejected)
-        self.assertFalse((self.root/'domains'/'evil').exists());self.assertFalse((self.root/'domains'/'demo'/'folder-proposals'/'nb-0000000000').exists())
+        self.assertFalse((self.root/'domains'/'evil').exists());self.assertFalse((self.root/'domains'/'demo'/'folder-proposals'/'df-0000000000').exists())
         for pid,status in ((accepted,'accepted'),(rejected,'rejected')):
-            record=self.record(pid);self.assertEqual((record['status'],record['domain'],record['notebook']),(status,'demo',self.nid))
+            record=self.record(pid);self.assertEqual((record['status'],record['domain'],record['folder_id']),(status,'demo',self.nid))
         self.assertEqual(self.nb.joinpath('a.md').read_bytes(),b'two')
         effects=[e['path'] for e in self.journal(done['operation_id'])['effects']]
         self.assertEqual(effects,[f'domains/demo/folder-proposals/{self.nid}/{accepted}.json'])
@@ -318,7 +318,7 @@ class OneCommand(Folder):
         rows=self.ok('proposals')['proposals'];self.assertEqual({(r['id'],r['kind']) for r in rows},{(page,'page'),(note,'note')})
         self.assertEqual([r['id'] for r in self.ok('proposals','--kind','note')['proposals']],[note])
         self.assertEqual([r['id'] for r in self.ok('proposals','--kind','page','--domain','demo')['proposals']],[page])
-        self.assertEqual(self.ok('proposals','--kind','page','--notebook','other-nb')['proposals'],[])
+        self.assertEqual(self.ok('proposals','--kind','page','--folder-id','other-nb')['proposals'],[])
         self.ok('proposals','reject',note,'--reason','known');self.ok('proposals','reject',page)
         self.assertEqual(self.ok('proposals')['proposals'],[])
         self.assertEqual({r['status'] for r in self.ok('proposals','--status','all')['proposals']},{'rejected'})
@@ -361,8 +361,8 @@ class OneCommand(Folder):
         note=self.stage()
         self.assertEqual(self.ok('proposals','--domain','other')['proposals'],[])
         self.assertEqual([r['id'] for r in self.ok('proposals','--domain','demo')['proposals']],[note])
-        self.assertEqual(self.ok('proposals','--notebook','nb1')['proposals'],[])
-        self.fails('proposals','--kind','note','--notebook','nb1')
+        self.assertEqual(self.ok('proposals','--folder-id','nb1')['proposals'],[])
+        self.fails('proposals','--kind','note','--folder-id','nb1')
         self.fails('proposals','accept',note,'--include-private',env={'HIVEMIND_SESSION':'hm-1'})
         self.fails('proposals','accept',note,'--include-private',actor='subagent')
 

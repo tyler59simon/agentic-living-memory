@@ -1,7 +1,7 @@
 """Shared helpers for the pages of folder notebooks (core/folder_docs.py): staged page edits, journaled commits, journal
 retention and the privacy of their operations. Hosted notebooks, which kept their pages inside the store, were retired in CON-18.
 
-A staged page edit is a record under `domains/D/folder-proposals/<nb>/<id>.json`. Every write is one journaled transaction
+A staged page edit is a record under `domains/D/folder-proposals/<folder id>/<id>.json` (df-; nb- for records written before). Every write is one journaled transaction
 whose kind starts with `doc_`, undone with `undo OPERATION`. Pages are never notes: no list, review, maintenance, SessionStart
 or wiki path reads them."""
 from __future__ import annotations
@@ -229,10 +229,15 @@ def redact_summary(summary):
     return {key: clean(value) for key, value in summary.items() if not is_private_path(value)}
 
 
-def is_notebook_journal(effects):
-    """Whether an operation changed only folder notebook proposals: a notebook operation, whatever its kind."""
+def is_folder_journal(effects):
+    """Whether an operation changed only folder notebook proposals: a document folder operation, whatever its kind."""
     paths = [e.get("path") for e in effects or [] if isinstance(e, dict)]
     return bool(paths) and all(isinstance(p, str) and FOLDER_PROPOSALS.match(p) for p in paths)
+
+
+def is_folder_meta(meta):
+    """Whether a journal's meta marks a document folder operation: document_folder, or folder_notebook in journals written before."""
+    return isinstance(meta, dict) and bool(meta.get("document_folder") or meta.get("folder_notebook"))
 
 
 def record_index(root, operation_id, paths, created=None):
