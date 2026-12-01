@@ -225,10 +225,35 @@ def prompt_cases(model_dir=None,runs=20,count=200):
         return result
       finally:semantic._unload()
 
+def read_hook_case(runs=15):
+    """The Read hook as a fresh process (hooks/claude_hooks.py pre-tool-use) once the repo needs no map hint: with no document
+    folder registry, with a private document folder beside the file read (the fast path still answers), and reading a file inside
+    that folder (the full hook refuses it, PRIV-1 read guard). First run of each left out (cold file cache)."""
+    import hashlib,os,subprocess
+    script=Path(__file__).resolve().parents[1]/'hooks'/'claude_hooks.py'
+    with tempfile.TemporaryDirectory(prefix='living-memory-read-hook-',ignore_cleanup_errors=True) as directory:
+        base=Path(directory).resolve();root=base/'store';repo=base/'project';(repo/'.git').mkdir(parents=True);(repo/'diary').mkdir()
+        (repo/'a.py').write_text('x=1\n',encoding='utf-8');(repo/'diary'/'d.md').write_text('private\n',encoding='utf-8')
+        init_domain('bench',[str(repo)],root)
+        turns=root/'.turns';turns.mkdir(exist_ok=True)
+        (turns/(hashlib.sha256(b'bench').hexdigest()+'.current.json')).write_text(json.dumps({'repos':{repo.as_posix():{'done':['*']}}}),encoding='utf-8')
+        env={**os.environ,'LIVING_MEMORY_ROOT':str(root),'LIVING_MEMORY_NO_BACKGROUND':'1','PYTHONUTF8':'1'}
+        def timed(path):
+            payload=json.dumps({'cwd':str(repo),'session_id':'bench','tool_name':'Read','tool_input':{'file_path':str(path)},'hook_event_name':'PreToolUse'})
+            times=[];out=None
+            for _ in range(runs+1):
+                began=time.perf_counter();out=subprocess.run([sys.executable,str(script),'pre-tool-use'],input=payload,capture_output=True,text=True,env=env,timeout=60)
+                times.append((time.perf_counter()-began)*1000)
+            return {**_stats(times[1:]),'denied':'"deny"' in out.stdout}
+        value={'no_registry':timed(repo/'a.py')}
+        (root/'document-folders.json').write_text(json.dumps({'version':2,'folders':[{'path':str(repo/'diary'),'domain':'bench','visibility':'private'}]}),encoding='utf-8')
+        value['private_folder_beside']=timed(repo/'a.py');value['private_folder_inside']=timed(repo/'diary'/'d.md')
+        return value
+
 def latency(model_dir=None):
-    """The session-start and prompt cases; prints one JSON line and returns it. `met`: every target that could be measured was met."""
+    """The session-start, prompt and Read hook cases; prints one JSON line and returns it. `met`: every target that could be measured was met."""
     session=session_start_case();prompts=prompt_cases(model_dir)
-    value={'schema':1,'session_start':session,'prompts':prompts,'targets_ms':LATENCY_TARGETS,'model_dir':str(model_dir) if model_dir else None}
+    value={'schema':1,'session_start':session,'prompts':prompts,'read_hook':read_hook_case(),'targets_ms':LATENCY_TARGETS,'model_dir':str(model_dir) if model_dir else None}
     met=[session['second_session']['p50_ms']<=LATENCY_TARGETS['session_second_p50_ms']]
     if model_dir:met.append(prompts['semantic_prompt']['p50_ms']<=LATENCY_TARGETS['semantic_prompt_p50_ms'])
     value['met']=all(met);print(json.dumps(value));return value

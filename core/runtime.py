@@ -175,6 +175,27 @@ def folder_deny(path,entry,cmd):
     return (f'Living Memory: {path} is a file of document folder {entry.get("path")}. Read it with {cmd} doc read --file "{path}", then stage your edit with '
             f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, in Hivemind or from a terminal with alm proposals accept|reject.')
 
+def private_reach_rule(name,args,text,cwd,root,grammar=None):
+    """The refusal for an agent's read, search, listing or shell command that reaches into a private document folder
+    (core/private_reach.py), else None. Subagents and sessions with memory off are held to it too. A damaged registry refuses
+    nothing (doctor warns), as for the edit guard; so does a failure here, since hooks fail open."""
+    from . import private_reach as reach
+    if name not in reach.TOOLS and not (text and name in SHELL_TOOLS):return None
+    try:
+        found=reach.folders(root)
+        if not found:return None
+        if name in SHELL_TOOLS:
+            given=args.get('workdir') or args.get('cwd') if isinstance(args,dict) else None
+            here=given if isinstance(given,str) and os.path.isabs(given) else cwd
+            hit=reach.shell_reach(text,grammar,here,found)
+        else:hit=reach.tool_reach(name,args,cwd,found)
+        return reach.deny_text(*hit,shell=name in SHELL_TOOLS) if hit else None
+    except ValueError:return None
+    except Exception as exc:
+        from .logs import swallowed
+        swallowed('runtime.private_reach_rule',exc,root)
+        return None
+
 def protected_rule(path,cwd,root):
     """Which canonical location a path falls in: 'domains', 'config' or 'vault'; None when it is not protected."""
     if path in {'/dev/null','dev/null'}:return None
@@ -1183,6 +1204,10 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
             if entry:
                 detail.update(tool=name,decision='deny:folder')
                 return {'deny':folder_deny(raw,entry,hint_command(root,state,domain))}
+    reach=private_reach_rule(name,args,text,cwd,root,grammar)
+    if reach:
+        detail.update(tool=name,decision='deny:private-reach')
+        return {'deny':reach}
     if _subagent(payload) and text:
         verb=subagent_write_verb(text,grammar)
         if verb:

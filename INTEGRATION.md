@@ -29,6 +29,15 @@ File hints: before a write tool changes a file, PreToolUse may add up to two not
 
 Claude Code, Codex and Antigravity CLI are verified in live sessions. Factory and Copilot wire formats were checked against current vendor documentation but not exercised in live sessions. Host versions and permissions may affect event support. Moving the package requires regenerating adapters, because commands contain absolute interpreter and script paths.
 
+## Private document folders
+
+PreToolUse refuses reads, searches, listings and shell commands that reach into a private document folder ([DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#who-may-do-what)). It can judge only the tool calls each host sends it:
+- Claude Code: Read, Glob, Grep, Bash and PowerShell (the PreToolUse matcher `setup.py` writes). The Read, Glob and Grep fast path (`core/hookfast.py`) hands a call to the full hook when it reaches into a private folder or the registry is damaged.
+- Factory: the same matcher, so only tools with those names are seen.
+- Codex: every tool call that fires PreToolUse (no matcher); Codex reads files through its shell tool, judged by the shell rule with its `workdir`.
+- Copilot CLI: every tool; `view`, `glob`, `grep` and its shell tools are judged.
+- Antigravity CLI: the tools of the adapter's `TOOLS` map: `view_file`, `read_file`, `list_dir`, `grep_search`, `find_by_name` and `run_command`. Other tools are allowed without a check.
+
 ## Antigravity CLI
 
 Run `integrations/setup.py antigravity` from the installed package. Setup manages the `agentic-living-memory` group in `~/.gemini/config/hooks.json` and the Living Memory block in `~/.gemini/config/GEMINI.md`, which the CLI and App read as global rules (the IDE does not). Start a new local `agy` conversation in a project bound to Living Memory. Use `/hooks` inside `agy` to check the group, and run `alm doctor --cwd PATH` to check the handler paths and the block. Run `integrations/setup.py antigravity --uninstall` to remove the group and the block while keeping your other hooks, your other `GEMINI.md` text and memory. [adapters/antigravity/README.md](adapters/antigravity/README.md) has the details.

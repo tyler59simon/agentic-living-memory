@@ -1,7 +1,8 @@
 """PreToolUse fast path for Read, Glob and Grep: answer without loading the runtime when the session state says
 every repo the call reads needs nothing more (its map hint was given, or it already counts as explored).
 
-Read calls are the most frequent hook, so this imports only the standard library and core/paths.py and never writes or logs.
+Read calls are the most frequent hook, so this imports only the standard library, core/paths.py and (for the document folder
+registry) core/private_reach.py and core/folder_policy.py, and never writes or logs.
 Anything uncertain returns None and the full hook runs. It mirrors runtime._pointer, common.git_root and
 runtime._target_repos; tests/test_maps.py checks that they agree."""
 import hashlib,json,os
@@ -10,6 +11,7 @@ from .paths import is_within
 
 FAST_TOOLS={'read','glob','grep'}
 PATH_KEYS=('file_path','path','notebook_path','filepath')
+REGISTRY_NAMES=('document-folders.json','notebook-folders.json')   # folder_policy.REGISTRY_NAMES, without importing it when there is no registry
 
 def _root():
     for name in ('LIVING_MEMORY_ROOT','LIVING_MEMORY_HOME'):
@@ -60,6 +62,12 @@ def quick(payload):
         for repo in dict.fromkeys(r for r in found if r):
             done=(repos.get(repo.as_posix()) or {}).get('done') or []
             if '*' not in done and agent not in done:return None
+        # A call that reaches into a private document folder, and any call while the registry is damaged, goes to the full hook.
+        if not any(os.path.exists(root/n) for n in REGISTRY_NAMES):return {}
+        from .private_reach import folders,tool_reach
+        try:private=folders(root)
+        except ValueError:return None
+        if private and tool_reach(name,args,cwd,private):return None
         return {}
     except Exception:  # missing state, an unreadable config, a bad path: the full hook decides
         return None

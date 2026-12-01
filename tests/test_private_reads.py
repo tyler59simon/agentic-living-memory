@@ -1,0 +1,192 @@
+"""PRIV-1 read guard: the PreToolUse hook refuses agent tools that reach into a private document folder (core/private_reach.py): reads of its
+files, searches and listings whose root holds it, and shell commands that name its paths or search over it. Living Memory's own
+commands are left to their own refusal."""
+import hashlib,json,os,subprocess,sys,unittest
+from pathlib import Path
+from unittest.mock import patch
+from test_core import StoreFixture
+from docfixture import junction
+from core import runtime,hookfast
+from hooks import antigravity_hooks as agy
+
+SECRET='the diary text agents never see'
+
+
+class PrivateReads(StoreFixture):
+    def setUp(self):
+        super().setUp()
+        self.repo=self.base/'project';self.repo.mkdir(exist_ok=True);(self.repo/'.git').mkdir(exist_ok=True)
+        self.diary=self.repo/'diary';(self.diary/'deep').mkdir(parents=True);(self.diary/'a.md').write_text(SECRET,encoding='utf-8')
+        (self.repo/'src').mkdir();(self.repo/'src'/'b.py').write_text('print(1)\n',encoding='utf-8')
+        self.register()
+        env=patch.dict(os.environ,{'LIVING_MEMORY_ROOT':str(self.root),'LIVING_MEMORY_NO_BACKGROUND':'1'});env.start();self.addCleanup(env.stop)
+    def register(self,**more):
+        entry={'path':str(self.diary.resolve()),'domain':'demo','visibility':'private','title':'Diary',**more}
+        (self.root/'document-folders.json').write_text(json.dumps({'version':2,'folders':[entry]}),encoding='utf-8')
+    def hook(self,tool,args,harness='claude',cwd=None,**extra):
+        payload={'cwd':str(cwd or self.repo),'session_id':'s1','tool_name':tool,'tool_input':args,**extra}
+        return runtime.process(harness,'pre-tool-use',payload,self.root)
+    def denied(self,result):
+        deny=result.get('deny')
+        self.assertTrue(deny,result);self.assertIn('"Diary"',deny);self.assertNotIn(SECRET,deny)
+        return deny
+    def shell(self,command,tool='Bash',**kw):return self.hook(tool,{'command':command},**kw)
+
+    def test_reading_a_private_file_is_refused_and_a_sibling_is_not(self):
+        page=str(self.diary/'a.md')
+        for harness in ('claude','codex','factory'):
+            with self.subTest(harness=harness):
+                deny=self.denied(self.hook('Read',{'file_path':page},harness))
+                self.assertIn('agents may not read',deny);self.assertIn(page,deny)
+                self.assertNotIn('deny',self.hook('Read',{'file_path':str(self.repo/'src'/'b.py')},harness))
+        copilot={'cwd':str(self.repo),'sessionId':'s1','toolName':'view','toolArgs':json.dumps({'path':page})}
+        self.denied(runtime.process('copilot','pre-tool-use',copilot,self.root))
+        self.denied(self.hook('Read',{'file_path':str(self.diary/'deep'/'new.md')}))   # a file that does not exist yet, in a subfolder
+        self.denied(self.hook('Read',{'file_path':str(self.diary/'.env')}))             # dot files too
+
+    def test_a_link_into_the_private_folder_is_refused(self):
+        link=self.base/'shortcut';junction(link,self.diary,self)
+        self.denied(self.hook('Read',{'file_path':str(link/'a.md')}))
+        self.denied(self.shell(f'cat "{link/"a.md"}"'))
+
+    def test_a_search_over_a_root_that_holds_the_folder_asks_to_narrow_it(self):
+        deny=self.denied(self.hook('Grep',{'pattern':'x'}))
+        self.assertIn('narrower path',deny);self.assertIn('diary under',deny)
+        self.denied(self.hook('Grep',{'pattern':'x','path':str(self.repo)}))
+        self.assertNotIn('deny',self.hook('Grep',{'pattern':'x','path':str(self.repo/'src')}))
+        self.assertNotIn('deny',self.hook('Grep',{'pattern':'x','path':str(self.repo/'src'/'b.py')}))
+        self.denied(self.hook('Grep',{'pattern':'x','path':str(self.diary/'a.md')}))
+        self.denied(self.hook('Glob',{'pattern':'**/*.md'}))
+        self.denied(self.hook('Glob',{'pattern':'diary/*.md'}))
+        self.denied(self.hook('Glob',{'pattern':str(self.diary/'*.md')}))
+        self.assertNotIn('deny',self.hook('Glob',{'pattern':'src/**/*.py'}))
+        self.assertNotIn('deny',self.hook('Glob',{'pattern':'**/*.py','path':str(self.repo/'src')}))
+        self.denied(self.hook('Grep',{'pattern':'x'},agent_id='a1'))   # subagents too
+
+    def test_shell_reads_name_the_folder(self):
+        page=str(self.diary/'a.md')
+        for tool,command in (('Bash',f'cat "{page}"'),('Bash','cat diary/a.md'),('Bash','head -5 ./diary/a.md | wc -l'),('PowerShell','Get-Content diary\\a.md'),
+                             ('PowerShell',f'type "{page}"'),('Bash','echo ok && cat diary/a.md'),('Bash','echo "$(cat diary/a.md)"'),('Bash','bash -c "cat diary/a.md"'),
+                             ('Bash','cd diary && cat a.md'),('Bash','cat diary')):
+            with self.subTest(command=command):self.assertIn('agents may not read',self.denied(self.shell(command,tool)))
+        self.denied(self.shell('cat a.md',cwd=self.diary))   # relative to the working folder
+        self.denied(self.hook('shell',{'command':['bash','-lc','cat a.md'],'workdir':str(self.diary)},'codex'))
+        for command in ('cat src/b.py','cd src && cat b.py','git status','echo diary is private'):
+            with self.subTest(command=command):self.assertNotIn('deny',self.shell(command))
+
+    def test_recursive_searches_and_listings_from_the_root_are_refused(self):
+        for tool,command in (('Bash','rg foo'),('Bash','grep -rn foo .'),('Bash','git grep foo'),('Bash','ls -R'),('PowerShell','Get-ChildItem -Recurse'),
+                             ('PowerShell','gci -r -Filter *.md'),('Bash','find . -name "*.md"'),('PowerShell','findstr /s foo *.md'),('PowerShell','dir /s'),
+                             ('Bash','tree'),('Bash','cp -r . /tmp/copy'),('Bash','fd md'),('Bash','git -C .. grep foo')):
+            with self.subTest(command=command):self.assertIn('narrower path',self.denied(self.shell(command,tool,cwd=self.repo/'src' if '-C ..' in command else None)))
+        for tool,command in (('Bash','rg foo src/'),('Bash','grep -rn foo src'),('Bash','git grep foo -- src'),('Bash','ls'),('Bash','ls -la'),
+                             ('PowerShell','Get-ChildItem'),('PowerShell','Get-ChildItem -Recurse src'),('Bash','find src -name x'),('Bash','cd src && rg foo'),
+                             ('Bash','grep foo src/b.py')):
+            with self.subTest(command=command):self.assertNotIn('deny',self.shell(command,tool))
+        self.assertNotIn('deny',self.shell('rg foo | head',cwd=self.repo/'src'))
+
+    def test_living_memory_commands_are_left_to_their_own_refusal(self):
+        page=str(self.diary/'a.md')
+        alm=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo'
+        for command in (f'{alm} doc read --file "{page}"',f'alm doc read --file "{page}"','alm search diary --pages'):
+            with self.subTest(command=command):self.assertNotIn('deny',self.shell(command))
+        self.denied(self.shell(f'alm doc read --file "{page}"; cat "{page}"'))
+
+    def test_other_harness_tool_shapes(self):
+        page=str(self.diary/'a.md')
+        base={'conversationId':'agy-1','cwd':str(self.repo),'artifactDirectoryPath':str(self.base/'antigravity-cli'/'brain'/'agy-1')}
+        tool=lambda name,args:agy.handle('PreToolUse',{**base,'hookEventName':'PreToolUse','toolCall':{'name':name,'args':args}})
+        for name,args in (('view_file',{'AbsolutePath':page}),('read_file',{'Path':page}),('list_dir',{'DirectoryPath':str(self.diary)}),
+                          ('grep_search',{'SearchPath':str(self.repo),'Query':'x'}),('find_by_name',{'SearchDirectory':str(self.repo),'Pattern':'*.md'}),
+                          ('run_command',{'CommandLine':'rg foo','Cwd':str(self.repo)})):
+            with self.subTest(name=name):
+                result=tool(name,args);self.assertEqual(result['decision'],'deny',result);self.assertIn('"Diary"',result['reason'])
+        for name,args in (('list_dir',{'DirectoryPath':str(self.repo)}),('view_file',{'AbsolutePath':str(self.repo/'src'/'b.py')}),
+                          ('run_command',{'CommandLine':'rg foo','Cwd':str(self.repo/'src')})):
+            with self.subTest(name=name):self.assertNotEqual(tool(name,args)['decision'],'deny')
+        copilot={'cwd':str(self.repo),'sessionId':'s1','toolName':'grep','toolArgs':json.dumps({'pattern':'x'})}
+        self.denied(runtime.process('copilot','pre-tool-use',copilot,self.root))
+
+    def test_memory_off_does_not_lift_the_rule(self):
+        with patch.dict(os.environ,{'LIVING_MEMORY_OFF':'1'}):
+            self.denied(self.hook('Read',{'file_path':str(self.diary/'a.md')}))
+            self.denied(self.shell('rg foo'))
+        self.denied(self.hook('Read',{'file_path':str(self.diary/'a.md')},cwd=self.base))   # an unbound folder
+
+    def test_levels_tombstones_and_a_damaged_registry(self):
+        page=str(self.diary/'a.md')
+        for visibility in ('searchable','injectable'):
+            self.register(visibility=visibility)
+            with self.subTest(visibility=visibility):self.assertNotIn('deny',self.hook('Read',{'file_path':page}))
+        self.register(visibility='hidden');self.denied(self.hook('Read',{'file_path':page}))   # the shape before PRIV-1
+        self.register(removed=True);self.denied(self.hook('Read',{'file_path':page}))   # unset while private: a tombstone keeps it private
+        (self.root/'document-folders.json').write_text('{damaged',encoding='utf-8')
+        self.assertNotIn('deny',self.hook('Read',{'file_path':page}))   # fails open; doctor warns
+        self.assertIsNone(hookfast.quick(self.fast_payload(page)))   # but the fast path hands the call to the full hook
+
+    def test_an_edit_still_names_the_folder_private(self):
+        deny=self.hook('Edit',{'file_path':str(self.diary/'a.md')})['deny']
+        self.assertIn('private document folder',deny);self.assertIn('Tell the user',deny)
+
+    def fast_payload(self,path,tool='Read'):
+        state=self.root/'.turns';state.mkdir(exist_ok=True)
+        (state/(hashlib.sha256(b's1').hexdigest()+'.current.json')).write_text(json.dumps({'repos':{self.repo.resolve().as_posix():{'done':['*']}}}))
+        return {'tool_name':tool,'session_id':'s1','cwd':str(self.repo),'tool_input':{'file_path':path} if tool=='Read' else {'pattern':'x'}}
+
+    def test_the_fast_path_hands_private_reads_to_the_full_hook(self):
+        from core.folder_policy import REGISTRY_NAMES
+        self.assertEqual(hookfast.REGISTRY_NAMES,REGISTRY_NAMES)
+        self.assertIsNone(hookfast.quick(self.fast_payload(str(self.diary/'a.md'))))
+        self.assertIsNone(hookfast.quick(self.fast_payload('',tool='Grep')))
+        self.assertEqual(hookfast.quick(self.fast_payload(str(self.repo/'src'/'b.py'))),{})
+        self.register(visibility='searchable')
+        self.assertEqual(hookfast.quick(self.fast_payload(str(self.diary/'a.md'))),{})
+        self.assertEqual(hookfast.quick(self.fast_payload('',tool='Grep')),{})
+
+    def test_without_a_private_folder_the_fast_path_never_loads_the_runtime(self):
+        self.register(visibility='searchable')
+        payload=self.fast_payload(str(self.diary/'a.md'))
+        code=('import json,sys; from core.hookfast import quick; '
+              f'assert quick(json.loads({json.dumps(json.dumps(payload))}))=={{}}; '
+              "assert 'core.runtime' not in sys.modules and 'core.shell_guard' not in sys.modules, 'the runtime was imported'")
+        env={**os.environ,'LIVING_MEMORY_ROOT':str(self.root)}
+        res=subprocess.run([sys.executable,'-c',code],cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True,env=env)
+        self.assertEqual(res.returncode,0,res.stderr)
+
+    def test_a_redirection_target_is_no_search_root(self):
+        for tool,command in (('Bash','rg foo > out.txt'),('Bash','rg foo >out.txt'),('Bash','rg foo >> log.txt'),('Bash','rg foo 2> err.txt'),
+                             ('PowerShell','Get-ChildItem -Recurse *> list.txt'),('Bash','grep -rn foo > hits.txt')):
+            with self.subTest(command=command):self.assertIn('narrower path',self.denied(self.shell(command,tool)))
+        for command in ('rg foo src > out.txt','rg foo src 2>&1 | head'):
+            with self.subTest(command=command):self.assertNotIn('deny',self.shell(command))
+        self.assertIn('agents may not read',self.denied(self.shell('echo x > diary/out.txt')))   # the target is still a path the command names
+
+    def test_git_grep_of_a_revision_searches_the_whole_tree(self):
+        self.denied(self.shell('git grep foo HEAD'))
+        for command in ('git grep foo HEAD -- src','git grep foo src','git grep foo main src'):
+            with self.subTest(command=command):self.assertNotIn('deny',self.shell(command))
+
+    def test_every_element_of_a_powershell_path_array_is_a_root(self):
+        for command in ('Get-ChildItem -Recurse -Path src, .','Get-ChildItem -Recurse -Path src ,.','Get-ChildItem src, . -Recurse'):
+            with self.subTest(command=command):self.denied(self.shell(command,'PowerShell'))
+        self.assertNotIn('deny',self.shell('Get-ChildItem -Recurse -Path src, src','PowerShell'))
+
+    def test_ag_and_ack_value_options_do_not_hide_the_root(self):
+        for command in ('ag -G md foo','ag --depth 3 foo','ack --type python foo','ack -g md'):
+            with self.subTest(command=command):self.denied(self.shell(command))
+        for command in ('ag -G md foo src','ack --type python foo src'):
+            with self.subTest(command=command):self.assertNotIn('deny',self.shell(command))
+
+    def test_cmd_c_keeps_its_quoted_arguments(self):
+        self.assertNotIn('deny',self.shell('cmd /c dir /s "src"','PowerShell'))
+        for command in ('cmd /c dir /s','cmd /c "dir /s"','cmd /c dir /s "."'):
+            with self.subTest(command=command):self.denied(self.shell(command,'PowerShell'))
+
+    def test_folders_that_are_not_private_are_never_resolved(self):
+        from core import private_reach
+        self.register(visibility='searchable')
+        with patch('core.folder_policy.real',side_effect=AssertionError('resolved a folder that is not private')):
+            self.assertEqual(private_reach.folders(self.root),[])
+
+
+if __name__=='__main__':unittest.main()
