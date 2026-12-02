@@ -186,6 +186,23 @@ def submit(root, jid, text):
     return row
 
 
+def session_line(root):
+    """The SessionStart line for a main agent: the jobs that wait for this session, and why model work comes here when the auto runner
+    switched to the session. None when no job waits."""
+    from .runner import refused, setting, why
+    waiting = rows(root)
+    if not waiting:
+        return None
+    titles = list(dict.fromkeys(r['title'] or r['kind'] for r in waiting))
+    named = '; '.join(titles[:3]) + (f'; {len(titles) - 3} more' if len(titles) > 3 else '')
+    line = (f'Living Memory has {len(waiting)} job(s) of model work waiting for this session ({named}). Tell the user; do one only when they ask: '
+            'job list, job show ID, then job submit ID --payload-file FILE.')
+    last = refused(root) if setting(root) == 'auto' else None
+    if last:
+        line += f' The work comes here because {why(last)}; doctor checks claude again.'
+    return line
+
+
 def resume(root, row):
     """Run the job's feature again so it finds the stored answer, checks it and applies it. Returns the feature's result."""
     import importlib

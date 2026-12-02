@@ -539,6 +539,9 @@ class Summary(Base):
         self.enable_config()
         run = maintenance.run(self.root, adapter=fake(lambda ref, c: KEEP, check=lambda cfg: {'ok': False, 'reason_code': 'provider_unavailable'}))
         self.assertEqual((run['status'], run['reason_code']), ('failed', 'provider_unavailable'))
+        self.assertNotIn('Memory maintenance is blocked', self.start('s0'))   # auto: the next run goes to the session instead
+        from core import settings
+        settings.set_(self.root, 'model_runner', 'claude')
         self.assertIn('Memory maintenance is blocked: provider_unavailable.', self.start('s1'))
 
 

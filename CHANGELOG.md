@@ -19,6 +19,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 - `wiki --project SLUG` writes the structured wiki of one project.
 - `alm pdf`: PDF documents printed by a local Edge or Chrome in headless mode (`LIVING_MEMORY_BROWSER` picks one), in the purple, emerald and emerald-light themes, on Letter or A4 paper, with page numbers, a running header and optional cover and contents pages. `pdf export --template` prints a project report, decision log, runbook handbook, picked notes or the wiki as a book with no model calls; `pdf agent build NAME --request TEXT` writes a saved document from a plain-words request with tool-free `claude -p` calls, cites its notes as footnotes and rewrites only sections whose notes changed. Every `--ref` note must be cited; a build that leaves one uncited fails the sections planned with it and lists it under `uncited_refs`. `--format` follows the `--out` extension when it is not given. Building and deleting agent documents always asks first; subagents only read.
 - Mermaid diagrams draw in the wiki HTML export and in PDFs. Mermaid 12.3.0 is vendored in `assets/` (pinned by SHA-256) and inlined only into pages that have a diagram; the full wiki page carries a content security policy.
+- Session jobs (NOCLI-1): with `model_runner session`, or `auto` after claude was refused, note maintenance, the daily digest refresh, `wiki --agent --build` and `pdf agent build` write their model work as jobs for the main agent of a session instead of calling `claude -p`. `alm job list|show|submit|drop` works them; a submit runs the feature again, which checks and applies the answer as it would a claude answer. SessionStart names waiting jobs once per session, and the agent does one only when the user asks. With `model_runner none` nothing calls a model: maintenance skips, the builds point to `wiki` and `pdf export --template`, and the refresh starts nothing. `maintenance run`, `wiki --agent --build` and `pdf agent build` take `--runner`.
 - `model_runner` setting (`config set model_runner auto|claude|session|none`): how maintenance, the digest refresh and the agent wiki and PDF builds reach a model. `auto` (the default) uses `claude -p` while its check passes and remembers a refusal (not installed, a script shim, missing flags, or a start the system refused) in `hooks/runner.json`; it checks again after a day, or at once on `doctor`, which reports a refusal that still holds.
 - `scripts/run_tests.py` runs the unit suite in parallel worker processes, balanced by the per-module times in `tests/timings.json`.
 
@@ -43,6 +44,9 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 - Docs: `SCRIPT_REFERENCE.md`, `PROTOCOL.md` and `ARCHITECTURE.md` are split into headed sections and short paragraphs, with the wording unchanged. Internal design, review and evaluation records are no longer in the repository, and `VALIDATION.md` keeps how to run each check but not the measured results.
 
 ### Fixed
+
+- A maintenance packet no longer includes text from files in private document folders.
+- `scripts/ingest_run.py` stops with the reason when claude is missing or refused, instead of failing every batch with only a log line.
 
 - `restore-backup` and store relocation now turn off the paid daily digest refresh in the restored or moved store.
   They looked for a `digest_refresh.enabled` field that `config set` never writes, so the refresh stayed on. They now remove the `digest_refresh` setting.

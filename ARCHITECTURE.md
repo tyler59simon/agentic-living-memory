@@ -107,7 +107,22 @@ This shared store serves one user on one computer. Adapters retain project-domai
 
 There are no daemons or extra model APIs; everything runs when a script or hook is called.
 
-Two opt-in features start a detached run from SessionStart at most once a day: note maintenance (`maintenance enable`, core/maintenance.py) and the digest refresh (`config set digest_refresh`, core/digest_refresh.py, which runs `scripts/ingest_run.py`). Both, and the agent wiki build (`wiki --agent`), call `claude -p`.
+Two opt-in features start a detached run from SessionStart at most once a day: note maintenance (`maintenance enable`, core/maintenance.py) and the digest refresh (`config set digest_refresh`, core/digest_refresh.py, which runs `scripts/ingest_run.py`). Both, and the agent wiki and PDF builds (`wiki --agent --build`, `pdf agent build`), call `claude -p`.
+
+### Model runner and session jobs
+
+The `model_runner` setting (core/runner.py) decides how those four features reach a model: `claude` (a `claude -p` call), `session` (a job for the main agent of a session) or `none` (no model: maintenance skips, the builds point to `wiki` and `pdf export --template`, the refresh starts nothing). The default, `auto`, uses claude while its check passes. A refusal (claude not installed, a script shim, missing flags, or a start the system refused) is kept in `hooks/runner.json` with a fingerprint of how claude was found, and auto then picks session until a check passes again, at most once a day or at once on `doctor`.
+
+A job (core/jobs.py, `.turns/job-ID.json`) holds what the claude call would have received: the policy, the answer schema and the packet. Its key is a hash of the kind, owner, packet, policy, schema and, for maintenance, the notes' revisions and evidence, so an answer is applied only to the exact work it was written for. SessionStart names waiting jobs once per session, and the agent does one only when the user asks: `job show ID`, then `job submit ID --payload-file FILE`. The submit stores the answer and runs the feature again (`resume_session` in each module), which finds the answer and checks and applies it with the same validators as a claude answer.
+
+```mermaid
+flowchart LR
+  feature["maintenance / wiki / pdf / refresh"] --> runner{"runner.resolve"}
+  runner -->|claude| claude["claude -p"]
+  runner -->|session| job["jobs.want"]
+  runner -->|none| reduced["no-model result"]
+  job --> show["job show"] --> submit["job submit"] --> resume["resume_session"] --> apply["validate and apply"]
+```
 
 ### Semantic search
 

@@ -1395,6 +1395,17 @@ def _process(harness,event,payload,root=None,info=None):
             except Exception as exc:
                 from .logs import swallowed
                 swallowed('runtime.maintenance_lines',exc,root)
+            # Session jobs (core/jobs.py, NOCLI-1): model work handed to this session; named once per session, done only when the user asks.
+            try:
+                from .jobs import session_line
+                waiting=session_line(root)
+                detail['jobs']=bool(waiting)
+                if waiting and not state.get('jobs_told'):
+                    prefix+=waiting+'\n'
+                    if session!='unknown':_update(root,session,lambda s:s.update(jobs_told=True))
+            except Exception as exc:
+                from .logs import swallowed
+                swallowed('runtime.jobs_line',exc,root)
         try:
             from . import maintenance
             detail['maintenance']=maintenance.schedule(root,subagent=_subagent(payload),plan=str(payload.get('permission_mode') or payload.get('permissionMode') or '').lower()=='plan',compact=source=='compact')

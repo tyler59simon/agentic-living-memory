@@ -104,4 +104,24 @@ class Guard(Cli):
             with self.subTest(rest=rest):
                 self.assertNotIn('allow',self.decision(rest))
 
+class SessionStart(Cli):
+    def start(self,session):
+        project=self.base/'project';project.mkdir(exist_ok=True)
+        return runtime.process('claude','session-start',{'cwd':str(project),'session_id':session},self.root).get('context','')
+
+    def test_waiting_jobs_are_named_once_per_session(self):
+        self.assertNotIn('job(s) of model work',self.start('s-0'))   # no job, no line
+        jobs.want(self.root,'wiki-page','packet',owner=OWNER,title='Wiki page: Cache',policy='Write the page.',schema=SCHEMA)
+        first=self.start('s-1')
+        self.assertIn('Living Memory has 1 job(s) of model work waiting for this session (Wiki page: Cache)',first)
+        self.assertIn('do one only when they ask',first)
+        self.assertNotIn('job(s) of model work',self.start('s-1'))   # the same session again (a resume or compaction)
+        self.assertIn('job(s) of model work',self.start('s-2'))
+
+    def test_the_line_says_why_after_a_refusal(self):
+        from core import runner
+        runner.record_refusal(self.root,'provider_unavailable','not on PATH')
+        jobs.want(self.root,'wiki-page','packet',owner=OWNER,title='Wiki page: Cache',policy='Write the page.',schema=SCHEMA)
+        self.assertIn('because claude was refused (provider_unavailable: not on PATH',self.start('s-3'))
+
 if __name__=='__main__':unittest.main()

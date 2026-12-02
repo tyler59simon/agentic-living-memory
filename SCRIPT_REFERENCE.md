@@ -777,6 +777,11 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `ingest` | `--allow-similar`, `--redact`, `--source` |
 | `ingest-scan` | `--changed`, `--limit`, `--source` |
 | `ingest-skip` | `--payload-file` |
+| `job` | none |
+| `job drop` | none |
+| `job list` | none |
+| `job show` | `--offset` |
+| `job submit` | `--payload-file` |
 | `log` | `--event`, `--limit`, `--note`, `--project`, `--since`, `--type`, `--until` |
 | `logs` | `--days`, `--event`, `--kind`, `--level`, `--limit` |
 | `maintenance` | none |
@@ -784,7 +789,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `maintenance enable` | `--all-domains`, `--daily-budget-usd`, `--max-notes-per-day`, `--model`, `--timeout-seconds` |
 | `maintenance history` | `--limit`, `--run` |
 | `maintenance preview` | `--limit` |
-| `maintenance run` | `--dry-run` |
+| `maintenance run` | `--dry-run`, `--runner` |
 | `maintenance status` | none |
 | `merge` | `--payload-file` |
 | `migrate` | `--baseline`, `--document-folders`, `--note-types`, `--schema` |
@@ -796,7 +801,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `overlay-teardown` | none |
 | `pdf` | none |
 | `pdf agent` | none |
-| `pdf agent build` | `--budget`, `--dry-run`, `--model`, `--progress`, `--project`, `--query`, `--ref`, `--request`, `--restructure` |
+| `pdf agent build` | `--budget`, `--dry-run`, `--model`, `--progress`, `--project`, `--query`, `--ref`, `--request`, `--restructure`, `--runner` |
 | `pdf agent delete` | none |
 | `pdf agent export` | `--contents`, `--cover`, `--format`, `--out`, `--paper`, `--theme` |
 | `pdf agent list` | none |
@@ -863,5 +868,5 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `views remove` | none |
 | `views render` | `--all`, `--format`, `--out`, `--target` |
 | `views update` | `--spec-file`, `--title` |
-| `wiki` | `--agent`, `--archived`, `--budget`, `--build`, `--dry-run`, `--format`, `--model`, `--out`, `--progress`, `--project`, `--restructure`, `--theme` |
+| `wiki` | `--agent`, `--archived`, `--budget`, `--build`, `--dry-run`, `--format`, `--model`, `--out`, `--progress`, `--project`, `--restructure`, `--runner`, `--theme` |
 <!-- flags:end -->

@@ -1312,7 +1312,9 @@ def session_lines(root, told_run=None, told_blocked=None):
         if ms.active_block(acc, cfg):
             reason = acc['blocked']['reason']
         elif recent and recent[0]['state'] == 'failed' and recent[0].get('reason_code') in ('provider_unavailable', 'provider_unsupported'):
-            reason = recent[0]['reason_code']
+            from .runner import setting
+            if setting(root) == 'claude':   # with auto the next run hands the review to the session (the jobs line says so)
+                reason = recent[0]['reason_code']
     except ms.Unavailable:
         reason = 'accounting_unavailable'
     if latest and latest['id'] != told_run:
