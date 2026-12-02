@@ -283,19 +283,16 @@ def _restore_backup(root,source,max_member_bytes=None,max_total_bytes=None):
     try:saved=read_json_bytes(wanted['bindings.json'].encode('utf-8')).get('domains',{}) if 'bindings.json' in wanted else {}
     except (ValueError,AttributeError):saved={}
     covered|={name for name in saved if isinstance(name,str) and re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9._-]*',name)}
-    if 'bindings.json' in wanted:   # restored stores never inherit enabled paid digest refresh (REL-S5)
+    from .digest_refresh import switched_off
+    if 'bindings.json' in wanted:   # restored stores never inherit the paid digest refresh (REL-S5)
         try:
-            bcfg=read_json_bytes(wanted['bindings.json'].encode('utf-8'))
-            if isinstance(bcfg,dict) and isinstance(bcfg.get('digest_refresh'),dict) and bcfg['digest_refresh'].get('enabled'):
-                bcfg['digest_refresh']=dict(bcfg['digest_refresh'],enabled=False)
-                wanted['bindings.json']=canonical_json(bcfg)
+            off=switched_off(read_json_bytes(wanted['bindings.json'].encode('utf-8')))
+            if off is not None:wanted['bindings.json']=canonical_json(off)
         except ValueError:pass
     elif (root/'bindings.json').is_file():
         try:
-            bcfg=read_json_bytes((root/'bindings.json').read_bytes())
-            if isinstance(bcfg,dict) and isinstance(bcfg.get('digest_refresh'),dict) and bcfg['digest_refresh'].get('enabled'):
-                bcfg['digest_refresh']=dict(bcfg['digest_refresh'],enabled=False)
-                wanted['bindings.json']=canonical_json(bcfg)
+            off=switched_off(read_json_bytes((root/'bindings.json').read_bytes()))
+            if off is not None:wanted['bindings.json']=canonical_json(off)
         except (OSError,ValueError):pass
     from .folder_policy import LEGACY_REGISTRY,REGISTRY,restore_texts
     if REGISTRY in wanted or LEGACY_REGISTRY in wanted:   # a restore never reopens a document folder the user made private since

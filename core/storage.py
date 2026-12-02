@@ -285,20 +285,22 @@ def _disable_maintenance(destination):
 
 
 def _disable_digest_refresh(destination):
-    """The destination never inherits enabled paid digest refresh in bindings.json (REL-S5)."""
+    """The destination never inherits the paid digest refresh in bindings.json (REL-S5)."""
+    from .digest_refresh import switched_off
     from .repository import canonical_json, read_json
     path = destination / BINDINGS_CONFIG
     if path.is_file():
         try:
-            cfg = read_json(path)
+            off = switched_off(read_json(path))
         except ValueError:
             return
-        if isinstance(cfg, dict) and isinstance(cfg.get('digest_refresh'), dict) and cfg['digest_refresh'].get('enabled'):
-            atomic_write(path, canonical_json({**cfg, 'digest_refresh': {**cfg['digest_refresh'], 'enabled': False}}))
+        if off is not None:
+            atomic_write(path, canonical_json(off))
 
 
 def _bindings_matches(source, destination, recorded_hash):
-    """The destination's bindings.json is either an exact copy or the recorded source with digest_refresh.enabled set to false."""
+    """The destination's bindings.json is either an exact copy or the recorded source without its digest_refresh key."""
+    from .digest_refresh import switched_off
     from .repository import read_json
     src, dest = source / BINDINGS_CONFIG, destination / BINDINGS_CONFIG
     if recorded_hash is None:
@@ -311,9 +313,8 @@ def _bindings_matches(source, destination, recorded_hash):
         scfg, dcfg = read_json(src), read_json(dest)
     except ValueError:
         return False
-    if not (isinstance(scfg, dict) and isinstance(dcfg, dict) and isinstance(scfg.get('digest_refresh'), dict) and scfg['digest_refresh'].get('enabled')):
-        return False
-    return dcfg == {**scfg, 'digest_refresh': {**scfg['digest_refresh'], 'enabled': False}}
+    off = switched_off(scfg)
+    return off is not None and dcfg == off
 
 
 def _maintenance_matches(source, destination, recorded_hash):

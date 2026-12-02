@@ -43,6 +43,8 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Fixed
 
+- `restore-backup` and store relocation now turn off the paid daily digest refresh in the restored or moved store.
+  They looked for a `digest_refresh.enabled` field that `config set` never writes, so the refresh stayed on. They now remove the `digest_refresh` setting.
 - On Windows, a shell command that held a URL (`curl https://host/x`) could stall the PreToolUse hook for about 20 seconds: the hook read `//host/x` as a network path and resolved it.
   The hook also skips mixed-separator network paths (`/\host/x`) and still reads a drive path written as a PowerShell `-Name:C:/x` argument.
 - On Windows, background workers (source sync, housekeeping, maintenance, the overlay refresh) no longer open empty console windows.

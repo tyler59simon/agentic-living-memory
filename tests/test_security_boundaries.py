@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_core import StoreFixture
-from core import backup, bundle, connectors, paths, repository, runtime, semantic, storage, views
+from core import backup, bundle, connectors, digest_refresh, paths, repository, runtime, semantic, storage, views
 from core.cli import main as cli_main
 
 
@@ -192,17 +192,18 @@ class SecurityBoundaries(StoreFixture):
     def test_restore_backup_disables_digest_refresh(self):
         bpath = self.root / 'bindings.json'
         cfg = json.loads(bpath.read_text(encoding='utf-8'))
-        cfg['digest_refresh'] = {'enabled': True, 'daily_usd': 1.0, 'max_batches': 2, 'model': 'haiku'}
+        cfg['digest_refresh'] = {'daily_budget_usd': '1.00', 'model': 'haiku'}   # the shape config set stores
         bpath.write_text(json.dumps(cfg), encoding='utf-8')
         snap = backup.backup(self.root)['backup']
         backup.restore_backup(self.root, snap)
         restored = json.loads(bpath.read_text(encoding='utf-8'))
-        self.assertFalse(restored['digest_refresh']['enabled'])
+        self.assertNotIn('digest_refresh', restored)
+        self.assertIsNone(digest_refresh.setting(restored))
 
     def test_relocate_disables_digest_refresh(self):
         bpath = self.root / 'bindings.json'
         cfg = json.loads(bpath.read_text(encoding='utf-8'))
-        cfg['digest_refresh'] = {'enabled': True, 'daily_usd': 1.0, 'max_batches': 2, 'model': 'haiku'}
+        cfg['digest_refresh'] = {'daily_budget_usd': '1.00', 'model': 'haiku'}   # the shape config set stores
         bpath.write_text(json.dumps(cfg), encoding='utf-8')
         cfg_file = self.base / 'cfg' / 'config.json'
         cfg_file.parent.mkdir(parents=True, exist_ok=True)
@@ -212,7 +213,9 @@ class SecurityBoundaries(StoreFixture):
             res = storage.setup(str(dest), non_interactive=True)
         self.assertEqual(res['status'], 'committed')
         relocated_cfg = json.loads((dest / 'bindings.json').read_text(encoding='utf-8'))
-        self.assertFalse(relocated_cfg['digest_refresh']['enabled'])
+        self.assertNotIn('digest_refresh', relocated_cfg)
+        self.assertIsNone(digest_refresh.setting(relocated_cfg))
+        self.assertTrue(storage._bindings_matches(self.root, dest, storage._hash(bpath)))
 
     # connectors, views domain validation, semantic HTTPS redirect, batch recursion
 

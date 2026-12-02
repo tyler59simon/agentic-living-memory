@@ -21,6 +21,12 @@ def setting(bindings):
     except (TypeError,ValueError):return None
     return {'daily_budget_usd':budget,'model':str(value.get('model') or 'haiku')} if budget>0 else None
 
+def switched_off(bindings):
+    """bindings without its digest_refresh key, or None when it has none. Restore and relocate use it so a copied store never inherits
+    the paid refresh (REL-S5): any stored value counts as on, whatever its shape, because `setting` decides from the budget alone."""
+    if not isinstance(bindings,dict) or bindings.get('digest_refresh') is None:return None
+    return {k:v for k,v in bindings.items() if k!='digest_refresh'}
+
 def schedule(root,bindings,*,subagent=False,plan=False,compact=False):
     """The SessionStart check: start the refresh when it is on and the last one started EVERY seconds ago or more. Returns 'spawned' or why
     not; never raises, never waits. Headless sessions (the refresh's own agents among them) never start one."""
