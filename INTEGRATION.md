@@ -22,10 +22,39 @@ Claude uses exec-form settings.json lifecycle groups (including a SessionEnd han
 
 Codex Windows commands: Codex runs `commandWindows` through a shell that is not pinned down (PowerShell or `cmd.exe`), so setup writes one command line that runs in both: a program path with no spaces or shell characters, then `-X utf8`, the quoted script path and the event. The program is the `py` launcher when it is on PATH (with `-3.15` or whichever version ran setup), else the Python that ran setup, else that Python's 8.3 short path (`GetShortPathNameW`; some volumes have 8.3 names turned off). Only when none of these works does setup fall back to `powershell.exe -EncodedCommand`, which endpoint security tools often flag, and then its summary carries a warning; installing the `py` launcher, or Python in a folder without spaces in its path, avoids it. Setup refuses an adapter script path that holds `"`, `$`, a backtick or `%`, because no quoting is safe in both shells. Handlers an older build wrote in the encoded form are still recognised, so setup and `doctor` replace or check them as usual. SessionStart can start detached background jobs (source sync, re-baselining, scheduled maintenance); set `LIVING_MEMORY_NO_BACKGROUND=1` in the environment that starts Codex to stop that.
 
-File hints: before a write tool changes a file, PreToolUse may add up to two notes about it as `additionalContext`. These are notes whose `files` property lists the file, or whose body names its path. Each file gets this once per session, and a missing index gives no hint. A hint never denies or delays a tool call. Hints are sent where the host documents PreToolUse `additionalContext`:
-- Claude Code: yes. It can arrive together with a permission decision.
-- Codex: yes, since openai/codex#20692 (May 2026).
-- Copilot CLI, Factory and Antigravity CLI: no, because their PreToolUse output documents only permission decisions and modified arguments. They get no hints.
+File hints: before a write tool changes a file, PreToolUse may add up to two notes about it as `additionalContext`. These are notes whose `files` property lists the file, or whose body names its path. Each file gets this once per session, and a missing index gives no hint. A hint never denies or delays a tool call. Map hints on a repo's first reads and command hints use the same channel, so they reach the same hosts.
+
+## Feature support
+
+What each adapter does, checked against the hosts' hook references on 2026-12-02. "Host limit" means the host gives a hook no way to do it.
+
+| Feature | Claude Code | Codex | Copilot CLI | Factory (`--hooks`) | Antigravity CLI |
+|---|---|---|---|---|---|
+| SessionStart briefing | yes | yes | yes | yes | yes, at the first user input |
+| Prompt recall | yes | yes | yes, added to the transformed prompt | yes | yes, at PreInvocation |
+| PreToolUse deny | yes | yes | yes | yes, for tools in the matcher | yes, for tools in `TOOLS` |
+| PreToolUse allow for exact `alm` commands | yes | no, the adapter sends none | yes | yes | `auto_approve` |
+| PreToolUse ask (page edits) | yes | sent as deny | sent as deny | sent as deny | sent as deny |
+| File, map and command hints | yes | yes | yes (1) | no, host limit (2) | no, host limit (3) |
+| PreCompact steering | yes | no, host limit (4) | no, host limit (5) | no, host limit (2) | no, host limit (6) |
+| Compaction handoff | SessionStart(compact) | SessionStart(compact) | first prompt after preCompact (5) | SessionStart(compact), without the transcript search line (7) | no, host limit (6) |
+| Stop reminders read from the transcript (verified fix, approved plan) | yes | yes | no (7) | no (7) | no (7) |
+| Other Stop reminders | Stop `additionalContext` | `decision: block` | `decision: block` | `decision: block` | `decision: continue` |
+| SessionEnd housekeeping | yes | yes | yes | yes | no, host limit (6) |
+| Subagent guard | `agent_id` | `agent_id`, SubagentStart | `agentId`, subagentStart | child session marked by `calling_session_id` (8) | child conversation heuristic |
+
+Every harness but Claude Code also runs vault sync and housekeeping at SessionStart, at most every 15 minutes, because a host can skip SessionEnd (a crash, or a Copilot session closed before its first prompt).
+
+1. Copilot CLI changelog 1.0.24 says preToolUse honours `additionalContext`. The [hooks reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference) does not list the field yet, and no live session has confirmed it.
+2. The [Factory hooks reference](https://docs.factory.com/reference/hooks-reference) says PreToolUse `additionalContext` does not reach the model, and that PreCompact stdout and `additionalContext` do not reach the summarizer.
+3. Antigravity PreToolUse output has only `decision`, `reason`, `overwrite` and `permissionOverrides` ([hooks reference](https://antigravity.google/docs/hooks)).
+4. Codex ignores PreCompact stdout; its JSON output can only stop a compaction ([hooks reference](https://learn.chatgpt.com/docs/hooks)).
+5. Copilot preCompact is notification-only, and sessionStart never reports a compact source. The runtime records the compaction and puts the handoff in front of the next prompt's context (`PROMPT_HANDOFF` in `core/runtime.py`).
+6. Antigravity has no compaction, subagent or SessionEnd hook.
+7. The runtime reads only Claude Code and Codex transcripts (`core/recall.py`). Copilot, Factory and Antigravity publish no transcript format, and Codex says its own may change.
+8. Factory has no SubagentStart and sends no `agent_id`. A Task subagent runs as its own session, whose SessionStart carries `calling_session_id`. The adapter marks that session, answers its SessionStart with the subagent rules and treats its later tool calls as a subagent's. The Factory docs do not say whether tool hooks fire inside subagents, so this is not verified.
+
+Antigravity is supported in the CLI only. The App, IDE and remote sessions are not: the adapter acts only on conversations under `antigravity-cli/brain/`, each surface keeps its data in its own folder, and no doc says remote sessions read the global hooks file.
 
 Claude Code, Codex and Antigravity CLI are verified in live sessions. Factory and Copilot wire formats were checked against current vendor documentation but not exercised in live sessions. Host versions and permissions may affect event support. Moving the package requires regenerating adapters, because commands contain absolute interpreter and script paths.
 

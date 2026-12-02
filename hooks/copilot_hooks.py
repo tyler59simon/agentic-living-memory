@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from hooks._io import emit,read_payload
-EVENTS={'sessionStart':'session-start','userPromptTransformed':'user-prompt','subagentStart':'subagent-start','preToolUse':'pre-tool-use','agentStop':'stop'}
+EVENTS={'sessionStart':'session-start','userPromptTransformed':'user-prompt','subagentStart':'subagent-start','preToolUse':'pre-tool-use','agentStop':'stop','preCompact':'pre-compact','sessionEnd':'session-end'}
 
 def handle(event,payload):
     from core.runtime import process

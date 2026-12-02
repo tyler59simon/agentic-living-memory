@@ -150,7 +150,9 @@ def codex_groups(script):
             'SubagentStart':[{'hooks':[handler('subagent-start','Applying memory access rules',1000)]}],
             'PreToolUse':[{'hooks':[handler('pre-tool-use','Checking protected memory paths')]}],
             'Stop':[{'hooks':[handler('stop','Checking durable capture completion')]}],
-            'PreCompact':[{'hooks':[handler('pre-compact','Recording the memory handoff')]}]}
+            'PreCompact':[{'hooks':[handler('pre-compact','Recording the memory handoff')]}],
+            # Vault sync, a due backup and journal pruning; SessionStart still runs them throttled when SessionEnd is skipped.
+            'SessionEnd':[{'hooks':[{**hook_command(script,'session-end'),'timeout':60}]}]}
 
 def hooks(harness,root=None):
     """The handlers setup writes for a harness. root is the package copy they run (default: this copy); install.py passes
@@ -172,8 +174,9 @@ def hooks(harness,root=None):
         return {ANTIGRAVITY_GROUP:events}
     if harness=='codex':return codex_groups(script)
     if harness=='copilot':
-        mapped={'sessionStart':'sessionStart','userPromptTransformed':'userPromptTransformed','subagentStart':'subagentStart','preToolUse':'preToolUse','agentStop':'agentStop'}
-        return {'version':1,'hooks':{event:[{'type':'command','bash':f'"{sys.executable}" "{script}" {action}','powershell':f'& "{sys.executable}" "{script}" {action}','timeoutSec':15}] for event,action in mapped.items()}}
+        # preCompact is notification-only in Copilot: it records the compaction, and the next prompt carries the handoff.
+        mapped={'sessionStart':'sessionStart','userPromptTransformed':'userPromptTransformed','subagentStart':'subagentStart','preToolUse':'preToolUse','agentStop':'agentStop','preCompact':'preCompact','sessionEnd':'sessionEnd'}
+        return {'version':1,'hooks':{event:[{'type':'command','bash':f'"{sys.executable}" "{script}" {action}','powershell':f'& "{sys.executable}" "{script}" {action}','timeoutSec':60 if event=='sessionEnd' else 15}] for event,action in mapped.items()}}
     groups={}
     for event,action in EVENTS.items():
         if harness=='factory' and event=='SubagentStart':continue  # Factory has no SubagentStart event.
@@ -189,9 +192,9 @@ def hooks(harness,root=None):
         group={'hooks':[handler]}
         if event=='PreToolUse':group={'matcher':PRE_TOOL_MATCHER,**group}
         groups[event]=[group]
-    if harness=='claude':
-        # Session end syncs managed Obsidian vaults (a no-op without one), takes a backup when one is due and prunes old journals.
-        groups['SessionEnd']=[{'hooks':[{'type':'command','command':sys.executable,'args':[str(script),'session-end'],'timeout':60}]}]
+    # Session end syncs managed Obsidian vaults (a no-op without one), takes a backup when one is due and prunes old journals.
+    if harness=='claude':groups['SessionEnd']=[{'hooks':[{'type':'command','command':sys.executable,'args':[str(script),'session-end'],'timeout':60}]}]
+    else:groups['SessionEnd']=[{'hooks':[{'type':'command','command':f'"{sys.executable}" "{script}" session-end','timeout':60}]}]
     return groups
 
 def instruction_block(harness,enable_hooks,root=None):

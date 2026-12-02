@@ -77,4 +77,47 @@ class CrossHarnessSessionEnd(JsonCli):
         self.assertEqual(captured.get('scratchpad_dir'), str(artifact_dir))
 
 
+class SessionEndWiring(unittest.TestCase):
+    def test_codex_copilot_and_factory_wire_session_end(self):
+        from integrations.setup import hooks
+        self.assertIn('session-end',json.dumps(hooks('codex')['SessionEnd']))
+        end=hooks('copilot')['hooks']['sessionEnd'][0];self.assertTrue(end['bash'].endswith(' sessionEnd'));self.assertEqual(end['timeoutSec'],60)
+        end=hooks('factory')['SessionEnd'][0]['hooks'][0];self.assertTrue(end['command'].endswith(' session-end'));self.assertEqual(end['timeout'],60)
+
+    def test_adapters_pass_session_end_and_pre_compact_to_the_runtime(self):
+        for module,event,expect in (('codex_hooks','session-end','session-end'),('copilot_hooks','sessionEnd','session-end'),('copilot_hooks','preCompact','pre-compact')):
+            with self.subTest(module=module,event=event),patch('core.runtime.process',return_value={}) as process:
+                code,out,err=run(module,event,{'cwd':'.','session_id':'s'})
+                self.assertEqual((code,err),(0,''));self.assertEqual(process.call_args[0][:2],(module.split('_')[0],expect))
+
+
+class FactorySubagent(StoreFixture):
+    """Factory has no SubagentStart or agent_id: a Task subagent is a session whose SessionStart carries calling_session_id."""
+    def hook(self,event,payload):
+        from hooks import claude_hooks
+        stdin=io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode('utf-8')),encoding='utf-8')
+        with patch.dict('os.environ',{'LIVING_MEMORY_ROOT':str(self.root)}),patch('sys.argv',['x',event]),patch('sys.stdin',stdin),patch('sys.stdout',new_callable=io.StringIO) as out:
+            claude_hooks.main('factory')
+        return json.loads(out.getvalue() or '{}')
+
+    def test_child_session_gets_subagent_context_and_guards(self):
+        project=str(self.base/'project')
+        start=self.hook('session-start',{'cwd':project,'session_id':'child','calling_session_id':'parent','source':'startup'})
+        self.assertEqual(start['hookSpecificOutput']['hookEventName'],'SessionStart')
+        self.assertIn('subagents may only search/read',start['hookSpecificOutput']['additionalContext'])
+        write=self.hook('pre-tool-use',{'cwd':project,'session_id':'child','tool_name':'Bash',
+                                         'tool_input':{'command':"alm capture --type knowledge --title 'T' --summary 'S'"}})
+        self.assertEqual(write['hookSpecificOutput']['permissionDecision'],'deny')
+        read=self.hook('pre-tool-use',{'cwd':project,'session_id':'child','tool_name':'Bash','tool_input':{'command':"alm search 'cache'"}})
+        self.assertNotEqual((read.get('hookSpecificOutput') or {}).get('permissionDecision'),'deny')
+
+    def test_main_session_keeps_the_briefing_and_its_writes(self):
+        project=str(self.base/'project')
+        start=self.hook('session-start',{'cwd':project,'session_id':'main','source':'startup'})
+        self.assertNotIn('subagents may only',start['hookSpecificOutput']['additionalContext'])
+        write=self.hook('pre-tool-use',{'cwd':project,'session_id':'main','tool_name':'Bash',
+                                         'tool_input':{'command':"alm capture --type knowledge --title 'T' --summary 'S'"}})
+        self.assertNotEqual((write.get('hookSpecificOutput') or {}).get('permissionDecision'),'deny')
+
+
 if __name__=='__main__':unittest.main()

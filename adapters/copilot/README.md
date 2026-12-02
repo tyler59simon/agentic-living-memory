@@ -1,11 +1,13 @@
 # GitHub Copilot CLI adapter
 
-The optional adapter uses personal hooks under `~/.copilot/hooks/` (or `$COPILOT_HOME/hooks/`). It installs `sessionStart`, `userPromptTransformed`, `subagentStart`, `preToolUse`, and `agentStop` hooks. Event names and output keys were checked against the [Copilot CLI hooks reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference) on 2026-11-03:
+The optional adapter uses personal hooks under `~/.copilot/hooks/` (or `$COPILOT_HOME/hooks/`). It installs `sessionStart`, `userPromptTransformed`, `subagentStart`, `preToolUse`, `agentStop`, `preCompact` and `sessionEnd` hooks. Event names and output keys were checked against the [Copilot CLI hooks reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference) and changelog on 2026-12-02:
 
 - `modifiedTransformedPrompt` appends scoped retrieval to the model-facing prompt.
-- `additionalContext` carries session and subagent context.
-- `permissionDecision` is `deny`, `ask`, or `allow`.
-- `agentStop` uses `decision: block`.
+- `additionalContext` carries session and subagent context, and on `preToolUse` the file, map and command hints. The changelog (1.0.24) says preToolUse honours it; the reference does not list it yet.
+- `permissionDecision` is `deny` or `allow`; the runtime's `ask` is sent as `deny`.
+- `agentStop` uses `decision: block`. Stop reminders that need the transcript (a verified fix, an approved plan) are not raised, because Copilot does not document its transcript format.
+- `preCompact` is notification-only and sessionStart never reports a compaction, so the hook records the compaction and the next prompt carries the compaction handoff. The summary is not steered.
+- `sessionEnd` runs vault sync, a due backup and journal pruning.
 
 Status: **experimental**. It has not been exercised in a live Copilot session.
 

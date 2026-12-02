@@ -112,6 +112,22 @@ class Hooks(CompactionFixture):
         factory=self.start(harness='factory')['context']   # handoff via SessionStart(compact), but no recall: format unknown
         self.assertIn('Saved this session',factory);self.assertNotIn('--transcript',factory)
 
+    def test_copilot_hands_off_on_the_first_prompt_after_pre_compact(self):
+        # Copilot's preCompact is notification-only and its sessionStart never says compact, so the next prompt carries the handoff.
+        saved=self.note()
+        runtime._update(self.root,'session',lambda s:s.update(saved=[f"demo:{saved['id']}"]))
+        ask=lambda harness:runtime.process(harness,'user-prompt',{**self.payload,'prompt':'What next for the uploads?'},self.root).get('context','')
+        self.assertNotIn('Before this compaction',ask('copilot'))   # no compaction yet
+        self.assertEqual(runtime.process('copilot','pre-compact',self.payload,self.root),{})
+        first=ask('copilot')
+        self.assertIn('Before this compaction',first);self.assertIn('Saved this session: demo:'+saved['id'][:8],first)
+        self.assertNotIn(runtime.UNCAPTURED,first);self.assertNotIn('--transcript',first)   # not steered, transcript format unknown
+        self.assertNotIn('Before this compaction',ask('copilot'))   # once per compaction
+        runtime.process('copilot','pre-compact',self.payload,self.root)
+        self.assertIn('Before this compaction',ask('copilot'))
+        runtime.process('claude','pre-compact',self.payload,self.root)
+        self.assertNotIn('Before this compaction',ask('claude'))   # Claude Code hands off at SessionStart(compact)
+
     def rule(self,title,summary='Always do it this way.',domain='demo'):
         return capture(title,summary,['subject/project','concern/architecture'],domain,self.root,type='policy',rule=True,allow_similar=True)
 
@@ -186,9 +202,9 @@ class Command(CompactionFixture):
 
 
 class Setup(StoreFixture):
-    def test_pre_compact_is_wired_for_claude_and_codex_only(self):
+    def test_pre_compact_is_wired_for_claude_codex_and_copilot(self):
         from integrations.setup import hooks
         self.assertEqual(hooks('claude')['PreCompact'][0]['hooks'][0]['args'][1],'pre-compact')
         self.assertIn('pre-compact',json.dumps(hooks('codex')['PreCompact']))
+        self.assertIn('preCompact',json.dumps(hooks('copilot')['hooks']['preCompact']))   # records it; the next prompt hands off
         self.assertNotIn('PreCompact',hooks('factory'))
-        self.assertNotIn('preCompact',hooks('copilot')['hooks'])

@@ -489,9 +489,10 @@ def touched_paths(args,payload,cwd,root,domain,bindings,shell=False):
         swallowed('runtime.touched_paths',exc,root)
         return []
 
-# Hosts whose PreToolUse output documents additionalContext (Claude Code; Codex since openai/codex#20692).
-# Copilot CLI, Factory and Antigravity CLI document no PreToolUse context, so they get no hints.
-FILE_HINT_HARNESSES={'claude','codex'}
+# Hosts whose PreToolUse output carries additionalContext to the model (Claude Code; Codex since openai/codex#20692; Copilot CLI
+# since its 1.0.24 changelog, not yet in its hooks reference). Factory documents that the field never reaches the model, and
+# Antigravity CLI's PreToolUse output has no context field, so they get no hints.
+FILE_HINT_HARNESSES={'claude','codex','copilot'}
 MAX_FILE_HINTS=200
 HINT_FILES_PER_CALL=3
 HINT_NOTES_PER_FILE=2
@@ -985,6 +986,9 @@ STEERED={'claude'}
 # Hosts whose transcript format core/recall.py reads (Factory's is undocumented; Antigravity's trajectory log is read
 # only for turn identity, in hooks/antigravity_hooks.py).
 RECALL_HARNESSES={'claude','codex'}
+# Hosts with a PreCompact event but no SessionStart(source=compact) afterwards (Copilot CLI): the first prompt after a
+# compaction carries the handoff instead.
+PROMPT_HANDOFF={'copilot'}
 UNCAPTURED='Uncaptured for Living Memory'
 
 def _transcript(payload):
@@ -1346,7 +1350,8 @@ def _process(harness,event,payload,root=None,info=None):
                 result['context']=hint
         return result
     if event=='session-start':
-        # Harnesses without SessionEnd (Codex, Copilot, Factory, Antigravity) run throttled vault sync and background housekeeping at session start (REL-U5).
+        # Harnesses other than Claude Code run throttled vault sync and background housekeeping at session start (REL-U5): Antigravity
+        # has no SessionEnd, and Codex, Copilot and Factory skip theirs when a session ends abnormally or before its first prompt.
         if harness!='claude':
             _sync_vaults(root,'session start',SESSION_START_SYNC_SECONDS)
             detail['housekeeping']=schedule_housekeeping(root)
@@ -1462,6 +1467,13 @@ def _process(harness,event,payload,root=None,info=None):
         header=f'Living Memory session={session} turn={turn}'
         # The first prompt after `alm on` repeats the session-start protocol: a compaction while off may have dropped it.
         resume=BACK_ON+'\n'+protocol(root,domain,harness,session)+f'\nLiving Memory session={session}\n' if resumed else ''
+        # A host with no SessionStart after compacting (PROMPT_HANDOFF) gets the handoff once, on the next prompt.
+        compacted=(state.get('compactions') or [{}])[-1].get('at') if harness in PROMPT_HANDOFF and session!='unknown' and not _subagent(payload) else None
+        if compacted and compacted!=state.get('handoff_at'):
+            handed=handoff(root,domain,session,state,harness)
+            resume+=handed
+            detail['handoff_chars']=len(handed)
+            _update(root,session,lambda s:s.update(handoff_at=compacted))
         # Governance lines are never cut, so they are known before the brief and maps are sized.
         governance=[]
         if state.get('private_turn')==turn:

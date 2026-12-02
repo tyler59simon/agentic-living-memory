@@ -58,7 +58,7 @@ def quick(payload):
         here=Path(cwd).resolve()
         if name!='read' and not any(args.get(k) for k in PATH_KEYS) and (is_within(here,root) or is_within(root,here)):return None
         agent=str(payload.get('agent_id') or payload.get('agentId') or '')
-        if not agent and state.get('antigravity_subagent'):agent=session
+        if not agent and (state.get('antigravity_subagent') or state.get('subagent_session')):agent=session
         for repo in dict.fromkeys(r for r in found if r):
             done=(repos.get(repo.as_posix()) or {}).get('done') or []
             if '*' not in done and agent not in done:return None

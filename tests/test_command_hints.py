@@ -216,8 +216,9 @@ class Hints(StoreFixture):
         self.assertTrue(all(h['snippet'] and h['updated'] for h in hits))
 
     def test_harness_gating(self):
-        self.assertNotIn('context', self.run_command('cmd /c mvnw.cmd verify', harness='copilot', session='s5'))
+        self.assertNotIn('context', self.run_command('cmd /c mvnw.cmd verify', harness='factory', session='s5'))
         self.assertIn('context', self.run_command('cmd /c mvnw.cmd verify', harness='codex', session='s6'))
+        self.assertIn('context', self.run_command('cmd /c mvnw.cmd verify', harness='copilot', session='s7'))
 
     def test_bindings_opt_out(self):
         bindings = self.root / 'bindings.json'

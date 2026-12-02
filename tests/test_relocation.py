@@ -35,7 +35,7 @@ class Relocation(StoreFixture):
         state=read_json(self.codex/'.living-memory-ownership.json');(self.codex/'.living-memory-ownership.json').write_text(canonical_json({'schema':2,'instruction_hash':state['instruction_hash']}))
         setup.setup('codex',self.codex)
         config=read_json(self.codex/'hooks.json');handlers=self.ours(config,'codex')
-        self.assertEqual(len(handlers),6);self.assertTrue(all(str(self.legacy) not in c for c in self.commands(handlers)))
+        self.assertEqual(len(handlers),7);self.assertTrue(all(str(self.legacy) not in c for c in self.commands(handlers)))
         self.assertEqual((self.codex/'AGENTS.md').read_text(encoding='utf-8').count('agentic-living-memory:begin'),1)
 
     def wired_from(self,source,harness='claude'):
@@ -110,7 +110,7 @@ class Relocation(StoreFixture):
         config=read_json(path);config['hooks']['agentStop'].append(mine);config['hooks']['postToolUse']=[mine];path.write_text(json.dumps(config))
         setup.setup('copilot',home)   # a rerun keeps the user's hooks and is not refused
         config=read_json(path);self.assertIn(mine,config['hooks']['agentStop']);self.assertEqual(config['hooks']['postToolUse'],[mine])
-        self.assertEqual(len(self.copilot_ours(config)),5);self.assertTrue(wiring._current('copilot',config,setup))
+        self.assertEqual(len(self.copilot_ours(config)),7);self.assertTrue(wiring._current('copilot',config,setup))
         config['hooks']['sessionStart'][0]['timeoutSec']=99;path.write_text(json.dumps(config))
         with self.assertRaisesRegex(ValueError,'Modified managed handlers.*--adopt'):setup.setup('copilot',home)
         done=setup.setup('copilot',home,adopt=True);diff=done['summary']['adopt'][setup.CONFIG['copilot']]
@@ -120,7 +120,7 @@ class Relocation(StoreFixture):
         setup.setup('copilot',home,uninstall=True)   # uninstall leaves the user's hooks only
         self.assertEqual(read_json(path),{'version':1,'hooks':{'agentStop':[mine],'postToolUse':[mine]}});self.assertFalse((home/'.living-memory-ownership.json').exists())
         setup.setup('copilot',home)   # and setup works again over that file
-        config=read_json(path);self.assertEqual(len(self.copilot_ours(config)),5);self.assertEqual(config['hooks']['postToolUse'],[mine])
+        config=read_json(path);self.assertEqual(len(self.copilot_ours(config)),7);self.assertEqual(config['hooks']['postToolUse'],[mine])
     def test_copilot_whole_file_ownership_moves_to_handlers_and_adopt_keeps_user_hooks(self):   # CODEX-R1B
         home,path=self.copilot();mine=self.COPILOT_HOOK;name=setup.CONFIG['copilot']
         setup.setup('copilot',home);config=read_json(path)
@@ -139,7 +139,7 @@ class Relocation(StoreFixture):
         (home/'.living-memory-ownership.json').write_text(canonical_json(state))   # as builds before 8e7c779 wrote it
         setup.setup('copilot',home)
         config=read_json(path);handlers=[h for hs in config['hooks'].values() for h in hs]
-        self.assertEqual(len(handlers),5);self.assertNotIn(str(moved),json.dumps(config))
+        self.assertEqual(len(handlers),7);self.assertNotIn(str(moved),json.dumps(config))
         self.assertFalse(wiring._current('copilot',{**config,'version':2},setup))   # doctor: Copilot would not load it
         path.write_text(json.dumps({**config,'version':2}))
         row=wiring.check('copilot',setup);self.assertIn('version 1',' '.join(row['problems']));self.assertTrue(wiring.broken({'copilot':row}))
@@ -150,7 +150,7 @@ class Relocation(StoreFixture):
             with self.assertRaisesRegex(ValueError,'Unknown existing Copilot file preserved'):setup.setup('copilot',home)
         path.write_text(json.dumps({'version':1,'hooks':{'agentStop':[mine]}}))
         setup.setup('copilot',home);config=read_json(path)
-        self.assertEqual(config['hooks']['agentStop'][0],mine);self.assertEqual(len(self.copilot_ours(config)),5)
+        self.assertEqual(config['hooks']['agentStop'][0],mine);self.assertEqual(len(self.copilot_ours(config)),7)
     def test_adopt_from_the_command_line_applies_and_prints_the_replaced_diff(self):
         self.edit_handler();err,out=io.StringIO(),io.StringIO()
         with self.assertRaises(SystemExit),contextlib.redirect_stderr(io.StringIO()):setup.main(['claude','--home',str(self.claude),'--apply-plan','a'*32,'--expected-plan-sha256','b'*64])   # the plan flags are gone

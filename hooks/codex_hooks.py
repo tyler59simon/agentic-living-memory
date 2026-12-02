@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from hooks._io import emit,read_payload
 
-EVENTS={'session-start':'SessionStart','user-prompt':'UserPromptSubmit','subagent-start':'SubagentStart','pre-tool-use':'PreToolUse','stop':'Stop','pre-compact':'PreCompact'}
+EVENTS={'session-start':'SessionStart','user-prompt':'UserPromptSubmit','subagent-start':'SubagentStart','pre-tool-use':'PreToolUse','stop':'Stop','pre-compact':'PreCompact','session-end':'SessionEnd'}
 # Only context-bearing events report an unavailable store; per-tool banners would be noise.
 REPORTING={'session-start','user-prompt'}
 def handle(event,payload):

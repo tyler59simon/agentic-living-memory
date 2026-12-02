@@ -33,8 +33,9 @@ class FileHints(StoreFixture):
     def test_skipped_for_subagents_scratchpad_and_unsupported_hosts(self):
         self.assertNotIn('context',self.edit('core/notes.py',agent_id='sub'))
         self.assertNotIn('context',self.edit(str(self.scratch/'notes.py')))
-        self.assertNotIn('context',self.edit('core/notes.py',harness='copilot',session='s3'))
+        self.assertNotIn('context',self.edit('core/notes.py',harness='factory',session='s3'))   # Factory drops PreToolUse context
         self.assertIn('context',self.edit('core/notes.py',harness='codex',session='s4'))
+        self.assertIn('context',self.edit('core/notes.py',harness='copilot',session='s6'))
     def test_windows_separators_match(self):
         self.assertIn('context',self.edit(str(self.project)+'\\core\\notes.py' if os.name=='nt' else str(self.project/'core'/'notes.py')))
     def test_missing_index_fails_open(self):
@@ -125,8 +126,8 @@ class FileFollowThrough(StoreFixture):
         self.assertNotIn('hinted',self.state())
 
     def test_unsupported_hosts_get_no_hints_and_so_no_follow_up(self):
-        self.edit('core/notes.py',harness='copilot',session='s5')
-        self.assertEqual(runtime.process('copilot','stop',self.payload('s5'),self.root),{})
+        self.edit('core/notes.py',harness='factory',session='s5')
+        self.assertEqual(runtime.process('factory','stop',self.payload('s5'),self.root),{})
 
     def test_the_hinted_and_followed_lists_are_capped(self):
         # A small cap shows the same trimming as the real one (runtime.MAX_HINTED) without 100 notes.
