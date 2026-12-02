@@ -341,9 +341,10 @@ def _commit(root, run, acc, expected_run, expected_state, op=None):
     return transaction(root, changes, 'maintenance_run', expected=expected, operation_id=op)
 
 
-def reserve(root, cfg, n_candidates, now=None, selected=None, allow_disabled=False):
+def reserve(root, cfg, n_candidates, now=None, selected=None, allow_disabled=False, past_interval=False):
     """Durably reserve notes and money for one launch, or raise MaintenanceSkip(reason). Re-checks under the store lock.
-    `allow_disabled` is for a manual dry run: the stored config may be disabled, and `cfg` is it with enabled and domains overridden."""
+    `allow_disabled` is for a manual dry run: the stored config may be disabled, and `cfg` is it with enabled and domains overridden.
+    `past_interval` is for `job submit` of a session job: the run that wrote the job used the interval, its answer does not wait a day."""
     with store_lock(root):
         cfg = validate(cfg)
         revision = config_revision(cfg)
@@ -353,7 +354,7 @@ def reserve(root, cfg, n_candidates, now=None, selected=None, allow_disabled=Fal
         if revision != config_revision(stored):
             raise MaintenanceSkip('config_changed')
         verdict = eligibility(root, now, cfg)
-        if not verdict['eligible']:
+        if not verdict['eligible'] and not (past_interval and verdict['skip_reason'] == 'interval'):
             raise MaintenanceSkip(verdict['skip_reason'])
         acc, eff = accounting(root, now)
         notes = min(int(n_candidates), cfg['max_notes_per_day'] - acc['reviewed'] - acc['reserved_notes'])

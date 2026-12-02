@@ -112,7 +112,7 @@ class Commands(Base):
         self.assertIn('maintenance', self.ok('version')['commands'])
 
     def test_unknown_flags_for_an_action_are_refused(self):
-        for argv in (['status', '--limit', '3'], ['run', '--run', 'x'], ['enable', '--dry-run'], ['history', '--model', 'sonnet'], ['disable', '--all-domains']):
+        for argv in (['status', '--limit', '3'], ['run', '--limit', '3'], ['enable', '--dry-run'], ['history', '--model', 'sonnet'], ['disable', '--all-domains']):
             code, result = self.cli('maintenance', *argv)
             self.assertEqual(code, 2, argv)
             self.assertIn('unrecognized arguments', result['error']['message'])

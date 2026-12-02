@@ -7,16 +7,20 @@ SCHEMA={'type':'object','additionalProperties':False,'required':['lead','body'],
 OWNER={'kind':'wiki','domain':'demo','project':None}
 
 class Store(Cli):
+    def setUp(self):
+        super().setUp()
+        resume=patch.dict(jobs.RESUME,{'wiki':('wiki_agent','resume_session')});resume.start();self.addCleanup(resume.stop)
+
     def want(self,packet='{"notes": []}',kind='wiki-page'):
         return jobs.want(self.root,kind,packet,owner=OWNER,title='Page: Cache',policy='Write the page.',schema=SCHEMA)
 
     def test_one_job_per_packet_and_a_new_packet_gets_a_new_job(self):
         a=self.want();b=self.want()
         self.assertEqual(a['id'],b['id'])
-        self.assertEqual(jobs.answer(self.root,'wiki-page','{"notes": []}',OWNER),(a,None))
+        self.assertEqual(jobs.answer(self.root,'wiki-page','{"notes": []}',OWNER,'Write the page.',SCHEMA),(a,None))
         c=self.want('{"notes": ["changed"]}')
         self.assertNotEqual(a['id'],c['id'])
-        self.assertEqual(jobs.find(self.root,'wiki-outline','{"notes": []}',OWNER),None)   # the kind is part of the key
+        self.assertEqual(jobs.find(self.root,'wiki-outline','{"notes": []}',OWNER,'Write the page.',SCHEMA),None)   # the kind is part of the key
 
     def test_submit_checks_the_top_level_shape_and_stores_the_answer(self):
         jid=self.want()['id']
@@ -24,7 +28,7 @@ class Store(Cli):
                              ('{"lead": 3, "body": "y"}','lead is not string'),('not json','not JSON')):
             with self.subTest(text=text),self.assertRaisesRegex(jobs.JobError,message):jobs.submit(self.root,jid,text)
         jobs.submit(self.root,jid,'{"lead": "x", "body": "y"}')
-        self.assertEqual(jobs.answer(self.root,'wiki-page','{"notes": []}',OWNER)[1],{'lead':'x','body':'y'})
+        self.assertEqual(jobs.answer(self.root,'wiki-page','{"notes": []}',OWNER,'Write the page.',SCHEMA)[1],{'lead':'x','body':'y'})
 
     def test_settle_drops_only_the_owners_stale_jobs_of_those_kinds(self):
         keep=self.want('one');stale=self.want('two')
@@ -48,9 +52,22 @@ class Store(Cli):
         (self.root/'.turns'/'job-00000000.json').write_text('{broken',encoding='utf-8')
         self.assertEqual(len(jobs.rows(self.root)),1)
 
-    def test_an_answer_for_an_unknown_feature_is_refused(self):
+    def test_an_answer_for_an_unknown_feature_is_refused_before_it_is_stored(self):   # Codex stage 2 review
         row=jobs.want(self.root,'digest','p',owner={'kind':'nothing'},title='t',policy='p',schema={})
+        with self.assertRaisesRegex(jobs.JobError,'names no feature'):jobs.submit(self.root,row['id'],'{}')
+        self.assertFalse(jobs.rows(self.root)[0]['answered'])
         with self.assertRaisesRegex(jobs.JobError,'names no feature'):jobs.resume(self.root,row)
+
+    def test_other_instructions_make_another_job(self):   # Codex stage 2 review: a changed policy or schema must not reuse an answer
+        a=self.want()
+        b=jobs.want(self.root,'wiki-page','{"notes": []}',owner=OWNER,title='Page: Cache',policy='Write the page in French.',schema=SCHEMA)
+        c=jobs.want(self.root,'wiki-page','{"notes": []}',owner=OWNER,title='Page: Cache',policy='Write the page.',schema={**SCHEMA,'required':['lead']})
+        self.assertEqual(len({a['id'],b['id'],c['id']}),3)
+
+    def test_the_lock_is_outside_the_pruned_turns_folder(self):   # Codex stage 2 review
+        self.want()
+        self.assertTrue((self.root/'hooks'/'jobs.lock').exists())
+        self.assertFalse((self.root/'.turns'/'jobs.lock').exists())
 
 class Command(Cli):
     def test_list_show_drop_and_the_subagent_rule(self):
@@ -63,6 +80,9 @@ class Command(Cli):
         code,_,err=self.run_cli('--actor','subagent','job','submit',row['id'],'--payload-file',str(answer))
         self.assertNotEqual(code,0);self.assertIn('Only the main agent',json.dumps(err))
         self.assertEqual(self.ok('--actor','subagent','job','show',row['id'])['id'],row['id'])   # subagents may read
+        big=self.base/'big.json';big.write_text(' '*(jobs.ANSWER_MAX+1),encoding='utf-8')   # Codex stage 2 review: size checked before the read
+        code,_,err=self.run_cli('job','submit',row['id'],'--payload-file',str(big))
+        self.assertNotEqual(code,0);self.assertIn('larger than',json.dumps(err))
         self.assertEqual(self.ok('job','drop',row['id'])['dropped'],row['id'])
         self.assertEqual(self.ok('job','list')['jobs'],[])
 

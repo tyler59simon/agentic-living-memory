@@ -40,12 +40,15 @@ def _path(root, jid):
 
 
 def _lock(root):
-    return file_lock(_folder(root) / 'jobs.lock')
+    # Not in .turns/: its prune removes lock files older than a day, and on POSIX a lock file unlinked while held lets two writers in.
+    return file_lock(Path(root) / 'hooks' / 'jobs.lock')
 
 
-def key(kind, packet, owner):
-    """The job key: the same kind, owner and packet text always give the same key."""
-    return hashlib.sha256((kind + '\0' + canonical_json(owner) + '\0' + packet).encode('utf-8')).hexdigest()
+def key(kind, packet, owner, policy='', schema=None):
+    """The job key: the same kind, owner, packet, policy and answer schema always give the same key, so an answer written under other
+    instructions is never applied."""
+    text = '\0'.join((kind, canonical_json(owner), packet, policy or '', canonical_json(schema)))
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
 def _rows(root):
@@ -67,9 +70,9 @@ def get(root, jid):
     return row
 
 
-def find(root, kind, packet, owner):
-    """The owner's job for this kind and packet, or None."""
-    k = key(kind, packet, owner)
+def find(root, kind, packet, owner, policy='', schema=None):
+    """The owner's job for this kind, packet, policy and schema, or None."""
+    k = key(kind, packet, owner, policy, schema)
     return next((r for r in _rows(root) if r.get('key') == k), None)
 
 
@@ -79,21 +82,21 @@ def want(root, kind, packet, *, owner, title, policy, schema):
     if kind not in KINDS:
         raise JobError(f'unknown job kind {kind!r}')
     with _lock(root):
-        found = find(root, kind, packet, owner)
+        found = find(root, kind, packet, owner, policy, schema)
         if found:
             return found
         jid = secrets.token_hex(4)
         while _path(root, jid).exists():
             jid = secrets.token_hex(4)
-        row = {'schema': 1, 'id': jid, 'kind': kind, 'key': key(kind, packet, owner), 'owner': owner, 'title': title, 'created': now(),
+        row = {'schema': 1, 'id': jid, 'kind': kind, 'key': key(kind, packet, owner, policy, schema), 'owner': owner, 'title': title, 'created': now(),
                'policy': policy, 'answer_schema': schema, 'packet': packet, 'answer': None}
         atomic_write(_path(root, jid), canonical_json(row))
         return row
 
 
-def answer(root, kind, packet, owner):
-    """(job, answer) when an answer was submitted for exactly this packet, else (job or None, None)."""
-    found = find(root, kind, packet, owner)
+def answer(root, kind, packet, owner, policy='', schema=None):
+    """(job, answer) when an answer was submitted for exactly this packet and these instructions, else (job or None, None)."""
+    found = find(root, kind, packet, owner, policy, schema)
     return found, (found or {}).get('answer')
 
 
@@ -174,6 +177,8 @@ def submit(root, jid, text):
         raise JobError(f'The answer is not JSON: {exc}') from None
     with _lock(root):
         row = get(root, jid)
+        if (row.get('owner') or {}).get('kind') not in RESUME:
+            raise JobError(f"job {jid} names no feature that can take its answer")
         schema = row.get('answer_schema')
         _check(value, json.loads(schema) if isinstance(schema, str) else schema)
         row['answer'], row['answered'] = value, now()
@@ -192,7 +197,7 @@ def resume(root, row):
     return getattr(importlib.import_module('.' + module, __package__), name)(root, owner)
 
 
-RESUME = {}   # owner kind -> (core module, function(root, owner)); each feature adds its own entry
+RESUME = {'maintenance': ('maintenance', 'resume_session')}   # owner kind -> (core module, function(root, owner))
 
 
 def drop(root, jid):

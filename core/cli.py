@@ -1201,6 +1201,7 @@ def build_parser():
     q=ms.add_parser('run',description='Run automatic maintenance',help='Run maintenance')
     common(q,True)
     q.add_argument('--dry-run',action='store_true',help='Call the model and validate decisions without changing notes')
+    q.add_argument('--runner',choices=['claude','session','none'],help='The model runner for this run (default: the model_runner setting)')
     q.add_argument('--scheduled',action='store_true',help=argparse.SUPPRESS)
     q=ms.add_parser('enable',description='Enable automatic maintenance',help='Enable maintenance')
     common(q,True)
@@ -2330,7 +2331,7 @@ def _cmd_maintenance(args,root,domain,cwd,session,subs):
     if a=='history':
         return maintenance.history(root,args.limit,args.run)
     if a=='run':
-        result=maintenance.run(root,args.dry_run,allow_disabled=args.dry_run,domains=[domain] if domain else None)
+        result=maintenance.run(root,args.dry_run,allow_disabled=args.dry_run,domains=[domain] if domain else None,runner=args.runner)
         maintenance.log_run(root,result,args.scheduled)
         return result
     if a=='disable':
@@ -2666,6 +2667,7 @@ def _cmd_job(args,root,domain,cwd,session,subs):
         return jobs.show(root,args.id,args.offset)
     if a=='drop':
         return jobs.drop(root,args.id)
+    if args.payload_file.stat().st_size>jobs.ANSWER_MAX:raise ValueError(f'The answer is larger than {jobs.ANSWER_MAX//1024} KB')
     raw=args.payload_file.read_text(encoding='utf-8-sig')
     row=jobs.submit(root,args.id,raw)
     return {'ok':True,'job':row['id'],'kind':row['kind'],'stored':True,'result':jobs.resume(root,row)}

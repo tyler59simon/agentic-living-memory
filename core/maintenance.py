@@ -892,11 +892,33 @@ def _skipped(reason, when=None):
     return {'ok': True, 'status': 'skipped', 'skip_reason': reason, 'next_eligible_at': when}
 
 
-def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domains=None):
+SESSION_OWNER = {'kind': 'maintenance'}
+
+
+def _no_candidates(root, session):
+    """Nothing to review: a session run also drops a maintenance job that no longer matches any batch."""
+    if session:
+        from . import jobs
+        jobs.settle(root, SESSION_OWNER, ('maintenance',), set())
+    return _skipped('no_candidates')
+
+
+def resume_session(root, owner=None):
+    """`job submit` of a maintenance job: run again with the session runner, past the interval of the run that wrote the job."""
+    result = run(root, runner='session', answering=True)
+    log_run(root, result)
+    return result
+
+
+def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domains=None, runner=None, answering=False):
     """One synchronous bounded review: worker lock, recovery, eligibility, candidates, reservation, packet, one provider call, then the
     decisions (not for a dry run). Returns counts shaped like the spec's `last_run`; a routine skip is a successful no-op.
     A manual dry run may pass `allow_disabled` (with `domains` when none are configured): it runs as if enabled, every limit still applies,
-    and the config file is not touched."""
+    and the config file is not touched.
+    Without an adapter the model runner decides (core/runner.py; `runner` overrides the setting for this run): claude calls the reviewer,
+    none skips (model_runner_none), and session looks for the answer the main agent submitted for this exact packet. With no answer it
+    writes a job and stops (status waiting); the domain cursor stays, so `job submit`, which runs again with `answering` (past the
+    interval), picks the same notes and applies the answer."""
     root = Path(root).resolve()
     _DIFFS.clear()   # each preview and each run starts its own diff cache
     clock = _clock(now)
@@ -914,8 +936,18 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                     return _skipped('disabled')
                 cfg = ms.validate(dict(cfg, enabled=True, domains=cfg['domains'] or list(domains)), root, allow_global=True)
             verdict = ms.eligibility(root, start, cfg)
-            if not verdict['eligible']:
+            if not verdict['eligible'] and not (answering and verdict['skip_reason'] == 'interval'):
                 return _skipped(verdict['skip_reason'], verdict['next_eligible_at'])
+            session = False
+            if adapter is None:
+                from .runner import resolve
+                chosen = resolve(root, runner)
+                if chosen['mode'] == 'none':
+                    return _skipped('model_runner_none')
+                session = chosen['mode'] == 'session'
+                if chosen['found'] and chosen['found']['ok']:   # checked already: the reviewer checks once more when it starts claude
+                    adapter = lambda request: agent.review(request)
+                    adapter.check = lambda cfg: chosen['found']
             try:
                 backfill_related(root, cfg, start)
                 prune_queue(root, cfg)
@@ -936,10 +968,25 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
             dropped = set(packet(root, selected, '')[1]['dropped'])
             selected = [c for c in selected if c['ref'] not in dropped]
             if not selected:
-                return _skipped('no_candidates')
-            record = ms.reserve(root, cfg, len(selected), start, selected=[{'ref': c['ref'], 'revision': c['revision']} for c in selected], allow_disabled=override)
+                return _no_candidates(root, session)
+            record = ms.reserve(root, cfg, len(selected), start, selected=[{'ref': c['ref'], 'revision': c['revision']} for c in selected], allow_disabled=override,
+                                past_interval=answering)
             selected = selected[:record['reserved_notes']]
             cursor = next_cursor(cfg, selected)
+            job = None
+            if session:
+                from . import jobs
+                stable, trial = packet(root, selected, '')
+                if trial['candidates']:   # a batch of only deferred notes needs no answer; it ends below as no_candidates
+                    job, answer = jobs.answer(root, 'maintenance', stable, SESSION_OWNER, agent.POLICY, agent.SCHEMA)
+                    if answer is None:
+                        job = jobs.want(root, 'maintenance', stable, owner=SESSION_OWNER, title=f'Maintenance review of {len(trial["candidates"])} note(s)',
+                                        policy=agent.POLICY, schema=agent.SCHEMA)
+                        jobs.settle(root, SESSION_OWNER, ('maintenance',), {job['key']})
+                        ms.release(root, record, 'awaiting_session', clock())
+                        return {'ok': True, 'status': 'waiting', 'reason_code': 'awaiting_session', 'id': record['id'], 'job': job['id'],
+                                'reviewed': 0, 'notes': len(trial['candidates']), **{k: 0 for k in COUNT_KEYS}}
+                    adapter = lambda request, answer=answer: {'ok': True, 'report': dict(answer, run_id=request['run']['id']), 'usage_micro': 0}
             if cursor:
                 ms.set_cursor(root, cursor, start)
             text, manifest = packet(root, selected, record['id'])
@@ -947,7 +994,7 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                 for ref, info in manifest['deferred'].items():
                     ms.set_retry(root, info.get('hold', ref), info['revision'], info['fingerprint'], info['reason_code'], clock(), strict=info.get('hold', ref) != ref)
                 ms.release(root, record, 'no_candidates', clock())
-                return _skipped('no_candidates')
+                return _no_candidates(root, session)
             adapter = adapter or agent.review
             check = getattr(adapter, 'check', None)
             verdict = check(cfg) if check else {'ok': True}
@@ -995,6 +1042,8 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                 ms.finish(root, record, usage, 'failed', clock(), 'apply_failed')
                 return {**base, 'status': 'failed', 'reason_code': 'apply_failed', 'detail': type(exc).__name__, **{k: 0 for k in COUNT_KEYS}}
             ms.finish(root, record, usage, 'completed', clock())
+            if job:
+                jobs.done(root, job['id'])
             return {**base, 'status': 'completed', 'reason_code': None, **done['counts'], 'results': done['results'], 'warnings': done['warnings']}
     except ms.MaintenanceSkip as exc:
         return _skipped(exc.reason)
@@ -1192,6 +1241,9 @@ def schedule(root, *, subagent=False, plan=False, compact=False, now=None):
         verdict = ms.eligibility(root, now, cfg)
         if not verdict['eligible']:
             return verdict['skip_reason']
+        from .runner import setting
+        if setting(root) == 'none':
+            return 'model_runner_none'
         if ms.running(root):
             return 'already_running'
         marker = Path(root) / 'hooks' / 'maintenance.spawned'
