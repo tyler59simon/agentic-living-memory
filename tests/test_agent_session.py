@@ -105,6 +105,14 @@ class Wiki(tw.Base):
         self.assertEqual(answer_all(self,out)['stopped'],None)
         self.assertEqual(jobs.rows(self.root),[])
 
+    def test_a_build_whose_calls_all_fail_hands_the_next_build_to_the_session(self):   # the user decided on 2026-12-02
+        from core import runner
+        self.sample()
+        r=self.build(env={'FAKE_FAIL':'page'})
+        self.assertEqual(len(r['failed']),2)
+        self.assertEqual(runner.refused(self.root)['reason_code'],'provider_failing')
+        self.assertEqual(wa.build(self.root,'demo')['stopped'],'waiting')   # auto, no executable: a session build
+
     def test_a_failed_claude_check_is_not_run_twice(self):   # stage 4 review C8
         self.sample()
         seen=[]

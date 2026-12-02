@@ -890,6 +890,7 @@ class Build:
         self.live, self.cancelled = _Live(), False
 
     refused = None   # set when the system refused to start claude; build() records it for the auto model runner
+    root = None   # the store, for the model runner's record of claude outcomes (core/runner.py)
     session = None   # with the session model runner: {root, owners, touched, waiting, applied} (see _session_state)
     JOB_KINDS = {'outline': 'wiki-outline', 'place': 'wiki-place', 'page': 'wiki-page'}
     JOB_TITLES = {'outline': 'Wiki outline', 'place': 'Wiki placement of new notes', 'page': 'Wiki page'}
@@ -942,11 +943,14 @@ class Build:
             elif 'overflow' in flags:
                 result['reason'] = 'the answer was larger than the size limit'
             else:
-                report, usage, reason = agent.parse_envelope(out)
+                report, usage, reason = agent.parse_envelope(out, code)
                 if reason:
                     result['reason'] = reason + (': ' + agent._excerpt(err) if err.strip() else '')
                 else:
                     result.update(ok=True, report=report)
+                if self.root is not None:
+                    from .runner import record_outcome
+                    record_outcome(self.root, not reason, reason, agent._excerpt(err) if err.strip() else None)
         except OSError as exc:
             usage, result['reason'] = 0, 'provider_unavailable: ' + agent._excerpt(str(exc).encode())
         finally:
@@ -1230,6 +1234,7 @@ def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, bu
                     raise
                 raise ValueError(NO_MODEL.format(alternative='`wiki` (the structured wiki)')) from None
             job = Build(domain, scope, notes_by_id, revisions, edition, path, found, 'session' if session else model, budget_micro, progress)
+            job.root = root
             if session:
                 owner = {'kind': 'wiki', 'domain': domain, 'project': project}
                 job.session = session_state(root, owner, dict(owner, restructure=True) if restructure else owner)

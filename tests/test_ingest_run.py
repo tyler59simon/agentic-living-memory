@@ -295,6 +295,15 @@ class SessionRefresh(IngestRun):
         with unittest.mock.patch.object(module,'every_domain',lambda args:0):
             self.assertEqual(module.main(['--root',str(self.root),'--every-domain','--stale-only']),0)
         self.assertEqual(jobs.rows(self.root),[])   # no session job: claude (the stub) runs
+    def test_two_batches_that_exit_with_an_error_are_a_refusal(self):   # the user decided on 2026-12-02
+        module=Agent.script(self)
+        def fake(args,number,items,remaining_budget=None):
+            return {'batch':number,'paths':[i['path'] for i in items],'cost_usd':0.0,'digested':[],'confirmed':[],'skipped':[],'failed':[],'permission_denials':0,'denied':[],'returncode':1,'stderr':'blocked by policy'}
+        with unittest.mock.patch.object(module,'run_batch',fake),unittest.mock.patch('sys.stdout',io.StringIO()),unittest.mock.patch('sys.stderr',io.StringIO()):
+            module.main(['--root',str(self.root),'--domain','demo','--cwd',str(self.project),'--log',str(self.log),'--batch','1','--max-batches','2'])
+        self.assertEqual(runner.refused(self.root)['reason_code'],'provider_failing')
+        self.assertEqual(self.scheduled('auto')['runner'],'session')
+
     def test_the_found_claude_is_the_one_started(self):   # stage 5 review C3
         module=Agent.script(self)
         args=module.argparse.Namespace(command_json=None,model='haiku',budget_usd=None,allowed_tools=['Read'],claude_exe=str(self.base/'bin'/'claude.exe'))

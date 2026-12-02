@@ -351,14 +351,16 @@ def _excerpt(raw):
     return redact(text.strip())[0][:STDERR_EXCERPT]
 
 
-def parse_envelope(stdout):
-    """(structured_output, usage_micro, reason_code); the first is None when the reason is set. The envelope must be one JSON object; prose is never scraped."""
+def parse_envelope(stdout, returncode=0):
+    """(structured_output, usage_micro, reason_code); the first is None when the reason is set. The envelope must be one JSON object; prose is never scraped.
+    No envelope from a claude that exited with an error is provider_error (claude failed, as a blocked or signed-out CLI does), not an invalid answer."""
+    failed = 'provider_error' if returncode else 'invalid_report'
     try:
         envelope = json.loads(stdout.decode('utf-8'))
     except (UnicodeDecodeError, ValueError):
-        return None, None, 'invalid_report'
+        return None, None, failed
     if not isinstance(envelope, dict):
-        return None, None, 'invalid_report'
+        return None, None, failed
     usage = micro_from_provider(envelope.get('total_cost_usd'))
     if envelope.get('is_error') is not False or envelope.get('subtype') != 'success':
         return None, usage, 'provider_budget' if envelope.get('subtype') == 'error_max_budget_usd' else 'provider_error'
@@ -384,7 +386,7 @@ def review(request, executable=None):
         return {**result, 'ok': False, 'reason_code': 'timeout'}
     if 'overflow' in flags:
         return {**result, 'ok': False, 'reason_code': 'invalid_report', 'detail': 'output exceeded the size limit'}
-    report, usage, reason = parse_envelope(out)
+    report, usage, reason = parse_envelope(out, code)
     result['usage_micro'] = usage
     if reason:
         return {**result, 'ok': False, 'reason_code': reason}

@@ -3,19 +3,24 @@ the current session answers, see core/jobs.py) or none (the reduced result that 
 
 The store setting model_runner picks one: auto (the default), claude, session or none. auto uses claude while its check passes. After claude
 is refused (not installed, a script shim, missing flags, or a start the system refused), auto uses session until a check passes again: at
-most once a day, or at once on `doctor`. Timeouts, invalid answers and budget stops are not refusals."""
+most once a day, or at once on `doctor`. A claude that starts but fails every call (an error exit, as a policy-blocked or signed-out CLI
+may do) counts as refused after FAILING_AFTER such calls in a row with no success between them (provider_failing). Timeouts, invalid
+answers and budget stops are not refusals."""
 from __future__ import annotations
 import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from .common import atomic_write, load_bindings
 
 MODES = ('auto', 'claude', 'session', 'none')
-REFUSALS = ('provider_unavailable', 'provider_unsupported')
+REFUSALS = ('provider_unavailable', 'provider_unsupported', 'provider_failing')
+FAILING_AFTER = 2   # error exits in a row (the user chose two on 2026-12-02)
+_OUTCOMES = threading.Lock()   # a build records its calls from several threads
 STATE = 'runner.json'   # in the store's hooks/ folder: {"refused": {"at", "reason_code", "detail"}} or {}
 REPROBE = 86400
 
@@ -66,6 +71,35 @@ def record_refusal(root, reason_code, detail=None, now=None):
     try:
         _write(root, {'refused': {'at': now or time.time(), 'reason_code': reason_code, 'detail': str(detail or '')[:300], 'selection': selection()}})
     except OSError:
+        pass
+
+
+def record_outcome(root, ok, reason_code=None, detail=None):
+    """After a claude call: a success clears the run of error exits; a refusal is recorded; a provider_error (claude started and exited
+    with an error) counts toward FAILING_AFTER, and the last one of the run records provider_failing. Other reasons (a timeout, a budget
+    stop, an invalid answer) change nothing. Never raises."""
+    try:
+        with _OUTCOMES:
+            if ok:
+                if state(root).get('errors'):
+                    value = state(root)
+                    value.pop('errors', None)
+                    _write(root, value)
+                return
+            if reason_code in REFUSALS:
+                record_refusal(root, reason_code, detail)
+                return
+            if reason_code != 'provider_error':
+                return
+            value = state(root)
+            run = value.get('errors') if isinstance(value.get('errors'), dict) and value['errors'].get('selection') == selection() else {}
+            count = int(run.get('count') or 0) + 1
+            if count >= FAILING_AFTER:
+                record_refusal(root, 'provider_failing', f'{count} claude calls in a row exited with an error' + (f'; the last: {detail}' if detail else ''))
+                return
+            value['errors'] = {'count': count, 'at': time.time(), 'selection': selection(), 'detail': str(detail or '')[:300]}
+            _write(root, value)
+    except (OSError, ValueError, TypeError):
         pass
 
 

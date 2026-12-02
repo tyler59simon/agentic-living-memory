@@ -142,6 +142,21 @@ class StageFourFixes(SessionBase):   # Codex review of the stage 4 commit (4eee1
             self.assertEqual(self.run_(runner='session')['skip_reason'],'no_candidates')
         self.assertNotIn(waiting['job'],[j['id'] for j in jobs.rows(self.root)])
 
+class ErrorExits(SessionBase):   # the user decided on 2026-12-02
+    def test_two_runs_that_exit_with_an_error_hand_maintenance_to_the_session(self):
+        failing=lambda request:{'ok':False,'reason_code':'provider_error','usage_micro':0,'stderr':'blocked by policy'}
+        self.assertEqual(self.run_(adapter=failing)['reason_code'],'provider_error')
+        self.assertIsNone(runner.refused(self.root))
+        self.assertEqual(self.run_(adapter=failing)['reason_code'],'provider_error')
+        self.assertEqual(runner.refused(self.root)['reason_code'],'provider_failing')
+        self.assertEqual(self.run_()['reason_code'],'awaiting_session')
+
+    def test_a_session_answer_does_not_clear_the_count(self):
+        runner.record_outcome(self.root,False,'provider_error')
+        waiting=self.run_(runner='session')
+        jobs.resume(self.root,jobs.submit(self.root,waiting['job'],self.answer(waiting['job'])))
+        self.assertEqual(runner.state(self.root)['errors']['count'],1)
+
 class PrivateFiles(Base):
     def test_a_file_in_a_private_document_folder_is_never_in_the_packet(self):
         from core import digests

@@ -7,6 +7,49 @@ from test_core import StoreFixture
 OK={'ok':True,'argv':['claude']}
 MISSING={'ok':False,'reason_code':'provider_unavailable'}
 
+class ErrorExits(StoreFixture):   # the user decided on 2026-12-02: two error exits in a row count as a refusal
+    def test_two_error_exits_in_a_row_are_a_refusal(self):
+        runner.record_outcome(self.root,False,'provider_error','not allowed by policy')
+        self.assertIsNone(runner.refused(self.root))
+        runner.record_outcome(self.root,False,'provider_error','not allowed by policy')
+        last=runner.refused(self.root)
+        self.assertEqual(last['reason_code'],'provider_failing');self.assertIn('not allowed by policy',last['detail'])
+        with patch.object(agent,'provider',return_value=OK) as probe:
+            self.assertEqual(runner.resolve(self.root)['mode'],'session')   # auto hands the work to the session for a day
+        probe.assert_not_called()
+
+    def test_a_success_between_errors_starts_the_count_again(self):
+        runner.record_outcome(self.root,False,'provider_error')
+        runner.record_outcome(self.root,True)
+        self.assertNotIn('errors',runner.state(self.root))
+        runner.record_outcome(self.root,False,'provider_error')
+        self.assertIsNone(runner.refused(self.root))
+
+    def test_timeouts_budget_stops_and_bad_answers_do_not_count(self):
+        runner.record_outcome(self.root,False,'provider_error')
+        for reason in ('timeout','provider_budget','invalid_report','provider_timeout'):
+            runner.record_outcome(self.root,False,reason)
+        self.assertIsNone(runner.refused(self.root))
+        self.assertEqual(runner.state(self.root)['errors']['count'],1)
+
+    def test_errors_count_only_where_claude_is_found_the_same_way(self):
+        runner.record_outcome(self.root,False,'provider_error')
+        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'other'/'claude.exe')}):
+            runner.record_outcome(self.root,False,'provider_error')
+            self.assertIsNone(runner.refused(self.root))
+
+    def test_doctor_clears_it_when_the_check_passes(self):
+        runner.record_outcome(self.root,False,'provider_error');runner.record_outcome(self.root,False,'provider_error')
+        with patch.object(agent,'provider',return_value=OK):
+            self.assertEqual(runner.doctor_warnings(self.root),[])
+        self.assertIsNone(runner.refused(self.root))
+
+    def test_no_envelope_from_an_error_exit_is_a_provider_error(self):
+        self.assertEqual(agent.parse_envelope(b'Error: claude is blocked by your organization',1)[2],'provider_error')
+        self.assertEqual(agent.parse_envelope(b'not json',0)[2],'invalid_report')
+        self.assertEqual(agent.parse_envelope(json.dumps({'is_error':True,'subtype':'error_during_execution'}).encode(),1)[2],'provider_error')
+        self.assertEqual(agent.parse_envelope(json.dumps({'is_error':True,'subtype':'error_max_budget_usd'}).encode(),1)[2],'provider_budget')
+
 class RunnerCase(StoreFixture):
     def resolve(self,found,**kwargs):
         with patch.object(agent,'provider',return_value=found) as probe:

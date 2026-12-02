@@ -168,7 +168,7 @@ def run_batch(args, number, items, remaining_budget=None):
             if row['permission_denials']:   # a blocked capture may have been reported as a skip: remember none of this batch's skips
                 row['failed'], row['skipped'] = row['failed'] + row['skipped'], []
     except (OSError, subprocess.TimeoutExpired) as exc:
-        row.update(returncode=-1, stderr=redact(f'{type(exc).__name__}: {exc}')[0][:500])
+        row.update(returncode=-1, stderr=redact(f'{type(exc).__name__}: {exc}')[0][:500], outcome='timeout' if isinstance(exc, subprocess.TimeoutExpired) else 'provider_unavailable')
     row['seconds'] = round(time.perf_counter() - started, 2)
     return row
 
@@ -251,8 +251,8 @@ def no_claude(args):
 
 def scheduled_runner(args):
     """The scheduled refresh (--every-domain) follows the model runner: none starts nothing; session writes one job for the session
-    (core/digest_refresh.py); auto does that too when claude could not be found or started here within the last day, or cannot be found
-    now. Other refusals of the maintenance check (a shim, missing maintenance flags) do not stop this script. None to go on, else the exit code."""
+    (core/digest_refresh.py); auto does that too when claude could not be found or started here within the last day, or failed every call
+    (provider_failing), or cannot be found now. Other refusals of the maintenance check (a shim, missing maintenance flags) do not stop this script. None to go on, else the exit code."""
     import time
     from core import runner
     mode = runner.setting(args.root)
@@ -260,7 +260,7 @@ def scheduled_runner(args):
         print(json.dumps({'ok': True, 'skipped': 'model_runner_none'}))
         return 0
     last = runner.refused(args.root) if mode == 'auto' else None
-    if last and last['reason_code'] == 'provider_unavailable' and time.time() - float(last.get('at') or 0) < runner.REPROBE:
+    if last and last['reason_code'] in ('provider_unavailable', 'provider_failing') and time.time() - float(last.get('at') or 0) < runner.REPROBE:
         why = runner.why(last)
     elif mode == 'session':
         why = 'set'
@@ -377,6 +377,10 @@ def run(args):
                 spent += row['cost_usd']
                 failed += bool(row['returncode'])
                 rows.append(row)
+                if not args.command_json:   # the default claude command: tell the model runner how claude did (core/runner.py)
+                    from core.runner import record_outcome
+                    reason = row.get('outcome') or ('provider_error' if row['returncode'] else None)
+                    record_outcome(args.root, not row['returncode'], reason, row.get('stderr'))
                 if row['skipped']:   # remembered at the files' present hashes, so they are not offered again until they change
                     lm(args, 'ingest-skip', stdin=json.dumps({'skipped': row['skipped']}), check=False)
                 out.write(json.dumps(row, ensure_ascii=False) + '\n')

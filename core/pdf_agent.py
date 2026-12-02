@@ -563,6 +563,7 @@ def build(root, domain, name, request=None, project=None, refs=(), query=None, r
                     raise
                 raise ValueError(wa.NO_MODEL.format(alternative='`pdf export --template` (a document from a template)')) from None
             job = PdfBuild(domain, spec, notes_by_id, revisions, offered, saved, path, found, 'session' if session else model, budget_micro, progress, unavailable)
+            job.root = root
             if session:
                 owner = {'kind': 'pdf', 'domain': domain, 'name': name}
                 given = {k: v for k, v in (('request', request), ('project', project), ('refs', list(refs) or None), ('query', query), ('restructure', restructure or None)) if v}

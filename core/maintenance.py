@@ -1059,9 +1059,10 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                     out = {'ok': False, 'reason_code': 'invalid_report', 'usage_micro': usage, 'detail': str(exc)}
             reviewed = len(manifest['candidates']) + len(manifest['deferred'])
             base = {'ok': True, 'id': record['id'], 'reviewed': reviewed, 'dropped': len(manifest['dropped']), 'usage_micro': usage}
+            if not session:   # a claude run (or a test's adapter in its place); a session answer says nothing about claude
+                from .runner import record_outcome
+                record_outcome(root, bool(out.get('ok')), out.get('reason_code'), out.get('detail') or out.get('stderr'))
             if not out.get('ok'):
-                from .runner import record_refusal
-                record_refusal(root, out['reason_code'], out.get('detail') or out.get('stderr'))
                 ms.finish(root, record, usage, 'failed', clock(), out['reason_code'])
                 return {**base, 'status': 'failed', 'reason_code': out['reason_code'], 'detail': out.get('detail'), **{k: 0 for k in COUNT_KEYS}}
             if dry_run:

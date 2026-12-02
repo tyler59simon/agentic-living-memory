@@ -782,12 +782,13 @@ def proposals_write(text, grammar):
     return False
 
 
-def job_write(text, grammar):
-    """True when a `job` command submits an answer or drops a job; list and show only read. A submit applies model work (maintenance
-    decisions, wiki pages), so it is never auto-allowed: the harness asks the user, who asked for the job."""
+def job_write(text, grammar, verbs=('submit', 'drop')):
+    """True when a `job` command submits an answer or drops a job (or, with verbs, one of those); list and show only read. Subagents
+    may do neither. The main agent's submit is auto-allowed (the user decided on 2026-12-02: the user asked for the job, and the answer
+    goes through the same validators as a claude answer); a drop deletes the job and any saved answer, so the harness asks."""
     for words in _parsed(text, grammar) or []:
         rest = _subcommand_rest(words, 'job')
-        if rest is not None and {'submit', 'drop'} & set(rest):
+        if rest is not None and set(verbs) & set(rest):
             return True
     return False
 
@@ -857,7 +858,7 @@ def subagent_write_verb(text, grammar):
 def auto_allowed(text, grammar, root, cwd, scratch=None):
     """True when an allow-listed memory command may skip the permission prompt."""
     parsed = _parsed(text, grammar)
-    if not parsed or wiki_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar):
+    if not parsed or wiki_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar, ('drop',)):
         return False
     try:
         from .paths import is_within

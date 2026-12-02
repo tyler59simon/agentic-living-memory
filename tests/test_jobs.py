@@ -97,12 +97,18 @@ class Guard(Cli):
         command=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo {rest}'
         return runtime.process('claude','pre-tool-use',{'cwd':str(project),'session_id':'g','tool_name':'Bash','tool_input':{'command':command}},self.root)
 
-    def test_reads_are_auto_allowed_and_a_submit_asks(self):
+    def test_reads_and_a_submit_are_auto_allowed_and_a_drop_asks(self):   # the user decided on 2026-12-02
         self.assertIn('allow',self.decision('job list'))
         self.assertIn('allow',self.decision('job show 0123abcd'))
-        for rest in ('job submit 0123abcd --payload-file a.json','job drop 0123abcd'):
-            with self.subTest(rest=rest):
-                self.assertNotIn('allow',self.decision(rest))
+        self.assertIn('allow',self.decision('job submit 0123abcd --payload-file a.json'))
+        self.assertNotIn('allow',self.decision('job drop 0123abcd'))
+        self.assertNotIn('allow',self.decision(f'job submit 0123abcd --payload-file "{self.base/"elsewhere"/"a.json"}"'))   # a payload outside the project asks
+
+    def test_a_subagent_may_not_submit(self):
+        project=self.base/'project';project.mkdir(exist_ok=True)
+        command=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo job submit 0123abcd --payload-file a.json'
+        out=runtime.process('claude','pre-tool-use',{'cwd':str(project),'session_id':'g','agent_id':'sub-1','tool_name':'Bash','tool_input':{'command':command}},self.root)
+        self.assertIn('deny',out)
 
 class SessionStart(Cli):
     def start(self,session):
