@@ -81,6 +81,39 @@ class Wiki(tw.Base):
         code,out=self.cli_json('wiki','--agent','--build','--runner','none')
         self.assertNotEqual(code,0);self.assertIn('model_runner is none',json.dumps(out))
 
+    def test_a_note_from_a_private_folder_is_in_no_packet(self):   # stage 4 review C1
+        from core import digests
+        self.sample()
+        secret=self.hive/'src'/'secret.ts';secret.write_text('x',encoding='utf-8')
+        self.add('hive/src/secret.ts: plan','The secret plan.',['project/hive'],files=[str(secret)])
+        real=digests._closed
+        with patch.object(digests,'_closed',lambda root,path,policy=None:'secret.ts' in str(path) or real(root,path,policy)):
+            r=wa.build(self.root,'demo',runner='session')
+        packet=jobs.get(self.root,r['jobs'][0])['packet']
+        self.assertNotIn('secret plan',packet);self.assertNotIn('secret.ts',packet)
+        self.assertIn('root component',packet)
+
+    def test_a_waiting_placement_keeps_the_page_jobs_and_their_answers(self):   # stage 4 review C5
+        self.sample()
+        r=wa.build(self.root,'demo',runner='session')
+        pages=jobs.resume(self.root,jobs.submit(self.root,r['jobs'][0],fake_answer(self,r['jobs'][0])))['jobs']
+        self.add('Fresh note','Arrived while the pages waited.',['project/hive'])
+        out=jobs.resume(self.root,jobs.submit(self.root,pages[0],fake_answer(self,pages[0])))
+        self.assertEqual([jobs.get(self.root,j)['kind'] for j in out['jobs']],['wiki-place'])
+        left={j['id']:j['answered'] for j in jobs.rows(self.root)}
+        self.assertEqual({j:left.get(j) for j in pages},{pages[0]:True,pages[1]:False})   # both page jobs remain, with the answer
+        self.assertEqual(answer_all(self,out)['stopped'],None)
+        self.assertEqual(jobs.rows(self.root),[])
+
+    def test_a_failed_claude_check_is_not_run_twice(self):   # stage 4 review C8
+        self.sample()
+        seen=[]
+        def probe(cfg=None,executable=None):
+            seen.append(executable);return {'ok':False,'reason_code':'provider_timeout','detail':'claude --help timed out'}
+        with patch.object(agent,'provider',probe),self.assertRaisesRegex(ValueError,'claude is not available [(]provider_timeout'):
+            wa.build(self.root,'demo',runner='claude')
+        self.assertEqual(len(seen),1)
+
 class Pdf(tp.Base):
     def test_a_new_document_carries_its_request_through_the_outline_job(self):
         self.notes()
@@ -93,6 +126,14 @@ class Pdf(tp.Base):
         self.assertEqual((done['stopped'],done['name']),(None,'brief'))
         self.assertTrue(all(s['written'] for s in self.doc()['sections']))
         self.assertEqual(jobs.rows(self.root),[])
+
+    def test_a_newer_restructure_request_drops_the_older_outline_job(self):   # stage 4 review C2
+        self.notes()
+        first=pa.build(self.root,'demo','brief',request=tp.REQUEST,runner='session')
+        old=first['jobs'][0]
+        second=pa.build(self.root,'demo','brief',request=tp.REQUEST+' Keep it short.',runner='session')
+        self.assertNotEqual(second['jobs'][0],old)
+        self.assertEqual([j['id'] for j in jobs.rows(self.root)],second['jobs'])
 
     def test_none_names_the_template_export(self):
         self.notes()

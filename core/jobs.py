@@ -106,11 +106,16 @@ def done(root, jid):
         _path(root, jid).unlink(missing_ok=True)
 
 
-def settle(root, owner, kinds, keep):
-    """Drop the owner's jobs of these kinds whose key is not in keep: a pass of the feature wanted other packets, so they are stale."""
+def settle(root, owner, kinds, keep, extended=False):
+    """Drop the owner's jobs of these kinds whose key is not in keep: a pass of the feature wanted other packets, so they are stale.
+    extended: also the jobs whose owner adds keys to this one (a build's outline job carries its --restructure request)."""
+    def ours(other):
+        if not isinstance(other, dict):
+            return False
+        return other == owner or (extended and all(other.get(k) == v for k, v in owner.items()))
     with _lock(root):
         for row in _rows(root):
-            if row.get('owner') == owner and row.get('kind') in kinds and row.get('key') not in keep:
+            if ours(row.get('owner')) and row.get('kind') in kinds and row.get('key') not in keep:
                 _path(root, row['id']).unlink(missing_ok=True)
 
 

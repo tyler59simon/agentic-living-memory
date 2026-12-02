@@ -135,6 +135,13 @@ class ReviewFixes(SessionBase):   # Codex review of the stage 3 commit (80ecfb2)
             self.assertEqual(self.run_()['skip_reason'],'no_candidates')
         probe.assert_not_called()
 
+class StageFourFixes(SessionBase):   # Codex review of the stage 4 commit (4eee1be)
+    def test_a_batch_with_every_note_deferred_drops_the_old_job(self):
+        waiting=self.run_(runner='session')
+        with patch.object(maintenance,'packet',lambda root,selected,run_id:('',{'candidates':{},'deferred':{},'dropped':[]})):
+            self.assertEqual(self.run_(runner='session')['skip_reason'],'no_candidates')
+        self.assertNotIn(waiting['job'],[j['id'] for j in jobs.rows(self.root)])
+
 class PrivateFiles(Base):
     def test_a_file_in_a_private_document_folder_is_never_in_the_packet(self):
         from core import digests

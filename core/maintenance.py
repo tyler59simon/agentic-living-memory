@@ -1030,7 +1030,7 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                 for ref, info in manifest['deferred'].items():
                     ms.set_retry(root, info.get('hold', ref), info['revision'], info['fingerprint'], info['reason_code'], clock(), strict=info.get('hold', ref) != ref)
                 ms.release(root, record, 'no_candidates', clock())
-                return _no_candidates(root, session)
+                return _no_candidates(root, owner)
             adapter = adapter or agent.review
             check = getattr(adapter, 'check', None)
             verdict = check(cfg) if check else {'ok': True}

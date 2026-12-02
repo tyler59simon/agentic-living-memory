@@ -700,11 +700,20 @@ def check_project(project):
         raise ValueError('--project takes a project slug (see the projects command)')
 
 
+def _withheld(record, domain, root):
+    """Whether a note was made from a file that is now in a private document folder: agents do not see its text (core/digests.py
+    CLOSED), so neither a claude packet nor a session job gets it."""
+    if not (record.get('sources') or record.get('file_hashes')):
+        return False
+    from .digests import CLOSED, stale_note
+    return stale_note(dict(record, domain=domain), root) == CLOSED
+
+
 def gather(domain, root, project=None, strict=True):
     """(scoped model, in-scope notes by id, {id: revision}). The notes are the active ones of wiki.wiki_model, limited to one project when
     asked. The revision is the note's own (the value maintenance uses), which wiki_model leaves out."""
     from . import wiki
-    records = inventory(domain, root)    # one read: the note text and its revision must come from the same records
+    records = [r for r in inventory(domain, root) if not _withheld(r, domain, root)]    # one read: the note text and its revision must come from the same records
     base = wiki.wiki_model(domain, root, records=records)
     if project is not None and strict and project not in {p['slug'] for p in base['projects']}:
         raise ValueError(f'no notes for project {project}: the projects command lists the registered ones')
@@ -962,6 +971,7 @@ class Build:
             job = jobs.want(s['root'], jkind, packet, owner=owner, title=label, policy=policy, schema=schema)
         with self.mu:
             s['touched'].add(job['key'])
+            s['kinds'].add(jkind)
             if answer is None:
                 s['waiting'].append(job['id'])
         if answer is None:
@@ -1133,24 +1143,26 @@ def runner_for(root, runner, executable):
     if chosen['mode'] == 'session':
         return True, None
     found = chosen['found']
-    return False, found if found and found['ok'] else claude(root, executable)
+    return False, found if found and found['ok'] else (unavailable(root, found) if found else claude(root, executable))
 
 
 def session_state(root, owner, outline_owner):
     """What a session pass tracks. An outline job carries what its build needs to repeat that step (for example --restructure), so
     `job submit` repeats only the outline; the other jobs carry the plain owner."""
-    return {'root': root, 'owners': {False: owner, True: outline_owner}, 'touched': set(), 'waiting': [], 'applied': []}
+    return {'root': root, 'owners': {False: owner, True: outline_owner}, 'touched': set(), 'kinds': set(), 'waiting': [], 'applied': []}
 
 
 def finish_session(job, stopped, result):
-    """End a session pass: remove the jobs whose answers were applied and the owner's jobs this pass no longer wanted, and report the
-    jobs that wait."""
+    """End a session pass: remove the jobs whose answers were applied and the build's jobs this pass no longer wanted, and report the
+    jobs that wait. Only the kinds the pass asked for are settled: a pass that stops at the outline or at placement leaves the page jobs
+    (and their answers) for the pass that reaches the pages. An outline job of another variant of the build (an earlier --restructure
+    request) is settled too, so its answer cannot replace a newer outline."""
     from . import jobs
     s = job.session
     for jid in s['applied']:
         jobs.done(s['root'], jid)
-    for owner in {json.dumps(o, sort_keys=True): o for o in s['owners'].values()}.values():
-        jobs.settle(s['root'], owner, tuple(job.JOB_KINDS.values()), s['touched'])
+    if s['kinds']:
+        jobs.settle(s['root'], s['owners'][False], tuple(s['kinds']), s['touched'], extended=True)
     result['runner'] = 'session'
     if s['waiting'] and stopped != 'error':
         result.update(stopped='waiting', jobs=list(dict.fromkeys(s['waiting'])),
@@ -1165,12 +1177,15 @@ def resume_session(root, owner):
 
 def claude(root, executable):
     """The provider check of a build (agent.provider). A refusal is recorded for the auto model runner (core/runner.py), then raised."""
-    from .runner import record_refusal
     found = agent.provider(None, executable)
-    if not found['ok']:
-        record_refusal(root, found['reason_code'], found.get('detail'))
-        raise ValueError(f"claude is not available ({found['reason_code']}" + (f": {found['detail']}" if found.get('detail') else '') + ')')
-    return found
+    return found if found['ok'] else unavailable(root, found)
+
+
+def unavailable(root, found):
+    """Record a failed claude check for the auto runner (only refusals count) and raise it as the build's error."""
+    from .runner import record_refusal
+    record_refusal(root, found['reason_code'], found.get('detail'))
+    raise ValueError(f"claude is not available ({found['reason_code']}" + (f": {found['detail']}" if found.get('detail') else '') + ')')
 
 
 @contextlib.contextmanager
