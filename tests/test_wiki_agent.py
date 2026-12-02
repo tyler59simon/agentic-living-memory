@@ -302,21 +302,24 @@ class Build(Base):
         self.assertEqual((r['error'],r['written']),('cancelled',[]));self.assertEqual(self.edition()['pages'][owner['id']]['body'],owner['body'])
     def test_a_build_off_the_main_thread_installs_no_handler(self):   # AW-14
         self.sample();box=[];thread=threading.Thread(target=lambda:box.append(self.build()));thread.start();thread.join();self.assertTrue(box[0]['ok'])
+    def test_only_a_refused_start_is_recorded_as_a_refusal(self):   # NOCLI-1; Codex stage 1 review: a temp folder error is not one
+        from core import runner
+        self.sample()
+        with patch.object(wa.tempfile,'mkdtemp',side_effect=OSError('disk full')):self.assertFalse(wa.build(self.root,'demo',executable=self.exe)['ok'])
+        self.assertIsNone(runner.refused(self.root))
+        with patch.object(agent,'_spawn',side_effect=PermissionError('blocked by group policy')):self.assertFalse(wa.build(self.root,'demo',executable=self.exe)['ok'])
+        self.assertIn('blocked by group policy',runner.refused(self.root)['detail'])
     def test_claude_is_taken_from_LIVING_MEMORY_CLAUDE_before_PATH(self):   # AW-18
-        self.sample();seen=[];real=agent.provider
-        def spy(cfg=None,executable=None):
-            seen.append(executable);return real(cfg,self.exe)
+        # The build goes through agent.provider, which reads LIVING_MEMORY_CLAUDE itself. Pointing it at Python, whose --help lacks the
+        # claude flags, proves the variable won over PATH (a real claude on PATH would pass the check).
+        self.sample()
         shim=self.base/'claude.cmd';shim.write_text('@echo off',encoding='utf-8')
-        with patch.object(agent,'provider',spy):
-            with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.script)}):self.assertTrue(wa.build(self.root,'demo')['ok'])
-            self.assertEqual(seen,[[str(self.script)]])
-            with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.script)}):wa.build(self.root,'demo',executable=self.exe)   # an explicit executable wins
-            self.assertEqual(seen[1],self.exe)
-            with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':''}):wa.build(self.root,'demo');self.assertIsNone(seen[2])   # unset: PATH, as before
-            for value,text in ((str(shim),'script shim'),('claude',"absolute path"),(str(self.base/'missing'/'claude'),'absolute path')):
-                with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':value}),self.assertRaises(ValueError,msg=value) as c:wa.build(self.root,'demo')
-                self.assertIn('claude is not available',str(c.exception));self.assertIn(text,str(c.exception))
-        self.assertEqual(len(seen),3)
+        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':sys.executable}),self.assertRaises(ValueError) as c:wa.build(self.root,'demo')
+        self.assertIn('missing flags',str(c.exception))
+        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':sys.executable}):self.assertTrue(wa.build(self.root,'demo',executable=self.exe)['ok'])   # an explicit executable wins
+        for value,text in ((str(shim),'script shim'),('claude',"absolute path"),(str(self.base/'missing'/'claude'),'absolute path')):
+            with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':value}),self.assertRaises(ValueError,msg=value) as c:wa.build(self.root,'demo')
+            self.assertIn('claude is not available',str(c.exception));self.assertIn(text,str(c.exception))
     def test_an_untouched_wiki_makes_no_calls(self):
         self.sample();self.build();before=len(self.calls())
         r=self.build();self.assertEqual((r['calls'],r['written'],r['cost_usd'],r['stopped']),({'outline':0,'place':0,'pages':0},[],0,None));self.assertEqual(len(self.calls()),before)

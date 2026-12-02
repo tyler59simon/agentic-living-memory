@@ -200,6 +200,8 @@ def provider(cfg=None, executable=None):
     try:
         done = subprocess.run([*argv, '--help'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30, env=_env(),
                               stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'reason_code': 'provider_timeout', 'detail': 'claude --help did not answer in 30 seconds'}
     except (OSError, subprocess.SubprocessError):
         return {'ok': False, 'reason_code': 'provider_unavailable'}
     text = (done.stdout or '') + (done.stderr or '')

@@ -69,6 +69,28 @@ class RunnerCase(StoreFixture):
             self.assertEqual(runner.doctor_warnings(self.root),[])
         self.assertIsNone(runner.refused(self.root))
 
+    def test_a_slow_check_is_not_a_refusal(self):   # Codex stage 1 review: a 30-second --help timeout cached a refusal for a day
+        out,_=self.resolve({'ok':False,'reason_code':'provider_timeout'})
+        self.assertEqual(out['mode'],'claude')
+        self.assertIsNone(runner.refused(self.root))
+
+    def test_a_refusal_holds_only_where_claude_is_found_the_same_way(self):   # Codex stage 1 review: hook PATH and terminal PATH differ
+        runner.record_refusal(self.root,'provider_unavailable')
+        self.assertIsNotNone(runner.refused(self.root))
+        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'claude.exe')}):
+            self.assertIsNone(runner.refused(self.root))
+            out,probes=self.resolve(OK)
+            self.assertEqual((out['mode'],probes),('claude',1))
+
+    def test_read_only_checks_change_nothing(self):   # Codex stage 1 review: doctor --actor subagent rewrote runner.json
+        runner.record_refusal(self.root,'provider_unavailable')
+        before=(self.root/'hooks'/runner.STATE).read_bytes()
+        with patch.object(agent,'provider',return_value=OK):
+            self.assertEqual(runner.doctor_warnings(self.root,record=False),[])
+        with patch.object(agent,'provider',return_value=MISSING):
+            runner.resolve(self.root,fresh=True,record=False)
+        self.assertEqual((self.root/'hooks'/runner.STATE).read_bytes(),before)
+
     def test_a_missing_claude_executable_is_a_refusal(self):
         with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'no-claude.exe')}):
             out=runner.resolve(self.root)

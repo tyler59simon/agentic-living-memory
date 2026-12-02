@@ -5,7 +5,10 @@ The store setting model_runner picks one: auto (the default), claude, session or
 is refused (not installed, a script shim, missing flags, or a start the system refused), auto uses session until a check passes again: at
 most once a day, or at once on `doctor`. Timeouts, invalid answers and budget stops are not refusals."""
 from __future__ import annotations
+import hashlib
 import json
+import os
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,18 +43,28 @@ def setting(root):
     return value if value in MODES else 'auto'
 
 
+def selection():
+    """A fingerprint of how claude is found here: LIVING_MEMORY_CLAUDE and the claude on PATH. A hook with a short PATH and a terminal
+    with a full one can find different programs, so a refusal holds only where the same inputs would find the same one."""
+    text = os.environ.get('LIVING_MEMORY_CLAUDE', '').strip() + '\0' + (shutil.which('claude') or '')
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
+
+
 def refused(root):
-    """The recorded refusal, or None."""
+    """The recorded refusal when it was recorded with the same claude selection as here, or None."""
     value = state(root).get('refused')
-    return value if isinstance(value, dict) and value.get('reason_code') in REFUSALS else None
+    if not isinstance(value, dict) or value.get('reason_code') not in REFUSALS:
+        return None
+    return value if value.get('selection') in (None, selection()) else None
 
 
 def record_refusal(root, reason_code, detail=None, now=None):
-    """Remember that claude was refused, so auto hands model work to the session. Other reason codes are ignored. Never raises."""
+    """Remember that claude was refused, so auto hands model work to the session. Other reason codes (a timeout among them) are
+    ignored. Never raises."""
     if reason_code not in REFUSALS:
         return
     try:
-        _write(root, {'refused': {'at': now or time.time(), 'reason_code': reason_code, 'detail': str(detail or '')[:300]}})
+        _write(root, {'refused': {'at': now or time.time(), 'reason_code': reason_code, 'detail': str(detail or '')[:300], 'selection': selection()}})
     except OSError:
         pass
 
@@ -74,10 +87,11 @@ def why(found):
     return text
 
 
-def resolve(root, override=None, executable=None, fresh=False, now=None):
+def resolve(root, override=None, executable=None, fresh=False, now=None, record=True):
     """{mode, setting, why, found}. mode is claude, session or none. found is the provider check when one ran: with mode claude it carries
     argv when the check passed, or the failed check when claude was asked for by name (the caller reports that failure as before).
-    `override` is a --runner value for one call; `fresh` re-checks claude even within a day of a refusal."""
+    `override` is a --runner value for one call; `fresh` re-checks claude even within a day of a refusal; record=False checks without
+    changing the stored refusal (read-only callers)."""
     from . import maintenance_agent as agent
     chosen = override or setting(root)
     if chosen not in MODES:
@@ -89,20 +103,24 @@ def resolve(root, override=None, executable=None, fresh=False, now=None):
     if last and not fresh and now - float(last.get('at') or 0) < REPROBE:
         return {'mode': 'session', 'setting': chosen, 'why': why(last), 'found': None}
     found = agent.provider(None, executable)
-    if found['ok']:
+    if not record:
+        pass
+    elif found['ok']:
         record_pass(root)
     else:
         record_refusal(root, found['reason_code'], found.get('detail'), now)
-    if found['ok'] or chosen == 'claude':
-        return {'mode': 'claude', 'setting': chosen, 'why': 'set' if chosen == 'claude' else 'claude passed its check', 'found': found}
+    if found['ok'] or chosen == 'claude' or found['reason_code'] not in REFUSALS:   # a slow check is not a refusal: claude is tried
+        reason = 'set' if chosen == 'claude' else 'claude passed its check' if found['ok'] else f"claude was slow to answer its check ({found['reason_code']}); it is tried anyway"
+        return {'mode': 'claude', 'setting': chosen, 'why': reason, 'found': found}
     return {'mode': 'session', 'setting': chosen, 'why': why(found), 'found': found}
 
 
-def doctor_warnings(root):
-    """What `doctor` reports: with a refusal on record, claude is checked again, and a refusal that still holds is reported."""
+def doctor_warnings(root, record=True):
+    """What `doctor` reports: with a refusal on record, claude is checked again, and a refusal that still holds is reported. Read-only
+    actors pass record=False, so their check changes nothing."""
     if setting(root) != 'auto' or not refused(root):
         return []
-    out = resolve(root, fresh=True)
+    out = resolve(root, fresh=True, record=record)
     if out['mode'] == 'session':
         return [f"{out['why']}; model work (maintenance, digest refresh, agent wiki and PDF builds) waits for a session as jobs (job list)"]
     return []

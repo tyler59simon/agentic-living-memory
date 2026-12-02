@@ -918,7 +918,11 @@ class Build:
         try:
             cwd = tempfile.mkdtemp(prefix=self.TEMP_PREFIX)
             argv = agent.build_argv(self.found['argv'], {'model': self.model}, {'budget_passed_micro': grant}, self.POLICIES[kind], self.SCHEMAS[kind])
-            code, out, err, flags = agent._spawn(argv, cwd, packet.encode('utf-8'), self.CALL_TIMEOUT[kind], self.STDOUT_MAX, self.live)
+            try:
+                code, out, err, flags = agent._spawn(argv, cwd, packet.encode('utf-8'), self.CALL_TIMEOUT[kind], self.STDOUT_MAX, self.live)
+            except OSError as exc:
+                self.refused = 'provider_unavailable: ' + agent._excerpt(str(exc).encode())   # the system refused to start claude
+                raise
             if 'timeout' in flags:
                 result['reason'] = 'the call timed out'
             elif 'overflow' in flags:
@@ -931,7 +935,6 @@ class Build:
                     result.update(ok=True, report=report)
         except OSError as exc:
             usage, result['reason'] = 0, 'provider_unavailable: ' + agent._excerpt(str(exc).encode())
-            self.refused = result['reason']
         finally:
             if cwd:
                 shutil.rmtree(cwd, ignore_errors=True)
