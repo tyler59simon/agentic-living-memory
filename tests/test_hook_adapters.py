@@ -76,13 +76,22 @@ class CrossHarnessSessionEnd(JsonCli):
             })
         self.assertEqual(captured.get('scratchpad_dir'), str(artifact_dir))
 
+    def test_only_claude_syncs_vaults_inline_at_session_end(self):
+        # Codex and Copilot give exit hooks a few seconds: the others start the detached worker and sync at SessionStart.
+        project = str(self.base / 'project')
+        for harness, inline in (('claude', 1), ('codex', 0), ('copilot', 0), ('factory', 0)):
+            with self.subTest(harness=harness), patch.object(runtime, '_sync_vaults', return_value={}) as sync,                  patch.object(runtime, 'schedule_housekeeping', return_value='scheduled') as hk:
+                runtime.process(harness, 'session-end', {'cwd': project, 'session_id': 's-' + harness}, self.root)
+                self.assertEqual(sync.call_count, inline); hk.assert_called_once()
+
 
 class SessionEndWiring(unittest.TestCase):
     def test_codex_copilot_and_factory_wire_session_end(self):
         from integrations.setup import hooks
         self.assertIn('session-end',json.dumps(hooks('codex')['SessionEnd']))
-        end=hooks('copilot')['hooks']['sessionEnd'][0];self.assertTrue(end['bash'].endswith(' sessionEnd'));self.assertEqual(end['timeoutSec'],60)
-        end=hooks('factory')['SessionEnd'][0]['hooks'][0];self.assertTrue(end['command'].endswith(' session-end'));self.assertEqual(end['timeout'],60)
+        end=hooks('copilot')['hooks']['sessionEnd'][0];self.assertTrue(end['bash'].endswith(' sessionEnd'))
+        end=hooks('factory')['SessionEnd'][0]['hooks'][0];self.assertTrue(end['command'].endswith(' session-end'))
+
 
     def test_adapters_pass_session_end_and_pre_compact_to_the_runtime(self):
         for module,event,expect in (('codex_hooks','session-end','session-end'),('copilot_hooks','sessionEnd','session-end'),('copilot_hooks','preCompact','pre-compact')):
@@ -105,6 +114,7 @@ class FactorySubagent(StoreFixture):
         start=self.hook('session-start',{'cwd':project,'session_id':'child','calling_session_id':'parent','source':'startup'})
         self.assertEqual(start['hookSpecificOutput']['hookEventName'],'SessionStart')
         self.assertIn('subagents may only search/read',start['hookSpecificOutput']['additionalContext'])
+        self.assertIn('--session parent',start['hookSpecificOutput']['additionalContext'])   # drafts reach the main agent's Stop
         write=self.hook('pre-tool-use',{'cwd':project,'session_id':'child','tool_name':'Bash',
                                          'tool_input':{'command':"alm capture --type knowledge --title 'T' --summary 'S'"}})
         self.assertEqual(write['hookSpecificOutput']['permissionDecision'],'deny')

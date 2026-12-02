@@ -7,7 +7,7 @@ The optional adapter uses personal hooks under `~/.copilot/hooks/` (or `$COPILOT
 - `permissionDecision` is `deny` or `allow`; the runtime's `ask` is sent as `deny`.
 - `agentStop` uses `decision: block`. Stop reminders that need the transcript (a verified fix, an approved plan) are not raised, because Copilot does not document its transcript format.
 - `preCompact` is notification-only and sessionStart never reports a compaction, so the hook records the compaction and the next prompt carries the compaction handoff. The summary is not steered.
-- `sessionEnd` runs vault sync, a due backup and journal pruning.
+- `sessionEnd` starts the detached backup and pruning worker when one is due; vault sync stays at SessionStart, because Codex and Copilot give exit hooks only a few seconds.
 
 Status: **experimental**. It has not been exercised in a live Copilot session.
 

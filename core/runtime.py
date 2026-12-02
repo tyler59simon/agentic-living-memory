@@ -1060,6 +1060,12 @@ def handoff(root,domain,session,state,harness):
     if not lines:return ''
     return _cap('\n'.join(['Before this compaction (Living Memory adds what the summary does not carry):']+lines),HANDOFF_BUDGET)+'\n'
 
+def _forget_delivered(s):
+    """A new or compacted context has seen no note or map hint delivered before it; exploration counts and reminders stand."""
+    for key in ('shown','shown_snippet','overview_shown','delivered','topic'):s.pop(key,None)
+    for rec in _repos(s).values():
+        if isinstance(rec,dict) and rec.get('map'):rec.pop('done',None)
+
 def _update(root,session,change):
     pointer=_pointer(root,session)
     with file_lock(pointer.with_suffix('.lock'),timeout=HOOK_LOCK_TIMEOUT):
@@ -1250,7 +1256,7 @@ def _process(harness,event,payload,root=None,info=None):
         detail['off']=off
         if event=='session-end':
             # Store-wide housekeeping only; nothing about this session is recorded.
-            _sync_vaults(root,'session end')
+            if harness=='claude':_sync_vaults(root,'session end')
             detail['housekeeping']={'worker':schedule_housekeeping(root)}
             return {}
         if event=='pre-tool-use':
@@ -1336,7 +1342,9 @@ def _process(harness,event,payload,root=None,info=None):
         try:atomic_write(root/'hooks/last-delivery.json',canonical_json({'harness':harness,'event':event,'timestamp':now(),'bound':bool(domain),'cwd':str(cwd),'domain':domain,'payload_keys':sorted(payload)}),fsync=False)
         except OSError:pass  # Diagnostics only; never cost the session its memory context.
     if event=='session-end':
-        synced=_sync_vaults(root,'session end')
+        # Codex and Copilot give exit hooks a few seconds, so only Claude Code syncs vaults inline here; the others start the
+        # detached worker and leave vault sync to their throttled SessionStart.
+        synced=_sync_vaults(root,'session end') if harness=='claude' else None
         worker=schedule_housekeeping(root)
         detail['housekeeping']={'synced':len(synced.get('results',[])) if isinstance(synced,dict) else None,'worker':worker}
         return {}
@@ -1444,15 +1452,8 @@ def _process(harness,event,payload,root=None,info=None):
             # full injection is deduplicated. Index lines are titles, so those notes stay eligible too. Once the index
             # has listed the newest titles, the prompt-time "recent titles" fallback has nothing to add.
             def started(s):
-                s.pop('shown',None)
-                s.pop('shown_snippet',None)
-                s.pop('overview_shown',None)
-                s.pop('delivered',None)
-                s.pop('topic',None)
+                _forget_delivered(s)
                 if shown:s['shown_snippet']=shown
-                # The new context has not seen any map hint either; exploration counts and reminders stand.
-                for rec in _repos(s).values():
-                    if isinstance(rec,dict) and rec.get('map'):rec.pop('done',None)
                 if indexed:s['overview_shown']=True
             _update(root,session,started)
             if shown:
@@ -1467,13 +1468,21 @@ def _process(harness,event,payload,root=None,info=None):
         header=f'Living Memory session={session} turn={turn}'
         # The first prompt after `alm on` repeats the session-start protocol: a compaction while off may have dropped it.
         resume=BACK_ON+'\n'+protocol(root,domain,harness,session)+f'\nLiving Memory session={session}\n' if resumed else ''
-        # A host with no SessionStart after compacting (PROMPT_HANDOFF) gets the handoff once, on the next prompt.
-        compacted=(state.get('compactions') or [{}])[-1].get('at') if harness in PROMPT_HANDOFF and session!='unknown' and not _subagent(payload) else None
-        if compacted and compacted!=state.get('handoff_at'):
-            handed=handoff(root,domain,session,state,harness)
-            resume+=handed
-            detail['handoff_chars']=len(handed)
-            _update(root,session,lambda s:s.update(handoff_at=compacted))
+        # A host with no SessionStart after compacting (PROMPT_HANDOFF) gets the handoff once, on the next prompt, and that prompt
+        # treats the context as new, as SessionStart(compact) does. The claim is made under the state lock, so one prompt wins.
+        if harness in PROMPT_HANDOFF and session!='unknown' and not _subagent(payload):
+            claimed=[]
+            def claim(s):
+                at=(s.get('compactions') or [{}])[-1].get('at')
+                if at and at!=s.get('handoff_at'):
+                    s['handoff_at']=at
+                    _forget_delivered(s)
+                    claimed.append(at)
+            state=_update(root,session,claim)
+            if claimed:
+                handed=handoff(root,domain,session,state,harness)
+                resume+=handed
+                detail['handoff_chars']=len(handed)
         # Governance lines are never cut, so they are known before the brief and maps are sized.
         governance=[]
         if state.get('private_turn')==turn:

@@ -33,7 +33,7 @@ The adapter passes `permissionMode` to the runtime, so plan mode and a prompt th
 - Compaction: Antigravity has no compaction event, so there is no PreCompact steering and no compaction handoff.
 - Transcript recall: the runtime does not read Antigravity tool calls, so an approved plan or a failed-then-passing command does not raise a Stop reminder.
 - The App and IDE surfaces, and remote CLI sessions. The adapter acts only on conversations under `antigravity-cli/brain/`. The surfaces share the global hooks file but keep their data in separate folders, and no doc says remote sessions read the global file.
-- SessionEnd: Antigravity has none, so vault sync and housekeeping run at SessionStart, at most every 15 minutes.
+- SessionEnd: Antigravity has none. In a bound project with memory on, SessionStart syncs vaults at most every 15 minutes and starts the backup and pruning worker when one is due.
 
 ## Windows and status
 

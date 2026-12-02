@@ -10,8 +10,9 @@ REPORTING={'session-start','user-prompt'}
 
 def factory_subagent(event,payload):
     """Factory has no SubagentStart and sends no agent_id. A Task subagent runs as its own session whose SessionStart names
-    the caller in calling_session_id: mark that session, answer its start as a subagent start and give its later hooks the
-    agent_id that the runtime's subagent guards read. Unverified in a live Factory session."""
+    the caller in calling_session_id: mark that session, answer its start as a subagent start in the caller's session (so the
+    propose command it names files drafts where the main agent's Stop finds them) and give its later hooks the agent_id that
+    the runtime's subagent guards read. Unverified in a live Factory session."""
     session=str(payload.get('session_id') or '')
     if not session or payload.get('agent_id') or payload.get('agentId'):return event
     from core.storage import resolve_root
@@ -24,7 +25,9 @@ def factory_subagent(event,payload):
         state=read_json(_pointer(root,session),{})
         if not (isinstance(state,dict) and state.get('subagent_session')):return event
     payload['agent_id']=session
-    return 'subagent-start' if event=='session-start' else event
+    if event!='session-start':return event
+    payload['session_id']=str(payload['calling_session_id'])
+    return 'subagent-start'
 
 def handle(event,payload,harness='claude'):
     from core.runtime import process

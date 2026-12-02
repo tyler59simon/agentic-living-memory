@@ -43,7 +43,7 @@ What each adapter does, checked against the hosts' hook references on 2026-12-02
 | SessionEnd housekeeping | yes | yes | yes | yes | no, host limit (6) |
 | Subagent guard | `agent_id` | `agent_id`, SubagentStart | `agentId`, subagentStart | child session marked by `calling_session_id` (8) | child conversation heuristic |
 
-Every harness but Claude Code also runs vault sync and housekeeping at SessionStart, at most every 15 minutes, because a host can skip SessionEnd (a crash, or a Copilot session closed before its first prompt).
+Claude Code's SessionEnd syncs managed vaults and starts the backup and pruning worker. On Codex, Copilot and Factory, SessionEnd only starts that worker when a backup or pruning is due, because Codex and Copilot give exit hooks a few seconds. Every harness but Claude Code also does this work at SessionStart in a bound project with memory on: it syncs vaults at most every 15 minutes and starts the worker when a backup or pruning is due (at most every 10 minutes). That also covers a skipped SessionEnd (a crash, or a Copilot session closed before its first prompt).
 
 1. Copilot CLI changelog 1.0.24 says preToolUse honours `additionalContext`. The [hooks reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference) does not list the field yet, and no live session has confirmed it.
 2. The [Factory hooks reference](https://docs.factory.com/reference/hooks-reference) says PreToolUse `additionalContext` does not reach the model, and that PreCompact stdout and `additionalContext` do not reach the summarizer.

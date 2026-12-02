@@ -128,6 +128,15 @@ class Hooks(CompactionFixture):
         runtime.process('claude','pre-compact',self.payload,self.root)
         self.assertNotIn('Before this compaction',ask('claude'))   # Claude Code hands off at SessionStart(compact)
 
+    def test_copilot_delivers_notes_again_after_a_compaction(self):
+        # The compacted context has lost what earlier prompts injected, as after SessionStart(compact).
+        note=self.note()
+        ask=lambda:runtime.process('copilot','user-prompt',{**self.payload,'prompt':'How does our local cache get rebuilt?'},self.root).get('context','')
+        self.assertIn(note['id'][:8],ask())
+        self.assertNotIn('The local cache is rebuildable',ask())   # already delivered in this context
+        runtime.process('copilot','pre-compact',self.payload,self.root)
+        self.assertIn('The local cache is rebuildable',ask())
+
     def rule(self,title,summary='Always do it this way.',domain='demo'):
         return capture(title,summary,['subject/project','concern/architecture'],domain,self.root,type='policy',rule=True,allow_similar=True)
 
