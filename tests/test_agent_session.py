@@ -113,6 +113,20 @@ class Wiki(tw.Base):
         self.assertEqual(runner.refused(self.root)['reason_code'],'provider_failing')
         self.assertEqual(wa.build(self.root,'demo')['stopped'],'waiting')   # auto, no executable: a session build
 
+    def test_cancelled_calls_do_not_count(self):   # Codex review of a973e73 C5
+        from core import runner
+        self.sample()
+        real_call,real_spawn,held=wa.Build.call,agent._spawn,[]
+        def call(job,kind,packet,title=None):
+            held.append(job);return real_call(job,kind,packet,title)
+        def spawn(*a,**k):
+            out=real_spawn(*a,**k)
+            held[-1].cancelled=True   # as a signal does while the child runs: the child exits with an error
+            return out
+        with patch.object(wa.Build,'call',call),patch.object(agent,'_spawn',spawn),patch.dict(os.environ,{'FAKE_FAIL':'outline'}):
+            self.build()
+        self.assertNotIn('errors',runner.state(self.root));self.assertIsNone(runner.refused(self.root))
+
     def test_a_failed_claude_check_is_not_run_twice(self):   # stage 4 review C8
         self.sample()
         seen=[]

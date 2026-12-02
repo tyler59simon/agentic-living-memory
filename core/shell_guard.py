@@ -788,7 +788,8 @@ def job_write(text, grammar, verbs=('submit', 'drop')):
     goes through the same validators as a claude answer); a drop deletes the job and any saved answer, so the harness asks."""
     for words in _parsed(text, grammar) or []:
         rest = _subcommand_rest(words, 'job')
-        if rest is not None and set(verbs) & set(rest):
+        action = next((w for w in rest or [] if not w.startswith('-')), None)
+        if action in verbs:
             return True
     return False
 

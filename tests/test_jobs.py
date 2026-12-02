@@ -102,6 +102,7 @@ class Guard(Cli):
         self.assertIn('allow',self.decision('job show 0123abcd'))
         self.assertIn('allow',self.decision('job submit 0123abcd --payload-file a.json'))
         self.assertNotIn('allow',self.decision('job drop 0123abcd'))
+        self.assertIn('allow',self.decision('job submit 0123abcd --payload-file drop'))   # Codex review of a973e73 C8: the action, not any word
         self.assertNotIn('allow',self.decision(f'job submit 0123abcd --payload-file "{self.base/"elsewhere"/"a.json"}"'))   # a payload outside the project asks
 
     def test_a_subagent_may_not_submit(self):

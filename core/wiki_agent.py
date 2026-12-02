@@ -948,7 +948,7 @@ class Build:
                     result['reason'] = reason + (': ' + agent._excerpt(err) if err.strip() else '')
                 else:
                     result.update(ok=True, report=report)
-                if self.root is not None:
+                if self.root is not None and not self.cancelled:   # a cancel kills the children: their exits say nothing about claude
                     from .runner import record_outcome
                     record_outcome(self.root, not reason, reason, agent._excerpt(err) if err.strip() else None)
         except OSError as exc:

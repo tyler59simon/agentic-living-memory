@@ -152,8 +152,12 @@ def resolve(root, override=None, executable=None, fresh=False, now=None, record=
 def doctor_warnings(root, record=True):
     """What `doctor` reports: with a refusal on record, claude is checked again, and a refusal that still holds is reported. Read-only
     actors pass record=False, so their check changes nothing."""
-    if setting(root) != 'auto' or not refused(root):
+    last = refused(root) if setting(root) == 'auto' else None
+    if not last:
         return []
+    if last['reason_code'] == 'provider_failing':   # claude --help passing says nothing about calls that failed: tried again after a day
+        return [f"{why(last)}; model work waits for a session as jobs (job list) until claude is tried again a day after the refusal, "
+                "or set model_runner claude to try it now"]
     out = resolve(root, fresh=True, record=record)
     if out['mode'] == 'session':
         return [f"{out['why']}; model work (maintenance, digest refresh, agent wiki and PDF builds) waits for a session as jobs (job list)"]

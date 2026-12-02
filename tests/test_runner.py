@@ -38,11 +38,13 @@ class ErrorExits(StoreFixture):   # the user decided on 2026-12-02: two error ex
             runner.record_outcome(self.root,False,'provider_error')
             self.assertIsNone(runner.refused(self.root))
 
-    def test_doctor_clears_it_when_the_check_passes(self):
+    def test_doctor_keeps_it_though_the_help_check_passes(self):   # Codex review of a973e73 C3
         runner.record_outcome(self.root,False,'provider_error');runner.record_outcome(self.root,False,'provider_error')
-        with patch.object(agent,'provider',return_value=OK):
-            self.assertEqual(runner.doctor_warnings(self.root),[])
-        self.assertIsNone(runner.refused(self.root))
+        with patch.object(agent,'provider',return_value=OK) as probe:
+            [warning]=runner.doctor_warnings(self.root)
+        probe.assert_not_called()
+        self.assertIn('provider_failing',warning);self.assertIn('model_runner claude',warning)
+        self.assertEqual(runner.refused(self.root)['reason_code'],'provider_failing')
 
     def test_no_envelope_from_an_error_exit_is_a_provider_error(self):
         self.assertEqual(agent.parse_envelope(b'Error: claude is blocked by your organization',1)[2],'provider_error')

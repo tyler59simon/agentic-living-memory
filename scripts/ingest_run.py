@@ -152,6 +152,15 @@ def read_report(stdout):
     return float(cost), digested, confirmed, skipped, failed, len(denials), denied
 
 
+def budget_stop(stdout):
+    """Whether claude's JSON envelope says the call stopped at --max-budget-usd (it then exits with an error)."""
+    try:
+        envelope = json.loads(stdout or '')
+    except ValueError:
+        return False
+    return isinstance(envelope, dict) and envelope.get('subtype') == 'error_max_budget_usd'
+
+
 def run_batch(args, number, items, remaining_budget=None):
     prompt = prompt_for(args, items)
     argv, stdin = agent_argv(args, prompt, remaining_budget=remaining_budget)
@@ -163,6 +172,8 @@ def run_batch(args, number, items, remaining_budget=None):
     try:
         done = subprocess.run(argv, input=stdin, capture_output=True, text=True, encoding='utf-8', timeout=args.timeout, cwd=args.cwd, env=dict(os.environ, PYTHONUTF8='1', LIVING_MEMORY_HEADLESS='1'))
         row.update(returncode=done.returncode, stderr=redact(done.stderr[-500:])[0])
+        if done.returncode and budget_stop(done.stdout):
+            row['outcome'] = 'provider_budget'
         if done.returncode == 0:
             row['cost_usd'], row['digested'], row['confirmed'], row['skipped'], row['failed'], row['permission_denials'], row['denied'] = read_report(done.stdout)
             if row['permission_denials']:   # a blocked capture may have been reported as a skip: remember none of this batch's skips
@@ -221,7 +232,12 @@ def main(argv=None):
             stop = scheduled_runner(args)
             if stop is not None:
                 return stop
-        return every_domain(args)
+        import time
+        started = time.time()
+        code = every_domain(args)
+        if not args.dry_run and not args.command_json:
+            handed_over(args, started)
+        return code
     summary = run(args)
     return 0 if summary.get('dry_run') else (1 if summary['batches_failed'] or summary.get('error') else 0)
 
@@ -276,6 +292,16 @@ def scheduled_runner(args):
     job = session_job(args.root)
     print(json.dumps({'ok': True, 'runner': 'session', 'job': job['id'] if job else None, 'why': why}))
     return 0
+
+
+def handed_over(args, started):
+    """After a scheduled refresh with auto: when its own batches made claude count as refused (a refusal recorded since `started`), the
+    stale digests left are written as a session job now, not a day later when the refusal may have expired."""
+    from core import runner
+    last = runner.refused(args.root) if runner.setting(args.root) == 'auto' else None
+    if last and last['reason_code'] in ('provider_unavailable', 'provider_failing') and float(last.get('at') or 0) >= started:
+        from core.digest_refresh import session_job
+        session_job(args.root)
 
 
 def log_path(args):

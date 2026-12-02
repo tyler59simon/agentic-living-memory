@@ -304,6 +304,36 @@ class SessionRefresh(IngestRun):
         self.assertEqual(runner.refused(self.root)['reason_code'],'provider_failing')
         self.assertEqual(self.scheduled('auto')['runner'],'session')
 
+    def test_a_budget_stop_is_not_a_provider_error(self):   # Codex review of a973e73 C4
+        module=Agent.script(self)
+        stop=json.dumps({'type':'result','subtype':'error_max_budget_usd','is_error':True,'total_cost_usd':0.5})
+        self.assertTrue(module.budget_stop(stop));self.assertFalse(module.budget_stop('Error: blocked'))
+        class Done:
+            returncode,stdout,stderr=1,stop,''
+        args=module.argparse.Namespace(command_json=None,model='haiku',budget_usd=None,allowed_tools=['Read'],claude_exe='claude',timeout=5,cwd=str(self.project),cli=CLI,root=self.root,domain='demo')
+        with unittest.mock.patch.object(module.subprocess,'run',lambda *a,**k:Done()):
+            row=module.run_batch(args,1,[{'path':'kb/README.md','kind':'readme','size':10,'status':'new','abs':str(self.repo/'README.md')}])
+        self.assertEqual(row['outcome'],'provider_budget')
+
+    def test_a_refresh_that_trips_the_refusal_queues_the_digest_job(self):   # Codex review of a973e73 C1
+        module=Agent.script(self)
+        runner.record_outcome(self.root,False,'provider_error','an earlier call')   # this refresh's one failing batch is the second in a row
+        def fake(args,number,items,remaining_budget=None):
+            return {'batch':number,'paths':[i['path'] for i in items],'cost_usd':0.0,'digested':[],'confirmed':[],'skipped':[],'failed':[],'permission_denials':0,'denied':[],'returncode':1,'stderr':'blocked by policy'}
+        with unittest.mock.patch.object(module,'run_batch',fake),unittest.mock.patch('sys.stdout',io.StringIO()),unittest.mock.patch('sys.stderr',io.StringIO()):
+            module.main(['--root',str(self.root),'--every-domain','--stale-only','--log',str(self.log),'--batch','1'])
+        self.assertEqual(runner.refused(self.root)['reason_code'],'provider_failing')
+        self.assertEqual([r['kind'] for r in jobs.rows(self.root)],['digest'])
+
+    def test_an_old_refusal_does_not_queue_a_job_after_a_good_refresh(self):
+        module=Agent.script(self)
+        runner.record_refusal(self.root,'provider_failing','long ago',now=1.0)
+        def fake(args,number,items,remaining_budget=None):
+            return {'batch':number,'paths':[i['path'] for i in items],'cost_usd':0.0,'digested':[],'confirmed':[],'skipped':[],'failed':[],'permission_denials':0,'denied':[],'returncode':0,'stderr':''}
+        with unittest.mock.patch.object(module,'run_batch',fake),unittest.mock.patch('sys.stdout',io.StringIO()),unittest.mock.patch('sys.stderr',io.StringIO()):
+            module.main(['--root',str(self.root),'--every-domain','--stale-only','--log',str(self.log),'--batch','1'])
+        self.assertEqual(jobs.rows(self.root),[])
+
     def test_the_found_claude_is_the_one_started(self):   # stage 5 review C3
         module=Agent.script(self)
         args=module.argparse.Namespace(command_json=None,model='haiku',budget_usd=None,allowed_tools=['Read'],claude_exe=str(self.base/'bin'/'claude.exe'))
