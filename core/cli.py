@@ -182,7 +182,7 @@ def _receipt(args,domain,note_id,root,event=None):
         from .capture import finalize
         finalize(args.session,_turn(root,args.session,getattr(args,'turn',None)),[domain+':'+note_id],root)
 
-def doctor(root,cwd,explicit=None,domain=None):
+def doctor(root,cwd,explicit=None,domain=None,read_only=False):
     from .search import _fresh
     from .repository import problems
     import sqlite3
@@ -251,7 +251,7 @@ def doctor(root,cwd,explicit=None,domain=None):
     try:warnings+=['maintenance: '+w for w in doctor_warnings(root)]
     except Exception as exc:warnings.append(f'maintenance: cannot be checked ({type(exc).__name__})')
     from .runner import doctor_warnings as runner_warnings
-    try:warnings+=['model runner: '+w for w in runner_warnings(root)]
+    try:warnings+=['model runner: '+w for w in runner_warnings(root,record=not read_only)]
     except Exception as exc:warnings.append(f'model runner: cannot be checked ({type(exc).__name__})')
     from .projects import listing
     try:warnings+=['projects: '+w for w in listing(root)['warnings']]
@@ -371,7 +371,7 @@ def _sectioned(args,body='',note_type=None,root=None):
 
 # source-sync writes only the derived knowledge-base index (as search --rebuild does the notes' one), so subagents and viewers may run it
 # (not for a remote source, which it would pull from the network: sources.sync refuses that for them).
-READ_ONLY={'help','config','status','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
+READ_ONLY={'help','job','config','status','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
 # Viewer: a human-facing app browsing the store. Read-only, and its reads are not usage evidence for the diary.
 VIEWER=READ_ONLY
 # Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents, viewers and Hivemind agents.
@@ -735,7 +735,7 @@ def _maintenance_hint(root):
     except ValueError:on=False
     return 'Automatic maintenance is on for this store: within its policy it archives, resolves and supersedes notes on its own and records why (maintenance history); restore REF undoes an archive. ' if on else ''
 
-HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the source checkout and install it','bind':'Bind a domain to project folders','unbind':'Remove a domain binding','capture':'Save a note','propose':'Stage a draft note for the main agent (subagents)','proposals':'List, show, accept or reject staged notes and page edits','search':'Find notes, pages, sources and links; list notes','read':'Show one note',
+HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the source checkout and install it','bind':'Bind a domain to project folders','unbind':'Remove a domain binding','capture':'Save a note','propose':'Stage a draft note for the main agent (subagents)','proposals':'List, show, accept or reject staged notes and page edits','job':'Model work waiting for this session: list, show, submit or drop','search':'Find notes, pages, sources and links; list notes','read':'Show one note',
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
  'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip file','import':'Import an exported zip','confirm':'Mark a note still true',
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','logs':'Show the operational log','delete':'Delete one note',
@@ -752,7 +752,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
  ('Everyday',('help','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
- ('Maintenance',('review','maintenance','rebaseline','stats','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
+ ('Maintenance',('review','maintenance','job','rebaseline','stats','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
  ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','version')))
@@ -1392,10 +1392,25 @@ def build_parser():
     p.add_argument('vault',type=Path)
     p=sub('overlay-sync-all')
     p.add_argument('--primary',help='Domain whose view the shared dashboards show (built last)')
+    p=sub('job')
+    js=p.add_subparsers(dest='action',required=True,metavar='ACTION')
+    q=js.add_parser('list',description='List model work waiting for this session (model_runner session)',help='List waiting jobs (default)')
+    common(q,True)
+    q=js.add_parser('show',description='Show one job: its instructions, policy, answer schema and packet',help='Show one job')
+    common(q,True)
+    q.add_argument('id',help='Job ID (8 hex digits)')
+    q.add_argument('--offset',type=int,default=0,help='Packet character to start at, for a packet longer than one show')
+    q=js.add_parser('submit',description='Store the answer to a job and run its feature again, which checks and applies it',help='Submit an answer')
+    common(q,True)
+    q.add_argument('id',help='Job ID (8 hex digits)')
+    q.add_argument('--payload-file',type=Path,required=True,help='The answer: one JSON object that matches the schema')
+    q=js.add_parser('drop',description='Remove a job without doing it',help='Remove a job')
+    common(q,True)
+    q.add_argument('id',help='Job ID (8 hex digits)')
     parser.subs=subs   # main() reads the command names from it
     return parser
 
-_DEFAULT_SUBACTION={'proposals':({'list','show','accept','reject'},'list'),
+_DEFAULT_SUBACTION={'proposals':({'list','show','accept','reject'},'list'),'job':({'list','show','submit','drop'},'list'),
                     'views':({'list','add','update','remove','render','published'},'list'),
                     'taxonomy':({'show','add'},'show')}
 _GLOBAL_VAL_OPTS={'--root','--domain','--cwd','--actor'}
@@ -1509,6 +1524,9 @@ def main(argv=None):
         # propose writes only a draft in .turns/, which the main agent accepts or rejects.
         if args.actor=='subagent' and cmd not in READ_ONLY|{'propose'}:raise ValueError('Subagents are read-only; stage a draft with propose for the main agent')
         if cmd=='taxonomy' and args.action=='add' and args.actor in {'subagent','viewer'}:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only; run taxonomy add as --actor main')
+        if cmd=='job' and args.action in {'submit','drop'}:
+            if args.actor in {'subagent','viewer'}:raise ValueError(f'Only the main agent does session jobs; run job {args.action} as --actor main')
+            if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('A job cannot be submitted from inside a model call')
         if cmd=='proposals' and args.action in {'accept','reject'} and args.actor in {'subagent','viewer'}:raise ValueError(f'Only the main agent settles proposals; run proposals {args.action} as --actor main')
         if cmd=='doc' and args.doc_action in DOC_WRITES and args.actor in {'subagent','viewer'}:
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' only read document folder pages'+('; stage an edit with doc propose' if args.actor=='subagent' else '')+'; run writes as --actor main')
@@ -1951,7 +1969,7 @@ def _cmd_read(args,root,domain,cwd,session,subs):
 def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
     from .extract import pdf_available
-    return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
+    return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'runner':{'version':1,'modes':['auto','claude','session','none']},'jobs':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
             'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':4,'accept_edited':True,'folder_proposals':1,'files':1,'extract':{'docx':True,'pdf':pdf_available()}}}}   # extract: text of document folder files; the pdf capability above is PDF output
 
 def _cmd_update(args,root,domain,cwd,session,subs):
@@ -2638,6 +2656,20 @@ def _cmd_ingest_ops(args,root,domain,cwd,session,subs):
         return sync(root,domain,args.name,args.rebuild,all_remote=args.all_remote,network=args.actor not in {'subagent','viewer'})
     raise ValueError('Unsupported command')
 
+def _cmd_job(args,root,domain,cwd,session,subs):
+    from . import jobs
+    a=args.action
+    if a=='list':
+        rows=jobs.rows(root)
+        return {'ok':True,'jobs':rows,'hint':'Session jobs wait for the user: do one only when the user asks (job show ID, then job submit ID --payload-file FILE).' if rows else None}
+    if a=='show':
+        return jobs.show(root,args.id,args.offset)
+    if a=='drop':
+        return jobs.drop(root,args.id)
+    raw=args.payload_file.read_text(encoding='utf-8-sig')
+    row=jobs.submit(root,args.id,raw)
+    return {'ok':True,'job':row['id'],'kind':row['kind'],'stored':True,'result':jobs.resume(root,row)}
+
 def _cmd_misc(args,root,domain,cwd,session,subs):
     cmd=args.command
     if cmd=='doc':
@@ -2647,7 +2679,7 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
     if cmd=='domains':
         return list_domains(root)
     if cmd=='doctor':
-        return doctor(root,cwd,args.root,domain)
+        return doctor(root,cwd,args.root,domain,read_only=args.actor in {'subagent','viewer'})
     if cmd=='stats':
         from .usage import stats
         from .runtime import parent_domains
@@ -2701,7 +2733,7 @@ _COMMAND_HANDLERS={
     'remap':_cmd_governance_ops,'promote':_cmd_governance_ops,
     'ingest':_cmd_ingest_ops,'export':_cmd_ingest_ops,'import':_cmd_ingest_ops,
     'ingest-scan':_cmd_ingest_ops,'ingest-skip':_cmd_ingest_ops,'source-sync':_cmd_ingest_ops,
-    'doc':_cmd_misc,'proposals':_cmd_misc,'domains':_cmd_misc,'doctor':_cmd_misc,'stats':_cmd_misc,
+    'job':_cmd_job,'doc':_cmd_misc,'proposals':_cmd_misc,'domains':_cmd_misc,'doctor':_cmd_misc,'stats':_cmd_misc,
     'recap':_cmd_misc,'query':_cmd_misc,'ask':_cmd_misc,'capture-finalize':_cmd_misc,
 }
 if __name__=='__main__':raise SystemExit(main())

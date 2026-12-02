@@ -17,7 +17,7 @@ ALLOWED_SUBCOMMANDS = {
     'ask', 'types', 'sources', 'source-sync', 'ingest-scan', 'search', 'read', 'taxonomy', 'doctor', 'history', 'logs',
     'capture', 'capture-finalize', 'validate', 'update', 'supersede', 'review', 'backup', 'open', 'check', 'stats',
     'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'views', 'wiki', 'pdf', 'resolve', 'reopen',
-    'restore', 'log', 'maintenance', 'rebaseline', 'recap', 'status', 'help', 'propose', 'proposals', 'doc',
+    'restore', 'log', 'maintenance', 'rebaseline', 'recap', 'status', 'help', 'propose', 'proposals', 'doc', 'job',
 }
 # Subagents are read-only: these are denied for them even though the main agent gets them auto-allowed. Their one write is
 # propose, a draft in .turns/ that only the main agent turns into a note (proposals accept, or capture --from-proposal with an edited note) or rejects.
@@ -782,6 +782,16 @@ def proposals_write(text, grammar):
     return False
 
 
+def job_write(text, grammar):
+    """True when a `job` command submits an answer or drops a job; list and show only read. A submit applies model work (maintenance
+    decisions, wiki pages), so it is never auto-allowed: the harness asks the user, who asked for the job."""
+    for words in _parsed(text, grammar) or []:
+        rest = _subcommand_rest(words, 'job')
+        if rest is not None and {'submit', 'drop'} & set(rest):
+            return True
+    return False
+
+
 def taxonomy_write(text, grammar):
     """True when a `taxonomy` command adds tags (`taxonomy add`); plain `taxonomy` only reads."""
     for words in _parsed(text, grammar) or []:
@@ -802,6 +812,7 @@ def memory_write(subcommand, text, grammar):
         or (subcommand == 'wiki' and wiki_write(text, grammar))
         or (subcommand == 'pdf' and pdf_write(text, grammar))
         or (subcommand == 'proposals' and proposals_write(text, grammar))
+        or (subcommand == 'job' and job_write(text, grammar))
         or (subcommand == 'taxonomy' and taxonomy_write(text, grammar))
         or (subcommand == 'config' and config_write(text, grammar))
         or (subcommand == 'rebaseline' and rebaseline_write(text, grammar))
@@ -826,6 +837,8 @@ def subagent_write_verb(text, grammar):
         return 'config'
     if 'proposals' in tokens and {'accept', 'reject'} & set(tokens):
         return 'proposals'
+    if 'job' in tokens and {'submit', 'drop'} & set(tokens):
+        return 'job'
     if 'maintenance' in tokens and {'run', 'enable', 'disable'} & set(tokens):
         return 'maintenance'
     if 'views' in tokens and {'add', 'update', 'remove', 'published', 'render'} & set(tokens):
@@ -844,7 +857,7 @@ def subagent_write_verb(text, grammar):
 def auto_allowed(text, grammar, root, cwd, scratch=None):
     """True when an allow-listed memory command may skip the permission prompt."""
     parsed = _parsed(text, grammar)
-    if not parsed or wiki_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar):
+    if not parsed or wiki_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar):
         return False
     try:
         from .paths import is_within

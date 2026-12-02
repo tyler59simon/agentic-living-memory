@@ -1,0 +1,87 @@
+import json,sys,unittest
+from unittest.mock import patch
+from cli_case import Cli
+from core import jobs,runtime
+
+SCHEMA={'type':'object','additionalProperties':False,'required':['lead','body'],'properties':{'lead':{'type':'string'},'body':{'type':'string'},'cited':{'type':'array'}}}
+OWNER={'kind':'wiki','domain':'demo','project':None}
+
+class Store(Cli):
+    def want(self,packet='{"notes": []}',kind='wiki-page'):
+        return jobs.want(self.root,kind,packet,owner=OWNER,title='Page: Cache',policy='Write the page.',schema=SCHEMA)
+
+    def test_one_job_per_packet_and_a_new_packet_gets_a_new_job(self):
+        a=self.want();b=self.want()
+        self.assertEqual(a['id'],b['id'])
+        self.assertEqual(jobs.answer(self.root,'wiki-page','{"notes": []}',OWNER),(a,None))
+        c=self.want('{"notes": ["changed"]}')
+        self.assertNotEqual(a['id'],c['id'])
+        self.assertEqual(jobs.find(self.root,'wiki-outline','{"notes": []}',OWNER),None)   # the kind is part of the key
+
+    def test_submit_checks_the_top_level_shape_and_stores_the_answer(self):
+        jid=self.want()['id']
+        for text,message in (('[1]','one JSON object'),('{"lead": "x"}','lacks body'),('{"lead": "x", "body": "y", "extra": 1}','does not allow: extra'),
+                             ('{"lead": 3, "body": "y"}','lead is not string'),('not json','not JSON')):
+            with self.subTest(text=text),self.assertRaisesRegex(jobs.JobError,message):jobs.submit(self.root,jid,text)
+        jobs.submit(self.root,jid,'{"lead": "x", "body": "y"}')
+        self.assertEqual(jobs.answer(self.root,'wiki-page','{"notes": []}',OWNER)[1],{'lead':'x','body':'y'})
+
+    def test_settle_drops_only_the_owners_stale_jobs_of_those_kinds(self):
+        keep=self.want('one');stale=self.want('two')
+        other=jobs.want(self.root,'wiki-page','two',owner={'kind':'wiki','domain':'demo','project':'web'},title='t',policy='p',schema=SCHEMA)
+        outline=self.want('outline',kind='wiki-outline')
+        jobs.settle(self.root,OWNER,('wiki-page',),{keep['key']})
+        self.assertEqual(sorted(r['id'] for r in jobs.rows(self.root)),sorted([keep['id'],other['id'],outline['id']]))
+        self.assertNotIn(stale['id'],[r['id'] for r in jobs.rows(self.root)])
+
+    def test_show_pages_through_a_long_packet(self):
+        jid=self.want('x'*25)['id']
+        first=jobs.show(self.root,jid,limit=10)
+        self.assertEqual((first['packet'],first['next_offset']),('x'*10,10))
+        self.assertIn('schema',first);self.assertIn(f'job submit {jid}',first['instructions'])
+        last=jobs.show(self.root,jid,20,limit=10)
+        self.assertEqual(last['packet'],'x'*5);self.assertNotIn('next_offset',last);self.assertNotIn('schema',last)
+        with self.assertRaisesRegex(jobs.JobError,'past the end'):jobs.show(self.root,jid,26)
+
+    def test_a_damaged_job_file_is_skipped(self):
+        self.want()
+        (self.root/'.turns'/'job-00000000.json').write_text('{broken',encoding='utf-8')
+        self.assertEqual(len(jobs.rows(self.root)),1)
+
+    def test_an_answer_for_an_unknown_feature_is_refused(self):
+        row=jobs.want(self.root,'digest','p',owner={'kind':'nothing'},title='t',policy='p',schema={})
+        with self.assertRaisesRegex(jobs.JobError,'names no feature'):jobs.resume(self.root,row)
+
+class Command(Cli):
+    def test_list_show_drop_and_the_subagent_rule(self):
+        row=jobs.want(self.root,'wiki-page','packet',owner=OWNER,title='Page: Cache',policy='Write the page.',schema=SCHEMA)
+        listed=self.ok('job')   # list is the default action
+        self.assertEqual([r['id'] for r in listed['jobs']],[row['id']])
+        self.assertIn('when the user asks',listed['hint'])
+        self.assertEqual(self.ok('job','show',row['id'])['packet'],'packet')
+        answer=self.base/'answer.json';answer.write_text('{"lead": "x", "body": "y"}',encoding='utf-8')
+        code,_,err=self.run_cli('--actor','subagent','job','submit',row['id'],'--payload-file',str(answer))
+        self.assertNotEqual(code,0);self.assertIn('Only the main agent',json.dumps(err))
+        self.assertEqual(self.ok('--actor','subagent','job','show',row['id'])['id'],row['id'])   # subagents may read
+        self.assertEqual(self.ok('job','drop',row['id'])['dropped'],row['id'])
+        self.assertEqual(self.ok('job','list')['jobs'],[])
+
+    def test_version_lists_the_runner_and_jobs(self):
+        caps=self.ok('version')['capabilities']
+        self.assertEqual(caps['jobs'],{'version':1})
+        self.assertEqual(caps['runner']['modes'],['auto','claude','session','none'])
+
+class Guard(Cli):
+    def decision(self,rest):
+        project=self.base/'project';project.mkdir(exist_ok=True)
+        command=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo {rest}'
+        return runtime.process('claude','pre-tool-use',{'cwd':str(project),'session_id':'g','tool_name':'Bash','tool_input':{'command':command}},self.root)
+
+    def test_reads_are_auto_allowed_and_a_submit_asks(self):
+        self.assertIn('allow',self.decision('job list'))
+        self.assertIn('allow',self.decision('job show 0123abcd'))
+        for rest in ('job submit 0123abcd --payload-file a.json','job drop 0123abcd'):
+            with self.subTest(rest=rest):
+                self.assertNotIn('allow',self.decision(rest))
+
+if __name__=='__main__':unittest.main()
