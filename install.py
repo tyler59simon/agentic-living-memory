@@ -164,7 +164,7 @@ def print_next_steps(summary) -> None:
     steps = summary.get('next_steps') or []
     if steps:
         print('Installed. Next, wire each harness: run these.\n' + '\n'.join('  ' + _lead() + step for step in steps), file=sys.stderr)
-        print('Optional: run a setup.py HARNESS line with --mcp in place of --hooks to register the read-only alm-read MCP server; nothing needs it.', file=sys.stderr)
+        print('Optional: run a setup.py HARNESS line with --mcp in place of --hooks to register the optional MCP servers (alm-read, and alm-write in Claude Code once its hooks are wired); nothing needs them.', file=sys.stderr)
     elif summary.get('wiring_current'):
         print(f'Installed. Harness wiring is current ({", ".join(summary["wiring_current"])}); nothing to rerun.', file=sys.stderr)
 
