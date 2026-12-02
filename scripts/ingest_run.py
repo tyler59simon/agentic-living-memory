@@ -101,6 +101,8 @@ def agent_argv(args, prompt, remaining_budget=None):
         extra = ['--max-budget-usd', f'{max(0.01, round(float(budget), 4)):.4f}'] if budget is not None else []
         template = DEFAULT_COMMAND + extra + ['--allowedTools'] + args.allowed_tools
     argv = [part.replace('{model}', args.model) for part in template]
+    if not args.command_json and getattr(args, 'claude_exe', None):
+        argv[0] = args.claude_exe
     exe = shutil.which(argv[0])
     argv[0] = exe or argv[0]
     shim = os.name == 'nt' and argv[0].lower().endswith(('.cmd', '.bat'))
@@ -214,41 +216,72 @@ def main(argv=None):
         from core.storage import resolve_root
         args.root = resolve_root(None)[0]
     args.root, args.cwd = Path(args.root).resolve(), str(Path(args.cwd).resolve())
-    if not args.dry_run and not args.command_json:
-        stop = runner_check(args)
-        if stop is not None:
-            return stop
     if args.every_domain:
+        if not args.dry_run and not args.command_json:
+            stop = scheduled_runner(args)
+            if stop is not None:
+                return stop
         return every_domain(args)
     summary = run(args)
-    return 0 if summary.get('dry_run') else (1 if summary['batches_failed'] else 0)
+    return 0 if summary.get('dry_run') else (1 if summary['batches_failed'] or summary.get('error') else 0)
 
 
-def runner_check(args):
-    """Before any agent starts with the default command: the scheduled refresh (--every-domain) follows the model runner (none starts
-    nothing; session writes one job for the session, core/digest_refresh.py); a run that needs claude stops with the reason when claude is
-    refused, and the refusal is recorded so the auto runner hands the next refresh to the session. None to go on, else the exit code."""
+def locate_claude(args):
+    """The claude the default command starts: LIVING_MEMORY_CLAUDE (an absolute path) when set, else the one on PATH; None when there is
+    none. A .cmd shim is fine here (it gets the prompt on stdin), unlike for note maintenance, so the maintenance check is not used."""
+    chosen = os.environ.get('LIVING_MEMORY_CLAUDE', '').strip()
+    if chosen:
+        return chosen if Path(chosen).is_absolute() and Path(chosen).is_file() else None
+    return shutil.which('claude')
+
+
+def no_claude(args):
+    """claude cannot be found: record the refusal for the auto model runner (core/runner.py) and write it to a run log, since a detached
+    refresh has no stdout. The error text."""
     from core import runner
-    if args.every_domain:
-        chosen = runner.resolve(args.root)
-        if chosen['mode'] == 'none':
-            print(json.dumps({'ok': True, 'skipped': 'model_runner_none'}))
-            return 0
-        if chosen['mode'] == 'session':
-            from core.digest_refresh import session_job
-            job = session_job(args.root)
-            print(json.dumps({'ok': True, 'runner': 'session', 'job': job['id'] if job else None, 'why': chosen['why']}))
-            return 0
-        found = chosen['found']
+    detail = 'LIVING_MEMORY_CLAUDE is not the absolute path of an existing file' if os.environ.get('LIVING_MEMORY_CLAUDE', '').strip() else 'claude is not on PATH'
+    runner.record_refusal(args.root, 'provider_unavailable', detail)
+    error = runner.why({'reason_code': 'provider_unavailable', 'detail': detail})
+    log = log_path(args)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, 'a', encoding='utf-8') as out:
+        out.write(json.dumps({'summary': {'ok': False, 'error': error}}) + '\n')
+    return error
+
+
+def scheduled_runner(args):
+    """The scheduled refresh (--every-domain) follows the model runner: none starts nothing; session writes one job for the session
+    (core/digest_refresh.py); auto does that too when claude could not be found or started here within the last day, or cannot be found
+    now. Other refusals of the maintenance check (a shim, missing maintenance flags) do not stop this script. None to go on, else the exit code."""
+    import time
+    from core import runner
+    mode = runner.setting(args.root)
+    if mode == 'none':
+        print(json.dumps({'ok': True, 'skipped': 'model_runner_none'}))
+        return 0
+    last = runner.refused(args.root) if mode == 'auto' else None
+    if last and last['reason_code'] == 'provider_unavailable' and time.time() - float(last.get('at') or 0) < runner.REPROBE:
+        why = runner.why(last)
+    elif mode == 'session':
+        why = 'set'
     else:
-        from core import maintenance_agent as agent
-        found = agent.provider()
-        if not found['ok']:
-            runner.record_refusal(args.root, found['reason_code'], found.get('detail'))
-    if found and not found['ok'] and found['reason_code'] in runner.REFUSALS:
-        print(json.dumps({'ok': False, 'error': runner.why(found)}))
-        return 1
-    return None
+        args.claude_exe = locate_claude(args)
+        if args.claude_exe:
+            return None
+        why = no_claude(args)
+        if mode == 'claude':
+            print(json.dumps({'ok': False, 'error': why}))
+            return 1
+    from core.digest_refresh import session_job
+    job = session_job(args.root)
+    print(json.dumps({'ok': True, 'runner': 'session', 'job': job['id'] if job else None, 'why': why}))
+    return 0
+
+
+def log_path(args):
+    if not getattr(args, '_log', None):
+        args._log = args.log or args.root / 'logs' / f"ingest-run-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.jsonl"
+    return args._log
 
 
 def every_domain(args):
@@ -323,7 +356,14 @@ def run(args):
         if not args.every_domain:
             print(json.dumps(summary, indent=1))
         return summary
-    log = args.log or args.root / 'logs' / f"ingest-run-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.jsonl"
+    if not args.command_json and not getattr(args, 'claude_exe', None):   # checked once there is work, so a run with nothing to do needs no claude
+        args.claude_exe = locate_claude(args)
+        if not args.claude_exe:
+            summary = {'ok': False, 'domain': scan['domain'], 'error': no_claude(args), 'batches_run': 0, 'batches_planned': len(batches), 'cost_usd': 0.0, 'batches_failed': 0}
+            if not args.every_domain:
+                print(json.dumps(summary, indent=1))
+            return summary
+    log = log_path(args)
     log.parent.mkdir(parents=True, exist_ok=True)
     spent, rows, failed = 0.0, [], 0
     with open(log, 'a', encoding='utf-8') as out, ThreadPoolExecutor(args.parallel) as pool:

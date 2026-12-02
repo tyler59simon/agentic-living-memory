@@ -9,7 +9,7 @@ import fake_ingest_agent
 from core.cli import main as cli_main
 from pathlib import Path
 from test_digests import Digests,put
-from core import sources
+from core import jobs,sources
 from core.repository import inventory
 
 SCRIPT=Path(__file__).resolve().parents[1]/'scripts'/'ingest_run.py'
@@ -243,7 +243,6 @@ class SessionRefresh(IngestRun):
         code,out,err=self.script_run(['--root',str(self.root),'--every-domain','--stale-only','--log',str(self.log)])
         self.assertEqual(code,expect,out+err);return json.loads(out)
     def test_session_writes_one_job_with_the_stale_files_and_starts_no_agent(self):
-        from core import jobs
         out=self.scheduled('session')
         self.assertEqual(out['runner'],'session');self.assertFalse(self.calls.exists())
         packet=json.loads(jobs.get(self.root,out['job'])['packet'])
@@ -251,7 +250,6 @@ class SessionRefresh(IngestRun):
         self.assertTrue(packet['domains'][0]['files'][0]['old_digest'].startswith('demo:'))
         self.assertEqual(self.scheduled('session')['job'],out['job'])                                 # the same list is the same job
     def test_a_submit_closes_the_job_once_nothing_is_stale(self):
-        from core import jobs
         row=jobs.get(self.root,self.scheduled('session')['job'])
         still=jobs.resume(self.root,jobs.submit(self.root,row['id'],'{"done": true}'))
         self.assertEqual((still['status'],still['still_stale'],still['job']),('waiting',1,row['id']))
@@ -264,20 +262,60 @@ class SessionRefresh(IngestRun):
     def test_none_starts_nothing(self):
         self.assertEqual(self.scheduled('none'),{'ok':True,'skipped':'model_runner_none'})
         self.assertFalse(self.calls.exists())
-    def test_a_refused_claude_is_reported_and_recorded(self):
+    def missing(self):
+        self.claude_found=False
+        return unittest.mock.patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'missing'/'claude.exe')})
+    def single(self,*extra):
+        return self.script_run(['--root',str(self.root),'--domain','demo','--cwd',str(self.project),'--log',str(self.log),*extra])
+    def test_a_missing_claude_is_reported_logged_and_recorded(self):
         from core import runner
-        with unittest.mock.patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'missing'/'claude.exe')}):
-            code,out,err=self.script_run(['--root',str(self.root),'--domain','demo','--cwd',str(self.project),'--stale-only','--log',str(self.log)])
-        self.assertEqual(code,1,out+err);self.assertIn('claude was refused',out)
-        self.assertFalse(self.calls.exists())
-        with unittest.mock.patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'missing'/'claude.exe')}):   # a refusal holds where claude is found the same way
-            self.assertEqual(runner.refused(self.root)['reason_code'],'provider_unavailable')
+        with self.missing():
+            code,out,err=self.single('--stale-only')
+            self.assertEqual(code,1,out+err);self.assertIn('claude was refused',out)
+            self.assertFalse(self.calls.exists())
+            self.assertIn('claude was refused',json.loads(self.log.read_text(encoding='utf-8').splitlines()[-1])['summary']['error'])   # stage 5 review C7
+            self.assertEqual(runner.refused(self.root)['reason_code'],'provider_unavailable')   # a refusal holds where claude is found the same way
             self.assertEqual(self.scheduled('auto')['runner'],'session')                            # auto hands the next refresh to the session
+    def test_a_scheduled_refresh_with_claude_set_logs_a_missing_claude(self):   # stage 5 review C7
+        with self.missing():
+            out=self.scheduled('claude',expect=1)
+        self.assertIn('claude was refused',out['error'])
+        self.assertIn('claude was refused',json.loads(self.log.read_text(encoding='utf-8').splitlines()[-1])['summary']['error'])
+    def test_a_run_with_nothing_to_do_needs_no_claude(self):   # stage 5 review C8
+        from core import runner
+        with self.missing(),unittest.mock.patch.object(sys.modules['core.digests'],'scan',lambda *a,**k:{'domain':'demo','items':[],'counts':{}}):
+            code,out,err=self.single()
+            self.assertIsNone(runner.refused(self.root))
+        self.assertEqual(code,0,out+err);self.assertEqual(json.loads(out)['batches_run'],0)
+    def test_a_maintenance_refusal_of_a_shim_does_not_stop_the_refresh(self):
+        from core import runner
+        runner.record_refusal(self.root,'provider_unsupported','claude is a script shim; a native executable is required')
+        module=Agent.script(self)
+        with unittest.mock.patch.object(module,'every_domain',lambda args:0):
+            self.assertEqual(module.main(['--root',str(self.root),'--every-domain','--stale-only']),0)
+        self.assertEqual(jobs.rows(self.root),[])   # no session job: claude (the stub) runs
+    def test_the_found_claude_is_the_one_started(self):   # stage 5 review C3
+        module=Agent.script(self)
+        args=module.argparse.Namespace(command_json=None,model='haiku',budget_usd=None,allowed_tools=['Read'],claude_exe=str(self.base/'bin'/'claude.exe'))
+        self.assertEqual(module.agent_argv(args,'hi')[0][0],str(self.base/'bin'/'claude.exe'))
+    def test_a_domain_without_a_source_index_is_left_out(self):   # stage 5 review C4
+        from core import digest_refresh
+        real=sys.modules['core.digests'].scan
+        def scan(root,domain,*a,**k):
+            if domain=='other':raise ValueError('No knowledge-base index yet: run source-sync first')
+            return real(root,domain,*a,**k)
+        from core.common import load_bindings
+        both=load_bindings(self.root);both=dict(both,domains=dict(both.get('domains',{}),other={'prefixes':[str(self.project)]}))
+        with unittest.mock.patch.object(sys.modules['core.digests'],'scan',scan):
+            work=digest_refresh.stale(self.root,both)
+        self.assertEqual([d['domain'] for d in work],['demo'])
 
 class Agent(IngestRun):
     """The default agent command: its allowlist matches how the prompt tells the agent to type the CLI, and a denied call is named in the log."""
     def script(self):
-        spec=importlib.util.spec_from_file_location('ingest_run_under_test',SCRIPT);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+        spec=importlib.util.spec_from_file_location('ingest_run_under_test',SCRIPT);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        if getattr(self,'claude_found',True):module.locate_claude=lambda args:'claude'   # no test depends on a claude installed here
+        return module
     def test_the_default_allowlist_matches_the_typed_command(self):
         module=self.script();seen=[]
         def fake(args,number,items):
