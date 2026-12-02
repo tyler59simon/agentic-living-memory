@@ -197,6 +197,8 @@ class PrivateReads(StoreFixture):
         self.assertIn('agents may not read',self.denied(self.shell('cat hop/../a.md',cwd=self.base)))
         self.denied(self.hook('Read',{'file_path':str(self.base/'hop'/'..'/'a.md')},cwd=self.base))
         self.assertNotIn('deny',self.shell('cat safe/../b.py',cwd=self.base))
+        self.assertNotIn('deny',self.shell('cd hop/.. && pwd',cwd=self.base))   # a logical cd stays beside the link
+        self.denied(self.shell('cd -P hop/.. && pwd',cwd=self.base))
 
     def test_a_search_path_with_bracket_characters_that_exists_is_taken_whole(self):   # PRIVC-D3
         old=self.repo/'src[old]';old.mkdir();(old/'c.py').write_text('print(2)\n',encoding='utf-8')
@@ -204,6 +206,10 @@ class PrivateReads(StoreFixture):
             with self.subTest(args=args):self.assertNotIn('deny',self.hook('Grep',args))
         self.assertNotIn('deny',self.shell("rg foo 'src[old]'"))
         self.denied(self.hook('Glob',{'pattern':'diary/*.md'}))
+        (self.repo/'[d]iary').mkdir()   # unquoted, Bash expands [d]iary to the private diary although the literal folder exists
+        self.assertNotIn('deny',self.shell("rg foo '[d]iary'"))
+        self.assertIn('narrower path',self.denied(self.shell('rg foo [d]iary')))
+        self.denied(self.shell("Get-ChildItem -Recurse '[d]iary'",'PowerShell'))   # PowerShell -Path expands [ ] even when quoted
 
     def test_findstr_d_searches_its_listed_folders_not_the_working_folder(self):   # PRIVC-D4
         self.assertNotIn('deny',self.shell('findstr /s /d:src foo *.py','PowerShell'))

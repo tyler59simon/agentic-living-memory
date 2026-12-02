@@ -79,15 +79,15 @@ def _fixed(word):
     return head[:cut+1] if cut>=0 else '.'
 
 
-def _literal(word,cwd):
-    """The root a search word names: the word whole when it exists as written (a folder named src[old]), else the part
-    before its first wildcard."""
-    return word if os.path.lexists(_absolute(word,cwd)) else _fixed(word)
+def _literal(word,cwd,literal):
+    """The root a search word names: the word whole when it is literal (a tool's path, a quoted POSIX word) and exists as
+    written (a folder named src[old]), else the part before its first wildcard, which an unquoted word may expand to."""
+    return word if literal and os.path.lexists(_absolute(word,cwd)) else _fixed(word)
 
 
-def _root(word,cwd,found):
+def _root(word,cwd,found,literal=False):
     """('read', folder) when a search root lies in a private folder, ('search', folder) when it holds one, else None."""
-    path=_absolute(_literal(word,cwd),cwd)
+    path=_absolute(_literal(word,cwd,literal),cwd)
     hit=inside(path,found)
     if hit:return 'read',hit
     if os.path.isfile(path):return None
@@ -121,8 +121,8 @@ def tool_reach(name,args,cwd,found):
         if isinstance(pattern,str) and pattern.strip():
             fixed=_fixed(pattern.strip())
             root=fixed if os.path.isabs(os.path.expanduser(fixed)) else os.path.join(_absolute(base,cwd),fixed)
-        hit=_root(root,cwd,found)
-        if hit:return hit[0],hit[1],os.path.normpath(_absolute(_literal(root,cwd),cwd))
+        hit=_root(root,cwd,found,True)
+        if hit:return hit[0],hit[1],os.path.normpath(_absolute(_literal(root,cwd,True),cwd))
     return None
 
 
@@ -441,11 +441,13 @@ def shell_reach(text,grammar,cwd,found,depth=0):
                     if hit:return hit
             return judge([w for w in head[1:] if not w[1]],depth+1)
         args=[w for w,_ in head[1:]]
+        quoted={w for w,q in head[1:] if q} if grammar=='posix' else set()   # PowerShell -Path expands [ ] even when quoted
+        logical=prog in CD and '-P' not in args   # cd link/.. goes to the link's own folder, not its target's parent
         for word in [head[0][0]]*bool(SEPARATORS.search(head[0][0]))+(args if prog not in TEXT_ONLY else []):
             for value in _candidates(word):
                 path=_absolute(value,here)
                 if not (os.path.isabs(os.path.expanduser(os.path.expandvars(value))) or SEPARATORS.search(value) or os.path.lexists(path)):continue
-                hit=inside(path,found)
+                hit=inside(os.path.normpath(path) if logical else path,found)
                 if hit:return 'read',hit,value
         if prog in CD:
             target=next((a for a in args if not a.startswith('-')),None)
@@ -454,8 +456,8 @@ def shell_reach(text,grammar,cwd,found,depth=0):
         roots=_roots(prog,args,grammar,here)
         if roots is None:return None
         for root in roots or ['.']:
-            hit=_root(root,here,found)
-            if hit:return hit[0],hit[1],os.path.normpath(_absolute(_literal(root,here),here))
+            hit=_root(root,here,found,root in quoted)
+            if hit:return hit[0],hit[1],os.path.normpath(_absolute(_literal(root,here,root in quoted),here))
         return None
 
     # A POSIX ( ) group is a subshell: a cd inside it ends with it. PowerShell and cmd groups share the caller's folder.
