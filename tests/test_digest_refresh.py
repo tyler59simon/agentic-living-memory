@@ -30,6 +30,9 @@ class Schedule(StoreFixture):
         spawn.start();self.addCleanup(spawn.stop)
         quiet=unittest.mock.patch('core.runtime.headless',lambda:False)
         quiet.start();self.addCleanup(quiet.stop)
+    def test_the_none_runner_starts_nothing(self):   # NOCLI-1
+        settings.set_(self.root,'model_runner','none')
+        self.assertEqual(digest_refresh.schedule(self.root,ON),'model_runner_none');self.assertEqual(self.spawned,[])
     def test_off_by_default(self):
         self.assertEqual(digest_refresh.schedule(self.root,{}),'disabled');self.assertEqual(self.spawned,[])
     def test_it_starts_once_a_day(self):

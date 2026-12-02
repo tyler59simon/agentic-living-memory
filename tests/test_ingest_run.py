@@ -230,6 +230,50 @@ class Failures(IngestRun):
         out=self.run_script('--batch','100',agent=('--wrap','--skip-util','--no-failed-key'));self.assertEqual((out['files_failed'],out['files_skipped']),(0,1))
         self.assertEqual(list(self.skip_sidecar()),[self.UTIL]);self.assertEqual(self.status(),'skipped')
 
+class SessionRefresh(IngestRun):
+    """NOCLI-1: the scheduled refresh with the session runner writes one job; with none it starts nothing; a refused claude is reported."""
+    def setUp(self):
+        super().setUp()
+        self.run_script('--batch','100');self.calls.unlink()
+        put(self.repo/'README.md',self.repo.joinpath('README.md').read_text(encoding='utf-8')+'## Timeouts\n\nFive seconds.\n')
+        put(self.repo/'docs'/'ops.md','# On-call\n\nPage the billing team.\n');sources.sync(self.root,'demo')
+    def scheduled(self,runner,expect=0):
+        from core import settings
+        settings.set_(self.root,'model_runner',runner)
+        code,out,err=self.script_run(['--root',str(self.root),'--every-domain','--stale-only','--log',str(self.log)])
+        self.assertEqual(code,expect,out+err);return json.loads(out)
+    def test_session_writes_one_job_with_the_stale_files_and_starts_no_agent(self):
+        from core import jobs
+        out=self.scheduled('session')
+        self.assertEqual(out['runner'],'session');self.assertFalse(self.calls.exists())
+        packet=json.loads(jobs.get(self.root,out['job'])['packet'])
+        self.assertEqual([f['path'] for d in packet['domains'] for f in d['files']],['kb/README.md'])   # stale only: the new ops.md is not listed
+        self.assertTrue(packet['domains'][0]['files'][0]['old_digest'].startswith('demo:'))
+        self.assertEqual(self.scheduled('session')['job'],out['job'])                                 # the same list is the same job
+    def test_a_submit_closes_the_job_once_nothing_is_stale(self):
+        from core import jobs
+        row=jobs.get(self.root,self.scheduled('session')['job'])
+        still=jobs.resume(self.root,jobs.submit(self.root,row['id'],'{"done": true}'))
+        self.assertEqual((still['status'],still['still_stale'],still['job']),('waiting',1,row['id']))
+        ref=json.loads(row['packet'])['domains'][0]['files'][0]['old_digest']
+        code,note=self.cli('read',ref);self.assertEqual(code,0)
+        self.assertEqual(self.cli('confirm',ref,'--expected-revision',note['revision'])[0],0)   # the session agent's work
+        done=jobs.resume(self.root,jobs.submit(self.root,row['id'],'{"done": true}'))
+        self.assertEqual((done['status'],done['still_stale']),('completed',0))
+        self.assertEqual(jobs.rows(self.root),[])
+    def test_none_starts_nothing(self):
+        self.assertEqual(self.scheduled('none'),{'ok':True,'skipped':'model_runner_none'})
+        self.assertFalse(self.calls.exists())
+    def test_a_refused_claude_is_reported_and_recorded(self):
+        from core import runner
+        with unittest.mock.patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'missing'/'claude.exe')}):
+            code,out,err=self.script_run(['--root',str(self.root),'--domain','demo','--cwd',str(self.project),'--stale-only','--log',str(self.log)])
+        self.assertEqual(code,1,out+err);self.assertIn('claude was refused',out)
+        self.assertFalse(self.calls.exists())
+        with unittest.mock.patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.base/'missing'/'claude.exe')}):   # a refusal holds where claude is found the same way
+            self.assertEqual(runner.refused(self.root)['reason_code'],'provider_unavailable')
+            self.assertEqual(self.scheduled('auto')['runner'],'session')                            # auto hands the next refresh to the session
+
 class Agent(IngestRun):
     """The default agent command: its allowlist matches how the prompt tells the agent to type the CLI, and a denied call is named in the log."""
     def script(self):

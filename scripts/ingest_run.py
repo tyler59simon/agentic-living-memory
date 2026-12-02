@@ -214,10 +214,41 @@ def main(argv=None):
         from core.storage import resolve_root
         args.root = resolve_root(None)[0]
     args.root, args.cwd = Path(args.root).resolve(), str(Path(args.cwd).resolve())
+    if not args.dry_run and not args.command_json:
+        stop = runner_check(args)
+        if stop is not None:
+            return stop
     if args.every_domain:
         return every_domain(args)
     summary = run(args)
     return 0 if summary.get('dry_run') else (1 if summary['batches_failed'] else 0)
+
+
+def runner_check(args):
+    """Before any agent starts with the default command: the scheduled refresh (--every-domain) follows the model runner (none starts
+    nothing; session writes one job for the session, core/digest_refresh.py); a run that needs claude stops with the reason when claude is
+    refused, and the refusal is recorded so the auto runner hands the next refresh to the session. None to go on, else the exit code."""
+    from core import runner
+    if args.every_domain:
+        chosen = runner.resolve(args.root)
+        if chosen['mode'] == 'none':
+            print(json.dumps({'ok': True, 'skipped': 'model_runner_none'}))
+            return 0
+        if chosen['mode'] == 'session':
+            from core.digest_refresh import session_job
+            job = session_job(args.root)
+            print(json.dumps({'ok': True, 'runner': 'session', 'job': job['id'] if job else None, 'why': chosen['why']}))
+            return 0
+        found = chosen['found']
+    else:
+        from core import maintenance_agent as agent
+        found = agent.provider()
+        if not found['ok']:
+            runner.record_refusal(args.root, found['reason_code'], found.get('detail'))
+    if found and not found['ok'] and found['reason_code'] in runner.REFUSALS:
+        print(json.dumps({'ok': False, 'error': runner.why(found)}))
+        return 1
+    return None
 
 
 def every_domain(args):

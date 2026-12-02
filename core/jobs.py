@@ -197,7 +197,7 @@ def resume(root, row):
     return getattr(importlib.import_module('.' + module, __package__), name)(root, owner)
 
 
-RESUME = {'maintenance': ('maintenance', 'resume_session'), 'wiki': ('wiki_agent', 'resume_session'), 'pdf': ('pdf_agent', 'resume_session')}   # owner kind -> (core module, function(root, owner))
+RESUME = {'maintenance': ('maintenance', 'resume_session'), 'wiki': ('wiki_agent', 'resume_session'), 'pdf': ('pdf_agent', 'resume_session'), 'digest': ('digest_refresh', 'resume_session')}   # owner kind -> (core module, function(root, owner))
 
 
 def drop(root, jid):
