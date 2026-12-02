@@ -539,10 +539,10 @@ class Summary(Base):
         self.enable_config()
         run = maintenance.run(self.root, adapter=fake(lambda ref, c: KEEP, check=lambda cfg: {'ok': False, 'reason_code': 'provider_unavailable'}))
         self.assertEqual((run['status'], run['reason_code']), ('failed', 'provider_unavailable'))
-        self.assertNotIn('Memory maintenance is blocked', self.start('s0'))   # auto: the next run goes to the session instead
-        from core import settings
-        settings.set_(self.root, 'model_runner', 'claude')
         self.assertIn('Memory maintenance is blocked: provider_unavailable.', self.start('s1'))
+        from core import jobs   # stage 6 review C3: the line stays until a session job takes the review over
+        jobs.want(self.root, 'maintenance', 'packet', owner={'kind': 'maintenance'}, title='Maintenance review of 1 note(s)', policy='Review.', schema={'type': 'object'})
+        self.assertNotIn('Memory maintenance is blocked', self.start('s2'))
 
 
 if __name__ == '__main__':

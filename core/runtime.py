@@ -1398,9 +1398,9 @@ def _process(harness,event,payload,root=None,info=None):
             # Session jobs (core/jobs.py, NOCLI-1): model work handed to this session; named once per session, done only when the user asks.
             try:
                 from .jobs import session_line
-                waiting=session_line(root)
+                waiting=None if state.get('jobs_told') else session_line(root,domain)
                 detail['jobs']=bool(waiting)
-                if waiting and not state.get('jobs_told'):
+                if waiting:
                     prefix+=waiting+'\n'
                     if session!='unknown':_update(root,session,lambda s:s.update(jobs_told=True))
             except Exception as exc:
