@@ -8,7 +8,7 @@ from .common import load_bindings,safe_domain
 from .repository import canonical_json,digest,read_json,roll_forward_pending,store_lock,transaction
 
 DEFAULTS={'search_scope':{'global_domains':['_global'],'foreign_domains':[]},'repo_aliases':{},
-          'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None}
+          'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto'}
 HELP={'search_scope':'global_domains and foreign_domains: the domains search adds beyond the active, parent and child ones',
       'repo_aliases':'{"REPO_FOLDER_NAME": ["alias", ...]}: other names a prompt may use for a repo',
       'suggest_bind':'false stops the one-line hint to bind an unbound git repo at session start',
@@ -16,6 +16,7 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'auto_rebaseline':'false stops the hourly re-baselining of notes a file change did not touch',
       'cross_project':'false stops the sibling-domain lookup when no local note matches strongly',
       'digest_refresh':'{"daily_budget_usd": "1.00", "model": "haiku"} rewrites stale digests with a headless agent once a day (spends money; off by default)',
+      'model_runner':'auto (default), claude, session or none: how maintenance, the digest refresh and agent wiki and PDF builds get a model. auto uses claude -p and, after claude is refused, hands the work to the session as jobs; none uses no model',
       'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki and dashboard pages not scoped to one branded project (default: Living Memory); the logo is copied into the store'}
 
 def _key(key):
@@ -30,7 +31,11 @@ def _names(value,label):
 def validate(key,value):
     """The value as it is stored; ValueError (invalid_value) when it has the wrong shape. None removes the key (the default applies)."""
     if value is None:return None
-    if key=='brand':return value   # checked and its logo read in set_, which has the store
+    if key=='brand':return value
+    if key=='model_runner':
+        from .runner import MODES
+        if value not in MODES:raise ValueError('invalid_value: model_runner is auto, claude, session or none')
+        return value   # checked and its logo read in set_, which has the store
     if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project'):
         if not isinstance(value,bool):raise ValueError(f'invalid_value: {key} is true or false')
         return value
@@ -63,7 +68,9 @@ def set_(root,key,text):
     """Store one setting. text is JSON (true, false, a list or object, or null to go back to the default)."""
     _key(key)
     try:value=json.loads(text)
-    except ValueError:raise ValueError(f'invalid_value: {key} takes JSON, for example true, false or {json.dumps(DEFAULTS[key])}') from None
+    except ValueError:
+        if key=='model_runner':value=text.strip()   # a bare word: config set model_runner session
+        else:raise ValueError(f'invalid_value: {key} takes JSON, for example true, false or {json.dumps(DEFAULTS[key])}') from None
     value=validate(key,value)
     root=Path(root).resolve()
     with store_lock(root):

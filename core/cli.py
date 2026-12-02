@@ -250,6 +250,9 @@ def doctor(root,cwd,explicit=None,domain=None):
     from .maintenance import doctor_warnings
     try:warnings+=['maintenance: '+w for w in doctor_warnings(root)]
     except Exception as exc:warnings.append(f'maintenance: cannot be checked ({type(exc).__name__})')
+    from .runner import doctor_warnings as runner_warnings
+    try:warnings+=['model runner: '+w for w in runner_warnings(root)]
+    except Exception as exc:warnings.append(f'model runner: cannot be checked ({type(exc).__name__})')
     from .projects import listing
     try:warnings+=['projects: '+w for w in listing(root)['warnings']]
     except ValueError as exc:warnings.append(f'projects.json: {exc}')

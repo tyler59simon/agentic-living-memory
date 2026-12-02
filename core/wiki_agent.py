@@ -13,7 +13,6 @@ continues from the saved edition."""
 from __future__ import annotations
 import contextlib
 import json
-import os
 import re
 import secrets
 import shutil
@@ -881,6 +880,8 @@ class Build:
         self.done, self.total, self.error, self.stop = 0, None, None, None
         self.live, self.cancelled = _Live(), False
 
+    refused = None   # set when the system refused to start claude; build() records it for the auto model runner
+
     # -- plumbing
     def cancel(self, signum=None, frame=None):
         self.cancelled = True
@@ -930,6 +931,7 @@ class Build:
                     result.update(ok=True, report=report)
         except OSError as exc:
             usage, result['reason'] = 0, 'provider_unavailable: ' + agent._excerpt(str(exc).encode())
+            self.refused = result['reason']
         finally:
             if cwd:
                 shutil.rmtree(cwd, ignore_errors=True)
@@ -1084,16 +1086,14 @@ class Build:
         return out
 
 
-def _provider(executable):
-    """agent.provider, except that LIVING_MEMORY_CLAUDE (the absolute path of the native claude executable) is tried before PATH."""
-    chosen = os.environ.get('LIVING_MEMORY_CLAUDE', '').strip()
-    if executable is None and chosen:
-        if not Path(chosen).is_absolute() or not Path(chosen).is_file():
-            return {'ok': False, 'reason_code': 'provider_unavailable', 'detail': 'LIVING_MEMORY_CLAUDE is not the absolute path of an existing file'}
-        if chosen.lower().endswith(('.cmd', '.bat')):
-            return {'ok': False, 'reason_code': 'provider_unsupported', 'detail': 'claude is a script shim; a native executable is required'}
-        executable = [chosen]
-    return agent.provider(None, executable)
+def claude(root, executable):
+    """The provider check of a build (agent.provider). A refusal is recorded for the auto model runner (core/runner.py), then raised."""
+    from .runner import record_refusal
+    found = agent.provider(None, executable)
+    if not found['ok']:
+        record_refusal(root, found['reason_code'], found.get('detail'))
+        raise ValueError(f"claude is not available ({found['reason_code']}" + (f": {found['detail']}" if found.get('detail') else '') + ')')
+    return found
 
 
 @contextlib.contextmanager
@@ -1129,12 +1129,13 @@ def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, bu
     try:
         with file_lock(path.parent / (path.name + '.lock'), timeout=0):
             edition = saved_edition(path, scope)    # read under the lock: a build that just finished may have changed it
-            found = _provider(executable)
-            if not found['ok']:
-                raise ValueError(f"claude is not available ({found['reason_code']}" + (f": {found['detail']}" if found.get('detail') else '') + ')')
+            found = claude(root, executable)
             job = Build(domain, scope, notes_by_id, revisions, edition, path, found, model, budget_micro, progress)
             with _cancel_on_signal(job):
                 stopped = job.run(restructure)
+            if job.refused:
+                from .runner import record_refusal
+                record_refusal(root, 'provider_unavailable', job.refused)
             if job.cancelled:
                 stopped, job.error = 'error', 'cancelled'
             if job.persist and any(job.calls.values()):

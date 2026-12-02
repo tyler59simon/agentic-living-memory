@@ -553,12 +553,13 @@ def build(root, domain, name, request=None, project=None, refs=(), query=None, r
         with file_lock(path.parent / (path.name + '.lock'), timeout=0):
             saved = load_document(path, name)    # read under the lock: a build that just finished may have changed it
             spec, notes_by_id, revisions, offered, unavailable = _prepare(root, domain, name, saved, request, project, refs, query, restructure)
-            found = wa._provider(executable)
-            if not found['ok']:
-                raise ValueError(f"claude is not available ({found['reason_code']}" + (f": {found['detail']}" if found.get('detail') else '') + ')')
+            found = wa.claude(root, executable)
             job = PdfBuild(domain, spec, notes_by_id, revisions, offered, saved, path, found, model, budget_micro, progress, unavailable)
             with wa._cancel_on_signal(job):
                 stopped = job.run(restructure)
+            if job.refused:
+                from .runner import record_refusal
+                record_refusal(root, 'provider_unavailable', job.refused)
             if job.cancelled:
                 stopped, job.error = 'error', 'cancelled'
             if job.persist and any(job.calls.values()):

@@ -277,7 +277,7 @@ class Build(Base):
         def spy(cfg=None,executable=None):
             seen.append(executable);return real(cfg,self.exe)
         with patch.object(agent,'provider',spy),patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.script)}):self.assertTrue(pa.build(self.root,'demo','brief',request=REQUEST)['ok'])
-        self.assertEqual(seen,[[str(self.script)]])
+        self.assertEqual(seen,[None])   # agent.provider reads LIVING_MEMORY_CLAUDE itself (tests/test_maintenance_agent.py covers it)
         with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':'claude'}),self.assertRaises(ValueError) as c:pa.build(self.root,'demo','brief')
         self.assertIn('claude is not available',str(c.exception))
     def test_input_checks(self):

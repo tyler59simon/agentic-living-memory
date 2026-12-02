@@ -952,6 +952,8 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
             check = getattr(adapter, 'check', None)
             verdict = check(cfg) if check else {'ok': True}
             if not verdict['ok']:
+                from .runner import record_refusal
+                record_refusal(root, verdict['reason_code'], verdict.get('detail'))
                 ms.release(root, record, verdict['reason_code'], clock())
                 return {'ok': True, 'status': 'failed', 'reason_code': verdict['reason_code'], 'id': record['id'], 'reviewed': 0}
             record = ms.launch(root, record, clock())
@@ -975,6 +977,8 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
             reviewed = len(manifest['candidates']) + len(manifest['deferred'])
             base = {'ok': True, 'id': record['id'], 'reviewed': reviewed, 'dropped': len(manifest['dropped']), 'usage_micro': usage}
             if not out.get('ok'):
+                from .runner import record_refusal
+                record_refusal(root, out['reason_code'], out.get('detail') or out.get('stderr'))
                 ms.finish(root, record, usage, 'failed', clock(), out['reason_code'])
                 return {**base, 'status': 'failed', 'reason_code': out['reason_code'], 'detail': out.get('detail'), **{k: 0 for k in COUNT_KEYS}}
             if dry_run:
