@@ -270,9 +270,14 @@ INTERPRETER = re.compile(r'(?:python[\d.]*|py)(?:\.exe)?', re.I)
 ASSIGNMENT = re.compile(r'[A-Za-z_]\w*=')
 
 
-def _command_words(text, ps):
-    """([[(word, quoted)]], [command text run inside $( ) or backticks]) for a shell command line, or None when a quote is left open."""
+def _command_words(text, ps, layout=None):
+    """([[(word, quoted)]], [command text run inside $( ) or backticks]) for a shell command line, or None when a quote is left open.
+    When `layout` is a list, it receives one (groups, [nested indexes]) per returned command: the numbers of the bare ( ) groups
+    the command sits in, outermost first, and which substitutions it runs (private_reach judges them where the command runs)."""
     commands = [[]]
+    meta = [((), [])]
+    groups = ()
+    opened = 0
     nested = []
     word = None
     quoted = False
@@ -323,11 +328,13 @@ def _command_words(text, ps):
                     state = None
             elif ch == '$' and nxt == '(':
                 inner, end = substitution(i)
+                meta[-1][1].append(len(nested))
                 nested.append(inner)
                 word += text[i:end + 1]
                 i = end
             elif ch == '`' and not ps:
                 inner, end = backticks(i)
+                meta[-1][1].append(len(nested))
                 nested.append(inner)
                 word += text[i:end + 1]
                 i = end
@@ -351,17 +358,25 @@ def _command_words(text, ps):
             i += 1
         elif ch == '`':
             inner, end = backticks(i)
+            meta[-1][1].append(len(nested))
             nested.append(inner)
             word = (word or '') + text[i:end + 1]
             i = end
         elif ch == '$' and nxt == '(':
             inner, end = substitution(i)
+            meta[-1][1].append(len(nested))
             nested.append(inner)
             word = (word or '') + text[i:end + 1]
             i = end
         elif ch in ';|&(){}\n\r':
             finish()
+            if ch == '(':
+                opened += 1
+                groups += (opened,)
+            elif ch == ')':
+                groups = groups[:-1]
             commands.append([])
+            meta.append((groups, []))
         elif ch.isspace() or ch in '<>':
             finish()
         else:
@@ -370,6 +385,8 @@ def _command_words(text, ps):
     if state is not None:
         return None
     finish()
+    if layout is not None:
+        layout.extend(m for c, m in zip(commands, meta) if c)
     return [c for c in commands if c], nested
 
 

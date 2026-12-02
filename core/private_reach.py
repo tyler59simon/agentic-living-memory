@@ -44,8 +44,10 @@ def folders(root):
 
 
 def _absolute(value,cwd):
+    """The path joined to `cwd`, not normalised: on POSIX `link/..` is the link target's parent, which only real() (in _keys)
+    can tell; key() normalises the as-written form itself."""
     path=os.path.expanduser(os.path.expandvars(str(value)))
-    return os.path.normpath(path if os.path.isabs(path) else os.path.join(str(cwd),path))
+    return path if os.path.isabs(path) else os.path.join(str(cwd),path)
 
 
 def _keys(path):
@@ -77,9 +79,15 @@ def _fixed(word):
     return head[:cut+1] if cut>=0 else '.'
 
 
+def _literal(word,cwd):
+    """The root a search word names: the word whole when it exists as written (a folder named src[old]), else the part
+    before its first wildcard."""
+    return word if os.path.lexists(_absolute(word,cwd)) else _fixed(word)
+
+
 def _root(word,cwd,found):
     """('read', folder) when a search root lies in a private folder, ('search', folder) when it holds one, else None."""
-    path=_absolute(_fixed(word),cwd)
+    path=_absolute(_literal(word,cwd),cwd)
     hit=inside(path,found)
     if hit:return 'read',hit
     if os.path.isfile(path):return None
@@ -114,7 +122,7 @@ def tool_reach(name,args,cwd,found):
             fixed=_fixed(pattern.strip())
             root=fixed if os.path.isabs(os.path.expanduser(fixed)) else os.path.join(_absolute(base,cwd),fixed)
         hit=_root(root,cwd,found)
-        if hit:return hit[0],hit[1],_absolute(_fixed(root),cwd)
+        if hit:return hit[0],hit[1],os.path.normpath(_absolute(_literal(root,cwd),cwd))
     return None
 
 
@@ -271,8 +279,10 @@ def _roots(prog,args,grammar,cwd='.'):
         named=[a[3:] for a in args if a.lower().startswith('/d:')]
         pos=[a for a in args if not a.startswith(('/','-'))]
         given=any(a.lower().startswith(('/c:','/g:')) for a in args)
-        specs=pos if given else pos[1:]
-        return [d for n in named for d in n.split(';') if d]+[_fixed(s) if WILD.search(s) else os.path.dirname(s) or '.' for s in specs]
+        specs=[_fixed(s) if WILD.search(s) else os.path.dirname(s) or '.' for s in (pos if given else pos[1:])]
+        dirs=[d for n in named for d in n.split(';') if d]
+        # With /d:, findstr looks for each file spec inside each listed folder, not in the working folder.
+        return [os.path.join(d,s) for d in dirs for s in specs or ['.']] if dirs else specs
     if prog=='find' and posix:
         i=0
         while i<len(args) and args[i] in ('-H','-L','-P') or (i<len(args) and args[i].startswith('-O')):i+=1
@@ -396,7 +406,8 @@ def shell_reach(text,grammar,cwd,found,depth=0):
         if os.path.isabs(os.path.expanduser(os.path.expandvars(value))) or SEPARATORS.search(value) or os.path.lexists(path):
             hit=inside(path,found)
             if hit:return 'read',hit,value
-    scanned=_command_words(text,grammar=='powershell')
+    layout=[]
+    scanned=_command_words(text,grammar=='powershell',layout)
     if scanned is None:   # a quote left open: judge the absolute paths unless a memory command is in it
         if _names_memory(re.split(r'''[\s;&|()"'`{}<>=,]+''',text)):return None
         for path in ABSOLUTE.findall(text):
@@ -438,19 +449,24 @@ def shell_reach(text,grammar,cwd,found,depth=0):
                 if hit:return 'read',hit,value
         if prog in CD:
             target=next((a for a in args if not a.startswith('-')),None)
-            if target:state['cwd']=_absolute(target,here)
+            if target:state['cwd']=os.path.normpath(_absolute(target,here))   # cd is logical: cd link/.. is the link's folder
             return None
         roots=_roots(prog,args,grammar,here)
         if roots is None:return None
         for root in roots or ['.']:
             hit=_root(root,here,found)
-            if hit:return hit[0],hit[1],_absolute(_fixed(root),here)
+            if hit:return hit[0],hit[1],os.path.normpath(_absolute(_literal(root,here),here))
         return None
 
-    for inner in nested:
-        hit=shell_reach(inner,grammar,cwd,found,depth+1)
-        if hit:return hit
-    for words in commands:
+    # A POSIX ( ) group is a subshell: a cd inside it ends with it. PowerShell and cmd groups share the caller's folder.
+    frames=[]   # [(group number, working folder outside it)]
+    for words,(groups,subs) in zip(commands,layout):
+        if grammar=='posix':
+            while frames and (len(frames)>len(groups) or frames[-1][0]!=groups[len(frames)-1]):state['cwd']=frames.pop()[1]
+            frames+=[(g,state['cwd']) for g in groups[len(frames):]]
+        for k in subs:   # a $( ) runs where its command runs, after the cd commands before it
+            hit=shell_reach(nested[k],grammar,state['cwd'],found,depth+1)
+            if hit:return hit
         hit=judge(words,depth)
         if hit:return hit
     return None

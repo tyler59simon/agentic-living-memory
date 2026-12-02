@@ -182,6 +182,34 @@ class PrivateReads(StoreFixture):
         for command in ('cmd /c dir /s','cmd /c "dir /s"','cmd /c dir /s "."'):
             with self.subTest(command=command):self.denied(self.shell(command,'PowerShell'))
 
+    def test_a_cd_in_a_subshell_ends_with_it_and_a_substitution_runs_after_earlier_cds(self):   # PRIVC-D1
+        for command in ('(cd src); rg foo','(cd src); (rg foo)'):
+            with self.subTest(command=command):self.assertIn('narrower path',self.denied(self.shell(command)))
+        for command in ('cd src && echo "$(rg foo)"','(cd src && rg foo)'):
+            with self.subTest(command=command):self.assertNotIn('deny',self.shell(command))
+        self.assertIn('narrower path',self.denied(self.shell('cd .. && echo "$(rg foo)"',cwd=self.repo/'src')))
+        self.assertNotIn('deny',self.shell('(cd ..); rg foo',cwd=self.repo/'src'))
+
+    @unittest.skipIf(os.name=='nt','Windows applies .. before it resolves links')
+    def test_a_parent_step_after_a_link_is_taken_from_the_link_target(self):   # PRIVC-D2
+        os.symlink(self.diary/'deep',self.base/'hop',target_is_directory=True)
+        os.symlink(self.repo/'src',self.base/'safe',target_is_directory=True)
+        self.assertIn('agents may not read',self.denied(self.shell('cat hop/../a.md',cwd=self.base)))
+        self.denied(self.hook('Read',{'file_path':str(self.base/'hop'/'..'/'a.md')},cwd=self.base))
+        self.assertNotIn('deny',self.shell('cat safe/../b.py',cwd=self.base))
+
+    def test_a_search_path_with_bracket_characters_that_exists_is_taken_whole(self):   # PRIVC-D3
+        old=self.repo/'src[old]';old.mkdir();(old/'c.py').write_text('print(2)\n',encoding='utf-8')
+        for args in ({'pattern':'x','path':'src[old]'},{'pattern':'x','path':str(old)}):
+            with self.subTest(args=args):self.assertNotIn('deny',self.hook('Grep',args))
+        self.assertNotIn('deny',self.shell("rg foo 'src[old]'"))
+        self.denied(self.hook('Glob',{'pattern':'diary/*.md'}))
+
+    def test_findstr_d_searches_its_listed_folders_not_the_working_folder(self):   # PRIVC-D4
+        self.assertNotIn('deny',self.shell('findstr /s /d:src foo *.py','PowerShell'))
+        for command in ('findstr /s /d:. foo *.md','findstr /s "/d:src;." foo *.md','findstr /s /d:diary foo *.md','findstr /s foo *.md'):
+            with self.subTest(command=command):self.denied(self.shell(command,'PowerShell'))
+
     def test_folders_that_are_not_private_are_never_resolved(self):
         from core import private_reach
         self.register(visibility='searchable')
