@@ -3,7 +3,7 @@ import io,json,os,subprocess,sys,unittest
 from pathlib import Path
 from unittest.mock import patch
 from test_core import StoreFixture
-from core import mcp_server
+from core import mcp_server,runtime
 
 SCRIPT=Path(__file__).resolve().parents[1]/'living_memory.py'
 INIT={'jsonrpc':'2.0','id':0,'method':'initialize','params':{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'test','version':'0'}}}
@@ -58,7 +58,7 @@ class McpServer(StoreFixture):
                 self.assertTrue(failed);self.assertEqual(body['error']['code'],'invalid');self.assertIn(word,body['error']['message'])
 
     def test_calls_run_as_a_read_only_subagent(self):
-        tool={'command':'capture','positional':None,'schema':{'type':'object','properties':{'title':{'type':'string'}},'required':[],'additionalProperties':False}}
+        tool=mcp_server._tool('capture','',{'title':{'type':'string'}})
         result=mcp_server.call_tool(self.root,str(self.base/'project'),mcp_server.ACTORS['read'],tool,{'title':'x'})
         self.assertTrue(result['isError'])
         self.assertIn('read-only',json.loads(result['content'][0]['text'])['error']['message'])
@@ -100,5 +100,109 @@ class McpServer(StoreFixture):
                 self.assertTrue(line.endswith(b'}\n'),line)   # one LF-terminated line, no CR, even on Windows
                 self.assertEqual(json.loads(line)['id'],message['id'])
             proc.stdin.close();self.assertEqual(proc.wait(timeout=30),0)
+
+class McpWrite(StoreFixture):
+    """alm-write (MCP-1 stage 2): the main agent's writes, with the session the Claude Code hook adds."""
+    def setUp(self):
+        super().setUp()
+        self.cwd=str(self.base/'project')
+        runtime.process('claude','user-prompt',{'cwd':self.cwd,'session_id':'s1','prompt':'save what we found'},self.root)   # records the turn
+    def call(self,name,session='s1',**arguments):
+        tool=mcp_server._tools('write')[name]
+        result=mcp_server.call_tool(self.root,self.cwd,mcp_server.ACTORS['write'],tool,dict(arguments,**({'session':session} if session else {})))
+        return result['isError'],json.loads(result['content'][0]['text'])
+    def capture(self,**extra):
+        failed,body=self.call('capture',**{'title':'Queue plan','summary':'Move the jobs to a durable queue.','type':'plan','concern':'decision','action':['Pick a queue'],**extra})
+        self.assertFalse(failed,body)
+        return f"demo:{body['id']}",next(iter(body['revisions'].values()))
+
+    def test_tool_list(self):
+        stdin=io.BytesIO(json.dumps(INIT).encode()+b'\n'+json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/list'}).encode()+b'\n')
+        stdout=io.BytesIO()
+        mcp_server.serve(self.root,self.cwd,'write',stdin,stdout)
+        init,listed=[json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(init['result']['serverInfo']['name'],'alm-write')
+        tools={t['name']:t['inputSchema'] for t in listed['result']['tools']}
+        self.assertEqual(set(tools),{'capture','update','check','confirm','resolve'})
+        for name,schema in tools.items():
+            self.assertFalse({'session','actor','root','include_private','rule','pin','global','payload_file','content_file'}&set(schema['properties']),name)
+            if name!='capture':self.assertIn('expected_revision',schema['required'],name)
+
+    def test_capture_update_check_and_resolve_settle_the_turn(self):
+        from core.capture import status
+        ref,revision=self.capture(section=[{'heading':'Steps','text':'- Compare two queues\n- Pick one'}])
+        turn=runtime.read_json(runtime._pointer(self.root,'s1'),{})['turn']
+        self.assertIn(ref,status('s1',turn,self.root).get('notes',[]))   # the receipt the Stop reminder looks for
+        failed,body=self.call('update',reference=ref,expected_revision=revision,add_detail=['**Chosen:** the durable queue'])
+        self.assertFalse(failed,body);revision=body['revision'] if 'revision' in body else next(iter(body['revisions'].values()))
+        failed,body=self.call('check',reference=ref,item='Pick a queue',expected_revision=revision)
+        self.assertFalse(failed,body);revision=body['revision'] if 'revision' in body else next(iter(body['revisions'].values()))
+        failed,body=self.call('resolve',reference=ref,expected_revision=revision)
+        self.assertFalse(failed,body)
+        failed,note=self.call('update',reference=ref,expected_revision=revision,add_detail=['stale'])
+        self.assertTrue(failed)   # a stale revision is refused
+        text=Path(next((self.root/'domains'/'demo').rglob(f"*{ref.split(':')[1][:8]}*.md"))).read_text(encoding='utf-8')
+        self.assertIn('- Compare two queues',text);self.assertIn('**Chosen:** the durable queue',text)
+
+    def test_a_write_without_the_hook_session_is_refused_and_writes_nothing(self):
+        failed,body=self.call('capture',session=None,title='Unwired',summary='Should not land.',concern='decision')
+        self.assertTrue(failed);self.assertEqual(body['error']['code'],'unwired')
+        self.assertFalse(any('Should not land' in p.read_text(encoding='utf-8') for p in (self.root/'domains'/'demo').rglob('*.md')))
+
+    def test_arguments_outside_the_schema_are_refused(self):
+        for extra,word in (({'actor':'main'},'actor'),({'root':'C:/elsewhere'},'root'),({'include_private':True},'include_private'),
+                           ({'rule':True},'rule'),({'pin':True},'pin'),({'payload_file':'p.json'},'payload_file'),({'content_file':'c.md'},'content_file'),
+                           ({'file':['../outside.py']},'relative'),({'file':['C:/Windows/win.ini']},'relative'),({'file':['/etc/passwd']},'relative'),
+                           ({'section':[{'heading':'Why','text':'--root=C:/elsewhere'}]},'bullet'),({'section':[{'heading':'-x','text':'t'}]},'bullet'),
+                           ({'supersedes':['no-revision']},'supersedes')):
+            with self.subTest(extra=extra):
+                failed,body=self.call('capture',title='T',summary='S',concern='decision',**extra)
+                self.assertTrue(failed);self.assertEqual(body['error']['code'],'invalid');self.assertIn(word,body['error']['message'])
+        failed,body=self.call('confirm',reference='demo:x')
+        self.assertTrue(failed);self.assertIn('expected_revision',body['error']['message'])
+
+    def test_over_a_real_pipe(self):
+        with subprocess.Popen([sys.executable,str(SCRIPT),'--root',str(self.root),'--cwd',self.cwd,'mcp','--server','write'],
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=dict(os.environ,PYTHONIOENCODING='utf-8')) as proc:
+            proc.stdin.write(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/list'}).encode()+b'\n');proc.stdin.flush()
+            self.assertEqual(len(json.loads(proc.stdout.readline())['result']['tools']),5)
+            proc.stdin.close();self.assertEqual(proc.wait(timeout=30),0)
+
+class McpWriteHook(StoreFixture):
+    """The PreToolUse decision on alm-write calls: subagents refused, the main agent's call given the hook's session."""
+    def payload(self,tool='mcp__alm-write__capture',**extra):
+        return {'cwd':str(self.base/'project'),'session_id':'s1','hook_event_name':'PreToolUse','tool_name':tool,
+                'tool_input':{'title':'T','summary':'S','session':'forged'},'mcp_server':{'name':'alm-write','source':'user'},**extra}
+
+    def test_main_agent_call_is_allowed_with_the_hook_session(self):
+        result=runtime.process('claude','pre-tool-use',self.payload(),self.root)
+        self.assertEqual(result.get('allow'),runtime.MCP_WRITE_ALLOW)
+        self.assertEqual(result['updated_input'],{'title':'T','summary':'S','session':'s1'})   # the model's session is overwritten
+
+    def test_subagent_call_is_refused(self):
+        result=runtime.process('claude','pre-tool-use',self.payload(agent_id='a1',agent_type='general-purpose'),self.root)
+        self.assertIn('subagents are read-only',result.get('deny',''));self.assertNotIn('updated_input',result)
+
+    def test_other_harnesses_and_a_missing_session_are_refused(self):
+        self.assertIn('Claude Code only',runtime.process('codex','pre-tool-use',self.payload('mcp__alm_write__capture'),self.root).get('deny',''))
+        self.assertIn('Claude Code only',runtime.process('factory','pre-tool-use',self.payload(),self.root).get('deny',''))
+        self.assertIn('no session',runtime.process('claude','pre-tool-use',self.payload(session_id=None),self.root).get('deny',''))
+
+    def test_memory_off_still_adds_the_session(self):
+        with patch.dict(os.environ,{'LIVING_MEMORY_OFF':'1'}):result=runtime.process('claude','pre-tool-use',self.payload(),self.root)
+        self.assertEqual(result.get('updated_input',{}).get('session'),'s1')
+
+    def test_claude_adapter_emits_updated_input(self):
+        from hooks import claude_hooks
+        with patch('core.runtime.process',return_value={'allow':runtime.MCP_WRITE_ALLOW,'updated_input':{'title':'T','session':'s1'}}):
+            out=claude_hooks.handle('pre-tool-use',self.payload())
+        self.assertEqual(out['hookSpecificOutput']['permissionDecision'],'allow')
+        self.assertEqual(out['hookSpecificOutput']['updatedInput'],{'title':'T','session':'s1'})
+
+    def test_the_setup_matcher_routes_alm_write_tools_to_the_hook(self):
+        from integrations import setup
+        import re
+        self.assertTrue(re.fullmatch(f'(?:{setup.PRE_TOOL_MATCHER})','mcp__alm-write__capture'))
+        self.assertFalse(re.fullmatch(f'(?:{setup.PRE_TOOL_MATCHER})','mcp__alm-read__search'))
 
 if __name__=='__main__':unittest.main()

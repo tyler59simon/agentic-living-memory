@@ -280,6 +280,13 @@ class LauncherInstall(StoreFixture):
         self.assertTrue((self.home/'app/living_memory.py').exists())
         with patch.object(setup,'ROOT',self.home/'app'):setup.setup_mcp('factory',factory,uninstall=True)
         self.inst(True);self.assertFalse((self.home/'app/living_memory.py').exists())
+    def test_uninstall_refuses_while_claude_alm_write_starts_the_package(self):   # MCP-1 stage 2
+        from integrations import setup
+        self.inst();claude=Path(os.environ['CLAUDE_HOME']);claude.mkdir(parents=True,exist_ok=True)
+        (claude/'.claude.json').write_text(json.dumps({'mcpServers':{setup.MCP_WRITE:setup.mcp_entry('claude',self.home/'app','write')}}))
+        with self.assertRaisesRegex(ValueError,'claude MCP server alm-write; remove it with: .*claude --mcp --uninstall'):self.inst(True)
+        (claude/'.claude.json').write_text(json.dumps({'mcpServers':{}}))
+        self.inst(True);self.assertFalse((self.home/'app/living_memory.py').exists())
     def test_uninstall_does_not_check_a_custom_home_nobody_named(self):
         from integrations import setup
         self.inst();custom=self.base/'custom-claude'

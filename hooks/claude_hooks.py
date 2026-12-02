@@ -42,6 +42,8 @@ def handle(event,payload,harness='claude'):
             # any other host on this wire shape (Factory) is refused instead, never left to run the call.
             native=decision if decision!='ask' or harness=='claude' else 'deny'
             out.setdefault('hookSpecificOutput',{'hookEventName':'PreToolUse'}).update(permissionDecision=native,permissionDecisionReason=result[decision])
+            # alm-write calls get the session added (core/runtime.py mcp_write_decision); Claude Code applies updatedInput to MCP tools.
+            if decision=='allow' and harness=='claude' and result.get('updated_input'):out['hookSpecificOutput']['updatedInput']=result['updated_input']
             break
     if result.get('continue_reason'):
         if harness=='claude':

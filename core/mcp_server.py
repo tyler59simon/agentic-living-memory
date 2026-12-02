@@ -1,9 +1,12 @@
 """Opt-in MCP server (roadmap MCP-1): Living Memory tools listed natively by a harness, over stdio JSON-RPC 2.0.
 
-A harness starts `alm mcp --server read` from its own MCP config (`integrations/setup.py --mcp` writes that entry; nothing
-else does). The PreToolUse hooks never see the arguments of an MCP call, so this server is its own guard: the actor is fixed
-when it starts (alm-read runs every call as a subagent, which the CLI keeps read-only), the store root is fixed, and each tool
-is a fixed command with a closed argument schema, so options such as --actor, --root or --include-private cannot be passed.
+A harness starts `alm mcp --server read|write` from its own MCP config (`integrations/setup.py --mcp` writes those entries;
+nothing else does). The server is its own guard for the arguments: the actor is fixed when it starts (alm-read runs every call
+as a subagent, which the CLI keeps read-only; alm-write as the main agent), the store root is fixed, and each tool is a fixed
+command with a closed argument schema, so options such as --actor, --root or --include-private cannot be passed.
+alm-write also needs the Claude Code PreToolUse hook (core/runtime.py mcp_write_decision): it refuses subagents, which the server
+cannot tell apart, and adds the session to each call, so a capture settles the turn's Stop reminder. A write call that arrives
+without that session is refused, so a server wired without the hook writes nothing.
 Each call runs in-process through cli.run_inprocess, the runner behind serve."""
 from __future__ import annotations
 import json,sys
@@ -11,15 +14,68 @@ import json,sys
 # Newest first. A client asking for one of these gets it back; any other request gets the newest (the MCP version negotiation).
 PROTOCOLS=('2025-11-25','2025-06-18','2025-03-26','2024-11-05')
 # Server kind -> the actor every call runs as. alm-read: an agent reading memory; subagent reads count as use in the diary, viewer reads do not.
-ACTORS={'read':'subagent'}
+ACTORS={'read':'subagent','write':'main'}
+INSTRUCTIONS={'read':'Read-only Living Memory tools: search, read, ask, open, log and help. Writes (capture, update, check) go through the alm command.',
+              'write':'Living Memory writes for the main agent: capture, update, check, confirm and resolve. Read a note first and pass the revision '
+                      'it printed as expected_revision. Subagents are refused; they stage proposals through the alm command.'}
+# The argument the hook adds to every alm-write call; it is not in the published schema, so the model is not asked for it.
+HIDDEN='session'
+UNWIRED=('alm-write needs the Living Memory PreToolUse hook, which adds the session to each call. Run integrations/setup.py claude --hooks, '
+         'then start a new session; until then write through the alm command.')
 LIMIT=2*1024*1024
 DOMAIN={'type':'string','description':'Memory domain (default: the one bound to the project folder)'}
 
-def _tool(command,description,properties,required=(),positional=None):
-    return {'command':command,'description':description,'positional':positional,
+def _tool(command,description,properties,required=(),positional=(),hidden=False):
+    """positional: argument names passed after --, in order. hidden: the call needs the session the hook adds."""
+    return {'command':command,'description':description,'positional':(positional,) if isinstance(positional,str) else tuple(positional),'hidden':hidden,
             'schema':{'type':'object','properties':dict(properties,domain=DOMAIN),'required':list(required),'additionalProperties':False}}
 
-def _tools():
+def _tools(kind='read'):
+    return _write_tools() if kind=='write' else _read_tools()
+
+def _write_tools():
+    strings={'type':'array','items':{'type':'string'}}
+    revision={'type':'string','description':'The revision the note had when you read it (read, search and open print it)'}
+    reference={'type':'string','description':'Note ref such as sandbox:037baff5, or an exact title'}
+    body={'summary':{'type':'string','description':'The fact or decision, one or two plain sentences'},
+          'important':{'type':'string','description':'A caveat the reader must see, shown right after the summary'},
+          'section':{'type':'array','items':{'type':'object','properties':{'heading':{'type':'string'},'text':{'type':'string'}},
+                                             'required':['heading','text'],'additionalProperties':False},
+                     'description':'Sections by heading. A decision has Why and Alternatives considered; a bug Cause, Fix and How to check; '
+                                   'a runbook When to use, When not to use, Steps, Check and Roll back; research Findings, Sources and Open questions'},
+          'files':{'type':'string','enum':['auto'],'description':'auto: add the files changed this turn'},
+          'file':dict(strings,description='Files this note is about, relative to the project folder')}
+    def write(command,description,extra=None,required=('reference','expected_revision'),positional=('reference',)):
+        return _tool(command,description,dict({'reference':reference,'expected_revision':revision},**(extra or {})),required,positional,hidden=True)
+    return {
+        'capture':_tool('capture','Save a new note. Search first: a note that already covers the subject is updated instead.',
+                        dict({'title':{'type':'string'},
+                              'type':{'type':'string','description':'Note type: knowledge, decision, preference, context, status, bug, plan, risk, research, policy, map, runbook or brief (default knowledge)'},
+                              'concern':{'type':'string','description':'concern/ tag, e.g. decision or bug'},
+                              'project':{'type':'string','description':'Project slug, tagged project/SLUG'},
+                              'detail':dict(strings,description='Details bullets: a fact, or "**Label:** fact"'),
+                              'link':dict(strings,description='Links bullets: [[Note]], a URL or a REF'),
+                              'action':dict(strings,description='Open action items (plan, bug and risk notes)'),
+                              'done':dict(strings,description='Completed action items'),
+                              'supersedes':dict(strings,items={'type':'string','pattern':r'^\S+@\S+$'},description='Notes this one replaces, each REF@REVISION'),
+                              'redact':{'type':'boolean','description':'Replace credentials with a redaction marker instead of refusing the note'}},**body),
+                        required=('title','summary'),hidden=True),
+        'update':write('update','Change a note. Each given section, summary or list replaces its own part; add_* appends.',
+                       dict({'title':{'type':'string'},
+                             'drop_section':dict(strings,description='Remove the sections with these headings'),
+                             'set_detail':dict(strings,description='Replace the Details bullet with the same bold label, e.g. "**Cause:** new text"'),
+                             'add_detail':dict(strings,description='Append Details bullets'),
+                             'add_link':dict(strings,description='Append Links bullets'),
+                             'add_action':dict(strings,description='Append open action items')},**body)),
+        'check':write('check','Tick one action item of a plan, bug or risk note, named by its text or its position as open lists it.',
+                      {'item':{'type':'string','description':'Text of the action item: exact, or a unique part of it'},
+                       'index':{'type':'integer','minimum':1,'maximum':10000,'description':'1-based position among the action items'},
+                       'undo':{'type':'boolean','description':'Untick instead'}},positional=('reference','item')),
+        'confirm':write('confirm','Record that a note is still true as written.'),
+        'resolve':write('resolve','Close a finished plan, bug or risk note.'),
+    }
+
+def _read_tools():
     from .instructions import TOPICS
     strings={'type':'array','items':{'type':'string'}}
     return {
@@ -59,25 +115,50 @@ def _tools():
                      {'topic':{'type':'string','enum':sorted(TOPICS)}},positional='topic'),
     }
 
+def _outside(value):
+    """True when a file argument is absolute or climbs out of the project folder (the shell path refuses those in auto_allowed)."""
+    from pathlib import PurePosixPath,PureWindowsPath
+    return any(p.is_absolute() or p.anchor or '..' in p.parts for p in (PureWindowsPath(value),PurePosixPath(value)))
+
 def _check(value,schema,name):
-    """None when value fits this subset of JSON Schema (string, integer, boolean, array of strings, enum, min, max, pattern), else why not."""
+    """None when value fits this subset of JSON Schema (string, integer, boolean, array of strings or of {heading,text}, enum, min,
+    max, pattern), else why not."""
     import re
     kind=schema['type']
+    if kind=='array' and schema['items']['type']=='object':
+        if not isinstance(value,list) or not all(isinstance(v,dict) and set(v)=={'heading','text'} and all(isinstance(x,str) for x in v.values()) for v in value):
+            return f'{name} must be an array of {{heading, text}} objects'
+        # Each pair goes to the CLI as two bare argv words. argparse reads a word that starts with - as an option unless it holds a
+        # space after a lone dash, so headings never start with - and text may only as a list bullet ("- item").
+        for v in value:
+            if v['heading'].startswith('-') or (v['text'].startswith('-') and not v['text'].startswith('- ')):
+                return f'{name}: a heading cannot start with -, and text can only as a list bullet ("- item")'
+        return None
     if kind=='string':ok=isinstance(value,str)
     elif kind=='integer':ok=isinstance(value,int) and not isinstance(value,bool)
     elif kind=='boolean':ok=isinstance(value,bool)
     else:ok=isinstance(value,list) and all(isinstance(v,str) for v in value)
     if not ok:return f'{name} must be {"an array of strings" if kind=="array" else "a " + kind}'
+    if kind=='array':
+        problems=[_check(v,schema['items'],name) for v in value] if len(schema['items'])>1 else []
+        return next((p for p in problems if p),None)
     if 'enum' in schema and value not in schema['enum']:return f'{name} must be one of: '+', '.join(schema['enum'])
     if kind=='integer' and not schema.get('minimum',value)<=value<=schema.get('maximum',value):return f"{name} must be from {schema['minimum']} to {schema['maximum']}"
     if 'pattern' in schema and not re.match(schema['pattern'],value):return f'{name} must match {schema["pattern"]}'
     return None
+
+class Unwired(ValueError):
+    """An alm-write call without the session the hook adds."""
 
 def argv_for(tool,arguments):
     """The CLI argv for one tool call, or ValueError naming what is wrong. Options go as --name=value and the positional after
     --, so no value can be read as another option."""
     if not isinstance(arguments,dict):raise ValueError('arguments must be an object')
     schema=tool['schema']
+    if tool['hidden']:
+        session=arguments.get(HIDDEN)
+        if not isinstance(session,str) or not session.strip():raise Unwired(UNWIRED)
+        arguments={k:v for k,v in arguments.items() if k!=HIDDEN}
     unknown=sorted(set(arguments)-set(schema['properties']))
     if unknown:raise ValueError('unknown argument'+('s' if len(unknown)>1 else '')+': '+', '.join(unknown))
     missing=[k for k in schema['required'] if k not in arguments]
@@ -85,15 +166,19 @@ def argv_for(tool,arguments):
     for key,value in arguments.items():
         problem=_check(value,schema['properties'][key],key)
         if problem:raise ValueError(problem)
+    bad=[v for v in arguments.get('file',[]) if _outside(v)]
+    if bad:raise ValueError('file must be relative to the project folder: '+', '.join(bad))
     prefix=[f'--domain={arguments["domain"]}'] if 'domain' in arguments else []
     argv=[tool['command']]
     for key,value in arguments.items():
-        if key in {'domain',tool['positional']}:continue
+        if key=='domain' or key in tool['positional']:continue
         flag='--'+key.replace('_','-')
         if isinstance(value,bool):argv+=[flag] if value else []
-        elif isinstance(value,list):argv+=[f'{flag}={v}' for v in value]
+        elif isinstance(value,list):argv+=[w for v in value for w in ([flag,v['heading'],v['text']] if isinstance(v,dict) else [f'{flag}={v}'])]
         else:argv.append(f'{flag}={value}')
-    if tool['positional'] in arguments:argv+=['--',arguments[tool['positional']]]
+    if tool['hidden']:argv.append(f'--session={session}')
+    words=[arguments[k] for k in tool['positional'] if k in arguments]
+    if words:argv+=['--',*words]
     return prefix+argv
 
 def call_tool(root,cwd,actor,tool,arguments):
@@ -101,7 +186,8 @@ def call_tool(root,cwd,actor,tool,arguments):
     from .cli import run_inprocess
     try:argv=argv_for(tool,arguments if arguments is not None else {})
     except ValueError as exc:
-        return {'content':[{'type':'text','text':json.dumps({'ok':False,'error':{'code':'invalid','message':str(exc)}})}],'isError':True}
+        code='unwired' if isinstance(exc,Unwired) else 'invalid'
+        return {'content':[{'type':'text','text':json.dumps({'ok':False,'error':{'code':code,'message':str(exc)}})}],'isError':True}
     code,result,failure=run_inprocess(root,cwd,['--actor',actor]+argv,where='mcp_server')
     body=result if not code else {'ok':False,'error':failure or {'code':'internal','message':f'exit code {code}'}}
     return {'content':[{'type':'text','text':json.dumps(body,ensure_ascii=False,separators=(',',':'))}],'isError':bool(code)}
@@ -125,7 +211,7 @@ def handle(message,state):
         asked=params.get('protocolVersion')
         return ok({'protocolVersion':asked if asked in PROTOCOLS else PROTOCOLS[0],'capabilities':{'tools':{'listChanged':False}},
                    'serverInfo':{'name':f'alm-{state["kind"]}','version':__version__},
-                   'instructions':'Read-only Living Memory tools: search, read, ask, open, log and help. Writes (capture, update, check) go through the alm command.'})
+                   'instructions':INSTRUCTIONS[state['kind']]})
     if method=='ping':return ok({})
     if method=='tools/list':
         return ok({'tools':[{'name':name,'description':t['description'],'inputSchema':t['schema']} for name,t in state['tools'].items()]})
@@ -142,7 +228,7 @@ def serve(root,cwd,kind,stdin=None,stdout=None):
     """Read JSON-RPC lines until stdin closes; write one reply line per request. stdout carries only protocol messages."""
     stdin=stdin or sys.stdin.buffer
     stdout=stdout or sys.stdout.buffer
-    state={'root':root,'cwd':cwd,'kind':kind,'actor':ACTORS[kind],'tools':_tools()}
+    state={'root':root,'cwd':cwd,'kind':kind,'actor':ACTORS[kind],'tools':_tools(kind)}
     while True:
         line=stdin.readline(LIMIT+1)   # bounded: a longer line is not read into memory whole
         if not line:return 0

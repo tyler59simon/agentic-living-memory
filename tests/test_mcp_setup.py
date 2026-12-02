@@ -163,4 +163,42 @@ class McpSetup(StoreFixture):
             result=setup.setup_mcp('claude',self.home('claude'))
         self.assertEqual(result['status'],'skipped');self.assertIn('claude mcp add --scope user alm-read --',result['summary']['warning'])
 
+    # MCP-1 stage 2: alm-write goes to Claude Code only, and only while the PreToolUse hook that guards it is wired.
+    def test_claude_alm_write_waits_for_the_hook(self):
+        path,calls,cli=self.fake_claude()
+        with patch.object(setup,'_claude_cli',side_effect=cli):
+            result=setup.setup_mcp('claude',self.home('claude'))
+            self.assertEqual(result['status'],'installed');self.assertEqual(result['write']['status'],'skipped')
+            self.assertIn('--hooks',result['summary']['warning'])
+            self.assertNotIn(setup.MCP_WRITE,json.loads(path.read_text())['mcpServers'])
+            setup.setup('claude',self.home('claude'),enable_hooks=True)
+            self.assertTrue(setup.claude_guards_mcp_write(self.home('claude')))
+            result=setup.setup_mcp('claude',self.home('claude'))
+            self.assertEqual(result['status'],'current');self.assertEqual(result['write']['status'],'installed')
+            self.assertEqual(json.loads(path.read_text())['mcpServers'][setup.MCP_WRITE],setup.mcp_entry('claude',kind='write'))
+            self.assertEqual(setup.mcp_entry('claude',kind='write')['args'][-3:],['mcp','--server','write'])
+            result=setup.setup_mcp('claude',self.home('claude'),uninstall=True)
+            self.assertEqual((result['status'],result['write']['status']),('removed','removed'))
+            self.assertEqual(json.loads(path.read_text())['mcpServers'],{})
+
+    def test_claude_unowned_alm_write_is_refused_before_any_change(self):
+        path,calls,cli=self.fake_claude()
+        path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps({'mcpServers':{setup.MCP_WRITE:{'type':'stdio','command':'mine','args':[]}}}))
+        with patch.object(setup,'_claude_cli',side_effect=cli):
+            with self.assertRaisesRegex(ValueError,'alm-write preserved'):setup.setup_mcp('claude',self.home('claude'))
+        self.assertEqual(calls,[])
+
+    def test_a_hook_without_the_alm_write_matcher_does_not_count(self):
+        setup.setup('claude',self.home('claude'),enable_hooks=True)
+        settings=self.home('claude')/'settings.json'
+        data=json.loads(settings.read_text(encoding='utf-8'))
+        data['hooks']['PreToolUse'][0]['matcher']='Bash|Write'   # hooks wired by a copy older than stage 2
+        settings.write_text(json.dumps(data),encoding='utf-8')
+        self.assertFalse(setup.claude_guards_mcp_write(self.home('claude')))
+
+    def test_other_harnesses_get_alm_read_only(self):
+        result=setup.setup_mcp('factory',self.home('factory'))
+        self.assertNotIn(setup.MCP_WRITE,json.loads(self.config('factory').read_text())['mcpServers'])
+        self.assertIn('Claude Code only',result['summary']['write'])
+
 if __name__=='__main__':unittest.main()

@@ -121,16 +121,17 @@ def legacy_references(extra_homes=(), folder=None, unwire=False) -> list:
 
 
 def mcp_references(extra_homes=(), folder=None) -> list:
-    """Harnesses whose optional alm-read MCP entry (setup.py --mcp) still starts the package in `folder` (default INSTALL_DIR),
-    each with the command that removes it."""
+    """Harnesses whose optional MCP entries (setup.py --mcp: alm-read, and alm-write in Claude Code) still start the package in
+    `folder` (default INSTALL_DIR), each with the command that removes it."""
     from integrations import setup
     marker = os.path.normcase(str(folder or INSTALL_DIR) + os.sep)
     found = []
     for harness, home in dict.fromkeys(default_homes() + [(h, Path(p).expanduser()) for h, p in extra_homes]):
-        entry = setup.mcp_registered(harness, home)
-        if entry is not None and any(marker in os.path.normcase(text) for text in _strings(entry)):
-            custom = '' if home.resolve() == harness_home(harness).resolve() else f' --home "{home}"'
-            found.append(f'{harness} MCP server {setup.MCP_NAME}; remove it with: {_lead()}"{sys.executable}" "{INSTALL_DIR / "integrations" / "setup.py"}" {harness} --mcp --uninstall{custom}')
+        for name in (setup.MCP_NAME, setup.MCP_WRITE) if harness == 'claude' else (setup.MCP_NAME,):
+            entry = setup.mcp_registered(harness, home, name)
+            if entry is not None and any(marker in os.path.normcase(text) for text in _strings(entry)):
+                custom = '' if home.resolve() == harness_home(harness).resolve() else f' --home "{home}"'
+                found.append(f'{harness} MCP server {name}; remove it with: {_lead()}"{sys.executable}" "{INSTALL_DIR / "integrations" / "setup.py"}" {harness} --mcp --uninstall{custom}')
     return found
 
 

@@ -11,7 +11,8 @@ ROOT=Path(__file__).resolve().parents[1]
 EVENTS={'SessionStart':'session-start','UserPromptSubmit':'user-prompt','SubagentStart':'subagent-start','PreToolUse':'pre-tool-use','Stop':'stop','PreCompact':'pre-compact'}
 # Tools that can write files or run the memory script need the guard. Read, Glob, Grep and subagent spawns
 # (Agent, formerly Task) come for codebase maps; hooks/claude_hooks.py answers repeat reads from core/hookfast.py.
-PRE_TOOL_MATCHER='Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Glob|Grep|Agent|Task'
+# Tools of the optional alm-write MCP server need the hook too: it refuses subagents and adds the session (MCP-1 stage 2).
+PRE_TOOL_MATCHER='Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Glob|Grep|Agent|Task|mcp__alm-write__.*'
 
 CONFIG={'claude':'settings.json','codex':'hooks.json','copilot':'hooks/agentic-living-memory.json','factory':'hooks.json','antigravity':'hooks.json'}
 ANTIGRAVITY_GROUP='agentic-living-memory'
@@ -356,8 +357,11 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False):
         if locked:summary['warning']=f'allowManagedHooksOnly is true in managed settings ({", ".join(locked)}): Claude Code will not run the hooks this setup adds to settings.json. Living Memory works only through the CLI until an administrator deploys the hooks in managed settings.'
     return _write(home,harness,changes,uninstall,summary,read_set)
 
-# MCP-1: the opt-in alm-read MCP server. Only `setup.py HARNESS --mcp` writes or removes it; a plain setup never touches it.
+# MCP-1: the opt-in MCP servers. Only `setup.py HARNESS --mcp` writes or removes them; a plain setup never touches them.
+# alm-read goes to every harness; alm-write only to Claude Code, the one harness shown to mark subagent calls in its hook payload.
 MCP_NAME='alm-read'
+MCP_WRITE='alm-write'
+MCP_KINDS={'read':MCP_NAME,'write':MCP_WRITE}
 # The MCP config file in each harness home, from each vendor's docs (checked 2026-12-02). Claude Code keeps user servers in
 # ~/.claude.json, which it rewrites itself, so its entry goes through `claude mcp add-json` instead of a file write.
 MCP_FILE={'codex':'config.toml','copilot':'mcp-config.json','factory':'mcp.json','antigravity':'mcp_config.json'}
@@ -367,28 +371,28 @@ MCP_END='# END agentic-living-memory MCP server'
 # Either line ending: an editor may save config.toml with CRLF.
 MCP_BLOCK=re.compile('^'+re.escape(MCP_BEGIN)+r'\r?\n.*?^'+re.escape(MCP_END)+r'(?:\r?\n)?',re.S|re.M)
 
-def mcp_command(root=None):
-    """The exec-form command line that starts alm-read: no shell, so paths with spaces need no quoting."""
-    return [sys.executable,'-X','utf8',str(Path(root or ROOT)/'living_memory.py'),'mcp','--server','read']
+def mcp_command(root=None,kind='read'):
+    """The exec-form command line that starts alm-read (or alm-write): no shell, so paths with spaces need no quoting."""
+    return [sys.executable,'-X','utf8',str(Path(root or ROOT)/'living_memory.py'),'mcp','--server',kind]
 
-def mcp_entry(harness,root=None):
-    command,*args=mcp_command(root)
+def mcp_entry(harness,root=None,kind='read'):
+    command,*args=mcp_command(root,kind)
     if harness=='copilot':return {'type':'local','command':command,'args':args,'env':{},'tools':['*']}   # Copilot documents "local" for stdio
     if harness=='antigravity':return {'command':command,'args':args}   # agy documents no type field
     return {'type':'stdio','command':command,'args':args,'env':{}}
 
-def _mcp_ours(entry):
-    """True when an alm-read entry runs `living_memory.py mcp --server read` from any copy (checkout, installed, older)."""
+def _mcp_ours(entry,kind='read'):
+    """True when an alm-read (alm-write) entry runs `living_memory.py mcp --server read` (write) from any copy (checkout, installed, older)."""
     args=entry.get('args') if isinstance(entry,dict) else None
-    return isinstance(args,list) and len(args)>=4 and args[-3:]==['mcp','--server','read'] and isinstance(args[-4],str) and re.split(r'[\\/]',args[-4])[-1]=='living_memory.py'
+    return isinstance(args,list) and len(args)>=4 and args[-3:]==['mcp','--server',kind] and isinstance(args[-4],str) and re.split(r'[\\/]',args[-4])[-1]=='living_memory.py'
 
 def _claude_json(home):
     """Where Claude Code keeps user-scope MCP servers: .claude.json in CLAUDE_CONFIG_DIR when that is set, else in the user's home."""
     home=Path(home).resolve()
     return home/'.claude.json' if home!=(Path.home()/'.claude').resolve() else Path.home()/'.claude.json'
 
-def mcp_registered(harness,home=None):
-    """The alm-read entry a harness has registered, read without changing anything; None when there is none or the file cannot be read."""
+def mcp_registered(harness,home=None,name=MCP_NAME):
+    """The alm-read (or the named) entry a harness has registered, read without changing anything; None when there is none or the file cannot be read."""
     home=Path(home or harness_home(harness)).expanduser()
     try:
         if harness=='claude':servers=json.loads(_claude_json(home).read_text(encoding='utf-8-sig')).get('mcpServers',{})
@@ -397,12 +401,25 @@ def mcp_registered(harness,home=None):
             servers=tomllib.loads((home/MCP_FILE['codex']).read_text(encoding='utf-8-sig')).get('mcp_servers',{})
         else:servers=json.loads((home/MCP_FILE[harness]).read_text(encoding='utf-8-sig')).get('mcpServers',{})
     except (OSError,ValueError,AttributeError):return None
-    return servers.get(MCP_NAME) if isinstance(servers,dict) else None
+    return servers.get(name) if isinstance(servers,dict) else None
 
-def _mcp_refuse(path,harness,uninstall):
+def _mcp_refuse(path,harness,uninstall,name=MCP_NAME):
     script=ROOT/'integrations'/'setup.py'
-    raise ValueError(f'{MCP_NAME} preserved: {path} holds an {MCP_NAME} MCP server this setup did not write, or one that was edited. Run "{sys.executable}" "{script}" {harness} --mcp'
+    raise ValueError(f'{name} preserved: {path} holds an {name} MCP server this setup did not write, or one that was edited. Run "{sys.executable}" "{script}" {harness} --mcp'
                      +(' --uninstall' if uninstall else '')+' --adopt to take it over, or rename that server')
+
+def claude_guards_mcp_write(home):
+    """True when Claude Code's settings.json in home runs this package's PreToolUse hook on alm-write tools. Without it the
+    server refuses every write (no session), and subagents would not be refused, so setup does not register alm-write."""
+    try:config=json.loads((Path(home)/CONFIG['claude']).read_text(encoding='utf-8-sig'))
+    except (OSError,ValueError):return False
+    groups=_events(config,'claude').get('PreToolUse') if isinstance(config,dict) and isinstance(_events(config,'claude'),dict) else None
+    for group in groups if isinstance(groups,list) else []:
+        if not isinstance(group,dict) or not any(_ours(h,'claude') for h in group.get('hooks') or []):continue
+        try:
+            if re.fullmatch(f"(?:{group.get('matcher') or '.*'})",'mcp__alm-write__capture'):return True
+        except re.error:continue
+    return False
 
 def _toml_string(text):
     """A TOML basic string. JSON escapes with ensure_ascii off: TOML refuses the \\u surrogate pairs ensure_ascii writes for characters outside the BMP."""
@@ -450,37 +467,56 @@ def _claude_cli(args,env=None):
     except (OSError,subprocess.SubprocessError) as exc:return None,str(exc)
     return done.returncode,(done.stdout+done.stderr).strip()
 
-def _claude_mcp(home,uninstall,adopt):
-    """Register or remove alm-read through `claude mcp`, which applies managed MCP policy (allowedMcpServers, deniedMcpServers,
-    managed-mcp.json) itself. The JSON goes as an argument: Claude Code refuses add-json from stdin inside a session. An entry
-    setup did not write is refused before anything changes; a refused add puts the previous entry back."""
+def _claude_mcp(home,uninstall,adopt,kind='read'):
+    """Register or remove alm-read (or alm-write) through `claude mcp`, which applies managed MCP policy (allowedMcpServers,
+    deniedMcpServers, managed-mcp.json) itself. The JSON goes as an argument: Claude Code refuses add-json from stdin inside a
+    session. An entry setup did not write is refused before anything changes; a refused add puts the previous entry back."""
+    name=MCP_KINDS[kind]
     env=dict(os.environ)
     if Path(home).resolve()!=(Path.home()/'.claude').resolve():env['CLAUDE_CONFIG_DIR']=str(home)
-    existing=mcp_registered('claude',home)
-    wanted=mcp_entry('claude')
-    summary={'harness':'claude','mcp':MCP_NAME,'installed':not uninstall,'config':str(_claude_json(home)),'command':mcp_command()}
-    manual=f'claude mcp remove {MCP_NAME} --scope user' if uninstall else f'claude mcp add --scope user {MCP_NAME} -- '+' '.join(_quote(a) for a in mcp_command())
-    def skipped(why):return {'ok':False,'status':'skipped','summary':dict(summary,warning=f'Claude Code skipped: {why}. To do it by hand: {manual}')}
-    if existing is not None and not _mcp_ours(existing) and not adopt:_mcp_refuse(_claude_json(home),'claude',uninstall)
+    existing=mcp_registered('claude',home,name)
+    wanted=mcp_entry('claude',kind=kind)
+    summary={'harness':'claude','mcp':name,'installed':not uninstall,'config':str(_claude_json(home)),'command':mcp_command(kind=kind)}
+    manual=f'claude mcp remove {name} --scope user' if uninstall else f'claude mcp add --scope user {name} -- '+' '.join(_quote(a) for a in mcp_command(kind=kind))
+    def skipped(why):return {'ok':False,'status':'skipped','summary':dict(summary,warning=f'Claude Code skipped {name}: {why}. To do it by hand: {manual}')}
+    if existing is not None and not _mcp_ours(existing,kind) and not adopt:_mcp_refuse(_claude_json(home),'claude',uninstall,name)
     if uninstall and existing is None:return {'ok':True,'status':'absent','summary':summary}
     if not uninstall and existing==wanted:return {'ok':True,'status':'current','summary':summary}
     if existing is not None:
-        code,output=_claude_cli(['mcp','remove',MCP_NAME,'--scope','user'],env=env)
+        code,output=_claude_cli(['mcp','remove',name,'--scope','user'],env=env)
         if code is None:return skipped(output)
-        if code!=0:raise ValueError(f'claude mcp remove {MCP_NAME} failed: {output}')
+        if code!=0:raise ValueError(f'claude mcp remove {name} failed: {output}')
     if uninstall:return {'ok':True,'status':'removed','summary':summary}
-    code,output=_claude_cli(['mcp','add-json','--scope','user',MCP_NAME,json.dumps(wanted)],env=env)
+    code,output=_claude_cli(['mcp','add-json','--scope','user',name,json.dumps(wanted)],env=env)
     if code!=0:
-        if existing is not None:_claude_cli(['mcp','add-json','--scope','user',MCP_NAME,json.dumps(existing)],env=env)   # put the previous entry back
+        if existing is not None:_claude_cli(['mcp','add-json','--scope','user',name,json.dumps(existing)],env=env)   # put the previous entry back
         if code is None:return skipped(output)
-        return {'ok':False,'status':'skipped','summary':dict(summary,warning=f'Claude Code refused {MCP_NAME} ({output}); managed MCP policy may block it. Living Memory keeps working through hooks and the alm command.')}
+        return {'ok':False,'status':'skipped','summary':dict(summary,warning=f'Claude Code refused {name} ({output}); managed MCP policy may block it. Living Memory keeps working through hooks and the alm command.')}
     return {'ok':True,'status':'installed','summary':summary}
 
+def _claude_servers(home,uninstall,adopt):
+    """alm-read, then alm-write, in Claude Code. The result is alm-read's, with alm-write's under 'write' and its warning added.
+    alm-write is registered only while the hook that guards it is wired; removal takes both out."""
+    existing=mcp_registered('claude',home,MCP_WRITE)
+    if existing is not None and not _mcp_ours(existing,'write') and not adopt:_mcp_refuse(_claude_json(home),'claude',uninstall,MCP_WRITE)   # before alm-read changes
+    result=_claude_mcp(home,uninstall,adopt)
+    if uninstall or claude_guards_mcp_write(home):write=_claude_mcp(home,uninstall,adopt,'write')
+    else:
+        script=ROOT/'integrations'/'setup.py'
+        write={'ok':False,'status':'skipped','summary':{'harness':'claude','mcp':MCP_WRITE,'installed':False,
+               'warning':f'{MCP_WRITE} skipped: the Living Memory PreToolUse hook in {Path(home)/CONFIG["claude"]} does not cover alm-write tools yet. '
+                         f'Run "{sys.executable}" "{script}" claude --hooks, then this command again.'}}
+    result['write']={'status':write['status'],**({'warning':write['summary']['warning']} if write['summary'].get('warning') else {})}
+    if write['summary'].get('warning'):
+        result['summary']['warning']=' '.join(w for w in (result['summary'].get('warning'),write['summary']['warning']) if w)
+    return result
+
 def setup_mcp(harness,home=None,uninstall=False,adopt=False):
-    """Add or remove the alm-read MCP server in one harness. Every other server and key in the file is kept."""
+    """Add or remove the optional MCP servers in one harness: alm-read everywhere, alm-write in Claude Code. Every other server
+    and key in the file is kept."""
     if harness not in CONFIG:raise ValueError('Unknown harness')
     home=Path(home or harness_home(harness)).expanduser().resolve()
-    if harness=='claude':return _claude_mcp(home,uninstall,adopt)
+    if harness=='claude':return _claude_servers(home,uninstall,adopt)
     home.mkdir(parents=True,exist_ok=True)
     read,read_config,read_set=_reader(home)
     name=MCP_FILE[harness];path=home/name
@@ -514,11 +550,12 @@ def setup_mcp(harness,home=None,uninstall=False,adopt=False):
         changes[MCP_OWNERSHIP]=None if uninstall else canonical_json({MCP_NAME:digest(canonical_json(mcp_entry(harness)).encode())})
         if harness=='antigravity':summary['note']='Antigravity: mcp_config.json path and shape from the vendor docs; not checked on a live install.'
         if harness in {'copilot','factory'}:summary['note']=harness.capitalize()+': MCP config shape from the vendor docs; not exercised in a live session.'
+        summary['write']=f'{MCP_WRITE} is wired for Claude Code only: this harness is not shown to mark subagent calls in its hook payload.'
     return _write(home,harness,changes,uninstall,summary,read_set)
 
 def main(argv=None):
     p=argparse.ArgumentParser();p.add_argument('harness',choices=sorted(CONFIG));p.add_argument('--home',type=Path);p.add_argument('--location',type=Path);p.add_argument('--hooks',action='store_true');p.add_argument('--uninstall',action='store_true');p.add_argument('--adopt',action='store_true',help='Take ownership of a managed block or handler you edited; the difference it replaced is printed')
-    p.add_argument('--mcp',action='store_true',help='Only add (or with --uninstall remove) the optional alm-read MCP server; hooks and instructions are left as they are');a=p.parse_args(argv)
+    p.add_argument('--mcp',action='store_true',help='Only add (or with --uninstall remove) the optional MCP servers: alm-read, and in Claude Code alm-write; hooks and instructions are left as they are');a=p.parse_args(argv)
     from core.storage import refuse_agent_setup
     refuse_agent_setup()
     home=a.home or harness_home(a.harness)

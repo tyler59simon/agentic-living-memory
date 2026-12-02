@@ -1419,7 +1419,8 @@ def build_parser():
     p=sub('serve')
     p.add_argument('--stdio',action='store_true',required=True,help='JSON-lines requests on stdin, one reply line each on stdout')
     p=sub('mcp')
-    p.add_argument('--server',choices=['read'],required=True,help='read: the read-only tools (search, read, ask, open, log, help), run as a subagent')
+    p.add_argument('--server',choices=['read','write'],required=True,help='read: the read-only tools (search, read, ask, open, log, help), run as a subagent; '
+                   'write: capture, update, check, confirm and resolve, run as the main agent (Claude Code only: its PreToolUse hook refuses subagents and adds the session)')
     p=sub('sync')
     p.add_argument('vault',type=Path)
     p=sub('overlay-build')
