@@ -11,7 +11,7 @@ from .note_types import NOTE_TYPES
 from .instructions import FALLBACK_PROTOCOL,AUTO_MEMORY,fallback_usage,installed
 from .shell_guard import (
     SCRIPT,GLOBAL_OPTIONS,VALUE_OPTIONS,ALLOWED_SUBCOMMANDS,MUTATING_SUBCOMMANDS,
-    HIVEMIND_GOVERNED,HIVEMIND_DENY,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
+    HIVEMIND_GOVERNED,HIVEMIND_DENY,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,MCP_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
     SHELL_META,POWERSHELL_META,STOP_PARSING,POWERSHELL_QUOTES,SHELL_GRAMMARS,
     SHELL_WRAPPERS,PREFIX_COMMANDS,INTERPRETER,ASSIGNMENT,PAGE_ID,FILE_OPTIONS,
     READONLY_SIMPLE,READONLY_GIT,VARIABLE_PARAMETER,FOREACH_PROPERTIES,FIND_WRITERS,NULL_SINKS,
@@ -1205,9 +1205,10 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
     if text and include_private(text,grammar):
         detail.update(tool=name,decision='deny:private')
         return {'deny':PRIVATE_DENY}
-    if text and serve_command(text,grammar):   # G8: its requests could carry --include-private past this check
-        detail.update(tool=name,decision='deny:serve')
-        return {'deny':SERVE_DENY}
+    server=serve_command(text,grammar) if text else None
+    if server:   # G8: its requests could carry --include-private past this check
+        detail.update(tool=name,decision='deny:'+server)
+        return {'deny':MCP_DENY if server=='mcp' else SERVE_DENY}
     if name in EDIT_TOOLS and (FOLDER_GUARD=='all' or (FOLDER_GUARD=='hivemind' and os.environ.get('HIVEMIND_SESSION'))):
         for raw in raw_paths(args):
             entry=folder_rule(raw,cwd,root)

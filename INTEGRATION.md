@@ -42,6 +42,7 @@ What each adapter does, checked against the hosts' hook references on 2026-12-02
 | Other Stop reminders | Stop `additionalContext` | `decision: block` | `decision: block` | `decision: block` | `decision: continue` |
 | SessionEnd housekeeping | yes | yes | yes | yes | no, host limit (6) |
 | Subagent guard | `agent_id` | `agent_id`, SubagentStart | `agentId`, subagentStart | child session marked by `calling_session_id` (8) | child conversation heuristic |
+| Optional MCP server, alm-read (`setup.py HARNESS --mcp`) | `claude mcp add-json --scope user` | `config.toml` block | `mcp-config.json` (9) | `mcp.json` (9) | `mcp_config.json` (9) |
 
 Claude Code's SessionEnd syncs managed vaults and starts the backup and pruning worker. On Codex, Copilot and Factory, SessionEnd only starts that worker when a backup or pruning is due, because Codex and Copilot give exit hooks a few seconds. Every harness but Claude Code also does this work at SessionStart in a bound project with memory on: it syncs vaults at most every 15 minutes and starts the worker when a backup or pruning is due (at most every 10 minutes). That also covers a skipped SessionEnd (a crash, or a Copilot session closed before its first prompt).
 
@@ -53,6 +54,21 @@ Claude Code's SessionEnd syncs managed vaults and starts the backup and pruning 
 6. Antigravity has no compaction, subagent or SessionEnd hook.
 7. The runtime reads only Claude Code and Codex transcripts (`core/recall.py`). Copilot, Factory and Antigravity publish no transcript format, and Codex says its own may change.
 8. Factory has no SubagentStart and sends no `agent_id`. A Task subagent runs as its own session, whose SessionStart carries `calling_session_id`. The adapter marks that session, answers its SessionStart with the subagent rules and treats its later tool calls as a subagent's. The Factory docs do not say whether tool hooks fire inside subagents, so this is not verified.
+
+9. Path and shape from the vendor's MCP docs (checked 2026-12-02); not exercised in a live session.
+
+## Optional MCP server
+
+`alm mcp --server read` is an MCP server (stdio, JSON-RPC 2.0) with six read-only tools: `search`, `read`, `ask`, `open`, `log` and `help`. It is opt-in: only `setup.py HARNESS --mcp` registers it, and `setup.py HARNESS --mcp --uninstall` removes it. A plain `setup.py`, `install.py` and `alm upgrade` never write an MCP entry, and Living Memory works fully without it; hooks and the `alm` command stay the default path.
+
+- Hooks never see an MCP call's arguments, so the server guards itself. Every call runs as `--actor subagent`, which the CLI keeps read-only. The store root is fixed when the server starts. Each tool has a closed argument schema (`additionalProperties: false`), so `--actor`, `--root`, `--include-private` and other options cannot be passed. Values go to the CLI as `--name=value`, and the positional comes after `--`, so a value never reads as an option.
+- The domain is the one bound to the folder the harness starts the server in. A tool call can pass `domain` instead. With neither, the call returns `unbound_project`, except `log`, which covers the whole store unless `domain` or `project` is given (as `alm log` does).
+- The hook refuses `alm mcp` when an agent runs it through the shell, as it refuses `serve`.
+- Writes (capture, update, check) are not MCP tools yet; agents use the `alm` command for them.
+- Claude Code: setup reads the `alm-read` entry under `mcpServers` in `.claude.json` (in `CLAUDE_CONFIG_DIR` when that is set, else in the home folder), then runs `claude mcp add-json --scope user alm-read JSON`, with the JSON as an argument because Claude Code refuses `add-json -` (stdin) inside a session. Claude Code applies managed MCP policy (`allowedMcpServers`, `deniedMcpServers`, `managed-mcp.json`) itself. A refused add puts the previous entry back and is reported as skipped with a warning, as is a missing CLI, with the `claude mcp add` command to run by hand. Codex: a managed block with `[mcp_servers.alm-read]` at the end of `config.toml`; the rest of the file is kept byte for byte. Copilot, Factory and Antigravity: an `alm-read` key under `mcpServers`, with every other server kept. An `alm-read` entry that setup did not write, or one that was edited, stops setup until `--adopt`. In `config.toml`, setup refuses a change that would move a setting written below its block into another table, and keeps the file's line endings and byte order mark.
+- `install.py --uninstall` refuses while a harness still has an `alm-read` entry that starts the package, and prints the `setup.py HARNESS --mcp --uninstall` command for each.
+- Codex names MCP tools with `-` turned into `_` (`mcp__alm_read__search`); Claude Code keeps the server name (`mcp__alm-read__search`).
+- The server speaks the MCP handshake revisions (2024-11-05 to 2025-11-25). It does not implement the 2026-07-28 revision, which drops `initialize`.
 
 Antigravity is supported in the CLI only. The App, IDE and remote sessions are not: the adapter acts only on conversations under `antigravity-cli/brain/`, each surface keeps its data in its own folder, and no doc says remote sessions read the global hooks file.
 

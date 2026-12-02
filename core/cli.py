@@ -638,7 +638,6 @@ class _RequestStdin(__import__('io').StringIO):
 
 def serve(root,cwd,commands):
     """JSON lines on stdin: {"id", "argv", "stdin"?} -> one {"id", "exit_code", "result", "error"} line each, run in-process."""
-    import contextlib,io
     real_in,real_out=sys.stdin,sys.stdout
     if hasattr(real_in,'reconfigure'):
         try:real_in.reconfigure(encoding='utf-8')
@@ -664,26 +663,33 @@ def serve(root,cwd,commands):
         except ValueError as exc:
             reply({'id':ident,'exit_code':2,'result':None,'error':{'code':'invalid','message':str(exc)}})
             continue
-        out=io.StringIO()
-        error=io.StringIO()
-        sys.stdin=_RequestStdin(stdin,'stdin' in request)
-        try:
-            with contextlib.redirect_stdout(out),contextlib.redirect_stderr(error):
-                try:code=main(['--json','--root',str(root),'--cwd',str(cwd)]+argv)
-                except SystemExit as exc:code=exc.code if isinstance(exc.code,int) else 2
-        except Exception as exc:  # one failing request must not end the session
-            from .logs import swallowed
-            swallowed('cli.serve',exc,root)
-            code=1
-            error=io.StringIO(json.dumps({'ok':False,'error':{'code':'internal','message':f'{type(exc).__name__}: {exc}'}}))
-        finally:sys.stdin=real_in
-        def decode(text):
-            try:return json.loads(text) if text.strip() else None
-            except ValueError:return {'text':text[:16000]}
-        failure=decode(error.getvalue())
-        if isinstance(failure,dict) and 'text' in failure:failure={'code':'invalid','message':failure['text'][:2000]}
-        elif isinstance(failure,dict) and 'error' in failure:failure=failure['error']
-        reply({'id':ident,'exit_code':code,'result':decode(out.getvalue()),'error':failure if code else None})
+        code,result,failure=run_inprocess(root,cwd,argv,stdin,'stdin' in request,'cli.serve')
+        reply({'id':ident,'exit_code':code,'result':result,'error':failure if code else None})
+
+def run_inprocess(root,cwd,argv,stdin='',given=False,where='cli.serve'):
+    """Run one CLI command in this process, as serve and the MCP server do: (exit code, result JSON, error {code, message, next?})."""
+    import contextlib,io
+    real_in=sys.stdin
+    out=io.StringIO()
+    error=io.StringIO()
+    sys.stdin=_RequestStdin(stdin,given)
+    try:
+        with contextlib.redirect_stdout(out),contextlib.redirect_stderr(error):
+            try:code=main(['--json','--root',str(root),'--cwd',str(cwd)]+argv)
+            except SystemExit as exc:code=exc.code if isinstance(exc.code,int) else 2
+    except Exception as exc:  # one failing request must not end the session
+        from .logs import swallowed
+        swallowed(where,exc,root)
+        code=1
+        error=io.StringIO(json.dumps({'ok':False,'error':{'code':'internal','message':f'{type(exc).__name__}: {exc}'}}))
+    finally:sys.stdin=real_in
+    def decode(text):
+        try:return json.loads(text) if text.strip() else None
+        except ValueError:return {'text':text[:16000]}
+    failure=decode(error.getvalue())
+    if isinstance(failure,dict) and 'text' in failure:failure={'code':'invalid','message':failure['text'][:2000]}
+    elif isinstance(failure,dict) and 'error' in failure:failure=failure['error']
+    return code,decode(out.getvalue()),failure
 
 def _propose(root,data,domain,session,to_global,redact=False):
     """Stage one draft note for the main agent: checked like a capture where that is cheap, written only to .turns/.
@@ -747,7 +753,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
  'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
  'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings',
- 'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
+ 'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','mcp':'MCP server a harness starts from its MCP config (setup.py --mcp)','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
@@ -755,7 +761,7 @@ HELP_GROUPS=(
  ('Maintenance',('review','maintenance','job','rebaseline','stats','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
- ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','version')))
+ ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','mcp','version')))
 
 def _grouped_commands():
     width=max(len(name) for _,names in HELP_GROUPS for name in names)+2
@@ -1387,6 +1393,8 @@ def build_parser():
     p=sub('version')
     p=sub('serve')
     p.add_argument('--stdio',action='store_true',required=True,help='JSON-lines requests on stdin, one reply line each on stdout')
+    p=sub('mcp')
+    p.add_argument('--server',choices=['read'],required=True,help='read: the read-only tools (search, read, ask, open, log, help), run as a subagent')
     p=sub('sync')
     p.add_argument('vault',type=Path)
     p=sub('overlay-build')
@@ -1513,6 +1521,9 @@ def main(argv=None):
         from . import logs
         logs.use(root)
         invocation['root']=root
+        if args.command=='mcp':
+            from .mcp_server import serve as mcp_serve
+            return mcp_serve(root,cwd,args.server)
         cmd=args.command
         session=getattr(args,'session',None) or os.environ.get(SESSION_ENV)
         _check_type_args(args,root)
@@ -1569,7 +1580,7 @@ def main(argv=None):
             if env_off():raise ValueError('memory_off: LIVING_MEMORY_OFF=1 is set in this environment; unset it to use Living Memory')
             if session and _session_state(root,session).get('off'):
                 raise ValueError('memory_off: Living Memory is off for this session; run alm on to use it again')
-        if cmd=='serve':return serve(root,cwd,set(subs.choices)-{'serve','setup'})
+        if cmd=='serve':return serve(root,cwd,set(subs.choices)-{'serve','mcp','setup'})
         if cmd in SWITCH:
             result=_switch(root,cmd,session,domain)
             invocation['result']=result
@@ -1599,7 +1610,7 @@ def _log_command(run,args):
     duration, never the arguments. Viewer (app) reads are debug so polling does not flood the log. At debug
     the line also carries the result's status, operation and counts; a sandbox store may log the text too."""
     root=run.get('root')
-    if root is None or args.command in {'logs','serve'}:return
+    if root is None or args.command in {'logs','serve','mcp'}:return
     import re
     from . import logs
     from .runtime import session_hash
@@ -2494,7 +2505,7 @@ def _cmd_batch(args,root,domain,cwd,session,subs):
     result=[]
     from .runtime import _subcommand
     for item in batch:
-        if set(item)!={'argv'} or not isinstance(item['argv'],list) or any(not isinstance(v,str) for v in item['argv']) or not item['argv'] or _subcommand(item['argv']) in {'batch','serve'}:
+        if set(item)!={'argv'} or not isinstance(item['argv'],list) or any(not isinstance(v,str) for v in item['argv']) or not item['argv'] or _subcommand(item['argv']) in {'batch','serve','mcp'}:
             raise ValueError('Invalid batch command')
         out=io.StringIO()
         error=io.StringIO()

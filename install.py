@@ -120,6 +120,20 @@ def legacy_references(extra_homes=(), folder=None, unwire=False) -> list:
     return found
 
 
+def mcp_references(extra_homes=(), folder=None) -> list:
+    """Harnesses whose optional alm-read MCP entry (setup.py --mcp) still starts the package in `folder` (default INSTALL_DIR),
+    each with the command that removes it."""
+    from integrations import setup
+    marker = os.path.normcase(str(folder or INSTALL_DIR) + os.sep)
+    found = []
+    for harness, home in dict.fromkeys(default_homes() + [(h, Path(p).expanduser()) for h, p in extra_homes]):
+        entry = setup.mcp_registered(harness, home)
+        if entry is not None and any(marker in os.path.normcase(text) for text in _strings(entry)):
+            custom = '' if home.resolve() == harness_home(harness).resolve() else f' --home "{home}"'
+            found.append(f'{harness} MCP server {setup.MCP_NAME}; remove it with: {_lead()}"{sys.executable}" "{INSTALL_DIR / "integrations" / "setup.py"}" {harness} --mcp --uninstall{custom}')
+    return found
+
+
 def next_steps() -> tuple:
     """(commands, current): the setup.py command for each harness to wire, and the harnesses whose wiring is already current.
     A first install lists every harness found on this machine. An update lists only harnesses wired before whose handlers
@@ -149,6 +163,7 @@ def print_next_steps(summary) -> None:
     steps = summary.get('next_steps') or []
     if steps:
         print('Installed. Next, wire each harness: run these.\n' + '\n'.join('  ' + _lead() + step for step in steps), file=sys.stderr)
+        print('Optional: run a setup.py HARNESS line with --mcp in place of --hooks to register the read-only alm-read MCP server; nothing needs it.', file=sys.stderr)
     elif summary.get('wiring_current'):
         print(f'Installed. Harness wiring is current ({", ".join(summary["wiring_current"])}); nothing to rerun.', file=sys.stderr)
 
@@ -376,7 +391,7 @@ def migrate_store(root) -> dict:
 
 
 def _refuse_if_in_use(extra_homes=()):
-    still = legacy_references(extra_homes, INSTALL_DIR, True)
+    still = legacy_references(extra_homes, INSTALL_DIR, True) + mcp_references(extra_homes)
     if still:
         raise ValueError('The package is still in use by: ' + '; '.join(still) + '. Run each unwire command, then retry the uninstall.')
 

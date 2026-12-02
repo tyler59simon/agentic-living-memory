@@ -791,6 +791,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `maintenance preview` | `--limit` |
 | `maintenance run` | `--dry-run`, `--runner` |
 | `maintenance status` | none |
+| `mcp` | `--server` |
 | `merge` | `--payload-file` |
 | `migrate` | `--baseline`, `--document-folders`, `--note-types`, `--schema` |
 | `off` | `--session` |

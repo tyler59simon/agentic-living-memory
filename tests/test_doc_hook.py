@@ -74,6 +74,12 @@ class Hook(StoreFixture):
         self.assertTrue(runtime.serve_command('python living_memory.py --root "C:/Living Memory serve',None))   # unbalanced: fail closed
         self.assertFalse(runtime.serve_command('python living_memory.py --root "C:/Living Memory" capture --title serve',None))
 
+    def test_the_mcp_server_is_denied_to_agents(self):
+        for command in (f'alm --root {self.root} mcp --server read','python living_memory.py --domain demo mcp --server read',
+                        'bash -c "alm mcp --server read"','echo hi; alm mcp --server read'):
+            with self.subTest(command=command):self.assertEqual(self.hook('Bash',{'command':command}).get('deny'),runtime.MCP_DENY)
+        self.assertIsNone(runtime.serve_command('alm capture --title mcp --summary "How the mcp server starts"',None))
+
     def test_the_hook_never_reads_a_page_for_the_private_flag(self):
         self.assertNotIn('deny',self.hook('Read',{'file_path':self.page()}))   # the store's file-reading rule left with hosted notebooks
         self.assertNotIn('PRIVATE_READ_DENY',dir(runtime))

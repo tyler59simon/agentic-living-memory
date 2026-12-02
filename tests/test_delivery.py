@@ -272,6 +272,14 @@ class LauncherInstall(StoreFixture):
         self.assertTrue((self.home/'app/living_memory.py').exists())
         with patch.object(setup,'ROOT',self.home/'app'):setup.setup('claude',claude,uninstall=True)
         self.inst(True);self.assertFalse((self.home/'app/living_memory.py').exists())
+    def test_uninstall_refuses_while_an_mcp_entry_starts_the_package(self):   # MCP-1, Codex review C7
+        from integrations import setup
+        self.inst();factory=Path(os.environ['FACTORY_HOME'])
+        with patch.object(setup,'ROOT',self.home/'app'):setup.setup_mcp('factory',factory)
+        with self.assertRaisesRegex(ValueError,'factory MCP server alm-read; remove it with: .*factory --mcp --uninstall'):self.inst(True)
+        self.assertTrue((self.home/'app/living_memory.py').exists())
+        with patch.object(setup,'ROOT',self.home/'app'):setup.setup_mcp('factory',factory,uninstall=True)
+        self.inst(True);self.assertFalse((self.home/'app/living_memory.py').exists())
     def test_uninstall_does_not_check_a_custom_home_nobody_named(self):
         from integrations import setup
         self.inst();custom=self.base/'custom-claude'

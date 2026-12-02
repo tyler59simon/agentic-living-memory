@@ -44,6 +44,9 @@ DOC_WRITE_ACTIONS = {'undo', 'folder'}
 DOC_AGENT_ACTIONS = {'read', 'propose'}
 PRIVATE_DENY = 'Living Memory: private document folders are excluded from agent sessions, so --include-private is not available here.'
 SERVE_DENY = 'Living Memory: serve is the request server for apps such as Hivemind, not for agents; run the command itself.'
+MCP_DENY = 'Living Memory: mcp is the MCP server a harness starts from its own config, not a command for agents; call its tools, or run the command itself.'
+# Request servers: their requests would reach the store with arguments this hook never sees.
+SERVER_COMMANDS = frozenset({'serve', 'mcp'})
 SUBAGENT_DENY = 'Living Memory: subagents are read-only. Stage the finding with propose for the main agent instead of running '
 # A main agent's `proposals accept|reject` of a page edit: only the user settles it (the user's decision of 2026-12-01). Claude
 # Code asks the user in its permission prompt (runtime._page_settle); every other host and mode gets this refusal.
@@ -230,10 +233,19 @@ def doc_write(text, grammar):
 
 
 def serve_command(text, grammar):
-    """True when a shell command runs `serve`, the JSON-lines server for apps."""
+    """The request server a shell command runs (`serve`, the JSON-lines server for apps, or `mcp`, the MCP server), else None."""
     parsed = _parsed(text, grammar)
     if parsed:
-        return any(_subcommand(words) == 'serve' for words in parsed)
+        return next((_subcommand(words) for words in parsed if _subcommand(words) in SERVER_COMMANDS), None)
+    # Chains, pipes and shell wrappers (bash -c "alm mcp ..."): every memory command the line runs.
+    for g in SHELL_GRAMMARS if grammar not in SHELL_GRAMMARS else (grammar,):
+        for rest in _memory_commands(text, g == 'powershell') or []:
+            words = [w for w, _ in rest]
+            index = 0
+            while index < len(words) and words[index].startswith('-'):
+                index += _option_width(words[index])
+            if index < len(words) and words[index] in SERVER_COMMANDS:
+                return words[index]
     try:
         lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
@@ -241,15 +253,15 @@ def serve_command(text, grammar):
     except ValueError:
         tokens = [t for t in re.split(r'''[\s;&|()"'`{}<>=,]+''', text) if t]
         first = next((i for i, t in enumerate(tokens) if _names_memory([t])), None)
-        return first is not None and 'serve' in tokens[first + 1:]
+        return next((t for t in tokens[first + 1:] if t in SERVER_COMMANDS), None) if first is not None else None
     for index, token in enumerate(tokens):
         if _names_memory([token]):
             index += 1
             while index < len(tokens) and tokens[index].startswith('-'):
                 index += _option_width(tokens[index])
-            if index < len(tokens) and tokens[index] == 'serve':
-                return True
-    return False
+            if index < len(tokens) and tokens[index] in SERVER_COMMANDS:
+                return tokens[index]
+    return None
 
 
 SHELL_WRAPPERS = frozenset({'bash', 'sh', 'zsh', 'dash', 'pwsh', 'powershell', 'cmd', 'eval'})
