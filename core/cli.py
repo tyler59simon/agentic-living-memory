@@ -390,8 +390,25 @@ def _relative(root,path):
     try:return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
     except ValueError:return str(path)
 
-def list_notes(root,domains,status,types,tags,offset,limit,summary=False):
-    """One page of notes across domains, newest update first, with the revision a later update must expect."""
+WITHHELD_KEYS=('id','ref','domain','type','status','revision','created','updated','tags','path','schema_version')
+
+def _sees_withheld(args):
+    """Who sees a note withheld because a file it was made from is now in a private document folder (decided by the user on
+    2026-12-02, MCP1-G1): the Hivemind viewer, and the user at a terminal with --include-private. The hook refuses that flag to
+    every agent; the CLI refuses it to subagents (MCP calls run as one) and inside batch and Hivemind sessions."""
+    return getattr(args,'actor',None)=='viewer' or bool(getattr(args,'include_private',False))
+
+def _withheld_row(row,stale):
+    """What an agent gets of a withheld note: its identity and the notice, never the title or text that came from the private file."""
+    return {**{k:row[k] for k in WITHHELD_KEYS if k in row},'title':'Withheld note','withheld':True,'stale':stale,
+            'next':'The user can read it with --include-private at a terminal (refused to agents) or review it in Hivemind.'}
+
+def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False):
+    """One page of notes across domains, newest update first, with the revision a later update must expect. Unless reveal,
+    a note made from a file now in a private document folder is listed as withheld (MCP1-G1)."""
+    from .digests import stale_note,CLOSED
+    from .folder_policy import Policy
+    policy=None
     rows=[]
     for d in domains:
         for n in inventory(d,root,retired=status!='active'):
@@ -401,6 +418,12 @@ def list_notes(root,domains,status,types,tags,offset,limit,summary=False):
             rows.append({'ref':f"{d}:{n['id']}",'id':n['id'],'domain':d,'title':n.get('title'),'type':n.get('type'),'status':n.get('status','active'),
                          'tags':n.get('tags') or [],'created':str(n.get('created') or ''),'updated':str(n.get('updated') or ''),'revision':n['revision'],'path':_relative(root,n['path'])})
             if isinstance(n.get('last_retirement'),dict):rows[-1]['last_retirement']={k:n['last_retirement'].get(k) for k in ('action','at','actor','reason')}
+            if not reveal and (n.get('sources') or n.get('file_hashes')):
+                policy=policy or Policy(root)   # one folder policy for the whole listing
+                stale=stale_note(dict(n,domain=d),root,policy=policy,flush=False)
+                if stale==CLOSED:
+                    rows[-1]=_withheld_row(rows[-1],stale)
+                    continue
             if summary:rows[-1].update(_summary_fields(n))
     rows.sort(key=lambda r:(r['updated'],r['id']),reverse=True)
     return {'ok':True,'mode':'list','domains':domains,'total':len(rows),'offset':offset,'notes':rows[offset:offset+limit]}
@@ -1032,11 +1055,13 @@ def build_parser():
     p.add_argument('--all-domains',action='store_true',help='Search every domain folder, not only --domain')
     p.add_argument('--with-summary',action='store_true',help='A list: add summary, files and actions {open, done} to each row')
     p.add_argument('--offset',type=int,help='A list: skip this many rows')
+    p.add_argument('--include-private',action='store_true',help='A list: show notes withheld because a file they were made from is now in a private document folder (user only; refused to agents)')
     p=sub('read')
     p.add_argument('reference')
     p.add_argument('--max-chars',type=int,default=16000)
     p.add_argument('--metadata-only',action='store_true')
     p.add_argument('--section',help='Only this section, by heading (as search evidence and prompt lines name it)')
+    p.add_argument('--include-private',action='store_true',help='Show a note withheld because a file it was made from is now in a private document folder (user only; refused to agents)')
     p=sub('update')
     p.add_argument('reference')
     p.add_argument('--title')
@@ -1836,7 +1861,7 @@ def _cmd_search(args,root,domain,cwd,session,subs):
         else:
             raise ValueError(UNBOUND)
         list_tags=list(args.tag)+([args.project if args.project.startswith('project/') else 'project/'+args.project] if args.project else [])
-        return dict(note_links(root,domains,args.status or 'active'),mode='links') if form=='links' else list_notes(root,domains,args.status or 'active',args.type or (),list_tags,max(0,args.offset or 0),max(1,min(1000,args.limit)),args.with_summary)
+        return dict(note_links(root,domains,args.status or 'active'),mode='links') if form=='links' else list_notes(root,domains,args.status or 'active',args.type or (),list_tags,max(0,args.offset or 0),max(1,min(1000,args.limit)),args.with_summary,reveal=_sees_withheld(args))
     if form=='pages':
         if args.all_domains:
             names=[d['name'] for d in list_domains(root)['domains']]
@@ -1940,8 +1965,9 @@ def _cmd_read(args,root,domain,cwd,session,subs):
     d,n=_reference(args.reference,domain,root)
     path,note=find_note(n,d,root)
     result={k:v for k,v in note.items() if k not in {'body','path','digest','file_hashes'}}
-    from .digests import stale_note
+    from .digests import stale_note,CLOSED
     stale=stale_note(note,root)
+    if stale==CLOSED and not _sees_withheld(args):return _withheld_row(result,stale)
     if stale:
         result['stale']=stale
     from .worklist import currency_of

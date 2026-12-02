@@ -819,7 +819,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `proposals show` | `--include-private` |
 | `propose` | `--action`, `--allow-similar`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `query` | none |
-| `read` | `--max-chars`, `--metadata-only`, `--section` |
+| `read` | `--include-private`, `--max-chars`, `--metadata-only`, `--section` |
 | `rebaseline` | `--dry-run` |
 | `rebuild` | none |
 | `recap` | `--all-domains`, `--days`, `--project` |
@@ -832,7 +832,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `retag` | `--payload-file` |
 | `review` | `--all-domains`, `--kind`, `--limit`, `--tag` |
 | `rewrite` | `--payload-file` |
-| `search` | `--all`, `--all-domains`, `--explain`, `--file`, `--filter`, `--limit`, `--links`, `--offset`, `--pages`, `--project`, `--rebuild`, `--scope`, `--session`, `--sources`, `--status`, `--tag`, `--transcript`, `--type`, `--with-summary` |
+| `search` | `--all`, `--all-domains`, `--explain`, `--file`, `--filter`, `--include-private`, `--limit`, `--links`, `--offset`, `--pages`, `--project`, `--rebuild`, `--scope`, `--session`, `--sources`, `--status`, `--tag`, `--transcript`, `--type`, `--with-summary` |
 | `semantic` | none |
 | `semantic install` | `--from`, `--model` |
 | `semantic native` | none |

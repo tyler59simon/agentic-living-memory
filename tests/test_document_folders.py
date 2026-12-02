@@ -350,3 +350,33 @@ class HistoryB3(test_sources_document_folders.Notebooks):
 
 if __name__=='__main__':
     import unittest;unittest.main()
+
+
+@own
+class WithheldReads(test_sources_document_folders.Notebooks):
+    """MCP1-G1 (Codex review of MCP-1 stage 1, 2026-12-02): read and the search list withhold a digest of a file now in a private folder."""
+    def digest(self):
+        from core.notes import capture
+        described=digests.describe(self.root,'demo',str(self.nb/'Runbook.md'))
+        note=capture('Failover runbook digest','Promote the standby wombat cluster.',['subject/project','concern/architecture'],'demo',self.root,sources=[described])
+        self.set(self.nb,'searchable','--private')
+        return note
+
+    def test_read_and_list_withhold_it_from_agents(self):
+        note=self.digest()
+        for actor in ('main','subagent'):
+            code,read=self.cli('--json','--actor',actor,'read',note['id'])
+            self.assertEqual(code,0,read);self.assertTrue(read['withheld'],read)
+            self.assertEqual(read['title'],'Withheld note');self.assertNotIn('body',read);self.assertNotIn('wombat',json.dumps(read))
+            code,listed=self.cli('--json','--actor',actor,'search','--with-summary')
+            row=next(r for r in listed['notes'] if r['id']==note['id'])
+            self.assertTrue(row['withheld']);self.assertNotIn('wombat',json.dumps(row))
+
+    def test_the_viewer_and_the_user_with_include_private_still_see_it(self):
+        note=self.digest()
+        code,read=self.cli('--json','--actor','viewer','read',note['id']);self.assertIn('wombat',read['body'])
+        code,read=self.cli('--json','read',note['id'],'--include-private');self.assertIn('wombat',read['body'])
+        code,listed=self.cli('--json','search','--include-private')
+        self.assertEqual(next(r for r in listed['notes'] if r['id']==note['id'])['title'],'Failover runbook digest')
+        code,refused=self.cli('--json','--actor','subagent','read',note['id'],'--include-private')
+        self.assertNotEqual(code,0);self.assertIn('not available to subagents',json.dumps(refused))

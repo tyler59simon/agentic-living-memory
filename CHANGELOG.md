@@ -49,6 +49,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 ### Fixed
 
 - A maintenance packet no longer includes text from files in private document folders.
+- `read` and the queryless `search` list no longer return the title and text of a note withheld because a file it was made from is now in a private document folder; they return its identity and the WITHHELD notice, as ranked search already did. The Hivemind viewer still sees it, and the user at a terminal sees it with the new `read --include-private` and `search --include-private`, which the hook refuses to agents and the CLI refuses to subagents.
 - `scripts/ingest_run.py` stops with the reason when claude is missing or refused, instead of failing every batch with only a log line.
 
 - `restore-backup` and store relocation now turn off the paid daily digest refresh in the restored or moved store.
