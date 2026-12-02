@@ -10,6 +10,7 @@ from core.cli import main as cli_main
 from pathlib import Path
 from test_digests import Digests,put
 from core import jobs,sources
+from core import digest_refresh,runner   # imported here: a first import inside a patch of core.common.load_bindings would keep the stub
 from core.repository import inventory
 
 SCRIPT=Path(__file__).resolve().parents[1]/'scripts'/'ingest_run.py'
