@@ -407,6 +407,8 @@ def todo_sections(doc, revisions, scope_ids):
 
 class PdfBuild(wa.Build):
     POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, TEMP_PREFIX = POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, 'alm-pdf-'
+    JOB_KINDS = {'outline': 'pdf-outline', 'place': 'pdf-place', 'page': 'pdf-section'}
+    JOB_TITLES = {'outline': 'Document outline', 'place': 'Document placement of new notes', 'page': 'Document section'}
 
     def __init__(self, domain, spec, notes_by_id, revisions, offered, doc, path, found, model, budget_micro, progress, unavailable=()):
         super().__init__(domain, spec['project'] or 'domain', notes_by_id, revisions, doc, path, found, model, budget_micro, progress)
@@ -534,8 +536,9 @@ def _prepare(root, domain, name, saved, request, project, refs, query, restructu
 
 
 def build(root, domain, name, request=None, project=None, refs=(), query=None, restructure=False, model=DEFAULT_MODEL, budget=DEFAULT_BUDGET,
-          dry_run=False, progress=None, executable=None):
-    """Plan and write (or, with dry_run, only count) the saved document `name`. Returns the result object of the command."""
+          dry_run=False, progress=None, executable=None, runner=None):
+    """Plan and write (or, with dry_run, only count) the saved document `name`. Returns the result object of the command. With the
+    session model runner the main agent writes it through jobs, as for the agent wiki (core/wiki_agent.py build)."""
     check_name(name)
     if not isinstance(model, str) or not re.fullmatch(r'[a-z0-9.-]{1,40}', model):
         raise ValueError('Invalid model: a lowercase alias such as "sonnet"')
@@ -553,8 +556,17 @@ def build(root, domain, name, request=None, project=None, refs=(), query=None, r
         with file_lock(path.parent / (path.name + '.lock'), timeout=0):
             saved = load_document(path, name)    # read under the lock: a build that just finished may have changed it
             spec, notes_by_id, revisions, offered, unavailable = _prepare(root, domain, name, saved, request, project, refs, query, restructure)
-            found = wa.claude(root, executable)
-            job = PdfBuild(domain, spec, notes_by_id, revisions, offered, saved, path, found, model, budget_micro, progress, unavailable)
+            try:
+                session, found = wa.runner_for(root, runner, executable)
+            except ValueError as exc:
+                if str(exc) != 'model_runner_none':
+                    raise
+                raise ValueError(wa.NO_MODEL.format(alternative='`pdf export --template` (a document from a template)')) from None
+            job = PdfBuild(domain, spec, notes_by_id, revisions, offered, saved, path, found, 'session' if session else model, budget_micro, progress, unavailable)
+            if session:
+                owner = {'kind': 'pdf', 'domain': domain, 'name': name}
+                given = {k: v for k, v in (('request', request), ('project', project), ('refs', list(refs) or None), ('query', query), ('restructure', restructure or None)) if v}
+                job.session = wa.session_state(root, owner, dict(owner, **given))
             with wa._cancel_on_signal(job):
                 stopped = job.run(restructure)
             if job.refused:
@@ -566,10 +578,18 @@ def build(root, domain, name, request=None, project=None, refs=(), query=None, r
                 job.edition['omit'] = [o for o in job.edition['omit'] if o['id'] in notes_by_id]
                 job.save()
             result = job.result(stopped, budget_micro)
-            job.emit({'event': 'end', 'ok': result['ok'], 'stopped': stopped, 'cost_usd': result['cost_usd']})
+            if session:
+                result = wa.finish_session(job, stopped, result)
+            job.emit({'event': 'end', 'ok': result['ok'], 'stopped': result['stopped'], 'cost_usd': result['cost_usd']})
             return result
     except TimeoutError:
         raise ValueError(f'another build of the document {name} is running; wait for it to finish') from None
+
+
+def resume_session(root, owner):
+    """`job submit` of a document job: build again with the session runner, with what the job's build was given."""
+    return build(root, owner['domain'], owner['name'], request=owner.get('request'), project=owner.get('project'), refs=owner.get('refs') or (),
+                 query=owner.get('query'), restructure=bool(owner.get('restructure')), runner='session')
 
 
 def _dry_run(domain, spec, model, budget_micro, notes_by_id, revisions, offered, saved, restructure, unavailable=()):

@@ -282,8 +282,8 @@ class Build(Base):
             self.assertIs(signal.getsignal(sig),old);self.assertEqual({p['id']:p['body'] for p in self.edition()['pages'].values()},{i:p['body'] for i,p in ed['pages'].items()})
     def cancel_after(self,*kinds):
         real=wa.Build.ask
-        def ask(job,kind,packet,validate):
-            out=real(job,kind,packet,validate)
+        def ask(job,kind,packet,validate,title=None):
+            out=real(job,kind,packet,validate,title)
             if kind in kinds:job.cancel()   # the signal lands after the answer came back
             return out
         return patch.object(wa.Build,'ask',ask)
@@ -314,11 +314,11 @@ class Build(Base):
         # claude flags, proves the variable won over PATH (a real claude on PATH would pass the check).
         self.sample()
         shim=self.base/'claude.cmd';shim.write_text('@echo off',encoding='utf-8')
-        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':sys.executable}),self.assertRaises(ValueError) as c:wa.build(self.root,'demo')
+        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':sys.executable}),self.assertRaises(ValueError) as c:wa.build(self.root,'demo',runner='claude')
         self.assertIn('missing flags',str(c.exception))
         with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':sys.executable}):self.assertTrue(wa.build(self.root,'demo',executable=self.exe)['ok'])   # an explicit executable wins
         for value,text in ((str(shim),'script shim'),('claude',"absolute path"),(str(self.base/'missing'/'claude'),'absolute path')):
-            with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':value}),self.assertRaises(ValueError,msg=value) as c:wa.build(self.root,'demo')
+            with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':value}),self.assertRaises(ValueError,msg=value) as c:wa.build(self.root,'demo',runner='claude')
             self.assertIn('claude is not available',str(c.exception));self.assertIn(text,str(c.exception))
     def test_an_untouched_wiki_makes_no_calls(self):
         self.sample();self.build();before=len(self.calls())
@@ -430,7 +430,7 @@ class Build(Base):
         with self.assertRaises(ValueError):wa.build(self.root,'demo',model='Sonnet 4!',executable=self.exe)
         for budget in ('0','-1','abc','1e3'):
             with self.assertRaises(ValueError,msg=budget):wa.build(self.root,'demo',budget=budget,executable=self.exe)
-        with patch.object(agent,'provider',return_value={'ok':False,'reason_code':'provider_unavailable'}),self.assertRaises(ValueError) as c:wa.build(self.root,'demo')
+        with patch.object(agent,'provider',return_value={'ok':False,'reason_code':'provider_unavailable'}),self.assertRaises(ValueError) as c:wa.build(self.root,'demo',runner='claude')
         self.assertIn('claude is not available',str(c.exception))
         from core.init_domain import init_domain
         init_domain('hollow',[str(self.base/'hollow')],self.root)

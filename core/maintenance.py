@@ -139,12 +139,21 @@ def _file_entries(root, note, domain, bindings, currency):
     """Every file this note's currency depends on: tracked hashes and sources, and the cited files a map or brief reports as changed."""
     from . import digests, maps
     from .note_types import KEYED_TYPES
-    found = {}
+    found, policy = {}, []
+
+    def private(absolute):   # a file in a private document folder is unavailable: its text never goes into a packet
+        if not policy:
+            from .folder_policy import Policy
+            policy.append(Policy(root))
+        return digests._closed(root, absolute, policy[0])
     for item in (note.get('sources') or []) + (note.get('file_hashes') or []):
         path = item.get('path')
         if not path or path in found:
             continue
         absolute, known = digests.locate(root, domain, path, bindings)
+        if absolute is not None and private(absolute):
+            found[path] = {'path': path, 'state': 'unavailable', 'sha256': None, 'abs': None, 'kind': 'tracked'}
+            continue
         sha = digests.file_sha256(absolute) if absolute else None
         # missing means deleted (the reviewer may archive a digest for it), so the folder it lived in must still be there.
         state = ('missing' if known and _root_present(root, domain, path, bindings) else 'unavailable') if absolute is None else 'unavailable' if sha is None else 'current' if sha == item.get('sha256') else 'changed'
@@ -155,6 +164,8 @@ def _file_entries(root, note, domain, bindings, currency):
             if rel in found:
                 continue
             absolute = (Path(repo) / rel) if repo else None
+            if absolute is not None and private(absolute):
+                absolute = None
             sha = digests.file_sha256(absolute) if absolute is not None and absolute.is_file() else None
             found[rel] = {'path': rel, 'state': 'changed' if sha else 'unavailable', 'sha256': sha, 'abs': str(absolute) if sha else None, 'kind': 'cited'}
     return sorted(found.values(), key=lambda f: (STATE_PRIORITY[f['state']], f['path']))
@@ -895,17 +906,30 @@ def _skipped(reason, when=None):
 SESSION_OWNER = {'kind': 'maintenance'}
 
 
-def _no_candidates(root, session):
-    """Nothing to review: a session run also drops a maintenance job that no longer matches any batch."""
-    if session:
-        from . import jobs
-        jobs.settle(root, SESSION_OWNER, ('maintenance',), set())
+def _owner(dry_run, domains):
+    """Whom a maintenance job belongs to: the scheduled review, or a dry run (resumed as a dry run, with the domains it named)."""
+    return {**SESSION_OWNER, 'dry_run': True, 'domains': list(domains or [])} if dry_run else SESSION_OWNER
+
+
+def _no_candidates(root, owner):
+    """Nothing to review: a maintenance job of this owner no longer matches any batch, so it is dropped."""
+    from . import jobs
+    jobs.settle(root, owner, ('maintenance',), set())
     return _skipped('no_candidates')
 
 
+def _identity(manifest):
+    """What a session answer is bound to besides the packet text: each note's revision and file fingerprint, and the evidence (with its
+    hashes), so a file that changed outside the shown window still makes a new job."""
+    return {'candidates': {ref: [c['revision'], c['fingerprint']] for ref, c in manifest['candidates'].items()}, 'evidence': manifest['evidence']}
+
+
 def resume_session(root, owner=None):
-    """`job submit` of a maintenance job: run again with the session runner, past the interval of the run that wrote the job."""
-    result = run(root, runner='session', answering=True)
+    """`job submit` of a maintenance job: run again with the session runner, past the interval of the run that wrote the job. A dry-run
+    job is resumed as a dry run, so its answer is shown and never applied."""
+    owner = owner or SESSION_OWNER
+    dry = bool(owner.get('dry_run'))
+    result = run(root, dry, runner='session', answering=True, allow_disabled=dry, domains=owner.get('domains') or None)
     log_run(root, result)
     return result
 
@@ -935,19 +959,14 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                 if not (cfg['domains'] or domains):
                     return _skipped('disabled')
                 cfg = ms.validate(dict(cfg, enabled=True, domains=cfg['domains'] or list(domains)), root, allow_global=True)
-            verdict = ms.eligibility(root, start, cfg)
-            if not verdict['eligible'] and not (answering and verdict['skip_reason'] == 'interval'):
+            verdict = ms.eligibility(root, start, cfg, skip_interval=answering)
+            if not verdict['eligible']:
                 return _skipped(verdict['skip_reason'], verdict['next_eligible_at'])
-            session = False
             if adapter is None:
-                from .runner import resolve
-                chosen = resolve(root, runner)
-                if chosen['mode'] == 'none':
+                from .runner import setting
+                if (runner or setting(root)) == 'none':
                     return _skipped('model_runner_none')
-                session = chosen['mode'] == 'session'
-                if chosen['found'] and chosen['found']['ok']:   # checked already: the reviewer checks once more when it starts claude
-                    adapter = lambda request: agent.review(request)
-                    adapter.check = lambda cfg: chosen['found']
+            owner = _owner(dry_run, domains if override else None)
             try:
                 backfill_related(root, cfg, start)
                 prune_queue(root, cfg)
@@ -968,7 +987,17 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
             dropped = set(packet(root, selected, '')[1]['dropped'])
             selected = [c for c in selected if c['ref'] not in dropped]
             if not selected:
-                return _no_candidates(root, session)
+                return _no_candidates(root, owner)
+            session = False
+            if adapter is None:   # claude is checked only now that there is a batch: the check can take 30 seconds under the worker lock
+                from .runner import resolve
+                chosen = resolve(root, runner)
+                if chosen['mode'] == 'none':
+                    return _skipped('model_runner_none')
+                session = chosen['mode'] == 'session'
+                if chosen['found'] and chosen['found']['ok']:   # checked already: the reviewer checks once more when it starts claude
+                    adapter = lambda request: agent.review(request)
+                    adapter.check = lambda cfg: chosen['found']
             record = ms.reserve(root, cfg, len(selected), start, selected=[{'ref': c['ref'], 'revision': c['revision']} for c in selected], allow_disabled=override,
                                 past_interval=answering)
             selected = selected[:record['reserved_notes']]
@@ -978,14 +1007,21 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                 from . import jobs
                 stable, trial = packet(root, selected, '')
                 if trial['candidates']:   # a batch of only deferred notes needs no answer; it ends below as no_candidates
-                    job, answer = jobs.answer(root, 'maintenance', stable, SESSION_OWNER, agent.POLICY, agent.SCHEMA)
+                    identity = _identity(trial)
+                    job, answer = jobs.answer(root, 'maintenance', stable, owner, agent.POLICY, agent.SCHEMA, identity)
                     if answer is None:
-                        job = jobs.want(root, 'maintenance', stable, owner=SESSION_OWNER, title=f'Maintenance review of {len(trial["candidates"])} note(s)',
-                                        policy=agent.POLICY, schema=agent.SCHEMA)
-                        jobs.settle(root, SESSION_OWNER, ('maintenance',), {job['key']})
+                        job = jobs.want(root, 'maintenance', stable, owner=owner, title=f'Maintenance review of {len(trial["candidates"])} note(s)' + (' (dry run)' if dry_run else ''),
+                                        policy=agent.POLICY, schema=agent.SCHEMA, identity=identity)
+                        jobs.settle(root, owner, ('maintenance',), {job['key']})
                         ms.release(root, record, 'awaiting_session', clock())
                         return {'ok': True, 'status': 'waiting', 'reason_code': 'awaiting_session', 'id': record['id'], 'job': job['id'],
                                 'reviewed': 0, 'notes': len(trial['candidates']), **{k: 0 for k in COUNT_KEYS}}
+                    try:   # checked before the cursor moves or the batch counts: a bad answer can be corrected and submitted again today
+                        agent.validate_report(dict(answer, run_id=''), '', trial)
+                    except agent.ReportError as exc:
+                        ms.release(root, record, 'invalid_report', clock())
+                        return {'ok': True, 'status': 'failed', 'reason_code': 'invalid_report', 'detail': str(exc), 'id': record['id'], 'job': job['id'],
+                                'reviewed': 0, **{k: 0 for k in COUNT_KEYS}}
                     adapter = lambda request, answer=answer: {'ok': True, 'report': dict(answer, run_id=request['run']['id']), 'usage_micro': 0}
             if cursor:
                 ms.set_cursor(root, cursor, start)
@@ -1030,6 +1066,8 @@ def run(root, dry_run=False, adapter=None, now=None, allow_disabled=False, domai
                 return {**base, 'status': 'failed', 'reason_code': out['reason_code'], 'detail': out.get('detail'), **{k: 0 for k in COUNT_KEYS}}
             if dry_run:
                 ms.finish(root, record, usage, 'dry_run', clock())
+                if job:   # a dry-run job is done once its decisions are shown
+                    jobs.done(root, job['id'])
                 proposed = {}
                 for d in report['decisions']:
                     proposed[d['action']] = proposed.get(d['action'], 0) + 1

@@ -44,10 +44,10 @@ def _lock(root):
     return file_lock(Path(root) / 'hooks' / 'jobs.lock')
 
 
-def key(kind, packet, owner, policy='', schema=None):
-    """The job key: the same kind, owner, packet, policy and answer schema always give the same key, so an answer written under other
-    instructions is never applied."""
-    text = '\0'.join((kind, canonical_json(owner), packet, policy or '', canonical_json(schema)))
+def key(kind, packet, owner, policy='', schema=None, identity=None):
+    """The job key: the same kind, owner, packet, policy, answer schema and identity always give the same key, so an answer written
+    under other instructions, or for notes and files that changed outside the packet text (identity), is never applied."""
+    text = '\0'.join((kind, canonical_json(owner), packet, policy or '', canonical_json(schema), canonical_json(identity)))
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
@@ -70,33 +70,33 @@ def get(root, jid):
     return row
 
 
-def find(root, kind, packet, owner, policy='', schema=None):
-    """The owner's job for this kind, packet, policy and schema, or None."""
-    k = key(kind, packet, owner, policy, schema)
+def find(root, kind, packet, owner, policy='', schema=None, identity=None):
+    """The owner's job for this kind, packet, policy, schema and identity, or None."""
+    k = key(kind, packet, owner, policy, schema, identity)
     return next((r for r in _rows(root) if r.get('key') == k), None)
 
 
-def want(root, kind, packet, *, owner, title, policy, schema):
+def want(root, kind, packet, *, owner, title, policy, schema, identity=None):
     """The job for this packet, written when there is none yet. owner names what `job submit` runs again ({'kind': 'maintenance'},
     {'kind': 'wiki', 'domain', 'project'}, {'kind': 'pdf', 'domain', 'name'} or {'kind': 'digest'})."""
     if kind not in KINDS:
         raise JobError(f'unknown job kind {kind!r}')
     with _lock(root):
-        found = find(root, kind, packet, owner, policy, schema)
+        found = find(root, kind, packet, owner, policy, schema, identity)
         if found:
             return found
         jid = secrets.token_hex(4)
         while _path(root, jid).exists():
             jid = secrets.token_hex(4)
-        row = {'schema': 1, 'id': jid, 'kind': kind, 'key': key(kind, packet, owner, policy, schema), 'owner': owner, 'title': title, 'created': now(),
+        row = {'schema': 1, 'id': jid, 'kind': kind, 'key': key(kind, packet, owner, policy, schema, identity), 'owner': owner, 'title': title, 'created': now(),
                'policy': policy, 'answer_schema': schema, 'packet': packet, 'answer': None}
         atomic_write(_path(root, jid), canonical_json(row))
         return row
 
 
-def answer(root, kind, packet, owner, policy='', schema=None):
+def answer(root, kind, packet, owner, policy='', schema=None, identity=None):
     """(job, answer) when an answer was submitted for exactly this packet and these instructions, else (job or None, None)."""
-    found = find(root, kind, packet, owner, policy, schema)
+    found = find(root, kind, packet, owner, policy, schema, identity)
     return found, (found or {}).get('answer')
 
 
@@ -197,7 +197,7 @@ def resume(root, row):
     return getattr(importlib.import_module('.' + module, __package__), name)(root, owner)
 
 
-RESUME = {'maintenance': ('maintenance', 'resume_session')}   # owner kind -> (core module, function(root, owner))
+RESUME = {'maintenance': ('maintenance', 'resume_session'), 'wiki': ('wiki_agent', 'resume_session'), 'pdf': ('pdf_agent', 'resume_session')}   # owner kind -> (core module, function(root, owner))
 
 
 def drop(root, jid):

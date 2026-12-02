@@ -245,8 +245,8 @@ class Build(Base):
         self.assertEqual(len(self.calls()),calls)
     def cancel_after(self,*kinds):
         real=pa.PdfBuild.ask
-        def ask(job,kind,packet,validate):
-            out=real(job,kind,packet,validate)
+        def ask(job,kind,packet,validate,title=None):
+            out=real(job,kind,packet,validate,title)
             if kind in kinds:job.cancel()
             return out
         return patch.object(pa.PdfBuild,'ask',ask)
@@ -278,7 +278,7 @@ class Build(Base):
             seen.append(executable);return real(cfg,self.exe)
         with patch.object(agent,'provider',spy),patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':str(self.script)}):self.assertTrue(pa.build(self.root,'demo','brief',request=REQUEST)['ok'])
         self.assertEqual(seen,[None])   # agent.provider reads LIVING_MEMORY_CLAUDE itself (tests/test_maintenance_agent.py covers it)
-        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':'claude'}),self.assertRaises(ValueError) as c:pa.build(self.root,'demo','brief')
+        with patch.dict(os.environ,{'LIVING_MEMORY_CLAUDE':'claude'}),self.assertRaises(ValueError) as c:pa.build(self.root,'demo','brief',runner='claude')
         self.assertIn('claude is not available',str(c.exception))
     def test_input_checks(self):
         self.notes()

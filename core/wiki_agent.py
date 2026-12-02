@@ -881,6 +881,9 @@ class Build:
         self.live, self.cancelled = _Live(), False
 
     refused = None   # set when the system refused to start claude; build() records it for the auto model runner
+    session = None   # with the session model runner: {root, owners, touched, waiting, applied} (see _session_state)
+    JOB_KINDS = {'outline': 'wiki-outline', 'place': 'wiki-place', 'page': 'wiki-page'}
+    JOB_TITLES = {'outline': 'Wiki outline', 'place': 'Wiki placement of new notes', 'page': 'Wiki page'}
 
     # -- plumbing
     def cancel(self, signum=None, frame=None):
@@ -904,10 +907,12 @@ class Build:
             self.done += 1
             self.emit({'event': 'call', 'kind': kind, 'page': pid, 'title': title, 'ok': ok, 'done': self.done, 'total': self.total, 'cost_usd': self.cost_usd()})    # under the lock, so counters never go backward
 
-    def call(self, kind, packet):
+    def call(self, kind, packet, title=None):
         """One provider call: {ok, report | reason, skipped, cost}. Its cost is charged to the budget and to the edition whatever the outcome."""
         if self.cancelled:
             return {'ok': False, 'skipped': True, 'reason': 'cancelled', 'cost': 0}
+        if self.session is not None:
+            return self.session_call(kind, packet, title)
         grant = self.budget.reserve(self.CALL_CAP_MICRO[kind])
         if not grant:
             return {'ok': False, 'skipped': True, 'reason': 'the budget is used up', 'cost': 0}
@@ -944,17 +949,40 @@ class Build:
                 self.edition['cost_micro'] = self.edition.get('cost_micro', 0) + result['cost']
         return result
 
-    def ask(self, kind, packet, validate):
-        """(validated answer or None, failure reason or None, whether the budget stopped it before the call, the call's cost)."""
-        out = self.call(kind, packet)
+    def session_call(self, kind, packet, title):
+        """The session runner's call: the answer the main agent submitted for exactly this packet, or a job for it (core/jobs.py). A job
+        that waits is a skipped call with the reason 'waiting'; it costs nothing."""
+        from . import jobs
+        s = self.session
+        owner, jkind = s['owners'][kind == 'outline'], self.JOB_KINDS[kind]
+        policy, schema = self.POLICIES[kind], self.SCHEMAS[kind]
+        job, answer = jobs.answer(s['root'], jkind, packet, owner, policy, schema)
+        if answer is None:
+            label = self.JOB_TITLES[kind] + (f': {title}' if title else '')
+            job = jobs.want(s['root'], jkind, packet, owner=owner, title=label, policy=policy, schema=schema)
+        with self.mu:
+            s['touched'].add(job['key'])
+            if answer is None:
+                s['waiting'].append(job['id'])
+        if answer is None:
+            return {'ok': False, 'skipped': True, 'reason': 'waiting', 'cost': 0}
+        return {'ok': True, 'report': answer, 'cost': 0, 'job': job['id']}
+
+    def ask(self, kind, packet, validate, title=None):
+        """(validated answer or None, failure reason or None, whether no call was made (budget or a waiting job), the call's cost)."""
+        out = self.call(kind, packet, title)
         if out.get('skipped'):
             return None, out['reason'], True, 0
         if not out['ok']:
             return None, out['reason'], False, out['cost']
         try:
-            return validate(out['report']), None, False, out['cost']
+            value = validate(out['report'])
         except WikiError as exc:
             return None, f'invalid answer: {exc}', False, out['cost']
+        if out.get('job'):
+            with self.mu:
+                self.session['applied'].append(out['job'])
+        return value, None, False, out['cost']
 
     # -- steps
     def outline(self, notes):
@@ -972,9 +1000,10 @@ class Build:
         self.persist = True
 
     def finished(self, kind, value, reason, skipped, apply):
-        """Save a valid answer; otherwise stop the build ('budget' when no call was made for lack of money, else 'error')."""
+        """Save a valid answer; otherwise stop the build ('budget' when no call was made for lack of money, 'waiting' when a session job
+        waits for its answer, else 'error')."""
         if skipped:
-            self.stop = 'budget'
+            self.stop = 'waiting' if reason == 'waiting' else 'budget'
             return False
         with self.mu:
             self.calls[kind] += 1
@@ -1009,7 +1038,7 @@ class Build:
         if packet is None:
             self.failed.append({'page': pid, 'reason': 'none of its source notes is in scope any more'})
             return self.tick('page', pid, title, False)
-        value, reason, skipped, cost = self.ask('page', packet, lambda r: validate_page(r, manifest, titles))
+        value, reason, skipped, cost = self.ask('page', packet, lambda r: validate_page(r, manifest, titles), title)
         if skipped:
             return
         with self.mu:
@@ -1089,6 +1118,51 @@ class Build:
         return out
 
 
+NO_MODEL = 'model_runner is none, and the agent edition needs a model; {alternative} works without one'
+
+
+def runner_for(root, runner, executable):
+    """(session?, found) for a build: found is the passed claude check, or None for the session runner. A test's `executable` with no
+    --runner means claude. Raises ValueError for the none runner (the caller names its no-model alternative) and when claude is unavailable."""
+    from .runner import resolve
+    if executable is not None and runner is None:
+        return False, claude(root, executable)
+    chosen = resolve(root, runner, executable)
+    if chosen['mode'] == 'none':
+        raise ValueError('model_runner_none')
+    if chosen['mode'] == 'session':
+        return True, None
+    found = chosen['found']
+    return False, found if found and found['ok'] else claude(root, executable)
+
+
+def session_state(root, owner, outline_owner):
+    """What a session pass tracks. An outline job carries what its build needs to repeat that step (for example --restructure), so
+    `job submit` repeats only the outline; the other jobs carry the plain owner."""
+    return {'root': root, 'owners': {False: owner, True: outline_owner}, 'touched': set(), 'waiting': [], 'applied': []}
+
+
+def finish_session(job, stopped, result):
+    """End a session pass: remove the jobs whose answers were applied and the owner's jobs this pass no longer wanted, and report the
+    jobs that wait."""
+    from . import jobs
+    s = job.session
+    for jid in s['applied']:
+        jobs.done(s['root'], jid)
+    for owner in {json.dumps(o, sort_keys=True): o for o in s['owners'].values()}.values():
+        jobs.settle(s['root'], owner, tuple(job.JOB_KINDS.values()), s['touched'])
+    result['runner'] = 'session'
+    if s['waiting'] and stopped != 'error':
+        result.update(stopped='waiting', jobs=list(dict.fromkeys(s['waiting'])),
+                      hint='The model work waits for this session as jobs: job list, then job show ID and job submit ID --payload-file FILE.')
+    return result
+
+
+def resume_session(root, owner):
+    """`job submit` of a wiki job: build again with the session runner, which finds the answer and applies it."""
+    return build(root, owner['domain'], owner.get('project'), restructure=bool(owner.get('restructure')), runner='session')
+
+
 def claude(root, executable):
     """The provider check of a build (agent.provider). A refusal is recorded for the auto model runner (core/runner.py), then raised."""
     from .runner import record_refusal
@@ -1116,8 +1190,10 @@ def _cancel_on_signal(job):
             signal.signal(sig, handler)
 
 
-def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, budget=DEFAULT_BUDGET, dry_run=False, progress=None, executable=None):
-    """Plan and write (or, with dry_run, only count) the agent edition of one domain or project. Returns the result object of the command."""
+def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, budget=DEFAULT_BUDGET, dry_run=False, progress=None, executable=None, runner=None):
+    """Plan and write (or, with dry_run, only count) the agent edition of one domain or project. Returns the result object of the command.
+    The model runner (core/runner.py; `runner` overrides the setting) decides who writes it: claude, or the main agent of the session
+    through jobs (the build stops with stopped 'waiting' and the job ids; each `job submit` builds again and applies its answer)."""
     if not isinstance(model, str) or not re.fullmatch(r'[a-z0-9.-]{1,40}', model):
         raise ValueError('Invalid model: a lowercase alias such as "sonnet"')
     budget_micro = parse_usd(str(budget), '--budget')
@@ -1132,8 +1208,16 @@ def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, bu
     try:
         with file_lock(path.parent / (path.name + '.lock'), timeout=0):
             edition = saved_edition(path, scope)    # read under the lock: a build that just finished may have changed it
-            found = claude(root, executable)
-            job = Build(domain, scope, notes_by_id, revisions, edition, path, found, model, budget_micro, progress)
+            try:
+                session, found = runner_for(root, runner, executable)
+            except ValueError as exc:
+                if str(exc) != 'model_runner_none':
+                    raise
+                raise ValueError(NO_MODEL.format(alternative='`wiki` (the structured wiki)')) from None
+            job = Build(domain, scope, notes_by_id, revisions, edition, path, found, 'session' if session else model, budget_micro, progress)
+            if session:
+                owner = {'kind': 'wiki', 'domain': domain, 'project': project}
+                job.session = session_state(root, owner, dict(owner, restructure=True) if restructure else owner)
             with _cancel_on_signal(job):
                 stopped = job.run(restructure)
             if job.refused:
@@ -1145,7 +1229,9 @@ def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, bu
                 job.edition['omit'] = [o for o in job.edition['omit'] if o['id'] in notes_by_id]
                 job.save()
             result = job.result(stopped, budget_micro)
-            job.emit({'event': 'end', 'ok': result['ok'], 'stopped': stopped, 'cost_usd': result['cost_usd']})
+            if session:
+                result = finish_session(job, stopped, result)
+            job.emit({'event': 'end', 'ok': result['ok'], 'stopped': result['stopped'], 'cost_usd': result['cost_usd']})
             return result
     except TimeoutError:
         raise ValueError(f'another agent wiki build of {scope} is running; wait for it to finish') from None

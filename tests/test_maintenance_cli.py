@@ -66,6 +66,9 @@ class Base(StoreFixture):
         patcher = patch.object(maintenance_agent, 'review', adapter)
         patcher.start()
         self.addCleanup(patcher.stop)
+        probe = patch.object(maintenance_agent, 'provider', return_value={'ok': True, 'argv': ['claude']})   # claude installed or not
+        probe.start()
+        self.addCleanup(probe.stop)
 
     def enable_config(self, **kw):
         return ms.set_config(self.root, ms.validate({'enabled': True, 'domains': ['demo'], **kw}))

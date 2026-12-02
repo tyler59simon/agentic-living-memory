@@ -295,8 +295,9 @@ def active_block(acc, cfg):
     return block if block and block.get('config_revision') == config_revision(cfg) else None
 
 
-def eligibility(root, now=None, cfg=None):
-    """{eligible, skip_reason, next_eligible_at}; the reason is one of the spec's codes."""
+def eligibility(root, now=None, cfg=None, skip_interval=False):
+    """{eligible, skip_reason, next_eligible_at}; the reason is one of the spec's codes. skip_interval leaves out only the interval
+    (a session job's answer); the note, money and block limits still apply."""
     def no(reason, when=None):
         return {'eligible': False, 'skip_reason': reason, 'next_eligible_at': _iso(when) if when else None}
     try:
@@ -314,7 +315,7 @@ def eligibility(root, now=None, cfg=None):
     revision = config_revision(cfg)
     if active_block(acc, cfg):
         return no('provider_budget')
-    if acc['last_attempt_at']:
+    if acc['last_attempt_at'] and not skip_interval:
         due = _parse(acc['last_attempt_at']) + timedelta(seconds=cfg['min_interval_seconds'])
         # Early retry only when the latest attempt itself failed before launch; an older run released later does not count.
         corrected = (acc['last_failure'] and acc['last_failure'].get('run_id') == acc['last_run']
@@ -353,8 +354,8 @@ def reserve(root, cfg, n_candidates, now=None, selected=None, allow_disabled=Fal
             stored = dict(stored, enabled=True, domains=cfg['domains'])
         if revision != config_revision(stored):
             raise MaintenanceSkip('config_changed')
-        verdict = eligibility(root, now, cfg)
-        if not verdict['eligible'] and not (past_interval and verdict['skip_reason'] == 'interval'):
+        verdict = eligibility(root, now, cfg, skip_interval=past_interval)
+        if not verdict['eligible']:
             raise MaintenanceSkip(verdict['skip_reason'])
         acc, eff = accounting(root, now)
         notes = min(int(n_candidates), cfg['max_notes_per_day'] - acc['reviewed'] - acc['reserved_notes'])

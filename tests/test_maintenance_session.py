@@ -4,7 +4,7 @@ from unittest.mock import patch
 from core import jobs,maintenance,maintenance_agent as agent,maintenance_state as ms,notes,runner,settings
 from test_maintenance import Base,OLD
 
-class Session(Base):
+class SessionBase(Base):
     def setUp(self):
         super().setUp()
         self.n=self.mk('Sprint status','Currently migrating the database.',type='status',review_by=OLD)
@@ -19,6 +19,7 @@ class Session(Base):
         return json.dumps({'version':1,'run_id':'','decisions':[{'key':block['key'],'action':action,'rule':rule,'reason':'The sprint ended; nothing here is current.',
                                                                  'evidence_ids':[block['evidence'][0]['id']]}]})
 
+class Session(SessionBase):
     def test_a_session_run_writes_a_job_then_the_answer_is_applied(self):
         cursor=ms.state(self.root,self.now).get('domain_cursor')
         waiting=self.run_(runner='session')
@@ -87,5 +88,61 @@ class Session(Base):
              patch.object(agent,'review',return_value={'ok':False,'reason_code':'timeout','usage_micro':None}) as review:
             out=self.run_(runner='claude')
         self.assertEqual((out['status'],out['reason_code'],probe.call_count,review.call_count),('failed','timeout',1,1))
+
+class ReviewFixes(SessionBase):   # Codex review of the stage 3 commit (80ecfb2)
+    def test_a_dry_run_job_resumes_as_a_dry_run(self):
+        waiting=self.run_(runner='session',dry_run=True)
+        self.assertTrue(jobs.get(self.root,waiting['job'])['owner']['dry_run'])
+        self.assertNotEqual(waiting['job'],self.run_(runner='session')['job'])   # a live run has its own job
+        row=jobs.submit(self.root,waiting['job'],self.answer(waiting['job']))
+        self.tick()
+        with patch.object(maintenance,'_clock',lambda now:(lambda:self.now)):
+            out=maintenance.resume_session(self.root,row['owner'])
+        self.assertEqual((out['status'],out['proposed']),('dry_run',{'archive':1}))
+        self.assertEqual(self.get(self.n)['status'],'active')
+        self.assertNotIn(waiting['job'],[r['id'] for r in jobs.rows(self.root)])
+
+    def test_past_the_interval_the_budget_still_applies(self):
+        waiting=self.run_(runner='session')
+        jobs.submit(self.root,waiting['job'],self.answer(waiting['job']))
+        ms.set_config(self.root,ms.validate(dict(self.cfg,max_notes_per_day=1)))
+        with patch.object(ms,'eligibility',wraps=ms.eligibility) as check:
+            self.run_(runner='session',answering=True)
+        self.assertTrue(all(c.kwargs.get('skip_interval') for c in check.call_args_list))
+        self.assertEqual(ms.eligibility(self.root,self.now,ms.config(self.root),skip_interval=True)['skip_reason'],'daily_note_limit')
+
+    def test_an_invalid_answer_is_refused_before_the_cursor_moves(self):
+        self.mk('Other domain status','Waiting.',type='status',review_by=OLD)
+        waiting=self.run_(runner='session')
+        cursor=ms.state(self.root,self.now).get('domain_cursor')
+        jobs.submit(self.root,waiting['job'],json.dumps({'version':1,'run_id':'','decisions':[{'key':'C9','action':'archive','reason':'x'}]}))
+        out=self.run_(runner='session',answering=True)
+        self.assertEqual((out['status'],out['reason_code'],out['job']),('failed','invalid_report',waiting['job']))
+        self.assertEqual(ms.state(self.root,self.now).get('domain_cursor'),cursor)
+        self.assertEqual(ms.state(self.root,self.now)['reserved_notes'],0)
+        jobs.submit(self.root,waiting['job'],self.answer(waiting['job']))     # corrected the same day
+        self.assertEqual(self.run_(runner='session',answering=True)['status'],'completed')
+
+    def test_a_changed_file_outside_the_packet_text_makes_a_new_job(self):
+        waiting=self.run_(runner='session')
+        row=jobs.get(self.root,waiting['job'])
+        self.assertNotEqual(jobs.key('maintenance',row['packet'],row['owner'],row['policy'],row['answer_schema'],{'candidates':{'x':['r1','f1']},'evidence':{}}),
+                            jobs.key('maintenance',row['packet'],row['owner'],row['policy'],row['answer_schema'],{'candidates':{'x':['r1','f2']},'evidence':{}}))
+
+    def test_no_claude_check_without_a_batch(self):
+        notes.change(self.n['id'],'demo','archive',self.root)
+        with patch.object(agent,'provider') as probe:
+            self.assertEqual(self.run_()['skip_reason'],'no_candidates')
+        probe.assert_not_called()
+
+class PrivateFiles(Base):
+    def test_a_file_in_a_private_document_folder_is_never_in_the_packet(self):
+        from core import digests
+        self.src('secret.md','The private plan.')
+        n=self.mk('Plan digest','A digest.',files=[str(self.project/'src'/'secret.md')])
+        with patch.object(digests,'_closed',return_value=True):
+            entries=maintenance._file_entries(self.root,self.get(n),'demo',__import__('core.common',fromlist=['load_bindings']).load_bindings(self.root),None)
+        self.assertTrue(entries)
+        self.assertTrue(all(e['abs'] is None and e['state']=='unavailable' for e in entries))
 
 if __name__=='__main__':unittest.main()

@@ -1316,6 +1316,7 @@ def build_parser():
     p.add_argument('--budget',help='--build: most to spend, in USD (default 5.00); the build stops when it is used and the next one continues')
     p.add_argument('--dry-run',action='store_true',help='--build: print the calls it would make, packet sizes and the budget; spends nothing')
     p.add_argument('--progress',action='store_true',help='--build: one JSON line per finished call on stderr')
+    p.add_argument('--runner',choices=['claude','session','none'],help='--build: the model runner (default: the model_runner setting; session writes jobs for this session)')
     p=sub('pdf')
     ps=p.add_subparsers(dest='action',required=True,metavar='ACTION')
     def pdf_output(q):
@@ -1352,6 +1353,7 @@ def build_parser():
     q.add_argument('--budget',help='Most to spend, in USD; the build stops when it is used and the next one continues')
     q.add_argument('--dry-run',action='store_true',help='Print the calls it would make and the candidate notes; spends nothing')
     q.add_argument('--progress',action='store_true',help='One JSON line per finished call on stderr')
+    q.add_argument('--runner',choices=['claude','session','none'],help='The model runner (default: the model_runner setting; session writes jobs for this session)')
     q=ags.add_parser('list',description='List saved agent documents',help='List documents')
     common(q,True)
     for action,text in (('show','Print a saved document as JSON'),('delete','Delete a saved document')):
@@ -1536,7 +1538,7 @@ def main(argv=None):
         if cmd=='views' and (args.action or 'list')!='list' and args.actor in {'subagent','viewer'} and not (args.action=='render' and getattr(args,'format',None)=='json' and not getattr(args,'out',None)):
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: views list and render --format json (no --out) are allowed; run the rest as --actor main')
         if cmd=='wiki':
-            stray=[f for f,v in (('--restructure',args.restructure),('--model',args.model),('--budget',args.budget),('--dry-run',args.dry_run),('--progress',args.progress)) if v and not args.build]
+            stray=[f for f,v in (('--restructure',args.restructure),('--model',args.model),('--budget',args.budget),('--dry-run',args.dry_run),('--progress',args.progress),('--runner',args.runner)) if v and not args.build]
             if args.build and not args.agent:raise ValueError('--build needs --agent')
             if stray:raise ValueError(', '.join(stray)+(' only applies' if len(stray)==1 else ' only apply')+' with --agent --build')
         if cmd=='wiki' and args.build:
@@ -2429,7 +2431,7 @@ def _cmd_wiki(args,root,domain,cwd,session,subs):
         if args.build:
             def progress(event):
                 print(json.dumps(event,separators=(',',':')),file=sys.stderr,flush=True)
-            return wiki_agent.build(root,domain,args.project,args.restructure,args.model or wiki_agent.DEFAULT_MODEL,wiki_agent.DEFAULT_BUDGET if args.budget is None else args.budget,args.dry_run,progress if args.progress else None)
+            return wiki_agent.build(root,domain,args.project,args.restructure,args.model or wiki_agent.DEFAULT_MODEL,wiki_agent.DEFAULT_BUDGET if args.budget is None else args.budget,args.dry_run,progress if args.progress else None,runner=args.runner)
         if args.format=='json' and not args.out:
             return {'ok':True,'model':wiki_agent.read_model(root,domain,args.project)}
         return wiki_agent.export(domain,root,args.project,args.out,args.format,args.theme)
@@ -2480,7 +2482,7 @@ def _cmd_pdf(args,root,domain,cwd,session,subs):
             print(json.dumps(event,separators=(',',':')),file=sys.stderr,flush=True)
         refs=[note_id(r) for r in args.ref]
         return pdf_agent.build(root,domain,args.name,args.request,args.project,refs,args.query,args.restructure,args.model or pdf_agent.DEFAULT_MODEL,
-                               pdf_agent.DEFAULT_BUDGET if args.budget is None else args.budget,args.dry_run,progress if args.progress else None)
+                               pdf_agent.DEFAULT_BUDGET if args.budget is None else args.budget,args.dry_run,progress if args.progress else None,runner=args.runner)
     except browser_print.PrintError as exc:
         raise ValueError(f'{exc.reason_code}: {exc.detail}') from None
 
