@@ -84,7 +84,7 @@ class Distinct(StoreFixture):
         from core.private import remember
         state={};remember(state,'<private>'+phrase+'</private>')
         with unittest.mock.patch('core.cli._session_state',return_value=state):
-            code,text=self.cli('update','demo:'+b['id'],'--distinct','demo:'+a['id'],'--why',phrase,'--session','s1',ok=False)
+            code,text=self.cli('update','demo:'+b['id'],'--distinct','demo:'+a['id'],'--why',phrase,'--session','s1','--turn','t1',ok=False)   # a turn: update checks it before writing
         self.assertNotEqual(code,0);self.assertIn('private',text);self.assertNotIn('distinct_from',self.get(b))
 
     def test_not_distinct_is_one_transaction_and_checks_the_expected_revision_first(self):

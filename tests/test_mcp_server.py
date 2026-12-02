@@ -154,12 +154,36 @@ class McpWrite(StoreFixture):
                            ({'rule':True},'rule'),({'pin':True},'pin'),({'payload_file':'p.json'},'payload_file'),({'content_file':'c.md'},'content_file'),
                            ({'file':['../outside.py']},'relative'),({'file':['C:/Windows/win.ini']},'relative'),({'file':['/etc/passwd']},'relative'),
                            ({'section':[{'heading':'Why','text':'--root=C:/elsewhere'}]},'bullet'),({'section':[{'heading':'-x','text':'t'}]},'bullet'),
-                           ({'supersedes':['no-revision']},'supersedes')):
+                           ({'supersedes':['no-revision']},'supersedes'),
+                           # review G2: forms the CLI would expand, strip or read as a source prefix
+                           ({'file':['~/.ssh/id_rsa']},'relative'),({'file':[' /etc/passwd']},'relative'),({'file':['docs:notes.md']},'relative')):
             with self.subTest(extra=extra):
                 failed,body=self.call('capture',title='T',summary='S',concern='decision',**extra)
                 self.assertTrue(failed);self.assertEqual(body['error']['code'],'invalid');self.assertIn(word,body['error']['message'])
         failed,body=self.call('confirm',reference='demo:x')
         self.assertTrue(failed);self.assertIn('expected_revision',body['error']['message'])
+
+    def test_files_through_a_link_or_in_a_private_folder_are_refused(self):   # review G2
+        outside=self.base/'outside';outside.mkdir();(outside/'secret.txt').write_text('secret')
+        Path(self.cwd).mkdir(parents=True,exist_ok=True)
+        link=Path(self.cwd)/'linked'
+        try:os.symlink(outside,link,target_is_directory=True)
+        except OSError:   # Windows without the symlink privilege: a junction, which resolve() follows too
+            import _winapi
+            _winapi.CreateJunction(str(outside),str(link))
+        failed,body=self.call('capture',title='T',summary='S',concern='decision',file=['linked/secret.txt'])
+        self.assertTrue(failed);self.assertIn('outside the project',body['error']['message'])
+        private=Path(self.cwd)/'diary';private.mkdir();(private/'day.md').write_text('private')
+        (self.root/'notebook-folders.json').write_text(json.dumps({'version':1,'folders':[{'path':private.resolve().as_posix(),'domain':'demo','visibility':'private'}]}))
+        failed,body=self.call('capture',title='T',summary='S',concern='decision',file=['diary/day.md'])
+        self.assertTrue(failed);self.assertIn('private document folder',body['error']['message'])
+
+    def test_a_session_with_no_prompt_changes_nothing(self):   # review S1: update used to write, then fail on the receipt
+        ref,revision=self.capture()
+        failed,body=self.call('update',session='never-prompted',reference=ref,expected_revision=revision,add_detail=['late'])
+        self.assertTrue(failed);self.assertIn('No prompt recorded',body['error']['message'])
+        failed,body=self.call('update',reference=ref,expected_revision=revision,add_detail=['on time'])
+        self.assertFalse(failed,body)   # the revision is still current: the refused call wrote nothing
 
     def test_over_a_real_pipe(self):
         with subprocess.Popen([sys.executable,str(SCRIPT),'--root',str(self.root),'--cwd',self.cwd,'mcp','--server','write'],
@@ -188,9 +212,13 @@ class McpWriteHook(StoreFixture):
         self.assertIn('Claude Code only',runtime.process('factory','pre-tool-use',self.payload(),self.root).get('deny',''))
         self.assertIn('no session',runtime.process('claude','pre-tool-use',self.payload(session_id=None),self.root).get('deny',''))
 
-    def test_memory_off_still_adds_the_session(self):
+    def test_memory_off_refuses_the_write(self):   # review S3
         with patch.dict(os.environ,{'LIVING_MEMORY_OFF':'1'}):result=runtime.process('claude','pre-tool-use',self.payload(),self.root)
-        self.assertEqual(result.get('updated_input',{}).get('session'),'s1')
+        self.assertIn('off for this session',result.get('deny',''));self.assertNotIn('updated_input',result)
+
+    def test_only_the_servers_own_tools_are_allowed(self):   # review G3
+        result=runtime.process('claude','pre-tool-use',self.payload('mcp__alm-write__delete'),self.root)
+        self.assertIn('no tool named delete',result.get('deny',''));self.assertNotIn('updated_input',result)
 
     def test_claude_adapter_emits_updated_input(self):
         from hooks import claude_hooks

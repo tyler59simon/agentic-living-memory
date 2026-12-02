@@ -334,6 +334,11 @@ def main() -> int:
     else:
         unwired = []
         if args.uninstall and args.purge:
+            # Purge does not remove MCP entries, and install() would refuse them after the hooks were gone, leaving alm-write
+            # registered without the hook that guards it: refuse before any hook changes.
+            still = mcp_references(homes)
+            if still:
+                raise ValueError('The package is still in use by: ' + '; '.join(still) + '. Run each command, then retry the uninstall.')
             unwired, unwire_errors = unwire_all(homes, INSTALL_DIR)
             if unwire_errors:
                 raise ValueError('Failed to unwire before uninstall: ' + '; '.join(unwire_errors))

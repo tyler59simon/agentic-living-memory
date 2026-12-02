@@ -173,6 +173,9 @@ RULE_HELP='Mark a policy or preference note as a rule: every session start shows
 REV_HELP='The revision of the note you read (read REF prints it): its sha256, whole or the first 12 or more characters; required'
 PIN_HELP='Protect the note from automatic retirement (archive, resolve, supersede by maintenance); it still allows manual archive, resolve and supersede, factual updates and review reminders'
 
+# Commands whose handler writes a note and then calls _receipt.
+RECEIPT_COMMANDS={'update','supersede','check','confirm','resolve','reopen','restore','archive'}
+
 def _receipt(args,domain,note_id,root,event=None):
     """Updating or superseding is a memory decision for the turn, like a capture; the diary notes it as use."""
     if event:
@@ -1615,6 +1618,9 @@ def main(argv=None):
         handler=_COMMAND_HANDLERS.get(cmd)
         if handler is None:
             raise ValueError('Unsupported command')
+        # These write first and then file the turn's receipt (_receipt): find the turn now, so a session with no prompt
+        # recorded is refused before anything changes, not after (MCP-1 stage 2 review S1).
+        if cmd in RECEIPT_COMMANDS and getattr(args,'session',None):args.turn=_turn(root,args.session,getattr(args,'turn',None))
         result=handler(args,root,domain,cwd,session,subs)
         code=1 if cmd in {'wiki','pdf'} and isinstance(result,dict) and result.get('ok') is False else 0   # a build that stopped on an error
         invocation['result']=result

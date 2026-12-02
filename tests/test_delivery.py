@@ -287,6 +287,13 @@ class LauncherInstall(StoreFixture):
         with self.assertRaisesRegex(ValueError,'claude MCP server alm-write; remove it with: .*claude --mcp --uninstall'):self.inst(True)
         (claude/'.claude.json').write_text(json.dumps({'mcpServers':{}}))
         self.inst(True);self.assertFalse((self.home/'app/living_memory.py').exists())
+    def test_purge_refuses_an_mcp_entry_before_unwiring_any_hook(self):   # MCP-1 stage 2 review P4
+        from integrations import setup
+        self.inst();claude=Path(os.environ['CLAUDE_HOME']);claude.mkdir(parents=True,exist_ok=True)
+        (claude/'.claude.json').write_text(json.dumps({'mcpServers':{setup.MCP_WRITE:setup.mcp_entry('claude',self.home/'app','write')}}))
+        with patch.object(sys,'argv',['install.py','--uninstall','--purge']),patch('core.storage.refuse_agent_setup'),\
+             patch.object(self.install,'unwire_all',side_effect=AssertionError('hooks unwired before the MCP check')):
+            with self.assertRaisesRegex(ValueError,'claude MCP server alm-write'):self.install.main()
     def test_uninstall_does_not_check_a_custom_home_nobody_named(self):
         from integrations import setup
         self.inst();custom=self.base/'custom-claude'

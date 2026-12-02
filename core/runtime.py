@@ -1235,19 +1235,23 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
 
 # MCP-1 stage 2: tools of the alm-write MCP server. Claude Code names them mcp__alm-write__TOOL; Codex rewrites the hyphen to _.
 MCP_WRITE_PREFIXES=('mcp__alm-write__','mcp__alm_write__')
+MCP_WRITE_TOOLS={'capture','update','check','confirm','resolve'}   # core/mcp_server.py _write_tools
 MCP_WRITE_ALLOW='Living Memory write through alm-write.'
 
-def mcp_write_decision(harness,name,args,payload,session,detail):
+def mcp_write_decision(harness,name,args,payload,session,detail,off=None):
     """The decision on one alm-write call. The server cannot tell a subagent from the main agent and gets no session, so this
     hook refuses subagents and, for the main agent, allows the call with the session added (updatedInput), overwriting any session
     the model passed. The server refuses a write without one. Only Claude Code is wired: no other harness is shown to mark
-    subagent calls in its hook payload."""
+    subagent calls in its hook payload. Only the server's own tools are allowed, and none while memory is off."""
     detail.update(tool=name,mcp='alm-write')
     def deny(code,text):
         detail['decision']='deny:'+code
         return {'deny':text}
     if harness!='claude':return deny('harness','Living Memory: alm-write is wired for Claude Code only; write through the alm command.')
-    if _subagent(payload):return deny('subagent',SUBAGENT_DENY+name[len(MCP_WRITE_PREFIXES[0]):]+'.')
+    tool=name[len(MCP_WRITE_PREFIXES[0]):]
+    if tool not in MCP_WRITE_TOOLS:return deny('tool',f'Living Memory: alm-write has no tool named {tool}.')
+    if _subagent(payload):return deny('subagent',SUBAGENT_DENY+tool+'.')
+    if off:return deny('off','Living Memory is off for this session; run alm on to save memory again.')
     if session=='unknown':return deny('session','Living Memory: this call carries no session ID, so alm-write cannot record it; write through the alm command.')
     if not isinstance(args,dict):return deny('input','Living Memory: alm-write arguments must be an object.')
     detail['decision']='allow'
@@ -1269,7 +1273,10 @@ def _process(harness,event,payload,root=None,info=None):
     tool_info=_parse_tool(payload) if event=='pre-tool-use' else None
     if tool_info is not None:
         # Before off mode and the unbound return: the server refuses a write without the session this adds.
-        if tool_info[0].startswith(MCP_WRITE_PREFIXES):return mcp_write_decision(harness,tool_info[0],tool_info[1],payload,session,detail)
+        if tool_info[0].startswith(MCP_WRITE_PREFIXES):
+            off=session_off(state)
+            if off:info['off']=True   # the log keeps no tool input for an off session
+            return mcp_write_decision(harness,tool_info[0],tool_info[1],payload,session,detail,off)
         denied=_pre_tool_guards(*tool_info,cwd,root,domain,state,payload,detail,harness)
         if denied is not None:return denied
     off=session_off(state)

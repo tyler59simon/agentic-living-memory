@@ -115,10 +115,26 @@ def _read_tools():
                      {'topic':{'type':'string','enum':sorted(TOPICS)}},positional='topic'),
     }
 
-def _outside(value):
-    """True when a file argument is absolute or climbs out of the project folder (the shell path refuses those in auto_allowed)."""
-    from pathlib import PurePosixPath,PureWindowsPath
-    return any(p.is_absolute() or p.anchor or '..' in p.parts for p in (PureWindowsPath(value),PurePosixPath(value)))
+def _file_refusal(values,cwd,root):
+    """Why these file arguments are refused, else None. A call is allowed without a prompt, so each must name a path inside the
+    project folder as written and once resolved (symlinks), and outside private document folders. The shell path asks the user
+    instead (auto_allowed). Refused as written: padding (the CLI strips it), ~ (it expands it), : (drives, source:path) and .."""
+    from pathlib import Path,PurePosixPath,PureWindowsPath
+    base=Path(cwd).resolve()
+    found=None
+    for value in values:
+        written=[PureWindowsPath(value),PurePosixPath(value)]
+        if (value!=value.strip() or not value or value.startswith('~') or ':' in value
+                or any(p.is_absolute() or p.anchor or '..' in p.parts for p in written)):
+            return f'file must be a path relative to the project folder: {value}'
+        target=(base/value).resolve()
+        if target!=base and base not in target.parents:return f'file resolves outside the project folder: {value}'
+        if found is None:
+            from .private_reach import folders,inside
+            try:found=folders(root) if root is not None else []
+            except ValueError:found=[]   # a damaged registry refuses nothing, as in the hooks (private_reach_rule)
+        if found and inside(str(target),found):return f'file is in a private document folder: {value}'
+    return None
 
 def _check(value,schema,name):
     """None when value fits this subset of JSON Schema (string, integer, boolean, array of strings or of {heading,text}, enum, min,
@@ -150,7 +166,7 @@ def _check(value,schema,name):
 class Unwired(ValueError):
     """An alm-write call without the session the hook adds."""
 
-def argv_for(tool,arguments):
+def argv_for(tool,arguments,cwd='.',root=None):
     """The CLI argv for one tool call, or ValueError naming what is wrong. Options go as --name=value and the positional after
     --, so no value can be read as another option."""
     if not isinstance(arguments,dict):raise ValueError('arguments must be an object')
@@ -166,8 +182,9 @@ def argv_for(tool,arguments):
     for key,value in arguments.items():
         problem=_check(value,schema['properties'][key],key)
         if problem:raise ValueError(problem)
-    bad=[v for v in arguments.get('file',[]) if _outside(v)]
-    if bad:raise ValueError('file must be relative to the project folder: '+', '.join(bad))
+    if arguments.get('file'):
+        problem=_file_refusal(arguments['file'],cwd,root)
+        if problem:raise ValueError(problem)
     prefix=[f'--domain={arguments["domain"]}'] if 'domain' in arguments else []
     argv=[tool['command']]
     for key,value in arguments.items():
@@ -184,7 +201,7 @@ def argv_for(tool,arguments):
 def call_tool(root,cwd,actor,tool,arguments):
     """One tools/call result: the command's JSON as text, with isError when the command failed or the arguments were wrong."""
     from .cli import run_inprocess
-    try:argv=argv_for(tool,arguments if arguments is not None else {})
+    try:argv=argv_for(tool,arguments if arguments is not None else {},cwd,root)
     except ValueError as exc:
         code='unwired' if isinstance(exc,Unwired) else 'invalid'
         return {'content':[{'type':'text','text':json.dumps({'ok':False,'error':{'code':code,'message':str(exc)}})}],'isError':True}

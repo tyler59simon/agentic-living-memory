@@ -195,6 +195,20 @@ class McpSetup(StoreFixture):
         data['hooks']['PreToolUse'][0]['matcher']='Bash|Write'   # hooks wired by a copy older than stage 2
         settings.write_text(json.dumps(data),encoding='utf-8')
         self.assertFalse(setup.claude_guards_mcp_write(self.home('claude')))
+        data['hooks']['PreToolUse'][0]['matcher']='Bash|mcp__alm-write__capture'   # one tool covered, four not (review P1)
+        settings.write_text(json.dumps(data),encoding='utf-8')
+        self.assertFalse(setup.claude_guards_mcp_write(self.home('claude')))
+
+    def test_disabled_hooks_do_not_count(self):   # review P1
+        setup.setup('claude',self.home('claude'),enable_hooks=True)
+        self.assertTrue(setup.claude_guards_mcp_write(self.home('claude')))
+        settings=self.home('claude')/'settings.json'
+        data=json.loads(settings.read_text(encoding='utf-8'))
+        settings.write_text(json.dumps(dict(data,disableAllHooks=True)),encoding='utf-8')
+        self.assertFalse(setup.claude_guards_mcp_write(self.home('claude')))
+        settings.write_text(json.dumps(data),encoding='utf-8')
+        with patch.object(setup,'_managed_hooks_lock',return_value=['managed-settings.json']):
+            self.assertFalse(setup.claude_guards_mcp_write(self.home('claude')))
 
     def test_other_harnesses_get_alm_read_only(self):
         result=setup.setup_mcp('factory',self.home('factory'))

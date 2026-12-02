@@ -409,17 +409,20 @@ def _mcp_refuse(path,harness,uninstall,name=MCP_NAME):
                      +(' --uninstall' if uninstall else '')+' --adopt to take it over, or rename that server')
 
 def claude_guards_mcp_write(home):
-    """True when Claude Code's settings.json in home runs this package's PreToolUse hook on alm-write tools. Without it the
-    server refuses every write (no session), and subagents would not be refused, so setup does not register alm-write."""
+    """True when Claude Code's settings.json in home runs this package's PreToolUse hook on every alm-write tool, and no setting
+    stops Claude Code from running it (disableAllHooks there or in managed settings, managed allowManagedHooksOnly). Without it
+    the server refuses every write (no session), and subagents would not be refused, so setup does not register alm-write."""
+    from core.runtime import MCP_WRITE_TOOLS
     try:config=json.loads((Path(home)/CONFIG['claude']).read_text(encoding='utf-8-sig'))
     except (OSError,ValueError):return False
-    groups=_events(config,'claude').get('PreToolUse') if isinstance(config,dict) and isinstance(_events(config,'claude'),dict) else None
+    if not isinstance(config,dict) or config.get('disableAllHooks') is True or _hooks_disabled() or _managed_hooks_lock():return False
+    groups=_events(config,'claude').get('PreToolUse') if isinstance(_events(config,'claude'),dict) else None
+    covered=set()
     for group in groups if isinstance(groups,list) else []:
-        if not isinstance(group,dict) or not any(_ours(h,'claude') for h in group.get('hooks') or []):continue
-        try:
-            if re.fullmatch(f"(?:{group.get('matcher') or '.*'})",'mcp__alm-write__capture'):return True
+        if not isinstance(group,dict) or not any(_ours(h,'claude') and 'pre-tool-use' in (h.get('args') or []) for h in group.get('hooks') or []):continue
+        try:covered|={t for t in MCP_WRITE_TOOLS if re.fullmatch(f"(?:{group.get('matcher') or '.*'})",'mcp__alm-write__'+t)}
         except re.error:continue
-    return False
+    return covered==MCP_WRITE_TOOLS
 
 def _toml_string(text):
     """A TOML basic string. JSON escapes with ensure_ascii off: TOML refuses the \\u surrogate pairs ensure_ascii writes for characters outside the BMP."""
