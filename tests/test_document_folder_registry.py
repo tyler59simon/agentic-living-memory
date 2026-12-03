@@ -304,6 +304,18 @@ class Priv1(Folders):
         held=folder_policy._strictest(folder_policy.load(self.root)['folders'])[folder_policy.key(self.nb.resolve())]
         self.assertEqual((held.get('removed'),held['title']),(None,'Flag'))   # and the other way round
 
+    def test_a_version_1_row_without_visibility_ranks_as_a_hidden_one(self):
+        # Codex review of 8a0663e, P2: before the rename both closed rows without the private flag ranked the same, so the
+        # first one held; a tombstone without visibility must not win over an active hidden row.
+        nb=self.nb.resolve().as_posix()
+        (self.root/REGISTRY).write_text(json.dumps({'version':1,'folders':[{'path':nb,'domain':'demo','visibility':'hidden','title':'Active'},
+                                                                            {'path':nb,'domain':'demo','removed':True,'title':'Gone'}]}),encoding='utf-8')
+        held=folder_policy._strictest(folder_policy.load(self.root)['folders'])[folder_policy.key(self.nb.resolve())]
+        self.assertEqual((held.get('removed'),held['title']),(None,'Active'))
+        from core.migration import migrate_document_folders
+        migrate_document_folders(self.root,resync=False)
+        self.assertEqual([(r.get('removed'),r['title']) for r in json.loads(self.text(REGISTRY))['folders']],[(None,'Active')])
+
     def test_a_hidden_row_of_version_3_is_not_ranked_as_a_version_1_hidden_row(self):
         # Only a version 1 file had the looser hidden: in version 2 and 3 files every closed row ranks the same, so the
         # first one holds, as for any two rows of one level.

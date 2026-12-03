@@ -109,11 +109,11 @@ def _valid(e):
 
 def _current(e,v1=False):
     """An entry in the current shape: visibility is its level and there is no private flag. An entry of a version 1 file
-    (v1) that was hidden without the private flag carries `_v1_hidden` while it is read, so _strictest ranks it below one that
-    was private as before PRIV-1; _text and receipt_entry drop it."""
+    (v1) that was closed without the private flag (hidden, or no visibility) carries `_v1_hidden` while it is read, so
+    _strictest ranks it below one that was private as before PRIV-1; _text and receipt_entry drop it."""
     out={k:v for k,v in e.items() if k!='private' and not k.startswith('_')}
     out['visibility']=entry_level(e)
-    if v1 and e.get('visibility')==HIDDEN and e.get('private') is not True:out['_v1_hidden']=True
+    if v1 and out['visibility']==HIDDEN and e.get('private') is not True and e.get('visibility')!='private':out['_v1_hidden']=True
     return out
 
 
