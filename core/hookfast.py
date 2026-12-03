@@ -62,7 +62,7 @@ def quick(payload):
         for repo in dict.fromkeys(r for r in found if r):
             done=(repos.get(repo.as_posix()) or {}).get('done') or []
             if '*' not in done and agent not in done:return None
-        # A call that reaches into a private document folder, and any call while the registry is damaged, goes to the full hook.
+        # A call that reaches into a hidden document folder, and any call while the registry is damaged, goes to the full hook.
         if not any(os.path.exists(root/n) for n in REGISTRY_NAMES):return {}
         from .private_reach import folders,tool_reach
         try:private=folders(root)

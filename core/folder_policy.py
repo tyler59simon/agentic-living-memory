@@ -2,16 +2,17 @@
 are document folders, and how far agents reach into them.
 
 The registry document-folders.json (store root; `doc folder set|unset`, journaled and undoable) lists the document folders:
-canonical path, domain, visibility (private, searchable or injectable) and an optional title. It is the only authority on a
+canonical path, domain, visibility (hidden, searchable or injectable) and an optional title. It is the only authority on a
 folder's policy: Living Memory works without Hivemind and reads no file inside the folder for it (Hivemind's
-`.hivemind/notebook.json` is ignored). A private folder looks missing to every agent command. Before PRIV-1 (2026-12-01) the file
-was version 1, with a fourth visibility, hidden, and a separate private flag; both are read as private, and every write puts
-version 2, whose `visibility: private` an older install rejects as damaged. The registry's earlier name, notebook-folders.json,
-is still read and its entries count with the new file's; for one folder the strictest entry holds (private, then searchable,
-then injectable). Every write puts all entries in document-folders.json and LEGACY_MARKER at the old name, which an older install
+`.hivemind/notebook.json` is ignored). A hidden folder looks missing to every agent command. Before PRIV-1 (2026-12-01) the file
+was version 1, with a looser fourth visibility, hidden, and a separate private flag; version 2 (PRIV-1) named the strict level
+private. All of these are read as hidden, and every write puts version 3. An install from before PRIV-1 reads version 3's
+`visibility: hidden` as its looser hidden level (the user accepted this on 2026-12-03: no such install shares a store). The
+registry's earlier name, notebook-folders.json, is still read and its entries count with the new file's; for one folder the
+strictest entry holds (hidden, then searchable, then injectable). Every write puts all entries in document-folders.json and LEGACY_MARKER at the old name, which an older install
 sharing the store rejects as damaged, so it serves nothing from folder sources instead of serving them unchecked. A folder inside
 a document folder inherits the strictest policy above it. sources.walk applies it when indexing and sources.search again for
-every hit it serves, so a document folder made private disappears before the next sync. A damaged registry (either file) serves
+every hit it serves, so a document folder made hidden disappears before the next sync. A damaged registry (either file) serves
 nothing from any source until it is repaired."""
 from __future__ import annotations
 import hashlib,json,os,re
@@ -22,12 +23,13 @@ LEGACY_REGISTRY='notebook-folders.json'   # the registry's name before document 
 REGISTRY_NAMES=(REGISTRY,LEGACY_REGISTRY)
 LEGACY_MARKER=json.dumps({'version':2,'moved_to':REGISTRY},ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n'
 TITLE_MAX=200
-VERSION=2   # document-folders.json since PRIV-1; version 1 had hidden and the private flag
-LEVELS=('private','searchable','injectable')
-OLD_LEVELS=('hidden',)   # a visibility written before PRIV-1: read as private
-STRICT={None:-1,'injectable':0,'searchable':1,'private':2}
+VERSION=3   # document-folders.json since 2026-12-03; version 2 (PRIV-1) named the strict level private, version 1 had a looser hidden and the private flag
+HIDDEN='hidden'   # the strict level: agents treat the folder as missing
+LEVELS=(HIDDEN,'searchable','injectable')
+OLD_LEVELS=('private',)   # the strict level's name in version 2: read as hidden
+STRICT={None:-1,'injectable':0,'searchable':1,HIDDEN:2}
 SERVED=('searchable','injectable')
-MIRROR='Notebooks'   # <vault>/Notebooks: the retired page mirror (CON-18) put copies there; they stay private from agents
+MIRROR='Notebooks'   # <vault>/Notebooks: the retired page mirror (CON-18) put copies there; they stay hidden from agents
 _VAULTS={}   # store root -> (sync-state stamps, vault folders)
 FOLDER_ID=re.compile(r'(?:df|nb)-[0-9a-f]{10}')   # a document folder's id: df- and 10 hex digits of its compare key; nb- is the same id written before document folders
 
@@ -90,9 +92,9 @@ def stricter(a,b):return a if STRICT[a]>=STRICT[b] else b
 
 
 def level_of(visibility,private=False):
-    """A folder's level from a visibility and the private flag written before PRIV-1: the flag, hidden and a visibility Living
-    Memory cannot read (none included) are all private."""
-    return visibility if visibility in LEVELS and not private else 'private'
+    """A folder's level from a visibility and the private flag written before PRIV-1: the flag, private (the level's name in
+    version 2) and a visibility Living Memory cannot read (none included) are all hidden."""
+    return visibility if visibility in LEVELS and not private else HIDDEN
 
 
 def entry_level(entry):
@@ -105,25 +107,25 @@ def _valid(e):
             and isinstance(e.get('private',False),bool) and isinstance(e.get('removed',False),bool) and isinstance(e.get('title',''),str))
 
 
-def _current(e):
-    """An entry in the shape written since PRIV-1: visibility is its level and there is no private flag. An entry that was
-    private as hidden (no private flag, no visibility private) carries `_hidden` while it is read, so _strictest ranks it below
-    one that was private as before PRIV-1; _text and receipt_entry drop it."""
+def _current(e,v1=False):
+    """An entry in the current shape: visibility is its level and there is no private flag. An entry of a version 1 file
+    (v1) that was hidden without the private flag carries `_v1_hidden` while it is read, so _strictest ranks it below one that
+    was private as before PRIV-1; _text and receipt_entry drop it."""
     out={k:v for k,v in e.items() if k!='private' and not k.startswith('_')}
     out['visibility']=entry_level(e)
-    if out['visibility']=='private' and e.get('private') is not True and e.get('visibility')!='private':out['_hidden']=True
+    if v1 and e.get('visibility')==HIDDEN and e.get('private') is not True:out['_v1_hidden']=True
     return out
 
 
 def _rank(e):
     """How strict an entry is, as before PRIV-1 when two rows name one folder: private, then hidden, then searchable, then
-    injectable. Since PRIV-1 the first two are both private, but which row holds (a tombstone or not, its title) stays as it was."""
-    return (STRICT[entry_level(e)],0 if e.get('_hidden') else 1)
+    injectable. Since PRIV-1 the first two are one level, but which row holds (a tombstone or not, its title) stays as it was."""
+    return (STRICT[entry_level(e)],0 if e.get('_v1_hidden') else 1)
 
 
 def _old(data):
-    """Whether parsed registry data is in the shape before PRIV-1: not version 2, or an entry with a private flag or a
-    visibility other than the three levels."""
+    """Whether parsed registry data is in an older shape: not version 3, or an entry with a private flag or a visibility
+    other than the three levels."""
     return data.get('version')!=VERSION or any('private' in e or e.get('visibility') not in LEVELS for e in data['folders'])
 
 
@@ -146,13 +148,14 @@ def _entries(text,name):
     """The folder entries of registry file `name` holding `text` (None: no file), each in the current shape (_current).
     LEGACY_MARKER at the legacy name is empty. A damaged one raises ValueError naming the file."""
     data=_parse(text,name) if text is not None else None
-    return [_current(e) for e in data['folders']] if data else []
+    v1=bool(data) and data.get('version') not in (2,VERSION)
+    return [_current(e,v1) for e in data['folders']] if data else []
 
 
 def old_shape(root):
-    """Whether document-folders.json is in the shape written before PRIV-1 (version 1, hidden, a private flag): the next
-    `doc folder set` or `unset`, or `migrate --document-folders`, rewrites it as version 2. False without one and when it
-    is damaged (doctor warns about that)."""
+    """Whether document-folders.json is in an older shape (version 1: a looser hidden and the private flag; version 2:
+    visibility private): the next `doc folder set` or `unset`, or `migrate --document-folders`, rewrites it as version 3.
+    False without one and when it is damaged (doctor warns about that)."""
     try:
         text=_read(root,REGISTRY)
         return text is not None and _old(_parse(text,REGISTRY))
@@ -205,7 +208,7 @@ def _combine(texts):
 
 
 def load(root):
-    """The registry as {'version': 2, 'folders': [...]}: the entries of document-folders.json, then those of the legacy
+    """The registry as {'version': 3, 'folders': [...]}: the entries of document-folders.json, then those of the legacy
     notebook-folders.json (callers resolve two entries for one folder with _strictest), each in the current shape. A missing
     file is empty, and so is LEGACY_MARKER at the legacy name while document-folders.json exists; a damaged file raises
     ValueError naming it."""
@@ -230,8 +233,8 @@ def _strictest(entries):
 
 
 def loosens(root,text,name=REGISTRY):
-    """Whether writing `text` (None: deleting it) to registry file `name` would make a folder that is private now less
-    strict: an undo or a restore that would reopen it needs --include-private. A damaged live or given registry counts."""
+    """Whether writing `text` (None: deleting it) to registry file `name` would make a folder that is hidden now less
+    strict: an undo or a restore that would reopen it needs --include-hidden. A damaged live or given registry counts."""
     return reopens(root,{name:text})
 
 
@@ -242,16 +245,16 @@ def reopens(root,changes):
         new=_strictest(would_have(root,changes))
     except ValueError:return True
     for k,e in live.items():
-        if entry_level(e)=='private':
+        if entry_level(e)==HIDDEN:
             held=new.get(k)
-            if STRICT[entry_level(held) if held else None]<STRICT['private']:return True
+            if STRICT[entry_level(held) if held else None]<STRICT[HIDDEN]:return True
     return False
 
 
 def merge_registry(root,text):
     """The document-folders.json text for a registry `text` being restored, keeping every live entry (of either file,
     tombstones too) that is stricter than the restored entry for the same folder, or that the restored registry lacks while it
-    is private: a restore never reopens a folder the user closed. A damaged live registry is kept as it is; a damaged
+    is hidden: a restore never reopens a folder the user closed. A damaged live registry is kept as it is; a damaged
     restored one keeps the live one."""
     try:live=load(root)['folders']
     except ValueError:
@@ -263,7 +266,7 @@ def merge_registry(root,text):
     for k,e in _strictest(live).items():
         held=out.get(k)
         if held is None:
-            if entry_level(e)=='private':out[k]=e
+            if entry_level(e)==HIDDEN:out[k]=e
         elif _rank(e)>_rank(held):out[k]=e
     return _text(list(out.values()))
 
@@ -325,7 +328,7 @@ class Policy:
         for vault in managed_vaults(root):   # the notebook mirror: its pages are served from the store, never as a second copy
             k=key(real(os.path.join(vault,MIRROR)))
             held=self.entries.get(k)
-            self.entries[k]=(stricter('private',held[0] if held else None),dict(held[1] if held else {'path':os.path.join(vault,MIRROR)},mirror=True))
+            self.entries[k]=(stricter(HIDDEN,held[0] if held else None),dict(held[1] if held else {'path':os.path.join(vault,MIRROR)},mirror=True))
         self._folders={}
 
     def real(self,path):
@@ -395,7 +398,7 @@ class Policy:
         return hashlib.sha256(json.dumps([rows,above]).encode()).hexdigest()[:16]
 
     def registered_sources(self,domain):
-        """Registry entries of a domain that agents may reach: (canonical path, level), not removed, and not inside a private
+        """Registry entries of a domain that agents may reach: (canonical path, level), not removed, and not inside a hidden
         folder (the strictest level over the folder decides)."""
         out=[]
         for _,(lvl,e) in self.entries.items():
@@ -407,16 +410,15 @@ class Policy:
 
 # ---- the registry writes (`doc folder set|unset`) -------------------------------------------------------------------
 def _text(entries):
-    """A registry file of `entries` in the current shape (version 2)."""
-    return json.dumps({'version':VERSION,'folders':sorted(({k:v for k,v in _current(e).items() if k!='_hidden'} for e in entries),key=lambda e:key(e['path']))},ensure_ascii=False,sort_keys=True,indent=2)+'\n'
+    """A registry file of `entries` in the current shape (version 3)."""
+    return json.dumps({'version':VERSION,'folders':sorted(({k:v for k,v in _current(e).items() if not k.startswith('_')} for e in entries),key=lambda e:key(e['path']))},ensure_ascii=False,sort_keys=True,indent=2)+'\n'
 
 
 def receipt_entry(entry):
-    """A registry entry as `doc folder set` (and an unchanged `unset`) returns it. For one release after PRIV-1 it keeps the
-    two fields a client written before reads, `visibility` (hidden for a private folder) and `private`, and gives the
-    folder's level in `level`."""
+    """A registry entry as `doc folder set` (and an unchanged `unset`) returns it: the folder's level in `level` and
+    `visibility`, and for one more release `private` (true for a hidden folder), which a client written before PRIV-1 reads."""
     lvl=entry_level(entry)
-    return dict({k:v for k,v in entry.items() if not k.startswith('_')},level=lvl,visibility='hidden' if lvl=='private' else lvl,private=lvl=='private')
+    return dict({k:v for k,v in entry.items() if not k.startswith('_')},level=lvl,visibility=lvl,private=lvl==HIDDEN)
 
 
 def _canonical_folder(root,path):
@@ -442,20 +444,20 @@ def _changes(root,text):
 
 
 def set_folder(root,path,domain,visibility=None,private=None,title=None):
-    """Add or change a document folder's entry. Unchanged: no write, unless the file is still in the shape before PRIV-1.
+    """Add or change a document folder's entry. Unchanged: no write, unless the file is still in an older shape.
     visibility None keeps the entry's (a tombstone's too) or makes a new one searchable, so registering a folder again never
     loosens what was kept for it (NS-2C review, P1). title None keeps the entry's; text sets it and empty text removes it.
-    Visibility private (or hidden, its name before PRIV-1) or private True makes the folder private. A private folder (a
-    tombstone too) opens only with private False and visibility searchable or injectable: before PRIV-1 visibility and the
-    private flag were set apart, and a client of then sends only the one the user changed, so either alone leaves it private
-    and the receipt says so in `note`. On a folder that is not private, private False alone keeps its level, and visibility
-    is taken as given. `changed` says whether the folder's level changed."""
+    Visibility hidden (or private, its name in version 2) or private True (--private) makes the folder hidden. A hidden folder
+    (a tombstone too) opens only with private False (--unhide) and visibility searchable or injectable: before PRIV-1 visibility
+    and the private flag were set apart, and a client of then sends only the one the user changed, so either alone leaves it
+    hidden and the receipt says so in `note`. On a folder that is not hidden, private False alone keeps its level, and
+    visibility is taken as given. `changed` says whether the folder's level changed."""
     from .governance import commit
     from .repository import now,store_lock
     from .sources import _bound
     root=Path(root).resolve()
-    if visibility in OLD_LEVELS:visibility='private'
-    if visibility is not None and visibility not in LEVELS:raise ValueError('Visibility is private, searchable or injectable')
+    if visibility in OLD_LEVELS:visibility=HIDDEN
+    if visibility is not None and visibility not in LEVELS:raise ValueError('Visibility is hidden, searchable or injectable')
     if title is not None:
         if not isinstance(title,str):raise ValueError('The title is text')
         title=title.strip()
@@ -466,10 +468,10 @@ def set_folder(root,path,domain,visibility=None,private=None,title=None):
         entries=load(root)['folders']
         k=key(canonical)
         old=_strictest(entries).get(k)
-        held=entry_level(old) if old else None   # one Living Memory cannot read counts as private
-        opening=private is False and visibility in SERVED   # the only way to open a private folder
-        kept=held=='private' and not private and visibility!='private' and not opening and (visibility is not None or private is False)
-        if private or kept:visibility='private'
+        held=entry_level(old) if old else None   # one Living Memory cannot read counts as hidden
+        opening=private is False and visibility in SERVED   # the only way to open a hidden folder
+        kept=held==HIDDEN and not private and visibility!=HIDDEN and not opening and (visibility is not None or private is False)
+        if private or kept:visibility=HIDDEN
         elif visibility is None:visibility=held or 'searchable'
         entry={'path':canonical,'domain':named,'visibility':visibility}
         if title is None:title=old.get('title') if old else None
@@ -488,15 +490,15 @@ def set_folder(root,path,domain,visibility=None,private=None,title=None):
     return dict(receipt,status='set',changed=held!=visibility,folder=receipt_entry(entry),**_kept(kept))
 
 
-KEPT_PRIVATE='still private: pass --no-private with --visibility searchable or injectable to open it'
+KEPT_HIDDEN='still hidden: pass --unhide with --visibility searchable or injectable to open it'
 
 
-def _kept(kept):return {'note':KEPT_PRIVATE} if kept else {}
+def _kept(kept):return {'note':KEPT_HIDDEN} if kept else {}
 
 
 def unset_folder(root,path,forget=False):
-    """Remove a document folder's entry. A private one stays as a tombstone (removed: true), unless forget: a source that holds
-    the folder still leaves it out, and registering it again keeps it private."""
+    """Remove a document folder's entry. A hidden one stays as a tombstone (removed: true), unless forget: a source that holds
+    the folder still leaves it out, and registering it again keeps it hidden."""
     from .governance import commit
     from .repository import now,store_lock
     root=Path(root).resolve()
@@ -506,7 +508,7 @@ def unset_folder(root,path,forget=False):
         k=key(Path(path).expanduser().resolve())
         old=_strictest(entries).get(k)
         if old is None:raise ValueError(f'not_found: no document folder {path}')
-        keep=entry_level(old)=='private' and not forget
+        keep=entry_level(old)==HIDDEN and not forget
         if keep and old.get('removed') and len([e for e in entries if key(real(e['path']))==k])==1 and not old_shape(root):
             return {'ok':True,'status':'unchanged','folder':receipt_entry(old)}
         rest=[e for e in entries if key(real(e['path']))!=k]+([dict(old,removed=True,updated=now())] if keep else [])

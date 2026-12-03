@@ -106,7 +106,7 @@ class Notebooks(Kb):
         first=self.set(self.nb,'searchable');self.assertEqual(first['status'],'set')
         self.assertEqual(self.set(self.nb,'searchable')['status'],'unchanged')
         changed=self.set(self.nb,'private');entry=folder_policy.load(self.root)['folders'][0]
-        self.assertEqual((entry['visibility'],'private' in entry,entry['domain']),('private',False,'demo'))
+        self.assertEqual((entry['visibility'],'private' in entry,entry['domain']),('hidden',False,'demo'))
         code,undone=self.cli('--json','undo',changed['operation_id'],'--include-private');self.assertEqual(code,0,undone)
         self.assertEqual(folder_policy.load(self.root)['folders'][0]['visibility'],'searchable')
         code,gone=self.cli('--json','doc','folder','unset',str(self.nb));self.assertEqual(gone['status'],'removed');self.assertEqual(folder_policy.load(self.root)['folders'],[])
@@ -126,10 +126,10 @@ class Notebooks(Kb):
         self.set(self.nb,'hidden')
         code,result=self.cli('--json','doc','folder','unset',str(self.nb));self.assertEqual(result['status'],'tombstone')
         code,result=self.cli('--json','doc','folder','set',str(self.nb));self.assertEqual(code,0,result)
-        entry=folder_policy.load(self.root)['folders'][0];self.assertEqual((entry['visibility'],entry.get('removed')),('private',None))
+        entry=folder_policy.load(self.root)['folders'][0];self.assertEqual((entry['visibility'],entry.get('removed')),('hidden',None))
         self.set(self.nb,'injectable','--private')
         code,result=self.cli('--json','doc','folder','set',str(self.nb),'--no-private');self.assertEqual(code,0,result)
-        self.assertEqual((result['folder']['level'],result['changed']),('private',False))   # --no-private alone never opens a private folder (PRIV-1)
+        self.assertEqual((result['folder']['level'],result['changed']),('hidden',False))   # --no-private alone never opens a hidden folder (PRIV-1)
         code,result=self.cli('--json','doc','folder','set',str(self.nb),'--no-private','--visibility','injectable');self.assertEqual(code,0,result)
         self.assertEqual((result['folder']['level'],result['folder']['private']),('injectable',False))
 
@@ -152,7 +152,7 @@ class Notebooks(Kb):
         self.assertIn('kb/docs/plain.md',paths);self.assertFalse([p for p in paths if 'Runbook' in p])
 
     def test_version_reports_folder_policy(self):
-        code,result=self.cli('--json','version');self.assertEqual(result['capabilities']['docs']['folder_policy'],4)   # 2: set keeps what it is not given; 3: the registry alone decides (sidecar ignored) and set takes --title; 4: private, searchable or injectable (PRIV-1)
+        code,result=self.cli('--json','version');self.assertEqual(result['capabilities']['docs']['folder_policy'],5)   # 2: set keeps what it is not given; 3: the registry alone decides (sidecar ignored) and set takes --title; 4: private, searchable or injectable (PRIV-1); 5: the strict level is named hidden (2026-12-03)
 
 
 if __name__=='__main__':

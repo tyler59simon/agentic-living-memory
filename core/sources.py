@@ -329,7 +329,7 @@ def _eligible(extensions,name,rel,include):
 def walk(base,spec,deadline=None,ordered=True,policy=None):
     """(is_dir, rel path, size, mtime_ns) for every folder and candidate file of a source, in name order unless ordered is False: no
     links, hidden or vendored folders, nothing the top-level .gitignore or the source's exclude globs name. Stops at the deadline.
-    With a folder_policy.Policy, a document folder that is private (or inside one) is not entered, and a source that is
+    With a folder_policy.Policy, a document folder that is hidden (or inside one) is not entered, and a source that is
     not a document folder's own enters no registered document folder at all; the policy is the registry's alone (Policy.revision
     makes the index stale when it changes)."""
     base=Path(base)
@@ -355,7 +355,7 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
         if policy is not None:
             own=policy.own(os.path.join(real,rel)) if rel else None   # the base's own policy is in policy.folder(real)
             if own:level=stricter(level,own[0])
-            if level=='private':continue
+            if level=='hidden':continue
         for entry in entries:
             path=f'{rel}/{entry.name}' if rel else entry.name
             try:
@@ -1029,7 +1029,7 @@ def listing(root,domain=None,bindings=None):
     policy=Policy(root)
     db=_readonly(root,domain) if domain else None
     if db:
-        try:   # counts leave out the files of document folders that are private now, and rows read from a folder a link no longer reaches
+        try:   # counts leave out the files of document folders that are hidden now, and rows read from a folder a link no longer reaches
             reals=recorded(db,'real:')
             roots={n:policy.real(r) for n,r in db.execute('SELECT name,root FROM source')}
             counted={}

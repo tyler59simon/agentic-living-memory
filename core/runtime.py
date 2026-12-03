@@ -145,7 +145,7 @@ def folder_rule(path,cwd,root):
         entry,folder,rel=hit
         policy=Policy(root)
         base=level_of(entry.get('visibility'),bool(entry.get('private')))
-        eff='private' if policy.broken else stricter(base,policy.file(folder/rel)[0])
+        eff='hidden' if policy.broken else stricter(base,policy.file(folder/rel)[0])
         kind=kind_of(rel,None)[0]
         if kind=='text':   # judged by its first bytes: a new file is text
             import stat
@@ -166,8 +166,8 @@ def folder_rule(path,cwd,root):
 def folder_deny(path,entry,cmd):
     """The refusal for an agent that edits a file of a document folder directly."""
     from .folder_policy import READ_ONLY_LABEL,level_of
-    if entry.get('effective_level')=='private' or level_of(entry.get('visibility'),bool(entry.get('private')))=='private':
-        return f'Living Memory: {path} is a file of a private document folder; agents may not change it. Tell the user.'
+    if entry.get('effective_level')=='hidden' or level_of(entry.get('visibility'),bool(entry.get('private')))=='hidden':
+        return f'Living Memory: {path} is a file of a hidden document folder; agents may not change it. Tell the user.'
     kind=entry.get('kind','text')
     if kind!='text':
         return (f'Living Memory: {path} is a {READ_ONLY_LABEL.get(kind,"read-only file")} of document folder {entry.get("path")}; agents can read it with '
@@ -176,7 +176,7 @@ def folder_deny(path,entry,cmd):
             f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, in Hivemind or from a terminal with alm proposals accept|reject.')
 
 def private_reach_rule(name,args,text,cwd,root,grammar=None):
-    """The refusal for an agent's read, search, listing or shell command that reaches into a private document folder
+    """The refusal for an agent's read, search, listing or shell command that reaches into a hidden document folder
     (core/private_reach.py), else None. Subagents and sessions with memory off are held to it too. A damaged registry refuses
     nothing (doctor warns), as for the edit guard; so does a failure here, since hooks fail open."""
     from . import private_reach as reach
@@ -856,7 +856,7 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     vector must also be at least the model's threshold from the query (a test file that merely shares the words fails it). An excerpt shown
     earlier this session is not shown again. Reads the index without refreshing it.
     Injectable document folders (NS-2B) share the channel and its rules: their pages come from the same index, each labelled
-    [document folder TITLE]. Searchable and private document folders never reach it. No further query starts after SOURCE_SECONDS."""
+    [document folder TITLE]. Searchable and hidden document folders never reach it. No further query starts after SOURCE_SECONDS."""
     from . import sources
     from .folder_policy import Policy
     trace=trace if isinstance(trace,dict) else {}
@@ -1135,12 +1135,12 @@ PROMPT_UNSAFE=re.compile(r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u206
 
 def _settle_summary(root,action,pid,reason):
     """(one-line summary, lines that follow) of a page edit about to be settled: its folder, page, domain and diff size, then
-    the start of its diff (accept) or the reason given (reject), and what a cut diff leaves out. A private folder's page is not
+    the start of its diff (accept) or the reason given (reject), and what a cut diff leaves out. A hidden folder's page is not
     named and its diff not shown."""
     from . import docs,folder_docs
     try:domain,_,_,value=docs._find_proposal(root,pid)
     except (ValueError,OSError):return 'no pending page edit has this id',[]
-    if folder_docs.hidden(root,value):return 'a page edit in a private folder; diff not shown',[]
+    if folder_docs.hidden(root,value):return 'a page edit in a hidden folder; diff not shown',[]
     folder,entry=folder_docs.folder_of(root,value)
     title=(entry or {}).get('title') or Path(value['folder']).name or value['folder']
     diff=folder_docs.page_diff(value,SETTLE_DIFF_LINES,SETTLE_DIFF_CHARS)
@@ -1203,10 +1203,10 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
         detail.update(tool=name,decision='deny:hivemind')
         return {'deny':HIVEMIND_DENY}
     if text and include_private(text,grammar):
-        detail.update(tool=name,decision='deny:private')
+        detail.update(tool=name,decision='deny:hidden')
         return {'deny':PRIVATE_DENY}
     server=serve_command(text,grammar) if text else None
-    if server:   # G8: its requests could carry --include-private past this check
+    if server:   # G8: its requests could carry --include-hidden past this check
         detail.update(tool=name,decision='deny:'+server)
         return {'deny':MCP_DENY if server=='mcp' else SERVE_DENY}
     if name in EDIT_TOOLS and (FOLDER_GUARD=='all' or (FOLDER_GUARD=='hivemind' and os.environ.get('HIVEMIND_SESSION'))):
@@ -1217,7 +1217,7 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
                 return {'deny':folder_deny(raw,entry,hint_command(root,state,domain))}
     reach=private_reach_rule(name,args,text,cwd,root,grammar)
     if reach:
-        detail.update(tool=name,decision='deny:private-reach')
+        detail.update(tool=name,decision='deny:hidden-reach')
         return {'deny':reach}
     if _subagent(payload) and text:
         verb=subagent_write_verb(text,grammar)

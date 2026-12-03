@@ -701,7 +701,7 @@ def check_project(project):
 
 
 def _withheld(record, domain, root):
-    """Whether a note was made from a file that is now in a private document folder: agents do not see its text (core/digests.py
+    """Whether a note was made from a file that is now in a hidden document folder: agents do not see its text (core/digests.py
     CLOSED), so neither a claude packet nor a session job gets it."""
     if not (record.get('sources') or record.get('file_hashes')):
         return False

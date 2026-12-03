@@ -3,7 +3,7 @@
 A harness starts `alm mcp --server read|write` from its own MCP config (`integrations/setup.py --mcp` writes those entries;
 nothing else does). The server is its own guard for the arguments: the actor is fixed when it starts (alm-read runs every call
 as a subagent, which the CLI keeps read-only; alm-write as the main agent), the store root is fixed, and each tool is a fixed
-command with a closed argument schema, so options such as --actor, --root or --include-private cannot be passed.
+command with a closed argument schema, so options such as --actor, --root or --include-hidden cannot be passed.
 alm-write also needs the Claude Code PreToolUse hook (core/runtime.py mcp_write_decision): it refuses subagents, which the server
 cannot tell apart, and adds the session to each call, so a capture settles the turn's Stop reminder. A write call that arrives
 without that session is refused, so a server wired without the hook writes nothing.
@@ -117,7 +117,7 @@ def _read_tools():
 
 def _file_refusal(values,cwd,root):
     """Why these file arguments are refused, else None. A call is allowed without a prompt, so each must name a path inside the
-    project folder as written and once resolved (symlinks), and outside private document folders. The shell path asks the user
+    project folder as written and once resolved (symlinks), and outside hidden document folders. The shell path asks the user
     instead (auto_allowed). Refused as written: padding (the CLI strips it), ~ (it expands it), : (drives, source:path) and .."""
     from pathlib import Path,PurePosixPath,PureWindowsPath
     base=Path(cwd).resolve()
@@ -133,7 +133,7 @@ def _file_refusal(values,cwd,root):
             from .private_reach import folders,inside
             try:found=folders(root) if root is not None else []
             except ValueError:found=[]   # a damaged registry refuses nothing, as in the hooks (private_reach_rule)
-        if found and inside(str(target),found):return f'file is in a private document folder: {value}'
+        if found and inside(str(target),found):return f'file is in a hidden document folder: {value}'
     return None
 
 def _check(value,schema,name):

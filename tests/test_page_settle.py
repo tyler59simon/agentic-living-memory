@@ -101,7 +101,7 @@ class PageSettle(Settle):
             with self.subTest(extra=extra):
                 result=self.hook(f'proposals accept {self.pid}',**extra)
                 text=result.get('ask') or result['deny']
-                self.assertIn('a page edit in a private folder; diff not shown',text)
+                self.assertIn('a page edit in a hidden folder; diff not shown',text)
                 for hidden in ('a.md','Team wiki','old line','new line'):self.assertNotIn(hidden,text)
 
     def test_an_unknown_or_settled_edit_says_so(self):

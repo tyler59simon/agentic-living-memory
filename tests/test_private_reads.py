@@ -1,4 +1,4 @@
-"""PRIV-1 read guard: the PreToolUse hook refuses agent tools that reach into a private document folder (core/private_reach.py): reads of its
+"""PRIV-1 read guard: the PreToolUse hook refuses agent tools that reach into a hidden document folder (core/private_reach.py): reads of its
 files, searches and listings whose root holds it, and shell commands that name its paths or search over it. Living Memory's own
 commands are left to their own refusal."""
 import hashlib,json,os,subprocess,sys,unittest
@@ -126,7 +126,7 @@ class PrivateReads(StoreFixture):
 
     def test_an_edit_still_names_the_folder_private(self):
         deny=self.hook('Edit',{'file_path':str(self.diary/'a.md')})['deny']
-        self.assertIn('private document folder',deny);self.assertIn('Tell the user',deny)
+        self.assertIn('hidden document folder',deny);self.assertIn('Tell the user',deny)
 
     def fast_payload(self,path,tool='Read'):
         state=self.root/'.turns';state.mkdir(exist_ok=True)

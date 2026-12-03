@@ -176,7 +176,7 @@ class McpWrite(StoreFixture):
         private=Path(self.cwd)/'diary';private.mkdir();(private/'day.md').write_text('private')
         (self.root/'notebook-folders.json').write_text(json.dumps({'version':1,'folders':[{'path':private.resolve().as_posix(),'domain':'demo','visibility':'private'}]}))
         failed,body=self.call('capture',title='T',summary='S',concern='decision',file=['diary/day.md'])
-        self.assertTrue(failed);self.assertIn('private document folder',body['error']['message'])
+        self.assertTrue(failed);self.assertIn('hidden document folder',body['error']['message'])
 
     def test_a_session_with_no_prompt_changes_nothing(self):   # review S1: update used to write, then fail on the receipt
         ref,revision=self.capture()

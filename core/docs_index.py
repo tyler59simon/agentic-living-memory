@@ -9,7 +9,7 @@ folders for at most WALK_SECONDS, resuming from a cursor, then reindexes changed
 page, even past those budgets, so it always makes progress; of several domains, only the one that had that allowance longest ago gets it.
 A page that cannot be read is retried after the others and keeps `pages_stale` true; a folder that cannot be listed keeps the rows of the
 pages under it until it can be. Only document folders that are searchable or injectable now are listed, judged for each page by the strictest
-policy over its folder; a folder that is private now is not listed and its rows are dropped. A dot folder, a link and a page over
+policy over its folder; a folder that is hidden now is not listed and its rows are dropped. A dot folder, a link and a page over
 sources.MAX_BYTES are not walked."""
 from __future__ import annotations
 import hashlib,json,os,re,sqlite3,tempfile,time
@@ -39,7 +39,7 @@ def db_path(root,domain):return Path(root)/'domains'/domain/'docs.sqlite3'
 
 def _document_folders(root,domain,policy=None):
     """{name: real folder} of the registered document folders of a domain that agents may reach now (searchable or injectable,
-    none inside a private folder), named df- plus 10 hex of the folder as sources._folder_sources names them.
+    none inside a hidden folder), named df- plus 10 hex of the folder as sources._folder_sources names them.
     A broken registry has none. policy: a folder_policy.Policy the caller reads for the whole call."""
     from .folder_policy import Policy,key
     try:
@@ -324,7 +324,7 @@ def _refresh(db,root,domain,present,walk_until,index_until,result,progress=True)
 # ---- who may see what -----------------------------------------------------------------------------------------------
 def visible(root,domain,policy):
     """{folder id: (title, visibility)} of the registered document folders of the domain that agents may reach now: searchable or injectable
-    by `policy` (a folder_policy.Policy). A private document folder is never listed, whoever asks. Pages are judged one by one."""
+    by `policy` (a folder_policy.Policy). A hidden document folder is never listed, whoever asks. Pages are judged one by one."""
     out={}
     for nb,folder in _document_folders(root,domain,policy).items():
         level,_,title=policy.folder(folder)

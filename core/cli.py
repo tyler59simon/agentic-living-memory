@@ -224,8 +224,8 @@ def doctor(root,cwd,explicit=None,domain=None,read_only=False):
         from .folder_policy import REGISTRY as FOLDERS,load as load_folders,old_shape
         load_folders(root)
         if old_shape(root):   # read as it is, so a note and not a warning (PRIV-1)
-            folders_note=(f'{FOLDERS} is in the shape before PRIV-1 (hidden and the private flag, both read as private); the next '
-                          '`doc folder set` or `doc folder unset`, or `migrate --document-folders`, rewrites it as version 2')
+            folders_note=(f'{FOLDERS} is in an older shape (visibility private, or the private flag from before PRIV-1, all read as hidden); '
+                          'the next `doc folder set` or `doc folder unset`, or `migrate --document-folders`, rewrites it as version 3')
     except ValueError as exc:warnings.append(f'document folders: {exc}: no source excerpt or document folder page is served until it is repaired')
     from .migration import legacy_document_folders
     try:warnings+=legacy_document_folders(root)
@@ -399,19 +399,19 @@ def _relative(root,path):
 WITHHELD_KEYS=('id','ref','domain','type','status','revision','created','updated','tags','path','schema_version')
 
 def _sees_withheld(args):
-    """Who sees a note withheld because a file it was made from is now in a private document folder (decided by the user on
-    2026-12-02, MCP1-G1): the Hivemind viewer, and the user at a terminal with --include-private. The hook refuses that flag to
+    """Who sees a note withheld because a file it was made from is now in a hidden document folder (decided by the user on
+    2026-12-02, MCP1-G1): the Hivemind viewer, and the user at a terminal with --include-hidden. The hook refuses that flag to
     every agent; the CLI refuses it to subagents (MCP calls run as one) and inside batch and Hivemind sessions."""
     return getattr(args,'actor',None)=='viewer' or bool(getattr(args,'include_private',False))
 
 def _withheld_row(row,stale):
-    """What an agent gets of a withheld note: its identity and the notice, never the title or text that came from the private file."""
+    """What an agent gets of a withheld note: its identity and the notice, never the title or text that came from the hidden file."""
     return {**{k:row[k] for k in WITHHELD_KEYS if k in row},'title':'Withheld note','withheld':True,'stale':stale,
-            'next':'The user can read it with --include-private at a terminal (refused to agents) or review it in Hivemind.'}
+            'next':'The user can read it with --include-hidden at a terminal (refused to agents) or review it in Hivemind.'}
 
 def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False):
     """One page of notes across domains, newest update first, with the revision a later update must expect. Unless reveal,
-    a note made from a file now in a private document folder is listed as withheld (MCP1-G1)."""
+    a note made from a file now in a hidden document folder is listed as withheld (MCP1-G1)."""
     from .digests import stale_note,CLOSED
     from .folder_policy import Policy
     policy=None
@@ -575,7 +575,7 @@ def _each_question(query,limit,run):
 
 def _page_hits(root,domains,query,limit):
     """Pages of the document folders of these domains for search and ask, from the knowledge base (core/sources.py): best first within
-    a domain, the domains in the order given. Private document folders are never indexed."""
+    a domain, the domains in the order given. Hidden document folders are never indexed."""
     from . import sources
     pages=[]
     for domain in domains:
@@ -804,7 +804,7 @@ def _doc_parsers(p,common):
         common(q,True)
         return q
     def folder_page(q):q.add_argument('--file',metavar='PATH',required=True,help='A file of a document folder (absolute, or relative to the working folder)')
-    def private(q):q.add_argument('--include-private',action='store_true',help='Include private document folders (user or local client only; refused to agents)')
+    def private(q):q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='Include hidden document folders (user or local client only; refused to agents)')
     q=dsub('read','Read a file of a document folder (binary, PDF and Word files give no text)')
     folder_page(q)
     q.add_argument('--max-chars',type=int)
@@ -823,14 +823,14 @@ def _doc_parsers(p,common):
     fs=q.add_subparsers(dest='folder_action',required=True,metavar='ACTION')
     q=dsub('set','Register a document folder or change its settings',fs)
     q.add_argument('path')
-    q.add_argument('--visibility',choices=['private','searchable','injectable','hidden'],metavar='{private,searchable,injectable}',
-                   help='private: agents treat the folder as missing. Left out: the folder keeps what Living Memory holds for it (a new one is searchable)')
+    q.add_argument('--visibility',choices=['hidden','searchable','injectable','private'],metavar='{hidden,searchable,injectable}',
+                   help='hidden: agents treat the folder as missing (private, its name before 2026-12-03, is still accepted). Left out: the folder keeps what Living Memory holds for it (a new one is searchable)')
     pv=q.add_mutually_exclusive_group()
-    pv.add_argument('--private',dest='private',action='store_const',const=True,help=argparse.SUPPRESS)   # --visibility private, its name before PRIV-1 (like --visibility hidden)
-    pv.add_argument('--no-private',dest='private',action='store_const',const=False,
-                    help='Open a private folder: needed with --visibility searchable or injectable, which alone leave it private')
+    pv.add_argument('--private',dest='private',action='store_const',const=True,help=argparse.SUPPRESS)   # --visibility hidden, as before PRIV-1
+    pv.add_argument('--unhide','--no-private',dest='private',action='store_const',const=False,
+                    help='Open a hidden folder: needed with --visibility searchable or injectable, which alone leave it hidden (--no-private is the old name)')
     q.add_argument('--title',metavar='TEXT',help='The name agents see for the folder (at most 200 characters; empty clears it). Left out: kept')
-    q=dsub('unset','Remove a document folder (a private one stays excluded unless --forget)',fs)
+    q=dsub('unset','Remove a document folder (a hidden one stays excluded unless --forget)',fs)
     q.add_argument('path')
     q.add_argument('--forget',action='store_true')
 
@@ -854,7 +854,7 @@ def _doc_body(args,required=False):
     if absent:return b''
     return stream.buffer.read(MAX_PAGE_BYTES+1) if hasattr(stream,'buffer') else stream.read().encode('utf-8')
 
-_IN_BATCH=[0]   # >0 while batch runs its items: they may not ask for private document folders
+_IN_BATCH=[0]   # >0 while batch runs its items: they may not ask for hidden document folders
 
 def _proposal_kind(pid):
     from .proposals import kind_of
@@ -862,7 +862,7 @@ def _proposal_kind(pid):
 
 def _accept_note(parser,args):
     """`proposals accept ID` for a staged note: the code path of `capture --from-proposal ID` with nothing beside it. --rule and --pin go with it."""
-    stray=[flag for flag,given in (('--edited',getattr(args,'edited',False)),('--body-file',getattr(args,'body_file',None)),('--expected-revision',getattr(args,'expected_revision',None)),('--reason',getattr(args,'reason',None)),('--include-private',getattr(args,'include_private',False)),('--folder-id',getattr(args,'folder_id',None))) if given]
+    stray=[flag for flag,given in (('--edited',getattr(args,'edited',False)),('--body-file',getattr(args,'body_file',None)),('--expected-revision',getattr(args,'expected_revision',None)),('--reason',getattr(args,'reason',None)),('--include-hidden',getattr(args,'include_private',False)),('--folder-id',getattr(args,'folder_id',None))) if given]
     if stray:raise ValueError(', '.join(stray)+' belong to a page edit, not a staged note')
     cap=parser.parse_args(['capture','--from-proposal',args.id])
     for name in ('root','domain','cwd','json','actor','session','turn','rule','pin'):setattr(cap,name,getattr(args,name,None))
@@ -1008,7 +1008,7 @@ def build_parser():
     p.add_argument('--from-proposal',metavar='ID',help='Save this staged note edited: give the whole note (title and content) beside it. To save it as staged run proposals accept ID')
     p=sub('propose')
     capture_flags(p)
-    PRIV_HELP='Include private document folders (user or local client only; refused to agents)'
+    PRIV_HELP='Include hidden document folders (user or local client only; refused to agents)'
     p=sub('proposals')
     ps=p.add_subparsers(dest='action',required=True,metavar='ACTION')
     q=ps.add_parser('list',description='List staged notes and page edits',help='List proposals (default)')
@@ -1018,11 +1018,11 @@ def build_parser():
     q.add_argument('--session',help='Only this session')
     q.add_argument('--folder-id',help='Only page edits of this document folder, by its df- id (--domain narrows them to a domain)')
     q.add_argument('--notebook',dest='folder_id',help=argparse.SUPPRESS)   # the flag's name before document folders; kept for one release
-    q.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     q=ps.add_parser('show',description='Show one proposal',help='Show one proposal')
     common(q,True)
     q.add_argument('id',help='Proposal ID (8 hex digits: a staged note; 12: a page edit)')
-    q.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     q=ps.add_parser('accept',description='Accept a staged note or page edit',help='Accept a proposal')
     common(q,True)
     q.add_argument('id',help='Proposal ID (8 hex digits: a staged note; 12: a page edit)')
@@ -1033,13 +1033,13 @@ def build_parser():
     q.add_argument('--expected-revision',help='Accept a page edit: the page must be at this revision')
     q.add_argument('--body-file',type=Path)
     q.add_argument('--edited',action='store_true',help='Accept a page edit: write your merge (from --body-file or stdin) instead, against --expected-revision')
-    q.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     q=ps.add_parser('reject',description='Reject a staged note or page edit',help='Reject a proposal')
     common(q,True)
     q.add_argument('id',help='Proposal ID (8 hex digits: a staged note; 12: a page edit)')
     q.add_argument('--reason',help='Why, one line (a staged note needs it)')
     q.add_argument('--session',help='Session recording the rejection')
-    q.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     p=sub('search')
     p.add_argument('query',nargs='?',default='')
     p.add_argument('--file',help='Notes about this file or folder: listed in their files property, or named in the body')
@@ -1061,13 +1061,13 @@ def build_parser():
     p.add_argument('--all-domains',action='store_true',help='Search every domain folder, not only --domain')
     p.add_argument('--with-summary',action='store_true',help='A list: add summary, files and actions {open, done} to each row')
     p.add_argument('--offset',type=int,help='A list: skip this many rows')
-    p.add_argument('--include-private',action='store_true',help='A list: show notes withheld because a file they were made from is now in a private document folder (user only; refused to agents)')
+    p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='A list: show notes withheld because a file they were made from is now in a hidden document folder (user only; refused to agents)')
     p=sub('read')
     p.add_argument('reference')
     p.add_argument('--max-chars',type=int,default=16000)
     p.add_argument('--metadata-only',action='store_true')
     p.add_argument('--section',help='Only this section, by heading (as search evidence and prompt lines name it)')
-    p.add_argument('--include-private',action='store_true',help='Show a note withheld because a file it was made from is now in a private document folder (user only; refused to agents)')
+    p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='Show a note withheld because a file it was made from is now in a hidden document folder (user only; refused to agents)')
     p=sub('update')
     p.add_argument('reference')
     p.add_argument('--title')
@@ -1185,7 +1185,7 @@ def build_parser():
     p=sub('history')
     p.add_argument('--note')
     p.add_argument('--limit',type=int,default=20)
-    p.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     p.add_argument('--markdown',action='store_true',help='Return {ok, rows, markdown} with a dated list a person can read')
     p=sub('recap')
     p.add_argument('--days',type=int,default=7,help='Days back, 1 to 90')
@@ -1201,16 +1201,16 @@ def build_parser():
     p.add_argument('--limit',type=int,default=50)
     p=sub('undo')
     p.add_argument('operation_id')
-    p.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     _doc_parsers(sub('doc'),common)
     p=sub('recover')
     p.add_argument('operation_id')
     p.add_argument('--direction',choices=['forward','backward'],default='forward')
     p.add_argument('--abandon',action='store_true',help='Stop treating the operation as pending; no note file is changed')
-    p.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     p=sub('diff')
     p.add_argument('operation_id')
-    p.add_argument('--include-private',action='store_true',help=PRIV_HELP)
+    p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     p=sub('doctor')
     p=sub('backup')
     p.add_argument('--keep',type=int,default=7)
@@ -1516,14 +1516,14 @@ def main(argv=None):
                                                     or (args.command=='proposals' and args.action in {'accept','reject'} and _proposal_kind(getattr(args,'id',None))=='page')):
             from .runtime import HIVEMIND_DENY
             raise ValueError('hivemind: '+HIVEMIND_DENY)
-        # Private document folders stay out of agent sessions; only a user terminal or local client without HIVEMIND_SESSION asks for them (NS-2A).
+        # Hidden document folders stay out of agent sessions; only a user terminal or local client without HIVEMIND_SESSION asks for them (NS-2A).
         if os.environ.get('HIVEMIND_SESSION') and getattr(args,'include_private',False):
-            raise ValueError('hivemind: --include-private is not available in agent sessions; private document folders are excluded.')
+            raise ValueError('hivemind: --include-hidden is not available in agent sessions; hidden document folders are excluded.')
         # The hook refuses the flag to every agent; the CLI refuses it to a declared subagent too, for hosts without the hook.
         if getattr(args,'actor',None)=='subagent' and getattr(args,'include_private',False):
-            raise ValueError('--include-private is not available to subagents; private document folders are excluded.')
+            raise ValueError('--include-hidden is not available to subagents; hidden document folders are excluded.')
         if _IN_BATCH[0] and getattr(args,'include_private',False):
-            raise ValueError('--include-private is not accepted inside batch: the hook checks only the outer command; run it on its own')
+            raise ValueError('--include-hidden is not accepted inside batch: the hook checks only the outer command; run it on its own')
         # Only the user settles a page edit, and the hook sees only the outer batch command: no actor settles one through batch.
         if _IN_BATCH[0] and args.command=='proposals' and args.action in {'accept','reject'} and _proposal_kind(getattr(args,'id',None))=='page':
             raise ValueError(f'proposals {args.action} of a page edit is not accepted inside batch: the hook checks only the outer command, and only the user settles a page edit; run it on its own')
@@ -2020,7 +2020,7 @@ def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
     from .extract import pdf_available
     return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'runner':{'version':1,'modes':['auto','claude','session','none']},'jobs':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
-            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':4,'accept_edited':True,'folder_proposals':1,'files':1,'extract':{'docx':True,'pdf':pdf_available()}}}}   # extract: text of document folder files; the pdf capability above is PDF output
+            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':5,'accept_edited':True,'folder_proposals':1,'files':1,'extract':{'docx':True,'pdf':pdf_available()}}}}   # extract: text of document folder files; the pdf capability above is PDF output
 
 def _cmd_update(args,root,domain,cwd,session,subs):
     from .notes import change
@@ -2341,7 +2341,7 @@ def _cmd_recover(args,root,domain,cwd,session,subs):
         images=[{e['path']:base64.b64decode(e[side]).decode('utf-8','replace') if e.get(side) else None for e in effects} for side in ('before','after')] if effects else []   # either direction writes the files of one side together
         reopens=any(registry_reopens(root,i) for i in images)
         if isinstance(pending,dict) and (journal_private(root,pending,authorize=True) or reopens):
-            raise ValueError(f'not_found: operation {args.operation_id} changed a private document folder; pass --include-private from a user terminal or local client to recover it')
+            raise ValueError(f'not_found: operation {args.operation_id} changed a hidden document folder; pass --include-hidden from a user terminal or local client to recover it')
     result=abandon(root,args.operation_id) if args.abandon else recover(root,args.operation_id,args.direction)
     row=read_json(root/'.operations'/args.operation_id/'journal.json')
     from .governance import reconciled_domains

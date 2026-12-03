@@ -109,7 +109,7 @@ def history(root,note_id=None,limit=20,include_private=False):
             value=read_json(path)
             summary,actor=operation_label(entries.get(value['id']),value['id'],str(value['kind']))
             row={'operation_id':value['id'],'kind':value['kind'],'state':value['state'],'created':value['created'],'files':[e['path'] for e in value['effects']],'summary':summary,'actor':actor,**({'user':value['os_user']} if isinstance(value.get('os_user'),str) and value['os_user'] else {})}
-            # Operations on document folder bookkeeping show no paths and no summary unless the caller passes --include-private.
+            # Operations on document folder bookkeeping show no paths and no summary unless the caller passes --include-hidden.
             if not include_private and journal_private(root,value):
                 kept=[f for f in row['files'] if not is_private_path(f)]
                 row.update(files=kept,redacted=len(row['files'])-len(kept),summary=None)
@@ -209,7 +209,7 @@ def undo(root,operation_id,include_private=False,revert_files=True):
         from .folder_policy import REGISTRY_NAMES,reopens
         registries={name:changes[name] for name in REGISTRY_NAMES if name in changes}   # both files at once: the undo writes them together
         if not include_private and (journal_private(root,value,authorize=True) or (registries and reopens(root,registries))):
-            raise ValueError(f'not_found: operation {operation_id} changed a private document folder; requires --include-private (user or local client)')
+            raise ValueError(f'not_found: operation {operation_id} changed a hidden document folder; requires --include-hidden (user or local client)')
         for effect in value['effects']:
             p=confined(root,effect['path'])
             current=digest(p.read_bytes()) if p.exists() else None

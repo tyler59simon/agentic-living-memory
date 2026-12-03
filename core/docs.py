@@ -213,7 +213,7 @@ BOOKKEEPING = re.compile(r"document-folders\.json|notebook-folders\.json|domains
 
 
 def is_private_path(path):
-    """Whether `path` is bookkeeping about document folders: shown in history and diff only with --include-private."""
+    """Whether `path` is bookkeeping about document folders: shown in history and diff only with --include-hidden."""
     return bool(BOOKKEEPING.fullmatch(str(path).replace("\\", "/").casefold()))
 
 
@@ -253,7 +253,7 @@ def record_index(root, operation_id, paths, created=None):
 
 
 def _folder_proposal_private(root, journal):
-    """Whether any folder-proposal effect in `journal` belongs to a private document folder or cannot be decoded (fail closed)."""
+    """Whether any folder-proposal effect in `journal` belongs to a hidden document folder or cannot be decoded (fail closed)."""
     import base64
     from . import folder_docs
     effects = [e for e in (journal.get("effects") or []) if isinstance(e, dict) and FOLDER_PROPOSALS.match(str(e.get("path", "")))]
@@ -278,9 +278,9 @@ def _folder_proposal_private(root, journal):
 
 
 def journal_private(root, journal, authorize=False):
-    """Whether an operation touched a private document folder. Without `authorize` (what history shows) any bookkeeping path
-    counts. With it (whether the operation may be undone or recovered without --include-private) only a folder proposal of a
-    private or unreadable folder does: the registry and the proposals are otherwise open to the main actor."""
+    """Whether an operation touched a hidden document folder. Without `authorize` (what history shows) any bookkeeping path
+    counts. With it (whether the operation may be undone or recovered without --include-hidden) only a folder proposal of a
+    hidden or unreadable folder does: the registry and the proposals are otherwise open to the main actor."""
     if not isinstance(journal, dict):
         return False
     if authorize:

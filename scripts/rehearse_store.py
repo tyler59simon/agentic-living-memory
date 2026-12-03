@@ -1,6 +1,6 @@
 """Rehearse schema migration on an isolated copy, never modify the source store. With --document-folders, migrate_document_folders
-runs after it on the same copy and is checked too: no registered folder's policy loosens (private, then searchable, then
-injectable; hidden and the private flag before PRIV-1 count as private), the registry is version 2, the proposal rows stay the
+runs after it on the same copy and is checked too: no registered folder's policy loosens (hidden, then searchable, then
+injectable; visibility private and the private flag count as hidden), the registry is version 3, the proposal rows stay the
 same (folder ids compared in their df- form), and doctor's document folder warnings are gone."""
 import argparse,hashlib,json,shutil,sys,tempfile
 from pathlib import Path

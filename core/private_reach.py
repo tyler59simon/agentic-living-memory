@@ -1,11 +1,11 @@
-"""Private document folders out of agents' file tools (PRIV-1 read guard, the user's decision of 2026-12-01): the PreToolUse hook refuses a
-read, search or listing that reaches into a private document folder, best effort.
+"""Hidden document folders out of agents' file tools (PRIV-1 read guard, the user's decision of 2026-12-01): the PreToolUse hook refuses a
+read, search or listing that reaches into a hidden document folder, best effort.
 
-Refused: a read tool's path inside a private folder (as written or resolved, so a link into it counts); a search tool (Grep,
-Glob, grep_search, find_by_name) whose root, its path or else the working folder, contains a private folder or lies in one; a
+Refused: a read tool's path inside a hidden folder (as written or resolved, so a link into it counts); a search tool (Grep,
+Glob, grep_search, find_by_name) whose root, its path or else the working folder, contains a hidden folder or lies in one; a
 shell command that names a path inside one (absolute, or relative to its working folder when the word has a path separator
 or names an existing file); and a shell command of RECURSIVE_PROGRAMS whose root (its path arguments, else the working folder)
-contains one. A listing tool (LS, list_dir) lists one folder, so only a listing inside a private folder is refused. Commands
+contains one. A listing tool (LS, list_dir) lists one folder, so only a listing inside a hidden folder is refused. Commands
 of Living Memory itself (alm, living_memory.py) are left to its own refusals. Not covered: a command built at run time
 (variables, an interpreter's script that opens files), git commands other than git grep (git show, git diff), archivers, and
 tools the hook never sees.
@@ -30,13 +30,13 @@ RECURSIVE_PROGRAMS=('rg','ripgrep','ag','ack','grep -r','egrep -r','fgrep -r','g
 
 
 def folders(root):
-    """[(compare keys, path, title)] of the private document folders in the registry, tombstones included (a folder unset while
-    private stays private until `--forget`). Each folder has the keys of its path as written and resolved. ValueError when
+    """[(compare keys, path, title)] of the hidden document folders in the registry, tombstones included (a folder unset while
+    hidden stays hidden until `--forget`). Each folder has the keys of its path as written and resolved. ValueError when
     the registry is damaged."""
     from .folder_policy import TITLE_MAX,_strictest,entry_level,key,load,real
     out=[]
     # Only private rows are resolved: a folder with any private row is private, so _strictest over them alone picks the same row.
-    for e in _strictest([e for e in load(root)['folders'] if entry_level(e)=='private']).values():
+    for e in _strictest([e for e in load(root)['folders'] if entry_level(e)=='hidden']).values():
         path=e['path']
         title=e.get('title').strip()[:TITLE_MAX] if isinstance(e.get('title'),str) else ''
         out.append(({key(path),key(real(path))},path,title or os.path.basename(os.path.normpath(path)) or path))
@@ -59,13 +59,13 @@ def _within(k,top):return k==top or k.startswith(top.rstrip(os.sep)+os.sep)
 
 
 def inside(path,found):
-    """The private folder that holds `path` (absolute), or None."""
+    """The hidden folder that holds `path` (absolute), or None."""
     keys=_keys(path)
     return next((f for f in found if any(_within(k,top) for k in keys for top in f[0])),None)
 
 
 def covering(path,found):
-    """The private folder that lies inside the folder `path` (absolute), or None."""
+    """The hidden folder that lies inside the folder `path` (absolute), or None."""
     keys=_keys(path)
     return next((f for f in found if any(_within(top,k) for k in keys for top in f[0])),None)
 
@@ -86,7 +86,7 @@ def _literal(word,cwd,literal):
 
 
 def _root(word,cwd,found,literal=False):
-    """('read', folder) when a search root lies in a private folder, ('search', folder) when it holds one, else None."""
+    """('read', folder) when a search root lies in a hidden folder, ('search', folder) when it holds one, else None."""
     path=_absolute(_literal(word,cwd,literal),cwd)
     hit=inside(path,found)
     if hit:return 'read',hit
@@ -105,7 +105,7 @@ def _tool_paths(args):
 
 
 def tool_reach(name,args,cwd,found):
-    """(kind, folder, path) when a file tool reaches into a private folder, else None. kind 'read': the path lies in it;
+    """(kind, folder, path) when a file tool reaches into a hidden folder, else None. kind 'read': the path lies in it;
     'search': the search root holds it."""
     args=args if isinstance(args,dict) else {}
     paths=_tool_paths(args)
@@ -395,7 +395,7 @@ WRAPPER_GRAMMAR={'bash':'posix','sh':'posix','zsh':'posix','dash':'posix','pwsh'
 
 
 def shell_reach(text,grammar,cwd,found,depth=0):
-    """(kind, folder, path or root) for the first part of a shell command that reaches into a private folder, else None.
+    """(kind, folder, path or root) for the first part of a shell command that reaches into a hidden folder, else None.
     Each command of a chain, pipe, $( ) and shell wrapper (bash -c "...", cmd /c ...) is judged on its own, and cd moves the
     working folder of the commands after it. Living Memory's own commands (alm, living_memory.py) are skipped."""
     from .shell_guard import ASSIGNMENT,INTERPRETER,PREFIX_COMMANDS,SHELL_WRAPPERS,_command_words,_names_memory
@@ -478,10 +478,10 @@ def deny_text(kind,folder,shown,shell=False):
     """The refusal: it names the folder's title and where it lies, never anything it holds."""
     _,path,title=folder
     if kind=='read':
-        return (f'Living Memory: {shown} is in the private document folder "{title}"; agents may not read, search or list its files. '
+        return (f'Living Memory: {shown} is in the hidden document folder "{title}"; agents may not read, search or list its files. '
                 'Tell the user if the task needs them.')
     try:rel=os.path.relpath(path,shown)
     except ValueError:rel=path
     where=path if rel.startswith('..') else rel.replace('\\','/')
-    return (f'Living Memory: this {"command" if shell else "search"} would reach into the private document folder "{title}" ({where} under {shown}); '
+    return (f'Living Memory: this {"command" if shell else "search"} would reach into the hidden document folder "{title}" ({where} under {shown}); '
             'agents may not read, search or list its files. Search a narrower path instead: a subfolder or file that does not contain it.')

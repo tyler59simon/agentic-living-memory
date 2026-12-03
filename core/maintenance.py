@@ -141,7 +141,7 @@ def _file_entries(root, note, domain, bindings, currency):
     from .note_types import KEYED_TYPES
     found, policy = {}, []
 
-    def private(absolute):   # a file in a private document folder is unavailable: its text never goes into a packet
+    def private(absolute):   # a file in a hidden document folder is unavailable: its text never goes into a packet
         if not policy:
             from .folder_policy import Policy
             policy.append(Policy(root))

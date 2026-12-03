@@ -7,7 +7,7 @@ Agents never write such a page. They stage the whole new text as a proposal unde
 (journaled and undoable) and the user settles it in Hivemind or with `proposals accept|reject` in a terminal. An accept writes the page with
 safe_put._put, which keeps its bytes (CRLF, BOM) and never overwrites a save made meanwhile; an undo puts the old bytes back
 while the page still holds what the accept wrote. Folder proposals are bookkeeping for history: docs.BOOKKEEPING hides them
-unless --include-private."""
+unless --include-hidden."""
 from __future__ import annotations
 import base64,hashlib,json,os,uuid
 from pathlib import Path
@@ -78,14 +78,14 @@ def folder_id(folder):
 
 
 def resolve(root,file,cwd=None,include_private=False):
-    """The document folder page `file` names, as a dict (domain, folder, id, rel, full, level). A private folder looks like no
+    """The document folder page `file` names, as a dict (domain, folder, id, rel, full, level). A hidden folder looks like no
     folder at all unless include_private, so its path is not given away."""
     missing=f'not_found: {file} is not a file of a document folder (a file in a registered folder, outside dot-folders)'
     hit=locate(root,file,cwd)
     if hit is None:raise ValueError(missing)
     entry,folder,rel=hit
     level=Policy(root).file(folder/rel)[0]
-    if 'private' in (level,level_of(entry.get('visibility'),bool(entry.get('private')))) and not include_private:raise ValueError(missing)
+    if 'hidden' in (level,level_of(entry.get('visibility'),bool(entry.get('private')))) and not include_private:raise ValueError(missing)
     full=_safe(folder,rel)
     if full is None:raise ValueError('Links and junctions are not allowed inside a document folder')
     if not full.exists():
@@ -249,7 +249,7 @@ def folder_of(root,value):
 
 
 def hidden(root,value,include_private=False,policy=None):
-    """Whether the folder or page of a proposal is private now (a removed private folder, private subfolder or damaged registry
+    """Whether the folder or page of a proposal is hidden now (a removed hidden folder, hidden subfolder or damaged registry
     counts too): it is then not named or shown."""
     if include_private:return False
     if not isinstance(value,dict) or not isinstance(value.get('folder'),str):return True
@@ -257,11 +257,11 @@ def hidden(root,value,include_private=False,policy=None):
         p=policy or Policy(root)
         if p.broken:return True
         folder=real(value['folder'])
-        if p.folder(folder)[0]=='private':return True
+        if p.folder(folder)[0]=='hidden':return True
         rel=value.get('path')
         if isinstance(rel,str) and rel:
             if '\\' in rel or '\x00' in rel or any(part in ('','.','..') for part in rel.split('/')):return True
-            if p.file(os.path.join(folder,*rel.split('/')))[0]=='private':return True
+            if p.file(os.path.join(folder,*rel.split('/')))[0]=='hidden':return True
         return False
     except (OSError,ValueError):return True
 

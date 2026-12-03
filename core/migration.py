@@ -163,17 +163,17 @@ _LEGACY_RECORD=re.compile(r'(domains/[^/]+/folder-proposals/)(nb-[0-9a-f]{10})/(
 
 def _sidecar(folder):
     """(level, title) from a folder's .hivemind/notebook.json, read as folder_policy.sidecar read it before DOCF-1 stage A;
-    None when the folder has none. One that is there but cannot be read or parsed, or is not a JSON object, is private (hidden
-    before PRIV-1)."""
+    None when the folder has none. One that is there but cannot be read or parsed, or is not a JSON object, is hidden (private
+    in version 2)."""
     from .folder_policy import TITLE_MAX,level_of
     path=os.path.join(str(folder),*SIDECAR)
     try:os.stat(path)
     except (FileNotFoundError,NotADirectoryError):return None
-    except OSError:return ('private',None)   # there but unreadable (permissions): private, never absent
+    except OSError:return ('hidden',None)   # there but unreadable (permissions): hidden, never absent
     try:
         with open(path,'rb') as f:data=json.loads(f.read(SIDECAR_BYTES).decode('utf-8-sig'))
     except (OSError,UnicodeDecodeError,ValueError):data=None
-    if not isinstance(data,dict):return ('private',None)
+    if not isinstance(data,dict):return ('hidden',None)
     title=data.get('title') if isinstance(data.get('title'),str) and data['title'].strip() else None
     return level_of(data.get('visibility','searchable'),bool(data.get('private'))),title[:TITLE_MAX].strip() if title else None
 
@@ -216,7 +216,7 @@ def _registry_moves(root):
     read them, and after the move the registry alone decides, so a folder the user loosened since is never closed again by a
     later run (install.py runs this after every install). Each entry takes the level its own and its ancestors' sidecars
     gave it (_inherited), never a less strict one, and its own sidecar's title when it has none. Tombstones are folded too:
-    they are private already, and a stricter or titled tombstone is what registering the folder again keeps.
+    they are hidden already, and a stricter or titled tombstone is what registering the folder again keeps.
     A damaged registry raises ValueError."""
     from . import folder_policy as fp
     from .repository import now
@@ -312,8 +312,8 @@ def migrate_document_folders(root=None,resync=True):
     """Bring a store to the document folder layout in one direct, journaled write (DOCF-1 stage C): the registry moves from
     notebook-folders.json to document-folders.json (LEGACY_MARKER at the old name), each registered folder takes the stricter of
     its entry and its Hivemind sidecar (.hivemind/notebook.json, which Living Memory stopped reading in stage A; never loosened,
-    never written), a registry in the shape before PRIV-1 is rewritten as version 2 (hidden and the private flag become
-    visibility private), and proposal records move from nb- to df- folders as schema 2. Journals, derived indexes, notes, views and
+    never written), a registry in an older shape is rewritten as version 3 (the private flag and visibility private become
+    visibility hidden), and proposal records move from nb- to df- folders as schema 2. Journals, derived indexes, notes, views and
     sidecars are left as they are. Nothing legacy: status unchanged and nothing written. resync: start a background
     source-sync for each domain with registered folders after the write (the rehearsal of a copy passes False)."""
     from .repository import store_lock
@@ -331,8 +331,8 @@ def migrate_document_folders(root=None,resync=True):
         from .folder_policy import _spawn
         for domain in sorted({e.get('domain') for e in entries if e.get('domain')}):_spawn(root,domain)
     if warnings:receipt.setdefault('warnings',[]).extend(warnings)
-    receipt.update(status='migrated',next=(f"undo {receipt['operation_id']} restores the old layout (with --include-private when a folder became "
-                   'stricter or a moved record belongs to a private folder). To undo a doc proposal, accept or reject made before '
+    receipt.update(status='migrated',next=(f"undo {receipt['operation_id']} restores the old layout (with --include-hidden when a folder became "
+                   'stricter or a moved record belongs to a hidden folder). To undo a doc proposal, accept or reject made before '
                    'this migration, undo the migration first: their records moved.'))
     return receipt
 

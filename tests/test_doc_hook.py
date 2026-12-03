@@ -115,6 +115,13 @@ class IncludePrivateText(unittest.TestCase):
             for grammar in ('posix','powershell',None):
                 with self.subTest(text=text,grammar=grammar):self.assertTrue(self.refused(text,grammar))
 
+    def test_the_new_name_include_hidden_and_its_abbreviations_are_refused_too(self):
+        # 2026-12-03: --include-hidden is the flag's name and --include-private its alias; both reach hidden folders.
+        for text in ('alm search x --include-hidden','alm search x --include-hidden=1','alm search x --include-h','alm doc read --file a.md --include-hid',
+                     'alm proposals --include-hidden','alm proposals accept abcdef123456 --include-hidden'):
+            for grammar in ('posix','powershell',None):
+                with self.subTest(text=text,grammar=grammar):self.assertTrue(self.refused(text,grammar))
+
     def test_grep_with_an_include_glob_passes_even_beside_a_memory_command(self):
         for text in ('grep -rn foo --include=*.py .','alm search x | grep -rn --include=*.py y','alm search x; grep --in foo .','find . -name x | xargs grep --include="*.md" y'):
             for grammar in ('posix','powershell',None):
@@ -178,7 +185,7 @@ class FolderGuard(StoreFixture):
         for entry in ({'visibility':'private'},{'visibility':'hidden'},{'private':True}):   # hidden and the private flag: the shapes before PRIV-1
             with self.subTest(entry=entry):
                 self.register(**entry);deny=self.hook('Write',{'file_path':page})['deny']
-                self.assertIn('private document folder',deny);self.assertIn('Tell the user',deny);self.assertNotIn('doc propose',deny)
+                self.assertIn('hidden document folder',deny);self.assertIn('Tell the user',deny);self.assertNotIn('doc propose',deny)
 
     def test_apply_patch_crlf_move_to_dot_folders_and_private_subfolder(self):
         page=str(self.nb/'a.md');moved=str(self.nb/'b.md')
@@ -191,11 +198,11 @@ class FolderGuard(StoreFixture):
         (sub/'.hivemind').mkdir(parents=True,exist_ok=True)
         (sub/'.hivemind'/'notebook.json').write_text('{"private":true}',encoding='utf-8')
         deny=self.hook('Write',{'file_path':str(sub/'note.md')})['deny']
-        self.assertNotIn('private document folder',deny);self.assertIn('doc propose',deny)   # Hivemind's sidecar is ignored
+        self.assertNotIn('hidden document folder',deny);self.assertIn('doc propose',deny)   # Hivemind's sidecar is ignored
         entries=[{'path':p.resolve().as_posix(),'domain':'demo','visibility':'searchable','private':p==sub} for p in (self.nb,sub)]
         (self.root/'document-folders.json').write_text(json.dumps({'version':1,'folders':entries}))
         deny=self.hook('Write',{'file_path':str(sub/'note.md')})['deny']
-        self.assertIn('private document folder',deny);self.assertNotIn('doc propose',deny)
+        self.assertIn('hidden document folder',deny);self.assertNotIn('doc propose',deny)
 
     def test_the_registry_is_cached_by_its_mtime_and_a_damaged_one_denies_nothing(self):
         page=str(self.nb/'a.md');self.assertIn('deny',self.hook('Write',{'file_path':page}))

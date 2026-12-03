@@ -227,7 +227,7 @@ def prompt_cases(model_dir=None,runs=20,count=200):
 
 def read_hook_case(runs=15):
     """The Read hook as a fresh process (hooks/claude_hooks.py pre-tool-use) once the repo needs no map hint: with no document
-    folder registry, with a private document folder beside the file read (the fast path still answers), and reading a file inside
+    folder registry, with a hidden document folder beside the file read (the fast path still answers), and reading a file inside
     that folder (the full hook refuses it, PRIV-1 read guard). First run of each left out (cold file cache)."""
     import hashlib,os,subprocess
     script=Path(__file__).resolve().parents[1]/'hooks'/'claude_hooks.py'
@@ -246,7 +246,7 @@ def read_hook_case(runs=15):
                 times.append((time.perf_counter()-began)*1000)
             return {**_stats(times[1:]),'denied':'"deny"' in out.stdout}
         value={'no_registry':timed(repo/'a.py')}
-        (root/'document-folders.json').write_text(json.dumps({'version':2,'folders':[{'path':str(repo/'diary'),'domain':'bench','visibility':'private'}]}),encoding='utf-8')
+        (root/'document-folders.json').write_text(json.dumps({'version':3,'folders':[{'path':str(repo/'diary'),'domain':'bench','visibility':'hidden'}]}),encoding='utf-8')
         value['private_folder_beside']=timed(repo/'a.py');value['private_folder_inside']=timed(repo/'diary'/'d.md')
         return value
 

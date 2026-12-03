@@ -42,7 +42,7 @@ HIVEMIND_DENY = (
 DOC_WRITE_ACTIONS = {'undo', 'folder'}
 # What agents may run. Anything else after `doc`, an unknown word included, counts as a write.
 DOC_AGENT_ACTIONS = {'read', 'propose'}
-PRIVATE_DENY = 'Living Memory: private document folders are excluded from agent sessions, so --include-private is not available here.'
+PRIVATE_DENY = 'Living Memory: hidden document folders are excluded from agent sessions, so --include-hidden is not available here.'
 SERVE_DENY = 'Living Memory: serve is the request server for apps such as Hivemind, not for agents; run the command itself.'
 MCP_DENY = 'Living Memory: mcp is the MCP server a harness starts from its own config, not a command for agents; call its tools, or run the command itself.'
 # Request servers: their requests would reach the store with arguments this hook never sees.
@@ -451,10 +451,11 @@ def _memory_option_words(text, ps):
 
 
 def include_private(text, grammar):
-    """True when a memory command asks for private document folders: --include-private or an argparse abbreviation of it (3+ chars)."""
+    """True when a memory command asks for hidden document folders: --include-hidden, its old name --include-private, or an
+    argparse abbreviation of either (3+ chars)."""
     def flag(word):
         name = word.partition('=')[0]
-        return len(name) >= 3 and name.startswith('--') and '--include-private'.startswith(name)
+        return len(name) >= 3 and name.startswith('--') and any(o.startswith(name) for o in ('--include-hidden', '--include-private'))
 
     for g in (grammar,) if grammar in SHELL_GRAMMARS else SHELL_GRAMMARS:
         words = _memory_option_words(text, g == 'powershell')
@@ -471,9 +472,9 @@ PAGE_ID = re.compile(r'[a-f0-9]{12}')
 # The options of `proposals` (before its action) and of `proposals accept` and `proposals reject` as cli.build_parser defines
 # them: (options that take a value, options that take none). VALUE_OPTIONS, --json and --help come with each.
 PROPOSAL_OPTIONS = {
-    None: (('--kind', '--status', '--session', '--folder-id', '--notebook'), ('--include-private',)),
-    'accept': (('--session', '--turn', '--expected-revision', '--body-file'), ('--rule', '--pin', '--edited', '--include-private')),
-    'reject': (('--reason', '--session'), ('--include-private',)),
+    None: (('--kind', '--status', '--session', '--folder-id', '--notebook'), ('--include-hidden', '--include-private')),
+    'accept': (('--session', '--turn', '--expected-revision', '--body-file'), ('--rule', '--pin', '--edited', '--include-hidden', '--include-private')),
+    'reject': (('--reason', '--session'), ('--include-hidden', '--include-private')),
 }
 
 
