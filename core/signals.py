@@ -10,6 +10,9 @@ MACHINE_PROMPT = re.compile(r'\A\s*(?:<(?:agent-message|task-notification|system
 
 IGNORED = re.compile(r'```.*?(?:```|\Z)|<(system-reminder|agent-message|task-notification)\b.*?(?:</\1>|\Z)', re.S | re.I)
 QUOTED = re.compile(r'<pasted_content\b[^>]*>(.*?)(?:</pasted_content>|\Z)|^[ \t]*>[ \t]*([^\r\n]*)$', re.S | re.M | re.I)
+# A phrase in double quotes is mentioned, not said (2026-12-03): it is masked when looking for a user kind, but stays in the
+# statement that is hashed and covered, and it is not a directive (a quoted word in a question is no memo).
+INLINE_QUOTED = re.compile(r'"(?:\\.|[^"\\\r\n]){1,200}"|“[^”\r\n]{1,200}”')
 QUOTED_CHARS = 2000
 STATEMENT_BREAK = re.compile(r'(?<=[.!?])\s+|\n+')
 TRANSIENT = re.compile(r"\b(?:for now|for the moment|this time|just this once|right now|for this (?:task|pr|change|commit|session|turn))\b", re.I)
@@ -17,10 +20,12 @@ TRANSIENT = re.compile(r"\b(?:for now|for the moment|this time|just this once|ri
 SIGNALS = (
     ('remember', re.compile(r"\b(?:remember (?:that|this|we|it)|keep in mind|for (?:the )?record|don'?t forget(?! to\b))\b", re.I)),
     ('decision', re.compile(
-        r"\b(?:let'?s (?:go with|use)|we(?:'ll| will) (?:go with|use)|we decided|i(?:'ve)? decided|go with option|we(?:'ve| have)? (?:agreed|chosen|settled on)"
+        r"\b(?:we decided|i(?:'ve)? decided|we(?:'ve| have)? (?:agreed|chosen|settled on)"
         r"|the decision is|effective (?:immediately|today|from|as of)|(?<!\byou )(?:is|are) (?:not )?(?:allowed|permitted|prohibited)|(?:we|the team) must (?:never|not|always|stay|remain))\b|\bdecision:",
         re.I,
     )),
+    # A choice in passing ("let's use a dict here") is often not durable: the hint names it, Stop does not block on it.
+    ('choice', re.compile(r"\b(?:let'?s (?:go with|use)|we(?:'ll| will) (?:go with|use)|go with option)\b", re.I)),
     ('correction', re.compile(r"^\s*(?:no|nope)\s*[,.!:;—-]|^\s*actually,?\s+(?:it'?s|it is|that'?s|the|we|i|you)\b|\bthat'?s (?:wrong|not right|incorrect|not what i)\b|\byou(?:'re| are| were) wrong\b|\bi meant\b", re.I)),
     ('preference', re.compile(
         r"\b(?:i(?:'d)? prefer|i'?d rather|i (?:hate|don'?t like)|from now on|going forward|in (?:the )?future|please (?:don'?t|do not|never|always)|stop doing|don'?t ever|by default,? use"
@@ -38,15 +43,19 @@ DIRECTIVE_WEAK = tuple(
         r"\b(?:all|every|each) [\w -]{0,40}\b(?:must|shall)\b",
     )
 )
-PRIORITY = ('remember', 'decision', 'directive', 'correction', 'preference')
+PRIORITY = ('remember', 'decision', 'directive', 'choice', 'correction', 'preference')
 SIGNAL_TEXT = {
-    'remember': ('asked you to remember something', '--type TYPE --concern CONCERN'),
+    'remember': ('asked you to remember something', '--type TYPE'),
     'correction': ('corrected you', '--type knowledge --concern correction'),
-    'preference': ('stated a preference', '--type preference --concern preference'),
-    'decision': ('made a decision', '--type decision --concern decision'),
-    'directive': ('shared a directive (a memo, ticket or decision record)', '--type decision --concern decision --link SOURCE'),
+    'preference': ('stated a preference', '--type preference'),
+    'decision': ('made a decision', '--type decision'),
+    'choice': ('made a decision', '--type decision'),
+    'directive': ('shared a directive (a memo, ticket or decision record)', '--type decision --link SOURCE'),
 }
-BLOCKING_SIGNALS = frozenset({'remember', 'decision', 'directive'})
+# Only the user's own explicit statements hold Stop (2026-12-03): a choice in passing and a pasted directive get the prompt hint only.
+BLOCKING_SIGNALS = frozenset({'remember', 'decision'})
+# Statements that count as a decision for the brief reminders, blocking or not.
+DURABLE_SIGNALS = frozenset({'remember', 'decision', 'directive'})
 
 SIGNALS_SEEN = '.signals-seen.json'
 MAX_SIGNALS_SEEN = 500
@@ -61,7 +70,7 @@ remember keep mind forget record prefer rather like hate decided decide decision
 always never actually wrong meant team effective immediately today allowed permitted prohibited'''.split()
 )
 
-NUDGE_KINDS = ('preference', 'correction', 'decision')
+NUDGE_KINDS = ('preference', 'correction', 'decision', 'choice')
 NUDGE_NOTE_TYPES = frozenset({'preference', 'policy', 'decision', 'knowledge'})
 NUDGE_NOTES = 2
 
@@ -70,15 +79,28 @@ def _statements(text):
     return [s for s in STATEMENT_BREAK.split(text) if s.strip() and not s.rstrip().endswith('?') and not TRANSIENT.search(s)]
 
 
+def _spans(text):
+    """(start, end) of each piece STATEMENT_BREAK.split(text) would return."""
+    start = 0
+    for m in STATEMENT_BREAK.finditer(text):
+        yield start, m.start()
+        start = m.end()
+    yield start, len(text)
+
+
 def signals_of(prompt, skip=None):
     """[(kind, the statement that carries it)], one per kind the user's own words carry, highest priority first."""
     if not isinstance(prompt, str) or MACHINE_PROMPT.match(prompt):
         return []
     plain = IGNORED.sub(' ', prompt)
-    statements = [s for s in _statements(QUOTED.sub(' ', plain)) if not (skip and skip(s))]
+    own = QUOTED.sub(' ', plain)
+    # Same length as `own`, so a statement found in the masked text is cut from the original at the same place.
+    masked = INLINE_QUOTED.sub(lambda m: '_' * len(m.group()), own)
+    statements = [(own[a:b], masked[a:b]) for a, b in _spans(masked)]
+    statements = [(s, m) for s, m in statements if s.strip() and not s.rstrip().endswith('?') and not TRANSIENT.search(m) and not (skip and skip(s))]
     found = {}
     for kind, pattern in SIGNALS:
-        hit = next((s for s in statements if pattern.search(s)), None)
+        hit = next((s for s, m in statements if pattern.search(m)), None)
         if hit:
             found[kind] = hit
     quoted = [s for s in _statements('\n'.join(m[1] or m[2] or '' for m in QUOTED.finditer(plain))[:QUOTED_CHARS]) if not (skip and skip(s))]

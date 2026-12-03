@@ -20,7 +20,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from core import runtime,session_start
 from core.notes import resolve_ref,short_ref
 
-SIGNAL_KINDS=('remember','correction','preference','decision','directive')
+SIGNAL_KINDS=('remember','correction','preference','decision','choice','directive')
 
 def _build(fixture,root):
     """A temporary store holding the fixture's notes; returns (cwd, domain, {key: 'domain:id'}). The cwd is the fixture domain's project.

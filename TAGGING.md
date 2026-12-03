@@ -1,6 +1,6 @@
 # Controlled faceted tags
 
-New capture requires at least one registered `subject/` and `concern/` tag. Optional `platform/` and `technology/` tags add implementation context. Use `taxonomy` to list allowed values. An absent taxonomy can be initialized by `migrate --schema`; `taxonomy add TAG...` registers new tags directly (journaled; `undo OPERATION` reverses it).
+New capture requires at least one registered `subject/` and `concern/` tag. When a capture names none, `capture` adds them from the note type: the type's default concern if the taxonomy registers it, else `concern/TYPE`, else `concern/knowledge`; `--concern` overrides it. Optional `platform/` and `technology/` tags add implementation context. Use `taxonomy` to list allowed values. An absent taxonomy can be initialized by `migrate --schema`; `taxonomy add TAG...` registers new tags directly (journaled; `undo OPERATION` reverses it).
 
 The `project/` facet marks the work a note belongs to: `capture --project SLUG` adds `project/SLUG`. Project tags are created only by `project create`, which registers the tag, a `projects.json` entry and a charter note in one journaled step; `taxonomy add` refuses `project/*`, and `retag` accepts a `project/*` target only for a registered slug.
 

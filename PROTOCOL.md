@@ -56,7 +56,7 @@ Tickets and documents hold the detail; the brief holds what a new session or a n
 
 The first prompt of each session injects the brief of the folder holding cwd (its body, once per revision, usage kind `prompt-brief`), and SessionStart adds a pointer line (`Project brief: REF title (updated DATE)`) that is dropped only after the index and open-work lines.
 
-Stop asks once per session each: `unbriefed` when the project has no brief and the turn edited a decision document, carried a blocking signal, or changed anything in a domain with at least three notes; `brief` when a brief exists and the turn edited a decision document, carried a decision or directive, or saved a decision note without updating the brief.
+Stop asks once per session each: `unbriefed` when the project has no brief and the turn edited a decision document, carried a request to remember, a decision or a directive, or changed anything in a domain with at least three notes; `brief` when a brief exists and the turn edited a decision document, carried a decision or directive (a directive counts here even though it does not block), or saved a decision note without updating the brief.
 
 Both sentences join the single Stop reminder (after the signal, document and file items, before the map items), and both apply even to a turn that already has a capture receipt. A registered project's charter line is separate and unchanged.
 
@@ -192,13 +192,13 @@ The explicit `search` command is unfiltered and returns five results with a 0-1 
 
 ## User statements and Stop reminders
 
-A durable statement in the user's own words is raised where it can be acted on without an extra turn: UserPromptSubmit adds one line to that prompt's context naming what the user did (stated a preference, corrected the agent, made a decision, shared a directive, asked to remember something; every kind the prompt carries is named, and the capture command is the one for the highest-priority kind: remember, decision, directive, correction, preference, so a blocking kind is never hidden by a preference or correction in the same prompt).
+A durable statement in the user's own words is raised where it can be acted on without an extra turn: UserPromptSubmit adds one line to that prompt's context naming what the user did (stated a preference, corrected the agent, made a decision, shared a directive, asked to remember something; every kind the prompt carries is named, and the capture command is the one for the highest-priority kind: remember, decision, directive, choice, correction, preference, so a blocking kind is never hidden by a preference or correction in the same prompt). A choice in passing ("let's use", "we'll go with") and a pasted directive get this line only; they never hold Stop (the user's decision of 2026-12-03, after a usage-diary measurement showed most signal captures came from this line and about 4 in 10 Stop blocks were dismissed).
 
 ### Stop reminders
 
 A Stop hook requests at most one continuation per reply. It holds the turn open when one of these is pending:
 
-- an explicit request to remember, a decision or a directive the user stated (settled only by a note captured, updated or confirmed in the turn that shares at least two content words with the statement, or by `capture-finalize`; an unrelated receipt does not, and a statement with no stored words is settled by any receipt),
+- an explicit request to remember or a decision the user stated in their own words (settled only by a note captured, updated or confirmed in the turn that shares at least two content words with the statement, or by `capture-finalize`; an unrelated receipt does not, and a statement with no stored words is settled by any receipt),
 - a decision document the turn changed or an edit to a file a note was surfaced for (settled only by a note captured, updated or confirmed in the turn that covers it, that is lists it in `links`, `files` or `sources`, or is the surfaced note itself; `capture-finalize` dismisses them too, an unrelated receipt does not),
 - or a repo explored without a codebase map or a missing project brief (settled by any receipt, and only asked in a session that has changed something: a read-only Q&A session gets no housekeeping reminder; see Codebase maps above).
 
@@ -207,7 +207,7 @@ In a non-interactive run (`claude -p`: `CLAUDE_CODE_ENTRYPOINT` starting with `s
 Two more items come from the turn's tool calls, read from the Claude or Codex transcript (`core/recall.py` `turn_tools`; Copilot, Factory and Antigravity have none):
 
 - a plan the user approved (`ExitPlanMode`) or a question the user answered (`AskUserQuestion`), and a prompt that leaves plan mode, count as a decision (settled by any receipt);
-- a shell command that failed and then passed after an edit in the same turn adds a `fix` reminder asking for a bug or knowledge note with Cause and Fix (also settled by any receipt).
+- a shell command that failed and then passed after an edit in the same turn adds a `fix` reminder asking for a bug or knowledge note with Cause and Fix (also settled by any receipt). "The same command" is the first two words that are not options (`py -3.15 -m unittest -v` is `py unittest`), except for a generic command, which must match in full: `cd`, `Set-Location`, `sed`, `cat` and similar first words, a `$variable`, `git status`/`add`/`diff`/`log` and other generic git subcommands, inline code (a heredoc, `-c`, `-e`, `-Command`) or a quoted second word, compared with its `cd` and environment prefixes (`runtime.command_key`). The reminder names the command redacted and cut to 80 characters (`runtime.fix_label`). Two-word keys had paired unrelated commands; replayed over 30 days of transcripts the change cut the reminder from 97 to 23, mostly real test and build retries.
 
 Neither is raised in plan mode. Preferences and corrections never hold the turn open. Turns that only changed other files end quietly (the agent's own end-of-turn decision covers them); their files are still tracked for `--files auto`.
 
@@ -219,12 +219,13 @@ The statement check is deterministic and conservative (`core/runtime.py` `signal
 
 - preferences ("from now on", "I'd prefer", "please don't", "in future" but not "in the future?"),
 - corrections (a leading "No," or "Actually, it's/the ...", "that's wrong", "I meant"),
-- decisions ("let's go with", "we'll use", "we decided", "we've agreed/chosen/settled on", "the decision is", "decision:", "effective immediately/today/from", "is (not) allowed/permitted/prohibited", and "we/the team must never/not/always/stay/remain"; a second-person instruction such as "you must not modify files" or "you are not allowed to push" is a constraint on the task, not a decision)
+- decisions ("we decided", "we've agreed/chosen/settled on", "the decision is", "decision:", "effective immediately/today/from", "is (not) allowed/permitted/prohibited", and "we/the team must never/not/always/stay/remain"; a second-person instruction such as "you must not modify files" or "you are not allowed to push" is a constraint on the task, not a decision)
+- choices in passing ("let's go with", "let's use", "we'll use", "go with option"; hint only, never blocking)
 - and requests to remember ("remember that", "keep in mind", "don't forget that").
 
 Statements are judged one at a time: questions ("why does it never use the cache?"), descriptions ("the API should always use HTTPS", "the API must stay idempotent"; a bare "must", "approved" or "regulator" signals nothing), remarks about this task only ("for now", "this time") and instructions for the turn ("don't forget to run the tests") are not durable statements.
 
-Fenced code, system reminders and harness messages are ignored. Quoted text (a `>` blockquote or a `<pasted_content>` block, the first 2,000 characters) is never a preference, correction or request to remember, but a memo quoted in a prompt is a `directive` when it carries one strong phrase (decided, decision, directive, policy, effective immediately/today/from/as of, must never, must not, may not) or two weaker ones (must be/use/stay, replacing, no longer, going forward, all ... must).
+Fenced code, system reminders and harness messages are ignored. A phrase in double quotes (straight or curly, up to 200 characters on one line) is mentioned, not said: it is masked when looking for a preference, correction, choice, decision or request to remember, but stays in the statement that is hashed and covered, and it is never a directive. Quoted text (a `>` blockquote or a `<pasted_content>` block, the first 2,000 characters) is never a preference, correction or request to remember, but a memo quoted in a prompt is a `directive` (hint only) when it carries one strong phrase (decided, decision, directive, policy, effective immediately/today/from/as of, must never, must not, may not) or two weaker ones (must be/use/stay, replacing, no longer, going forward, all ... must).
 
 Plan-mode prompts never arm it, and only the kind and a salted hash of the statement are stored, never the prompt. To tell whether a note covers a blocking statement without keeping its text, the prompt also stores salted hashes (a per-session salt in session state) of up to 12 distinct content words of the statement; Stop compares them with the words of the title and body of each note the turn's receipts name.
 

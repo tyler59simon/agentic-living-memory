@@ -420,8 +420,10 @@ class Statements(DocFixture):
 
     def test_the_decision_wording_the_team_uses(self):
         for prompt in ['We decided to store money as BigDecimal.','We have agreed on UUIDs for all ids.','The decision is to drop the legacy API.','Decision: UUIDs everywhere.',
-                       'Effective today, deploys need two approvals.','Pushing to main is not allowed.','We must never push to main.',"Let's go with option B."]:
+                       'Effective today, deploys need two approvals.','Pushing to main is not allowed.','We must never push to main.']:
             with self.subTest(prompt=prompt):self.assertEqual(runtime.durable_signal(prompt),'decision')
+        for prompt in ["Let's go with option B.","Let's use a dict here.","We'll use the SDK client."]:
+            with self.subTest(prompt=prompt):self.assertEqual(runtime.durable_signal(prompt),'choice')   # a choice in passing: hint only
         self.assertEqual(runtime.durable_signal('We must stay on Python 3.10.'),'decision')
 
     def test_a_blocking_kind_wins_over_a_non_blocking_one_in_the_same_prompt(self):
@@ -434,7 +436,7 @@ class Statements(DocFixture):
 
     def test_the_nudge_names_every_kind_and_suggests_the_primary_one(self):
         context=self.prompt('I prefer short runbooks. We decided to standardize on the SDK.')['context']
-        self.assertIn('the user made a decision and stated a preference in this prompt',context);self.assertIn('--type decision --concern decision',context)
+        self.assertIn('the user made a decision and stated a preference in this prompt',context);self.assertIn('--type decision --title',context)
         self.assertEqual(len([line for line in context.splitlines() if 'Living Memory: the user' in line]),1)
         self.assertEqual(runtime.signal_nudge('preference','s',['preference']).count('stated a preference'),1)
 
@@ -452,10 +454,28 @@ class Statements(DocFixture):
         self.assertIn('The user made a decision',reason);self.assertIn('--type decision',reason);self.assertIn('capture-finalize',reason)
         self.assertEqual(self.reminders(),['decision'])
 
-    def test_a_directive_memo_blocks_and_asks_for_the_source_link(self):
-        self.prompt(self.MEMO+'\nApply it to the ledger.')
-        reason=self.stop()['continue_reason']
-        self.assertIn('shared a directive',reason);self.assertIn('--link SOURCE',reason);self.assertEqual(self.reminders(),['directive'])
+    def test_a_directive_memo_is_hinted_with_the_source_link_but_does_not_block(self):
+        context=self.prompt(self.MEMO+'\nApply it to the ledger.')['context']
+        self.assertIn('shared a directive',context);self.assertIn('--link SOURCE',context)
+        self.assertNotIn('continue_reason',self.stop());self.assertNotIn('directive',self.reminders())
+
+    def test_a_choice_in_passing_is_hinted_but_does_not_block(self):
+        context=self.prompt("Let's use a dict here.")['context']
+        self.assertIn('the user made a decision',context)
+        self.assertNotIn('continue_reason',self.stop())
+
+    def test_double_quoted_phrases_are_mentioned_not_said(self):
+        for prompt in ['The review says "let\'s use" and "from now on" count as decisions.','He wrote “we decided to drop it” in the doc.',
+                       'Is "No, that is wrong" a correction? Look at it.']:
+            with self.subTest(prompt=prompt):self.assertNotIn(runtime.durable_signal(prompt),{'decision','choice','preference','correction','remember'})
+        self.assertEqual(runtime.durable_signal('We decided to use "BigDecimal" for money.'),'decision')   # a quoted word inside the user's own statement
+        self.assertIsNone(runtime.durable_signal('Please review the quote: "The log said \\"we decided to deploy\\" yesterday"'))   # escaped quotes stay inside
+        for prompt in ['What does "policy" mean?','Look at "policy" in the glossary.']:
+            with self.subTest(prompt=prompt):self.assertIsNone(runtime.durable_signal(prompt))   # a quoted word is no directive memo
+
+    def test_a_quoted_value_stays_in_the_statement_that_is_hashed_and_covered(self):
+        self.assertEqual(runtime.signal_of('We decided to use "BigDecimal" for money.'),('decision','We decided to use "BigDecimal" for money.'))
+        self.assertEqual(runtime.signal_of('Remember that "staging uses blue-green deployments"'),('remember','Remember that "staging uses blue-green deployments"'))
 
     def test_a_standing_header_raises_once_then_is_deduped(self):
         first=self.prompt(self.HEADER)['context']
@@ -523,7 +543,7 @@ class OrdinarySentences(Cli):
                              ('we always squash-merge', 'preference'), ('You should never edit the lockfile by hand', 'preference'),
                              ("please don't touch the generated files", 'preference'), ('Actually, the tests live in tests/', 'correction'),
                              ('Thanks. No, the other file.', 'correction'), ("don't forget that staging is shared", 'remember'),
-                             ('Remember that we deploy on Tuesdays.', 'remember'), ("let's go with option B", 'decision')):
+                             ('Remember that we deploy on Tuesdays.', 'remember'), ("let's go with option B", 'choice')):
             with self.subTest(prompt=prompt):
                 self.assertEqual(runtime.durable_signal(prompt), kind)
 

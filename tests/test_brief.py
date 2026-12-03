@@ -220,8 +220,9 @@ class BriefReminders(BriefFixture):
         self.prompt();self.edit_code();self.assertEqual(self.stop(),{})
         self.prompt('> Directive CFO-2025-03: effective immediately, all monetary amounts must be BigDecimal with scale 4, replacing the earlier long-cents guidance.\nApply it.')
         reason=self.stop()['continue_reason']
-        self.assertIn('shared a directive',reason);self.assertIn('CMD update demo:',reason);self.assertIn('Key decisions',reason);self.assertLessEqual(len(reason),700)
-        self.assertEqual(self.reminders(),['directive'])
+        self.assertNotIn('shared a directive',reason)   # a directive is hinted at prompt time and does not block (2026-12-03), but still asks about the brief
+        self.assertIn('CMD update demo:',reason);self.assertIn('Key decisions',reason);self.assertLessEqual(len(reason),700)
+        self.assertEqual(self.reminders(),['brief'])
 
     def test_planning_mode_and_subagents_never_arm_a_brief_reminder(self):
         self.fill_notes(3)

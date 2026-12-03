@@ -26,7 +26,7 @@ from .shell_guard import (
 )
 from .signals import (
     MACHINE_PROMPT,IGNORED,QUOTED,QUOTED_CHARS,STATEMENT_BREAK,TRANSIENT,SIGNALS,
-    DIRECTIVE_STRONG,DIRECTIVE_WEAK,PRIORITY,SIGNAL_TEXT,BLOCKING_SIGNALS,
+    DIRECTIVE_STRONG,DIRECTIVE_WEAK,PRIORITY,SIGNAL_TEXT,BLOCKING_SIGNALS,DURABLE_SIGNALS,
     SIGNALS_SEEN,MAX_SIGNALS_SEEN,MAX_SIGNAL_WORDS,MIN_COVER_WORDS,SIGNAL_STOP,
     NUDGE_KINDS,NUDGE_NOTE_TYPES,NUDGE_NOTES,
     _statements,signals_of,signal_of,durable_signal,_statement_hash,signals_seen,
@@ -117,7 +117,7 @@ def protocol(root,domain=None,harness='',session='SESSION',room=None):
         custom='Custom note types: CMD types lists them.'
         text=build(tags,custom)
     if room is not None and len(text)>room:
-        text=build('\nTags: CMD taxonomy lists them; new notes need existing subject/ and concern/ tags.',custom)
+        text=build('\nTags: CMD taxonomy lists them; a new note needs registered subject/ and concern/ tags, and omitted ones default from the type.',custom)
     return text
 
 # The same rule as the instruction block: the hook can refuse editor tools, but shell writes are only covered by that instruction.
@@ -2059,16 +2059,39 @@ SHELL_WRITE=re.compile(r"\b(?:sed|perl)\s+(?:-\w+\s+)*(?:-\w*i|--in-place)|(?<![
 PROBE_COMMANDS={'grep','egrep','fgrep','rg','findstr','select-string','sls','diff','cmp','test','[','which','where','command','get-command','test-path'}
 LEADING_CD=re.compile(r'^cd\s+(?:"[^"]*"|\'[^\']*\'|[^\s;&]+)\s*(?:&&|;)\s*')
 ENV_ASSIGN=re.compile(r'^[A-Za-z_]\w*=\S*\s+')
+# Commands whose first two words say nothing about what runs: two of them are the same command only when the whole text matches.
+# Two-word keys paired unrelated commands (`git status`, `sed 1,80p`, `py "..."`), and most fix reminders were dismissed (2026-12-03).
+GENERIC_FIRST={'cd','set-location','push-location','pushd','sed','cat','echo','for','while','if','export','set','ls','dir','head','tail',
+               'type','get-content','gc','&','.','source'}
+GENERIC_GIT={'status','add','branch','checkout','switch','log','diff','show','grep','stash','fetch'}
+INLINE_CODE=re.compile(r'<<|(?:^|\s)-(?:c|e|command)\s',re.I)
 
 def command_key(text):
     """A shell command's identity for "the same command": whitespace collapsed, leading `cd X &&` or `cd X;` and env
-    assignments dropped, then the first two words that are not options (`py -3.15 -m unittest -v` is `py unittest`)."""
-    text=' '.join(str(text).split())
+    assignments dropped, then the first two words that are not options (`py -3.15 -m unittest -v` is `py unittest`).
+    The whole text instead for a generic command: a GENERIC_FIRST word or a `$variable` first, a GENERIC_GIT subcommand,
+    inline code (a heredoc, `-c`, `-e`, `-Command`) or a quoted second word."""
+    whole=text=' '.join(str(text).split())
     while True:
         short=ENV_ASSIGN.sub('',LEADING_CD.sub('',text,1),1)
         if short==text:break
         text=short
-    return ' '.join([w for w in text.split() if not w.startswith('-')][:2])
+    words=[w for w in text.split() if not w.startswith('-')][:2]
+    if not words:return ''
+    first=words[0].lower()
+    if (first in GENERIC_FIRST or first.startswith('$') or INLINE_CODE.search(text) or (len(words)>1 and words[1][:1] in '"\'')
+            or (first=='git' and len(words)>1 and words[1].lower() in GENERIC_GIT)):
+        return whole   # the directory and environment are part of what ran: `cd a && git status` is not `cd b && git status`
+    return ' '.join(words)
+
+FIX_LABEL_CHARS=80
+
+def fix_label(key):
+    """How a fix reminder names its command: credentials redacted, at most FIX_LABEL_CHARS, backticks dropped. A generic key is a
+    whole command (an inline script, a heredoc), which must not be copied into the reminder in full."""
+    from .repository import redact
+    text=redact(str(key))[0].replace('`',"'")
+    return text if len(text)<=FIX_LABEL_CHARS else text[:FIX_LABEL_CHARS-3].rstrip()+'...'
 
 def verified_fix(tools):
     """The command key of a shell command that failed, then (after an edit) passed, in one turn's tool calls; else None.
@@ -2159,7 +2182,7 @@ def brief_pending(root,bindings,state,session,turns,domain,cwd,pending,receipted
         if 'brief' in asked or not decided or ref in saved:return []
         return [('brief',{'short':short_ref(hit['domain'],hit['id']),'title':hit['title']})]
     if 'unbriefed' in asked or receipted or not state.get('edited'):return []
-    if docs or signal in BLOCKING_SIGNALS or (state.get('mutating') and active_count(domain,root,MIN_NOTES)>=MIN_NOTES):
+    if docs or signal in DURABLE_SIGNALS or (state.get('mutating') and active_count(domain,root,MIN_NOTES)>=MIN_NOTES):
         folder=project_dir(cwd,bindings)
         return [('unbriefed',{'dir':project_key(folder,bindings),'name':repo_name(folder)})]
     return []
@@ -2321,7 +2344,7 @@ def _stop_part(kind,data,session):
         return (f"The user {said}{' (approved: '+data['plan']+')' if data.get('plan') else ''}{' (files changed too)' if data.get('files') else ''}. "
                 f"Durable: update its note or CMD capture --session {session} {hint} --title '...' --summary '...'.")
     if kind=='fix':
-        return (f"A command failed and then passed after an edit (`{data['command']}`). If the cause was not obvious, "
+        return (f"A command failed and then passed after an edit (`{fix_label(data['command'])}`). If the cause was not obvious, "
                 f"capture a bug or knowledge note with Cause and Fix: CMD capture --session {session} --type bug --title '...' --summary '...' --section Cause '...' --section Fix '...'.")
     if kind=='doc':
         text=(f"You changed {data['path']}. Record its decision "

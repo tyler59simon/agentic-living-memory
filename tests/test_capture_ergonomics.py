@@ -78,12 +78,24 @@ class CaptureErgonomics(StoreFixture):
     def test_explicit_tags_are_not_overridden(self):
         code,result=self.cli('--domain','demo','capture','--type','decision','--subject','user','--concern','architecture','--title','Layered cache','--summary','A fact.')
         self.assertEqual(code,0,result);self.assertNotIn('inferred_tags',result);self.assertEqual(self.tags(result),['concern/architecture','subject/user'])
-    def test_no_default_outside_the_taxonomy_still_errors(self):
-        # bug's default concern/bug is not in this taxonomy.
-        for kind in ('bug',):
-            with self.subTest(kind=kind):
-                code,result=self.cli('--domain','demo','capture','--type',kind,'--title',f'Some {kind}','--summary','A fact.')
-                self.assertEqual(code,2);self.assertIn('concern/',result['error']['message'])
+    def test_a_default_outside_the_taxonomy_falls_back_to_knowledge(self):
+        # bug's default concern/bug is not in this taxonomy (neither concern/TYPE); concern/knowledge is.
+        code,result=self.cli('--domain','demo','capture','--type','bug','--title','Some bug','--summary','A fact.')
+        self.assertEqual(code,0,result);self.assertIn('concern/knowledge',result['inferred_tags'])
+        code,result=self.cli('--domain','demo','capture','--type','bug','--concern','architecture','--title','Another bug','--summary','A fact.')
+        self.assertEqual(code,0,result);self.assertIn('concern/architecture',self.tags(result))   # --concern still wins
+    def test_a_non_text_type_is_left_to_type_validation(self):
+        from core.cli import _infer_tags
+        item={'type':1,'title':'x'}
+        _infer_tags(item,self.root)   # must not raise before check_type reports the bad type
+        self.assertNotIn('concern/1',item['tags'])
+    def test_no_registered_concern_at_all_still_errors(self):
+        path=self.root/'tag_taxonomy.json';data=json.loads(path.read_text(encoding='utf-8'))
+        tags=data['tags'] if isinstance(data,dict) else data
+        kept=[t for t in tags if not str(t).startswith('concern/')]
+        path.write_text(json.dumps({**data,'tags':kept} if isinstance(data,dict) else kept),encoding='utf-8')
+        code,result=self.cli('--domain','demo','capture','--type','bug','--title','Some bug','--summary','A fact.')
+        self.assertEqual(code,2);self.assertIn('concern/',result['error']['message'])
     def test_facet_flags_accept_both_forms(self):
         code,result=self.cli('--domain','demo','capture','--subject','subject/project','--concern','architecture','--title','Cache tiers','--summary','A fact.')
         self.assertEqual(code,0,result);self.assertEqual(self.tags(result),['concern/architecture','subject/project'])

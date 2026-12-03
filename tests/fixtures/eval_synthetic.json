@@ -39,7 +39,7 @@
     {"prompt": "from now on, always run the tests first", "kind": "preference"},
     {"prompt": "I prefer tabs over spaces", "kind": "preference"},
     {"prompt": "no, that's wrong — the hook runs at Stop", "kind": "correction"},
-    {"prompt": "let's go with option B", "kind": "decision"},
+    {"prompt": "let's go with option B", "kind": "choice"},
     {"prompt": "remember that the staging box is slow", "kind": "remember"},
     {"prompt": "please summarize the file", "kind": null},
     {"prompt": "```\nalways retry\n```\nwhat does this log mean?", "kind": null},

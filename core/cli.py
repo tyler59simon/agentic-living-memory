@@ -147,7 +147,10 @@ def _infer_tags(item,root,user=False):
     kind=item.get('type') or 'knowledge'
     added=[]
     found=definition(kind,root) or {}
-    for facet,tag in (('subject','subject/user' if user else found.get('subject') or 'subject/project'),('concern',found.get('concern'))):
+    # The type's concern when the taxonomy has it, else concern/TYPE, else concern/knowledge (a draft of a type whose default
+    # concern is not registered can still be saved).
+    concern=next((t for t in (found.get('concern'),f'concern/{kind}' if isinstance(kind,str) else None,'concern/knowledge') if t and t in known),None)
+    for facet,tag in (('subject','subject/user' if user else found.get('subject') or 'subject/project'),('concern',concern)):
         if tag and tag in known and not any(t.startswith(facet+'/') for t in tags):
             tags.append(tag)
             added.append(tag)

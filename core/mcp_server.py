@@ -51,7 +51,7 @@ def _write_tools():
         'capture':_tool('capture','Save a new note. Search first: a note that already covers the subject is updated instead.',
                         dict({'title':{'type':'string'},
                               'type':{'type':'string','description':'Note type: knowledge, decision, preference, context, status, bug, plan, risk, research, policy, map, runbook or brief (default knowledge)'},
-                              'concern':{'type':'string','description':'concern/ tag, e.g. decision or bug'},
+                              'concern':{'type':'string','description':'concern/ tag, e.g. decision or bug; omitted, it defaults from the type'},
                               'project':{'type':'string','description':'Project slug, tagged project/SLUG'},
                               'detail':dict(strings,description='Details bullets: a fact, or "**Label:** fact"'),
                               'link':dict(strings,description='Links bullets: [[Note]], a URL or a REF'),

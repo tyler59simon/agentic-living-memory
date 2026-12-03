@@ -125,11 +125,12 @@ class ConversationalSignal(StopFixture):
                 self.assertIn('the user ' + phrase, context)
                 self.assertIn('CMD capture --session session', context)
 
-    def test_only_a_request_to_remember_or_a_decision_holds_the_turn_open(self):
+    def test_only_a_request_to_remember_holds_the_turn_open_here(self):
+        # "Let's go with option B" is a choice in passing: hint only. An explicit decision still blocks (test_capture_triggers).
         for prompt, phrase in self.KINDS:
             with self.subTest(prompt=prompt):
                 reason = self.said(prompt).get('continue_reason', '')
-                if phrase.startswith(('asked you to remember', 'made a decision')):
+                if phrase.startswith('asked you to remember'):
                     self.assertIn(phrase, reason)
                     self.assertIn('capture-finalize', reason)
                 else:
@@ -378,10 +379,39 @@ class TurnTools(StopFixture):
                               'only a read-only command between': [bash('a', 'pytest', True), bash('r', 'git status'), bash('b', 'pytest')],
                               'only a diagnostic between': [bash('a', 'pytest', True), bash('d', 'python -c "print(1)" 2>&1'), bash('b', 'pytest')],
                               'another test run between': [bash('a', 'pytest', True), bash('n', 'npm test > /dev/null'), bash('b', 'pytest')],
-                              'a read-only git stash list between': [bash('a', 'pytest', True), bash('g', 'git stash list'), bash('b', 'pytest')]}.items():
+                              'a read-only git stash list between': [bash('a', 'pytest', True), bash('g', 'git stash list'), bash('b', 'pytest')],
+                              # Generic commands match only on their whole text (2026-12-03): these pairs are different commands.
+                              'two different git status calls': [bash('a', 'git status src', True), EDIT, bash('b', 'git status --short')],
+                              'two different inline scripts': [bash('a', 'python -c "import a"', True), EDIT, bash('b', 'python -c "import b"')],
+                              'two different heredocs': [bash('a', "py <<'EOF'\nimport a\nEOF", True), EDIT, bash('b', "py <<'EOF'\nimport b\nEOF")],
+                              'two different cd targets': [bash('a', 'Set-Location C:\\a; py run.py', True), EDIT, bash('b', 'Set-Location C:\\b; py other.py')],
+                              'git status in two folders': [bash('a', 'cd backend && git status --short', True), EDIT, bash('b', 'cd frontend && git status --short')]}.items():
             with self.subTest(case=case):
                 self.write(*entries)
                 self.assertEqual(self.stop(self.edit), '')
+
+    def test_command_key_keeps_two_words_for_a_runner_and_the_whole_text_for_a_generic_command(self):
+        from core.runtime import command_key
+        self.assertEqual(command_key('py -3.15 -m unittest -v'), 'py unittest')
+        self.assertEqual(command_key('cd tests && pytest -q tests/test_a.py'), 'pytest tests/test_a.py')
+        self.assertEqual(command_key('git push origin main'), 'git push')
+        for text in ('git status --short', 'sed -n 1,80p a.py', 'python -c "import a"', '$x = 1; py run.py', "py <<'EOF'"):
+            with self.subTest(text=text):self.assertEqual(command_key(text), text)
+
+    def test_the_same_generic_command_after_an_edit_still_reminds(self):
+        self.write(bash('a', 'python -c "import app"', True), EDIT, bash('b', 'python -c "import app"'))
+        self.assertIn('(`python -c "import app"`)', self.stop(self.edit))
+
+    def test_a_whole_command_is_named_redacted_and_short(self):
+        from core.runtime import fix_label, FIX_LABEL_CHARS
+        token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'
+        script = f'python -c "import os; os.environ[\'GH\']=\'{token}\'; ' + 'x=1; ' * 40 + '"'
+        self.write(bash('a', script, True), EDIT, bash('b', script))
+        text = self.stop(self.edit)
+        self.assertIn('A command failed and then passed', text)
+        self.assertNotIn(token, text)
+        label = fix_label(script)
+        self.assertLessEqual(len(label), FIX_LABEL_CHARS);self.assertTrue(label.endswith('...'))
 
     def test_a_shell_edit_counts_as_the_edit(self):
         for edit in ("sed -i 's/a/b/' src/app.py", 'echo x >> src/app.py', 'pip install requests', 'Set-Content -Path a.txt -Value x', "sed --in-place 's/a/b/' src/app.py"):
