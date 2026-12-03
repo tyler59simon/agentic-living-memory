@@ -23,6 +23,9 @@ WRAPPERS=frozenset('cmd bash sh zsh dash ksh powershell pwsh wsl'.split())
 EXTENSIONS=('.cmd','.bat','.exe','.sh','.ps1','.com')
 PREFIXES=frozenset('sudo time nohup exec command'.split())
 NEVER={'living_memory','alm'}   # the memory script itself and its launcher: runtime already classifies them
+# Note types that describe a project rather than warn about a command (a brief, a map, a plan): their sections name
+# routine commands such as `npm test` in passing, so only their title and summary give commands.
+DESCRIPTIVE=frozenset('brief map context plan status research'.split())
 _TOKEN=re.compile(r'''(?:[^\s"']|"[^"]*"|'[^']*')+''')
 _ENV=re.compile(r'[A-Za-z_]\w*=')
 _WORD=re.compile(r'[A-Za-z][\w:.-]*')
@@ -179,21 +182,31 @@ def _lines(block):
         if line and not line.startswith('#'):joined.append(line)
     return joined
 
-def extract(title,body,explicit=()):
+def _bare_readonly_git(text):
+    """`git status`, `git log`, `git diff`: a read-only git subcommand with nothing after it. Notes name these in passing;
+    one with an argument (`git show REV:PATH`) can be the subject of a gotcha and is kept."""
+    from .shell_guard import READONLY_GIT
+    segments=[_strip(_TOKEN.findall(s)) for s in _split(text)]
+    return bool(segments) and all(len(t)==2 and _program(t[0])=='git' and _unquote(t[1]).lower() in READONLY_GIT for t in segments)
+
+def extract(title,body,explicit=(),kind=None):
     """Up to MAX_COMMANDS commands a note records: explicit ones first, then code spans in the title, summary, details and
-    other sections (not links or action items) and shell-tagged fences. Identifiers, paths and bare flags are not commands."""
+    other sections (not links or action items) and shell-tagged fences. Identifiers, paths and bare flags are not commands.
+    A DESCRIPTIVE note (kind) gives commands from its title and summary only, and a bare read-only git command found in
+    the text is dropped: both name routine commands in passing, so they would be shown on every run."""
     from .note_format import split
     found=list(explicit or [])
     candidates=list(_SPAN.findall(title or ''))
     for key,_,text in split(body or ''):
         if key in {'links','actions'}:continue
+        if kind in DESCRIPTIVE and key not in {'preamble','summary'}:continue
         for block in _FENCE.finditer(text):
             if block[2].lower() in SHELL_LANGS:candidates+=_lines(block[3])
         candidates+=_SPAN.findall(_FENCE.sub('',text))
     from .repository import find_secret
     for candidate in candidates:
         text=' '.join(candidate.split())
-        if text and len(text)<=MAX_CHARS and _is_command(text) and not find_secret(text):found.append(text)   # never index a credential
+        if text and len(text)<=MAX_CHARS and _is_command(text) and not _bare_readonly_git(text) and not find_secret(text):found.append(text)   # never index a credential
     seen=set()
     result=[]
     for text in found:
@@ -236,11 +249,10 @@ def command_notes(text,domains,root=None,limit=2):
         try:
             db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
             try:
+                # An index another release built holds commands extracted by older rules: give nothing until it is rebuilt.
+                if db.execute('PRAGMA user_version').fetchone()[0]!=search.INDEX_VERSION:continue
                 marks=','.join('?'*len(progs))
                 rows=db.execute(f"SELECT id,title,type,updated,commands,body,path,revision,sources,file_hashes FROM notes WHERE status='active' AND id IN (SELECT note_id FROM note_commands WHERE program IN ({marks}))",progs).fetchall()
-            except sqlite3.OperationalError:
-                try:rows=db.execute("SELECT id,title,type,updated,commands,body,path,revision,sources,file_hashes FROM notes WHERE status='active' AND commands<>'[]' AND commands<>''").fetchall()
-                except sqlite3.OperationalError:rows=[r+('','') for r in db.execute("SELECT id,title,type,updated,commands,body,path,revision FROM notes WHERE status='active' AND commands<>'[]' AND commands<>''")]   # an index from before file hashes
             finally:db.close()
         except sqlite3.Error:continue
         if not rows:continue

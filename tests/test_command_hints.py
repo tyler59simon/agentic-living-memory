@@ -90,6 +90,30 @@ class Extraction(unittest.TestCase):
         body = '## 📌 Executive Summary\nSee `mvn verify` and `./mvnw verify`.'
         self.assertEqual(extract('x', body, ['deploy-tool run', 'MVN verify']), ['deploy-tool run', 'MVN verify', './mvnw verify'])
 
+    def test_descriptive_notes_give_commands_from_their_title_and_summary_only(self):
+        body = 'Checks run before every push.\n\n## Details\n- **Conventions:** checks are `npm test` and `cargo test`.\n'
+        for kind in ('brief', 'map', 'context', 'plan', 'status', 'research'):
+            self.assertEqual(extract('Charter', body, kind=kind), [], kind)
+        for kind in ('knowledge', 'bug', 'runbook', 'decision', 'preference', 'policy', None):
+            self.assertEqual(extract('Charter', body, kind=kind), ['npm test', 'cargo test'], kind)
+        lead = 'Use `npm run tauri dev` to start it.\n\n## Details\n- `npm test`\n'
+        self.assertEqual(extract('Start with `cargo run`', lead, kind='plan'), ['cargo run', 'npm run tauri dev'])
+        legacy = '## 📌 Executive Summary\nUse `npm run build`.\n\n---\n\n## 📝 Key Details\n* `npm test`\n'
+        self.assertEqual(extract('x', legacy, kind='context'), ['npm run build'])
+        self.assertEqual(extract('x', body, ['npm test'], kind='plan'), ['npm test'])   # the commands property always counts
+
+    def test_a_legacy_progress_note_follows_the_status_rule(self):
+        body = 'Where the work stands.\n\n## Details\n- checks are `npm test`.\n'
+        self.assertEqual(search.note_commands({'title': 'x', 'body': body, 'type': 'progress'}), [])
+        self.assertEqual(search.note_commands({'title': 'x', 'body': body, 'type': 'correction'}), ['npm test'])
+        self.assertEqual(search.note_commands({'title': 'x', 'body': body, 'type': 'unknowntype'}), ['npm test'])
+
+    def test_a_bare_read_only_git_command_is_not_one_a_note_warns_about(self):
+        body = ('Spec: ignored commands such as `git status`, `git log` and `git blame` never open the index; '
+                'Git Bash mangles `git show origin/main:core/x.py`; `git diff --stat` hangs; `git push` needs a branch.')
+        self.assertEqual(extract('x', body), ['git show origin/main:core/x.py', 'git diff --stat', 'git push'])
+        self.assertEqual(extract('x', body, ['git status']), ['git status', 'git show origin/main:core/x.py', 'git diff --stat', 'git push'])
+
 
 class Matching(unittest.TestCase):
     def test_exact_needs_the_same_wrapper_and_related_is_another_wrapper(self):
@@ -245,6 +269,15 @@ class Hints(StoreFixture):
         self.assertEqual(self.run_command('git diff --stat', session='s2')['context'].count('Diff gotcha'), 1)
         self.assertNotIn('context', self.run_command('git log --oneline', session='s3'))
 
+    def test_a_charter_naming_a_routine_command_in_passing_is_not_shown(self):
+        details = '\n\n## Details\n- **Conventions:** checks are `npm test` and `cargo test`.'
+        self.note('Hivemind charter', 'What Hivemind is for.' + details, type='context')
+        self.assertNotIn('Hivemind charter', self.run_command('npm test').get('context', ''))
+        self.note('Vitest hangs in watch mode', 'Vitest waits for changes.' + details, type='knowledge', allow_similar=True)
+        self.assertIn('Vitest hangs in watch mode', self.run_command('npm test', session='s2')['context'])
+        self.note('Status spec', 'Ignored commands such as `git status` never open the index.', type='knowledge', allow_similar=True)
+        self.assertNotIn('Status spec', self.run_command('git status', session='s3').get('context', ''))
+
     def test_a_subagent_gets_the_hint(self):
         self.assertIn('Maven wrapper from Git Bash', self.run_command('cmd /c mvnw.cmd verify', agent_id='sub')['context'])
 
@@ -261,6 +294,15 @@ class Hints(StoreFixture):
         result = self.run_command('cmd /c mvnw.cmd verify', session='s2')
         self.assertNotIn('context', result)
         self.assertNotIn('deny', result)
+
+    def test_an_index_from_another_release_gives_no_hint(self):
+        search.rebuild_index('demo', self.root)
+        self.assertIn('context', self.run_command('cmd /c mvnw.cmd verify'))
+        conn = sqlite3.connect(self.root / 'domains/demo/search.sqlite3')
+        conn.execute(f'PRAGMA user_version={search.INDEX_VERSION - 1}')   # its commands came from the older rules
+        conn.commit()
+        conn.close()
+        self.assertEqual(commands.command_notes('cmd /c mvnw.cmd verify', ['demo'], self.root), [])
 
     def test_a_note_changed_since_the_index_was_built_is_not_trusted(self):
         path = next(p for p in (self.root / 'domains/demo/notes').glob('*.md') if 'Maven' in p.read_text(encoding='utf-8'))

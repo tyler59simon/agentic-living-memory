@@ -79,7 +79,7 @@ def query_terms(text,vocab=None):
 
 def domain_dir(domain,root=None):return Path(root or memory_root())/'domains'/canonical_domain(domain,Path(root or memory_root()))
 # Bump when the index schema changes, so an index built by older code counts as stale and is rebuilt.
-INDEX_VERSION=5
+INDEX_VERSION=6
 # What stored vectors were made from: the model and how a note becomes embedding text. Separate from INDEX_VERSION,
 # so a schema change rebuilds the index without re-embedding every note.
 EMBED_VERSION=2
@@ -233,7 +233,10 @@ def note_commands(note):
     explicit=[c for c in (note.get('commands') or []) if isinstance(c,str)]
     try:
         from .commands import extract
-        return extract(note['title'],note['body'],explicit)
+        from .note_types import effective_type
+        try:kind=effective_type(note)   # a legacy progress note is a status note
+        except ValueError:kind=note.get('type')
+        return extract(note['title'],note['body'],explicit,kind)
     except Exception as exc:   # a derived hint must never stop an index rebuild
         from .logs import swallowed
         swallowed('search.note_commands',exc,None)

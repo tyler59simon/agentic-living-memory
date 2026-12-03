@@ -29,6 +29,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Changed
 
+- Command hints no longer come from routine commands that notes name in passing. Brief, map, context, plan, status and research notes give commands from their title and summary only, and a bare read-only git command (`git status`, `git log`) in a note's text is not recorded. The `commands` property still counts in full. Index version 6 rebuilds the stored commands without re-embedding. In a 30-day replay of Claude transcripts, hint matches fell from 13,041 to 7,969; the notes that lost hints were project briefs, codebase maps, plans, status notes and two implementation specs.
 - Stop holds a turn open only for a request to remember or an explicit decision in the user's own words. A choice in passing ("let's use", "we'll go with") is a new `choice` kind and a pasted directive stays a `directive`; both get the prompt hint only. Phrases in double quotes count as quoted text, not the user's statement.
 - The `fix` reminder compares generic commands (`cd`, `Set-Location`, `sed`, `cat`, `$variable`, `git status` and similar, heredocs and inline `-c` code) by their whole text, so unrelated commands no longer pair up as a failure and its fix.
 - A capture with no `concern/` tag falls back to `concern/TYPE`, then `concern/knowledge`, when the type's default concern is not registered; `--concern` still overrides it. Prompt hints no longer pass a `--concern` that equals the type's default.

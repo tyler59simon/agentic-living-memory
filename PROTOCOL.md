@@ -341,7 +341,7 @@ A pull or checkout is not the agent's work: when HEAD moved by more than 3 commi
 
 ## Command hints
 
-Before a shell tool (Bash, PowerShell and Codex's shell tools) runs, the hook may name up to two notes that record a matching command: inline code spans and shell fences in a note's title, summary and details, plus the optional `commands` property (`capture` and `update` take `--command`, repeatable, at most 10 of 200 characters; `update` adds to the list). The index stores them in its `commands` column.
+Before a shell tool (Bash, PowerShell and Codex's shell tools) runs, the hook may name up to two notes that record a matching command: inline code spans and shell fences in a note's title, summary and details, plus the optional `commands` property (`capture` and `update` take `--command`, repeatable, at most 10 of 200 characters; `update` adds to the list). The index stores them in its `commands` column. Brief, map, context, plan, status and research notes give commands from their title and summary only, since their other sections name routine commands such as `npm test` in passing. A bare read-only git command in a note's text (`git status`, `git log`, `git blame`, nothing after the subcommand) is not recorded; one with arguments such as `git show REV:PATH` is. Both limits skip the `commands` property.
 
 A command is compared by signature, not text: `cmd //c mvnw.cmd -q verify`, `cmd /c mvnw.cmd` and `./mvnw verify` all name the program `mvnw`; the same wrapper is an exact match, another wrapper a related one, and exact comes first. A generic program (git, npm, python, docker, ...) matches only on its subcommand and long flags, so a note about `git push --force` stays quiet for `git status` and plain `git push`.
 
