@@ -32,6 +32,16 @@ class Tune(StoreFixture):
         path.write_text(json.dumps({'domain':'demo','cwd':str(self.base/'project'),'retrieval':cases}),encoding='utf-8')
         return path
 
+    def test_every_grid_value_is_a_value_the_store_accepts(self):
+        from core import tuning
+        self.assertEqual(set(TUNE.GRID),set(tuning.TUNABLE))
+        for key,values in TUNE.GRID.items():
+            low,high=tuning.TUNABLE[key]
+            self.assertTrue(all(low<=v<=high for v in values),key)
+        self.assertIn('LEXICAL_IDF_COVERAGE',TUNE.LEXICAL)   # LEX-1: tuned without a model
+        self.assertNotIn('LEXICAL_IDF_COVERAGE',TUNE.MODEL)
+        self.assertEqual(TUNE.defaults(self.root)['LEXICAL_IDF_COVERAGE'],0.7)
+
     def test_a_stricter_lexical_body_coverage_is_proposed_and_checked_on_held_back_prompts(self):
         before=(self.root/'bindings.json').read_bytes()
         report=TUNE.tune(self.fixture(),self.root)

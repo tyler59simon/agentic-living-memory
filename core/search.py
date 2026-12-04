@@ -25,6 +25,10 @@ STRONG_MARGIN=0.1
 # Body coverage also needs a meaning score no lower than the model's threshold minus this (EVAL-1, tuned on the real-store
 # fixture 2026-11-15: wrongly kept hits scored 0.17 to 0.35, every expected note 0.44 or more).
 COVERAGE_FLOOR_MARGIN=0.05
+# With no model, a body-coverage hit with no title or alias match also needs this idf_coverage (LEX-1, measured 2026-12-04 on a
+# copy of the real store with the model off, 0 against 0.7: false injection 0.625 to 0.438 at the same hit@3 0.476, and no
+# gated change on scripts/fixtures/eval_hard.json configs A, L, D and E).
+LEXICAL_IDF_COVERAGE=0.7
 SNIPPET=450
 # A word found in this share of a domain's notes says nothing about which note is meant ("project", "status").
 COMMON_SHARE=0.4
@@ -537,8 +541,18 @@ def _fallback(tokens,notes):
         if score:result.append((note,score))
     return sorted(result,key=lambda item:item[1],reverse=True)
 
+def idf_coverage(matched,informative,df,total):
+    """LEX-1: the share of the query's informative words a note holds, each word weighted by how few notes hold it
+    (log((N+1)/(df+1))+1, as TitleScorer weighs titles), so a routine word matched while a rarer one is not stays low.
+    Words no note in the domain holds (typos, names from outside the store) are left out: no note could match them, and
+    counting them cost correct hits on eval_hard.json (rule R1 in the 2026-12-04 measurement)."""
+    weight=lambda t:math.log((total+1)/(df.get(t,0)+1))+1
+    seen=[t for t in informative if df.get(t,0)] or list(informative)
+    whole=sum(weight(t) for t in seen)
+    return sum(weight(t) for t in seen if t in matched)/whole if whole else 0.0
+
 def _coverage_fts(db,tokens,candidate_rowids=None):
-    """(rowid -> informative query terms found in title or body, informative terms, common terms).
+    """(rowid -> informative query terms found in title or body, informative terms, common terms, rowid -> idf_coverage).
 
     Porter-stemmed like the index; tags are excluded because every note carries generic ones.
     When candidate_rowids is given and the vocab table exists, filters common terms via one batched
@@ -551,23 +565,29 @@ def _coverage_fts(db,tokens,candidate_rowids=None):
             vdf=dict(db.execute(f"SELECT stem,df FROM vocab WHERE stem IN ({','.join('?'*len(ask))})",ask).fetchall()) if ask else {}
             common={t for t in tokens if total>=COMMON_MIN_NOTES and df_of(vdf,t)>COMMON_SHARE*total}
             informative=[t for t in tokens if t not in common]
-            found=Counter()
+            found=Counter();held={}
             if cands and informative:
                 marks=','.join('?'*len(cands))
                 for t in informative:
                     for (rowid,) in db.execute(f'SELECT rowid FROM notes_fts WHERE rowid IN ({marks}) AND notes_fts MATCH ?',[*cands,'{title body} : "'+t+'"']):
-                        found[rowid]+=1
-            return found,informative,common
+                        found[rowid]+=1;held.setdefault(rowid,set()).add(t)
+            # Note counts for idf_coverage from the same FTS match that found the words: the vocab table's light stems
+            # miss forms Porter folds ("stopped" for "stop"), which would leave a matchable word out of the weights.
+            indexed=db.execute('SELECT count(*) FROM notes_fts').fetchone()[0] if held else 0
+            df={t:db.execute('SELECT count(*) FROM notes_fts WHERE notes_fts MATCH ?',('{title body} : "'+t+'"',)).fetchone()[0] for t in informative} if held else {}
+            return found,informative,common,{rowid:idf_coverage(words,informative,df,indexed) for rowid,words in held.items()}
         except sqlite3.OperationalError:
             pass   # older index without vocab table: fall back to full FTS scan
     total=db.execute('SELECT count(*) FROM notes_fts').fetchone()[0]
     matches={t:{rowid for (rowid,) in db.execute('SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?',('{title body} : "'+t+'"',))} for t in tokens}
     common={t for t,rows in matches.items() if total>=COMMON_MIN_NOTES and len(rows)>COMMON_SHARE*total}
-    found=Counter()
+    found=Counter();held={}
     for t,rows in matches.items():
         if t in common:continue
-        for rowid in rows:found[rowid]+=1
-    return found,[t for t in tokens if t not in common],common
+        for rowid in rows:found[rowid]+=1;held.setdefault(rowid,set()).add(t)
+    informative=[t for t in tokens if t not in common]
+    df={t:len(matches[t]) for t in informative}
+    return found,informative,common,{rowid:idf_coverage(words,informative,df,total) for rowid,words in held.items()}
 
 def _common_fallback(tokens,notes):
     if len(notes)<COMMON_MIN_NOTES:return set()
@@ -761,8 +781,9 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
             shortlist=ranked[:room+5]
             max_out=room
         cand_rowids=[note['_rowid'] for note,_ in shortlist]
-        per_row,informative,common=_coverage_fts(db,tokens,cand_rowids)
+        per_row,informative,common,weighted=_coverage_fts(db,tokens,cand_rowids)
         coverage={note['id']:per_row.get(note['_rowid'],0)/max(1,len(informative)) if informative else 0.0 for note,_ in shortlist}
+        rarity={note['id']:weighted.get(note['_rowid'],0.0) for note,_ in shortlist}
         bodies={}
         if cand_rowids:
             marks=','.join('?'*len(cand_rowids))
@@ -788,7 +809,7 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
         output.append({'id':note['id'],'domain':domain,'path':note['path'],'title':note['title'],'type':note.get('type','knowledge'),'updated':str(note.get('updated') or '')[:10],
                        'tags':note.get('tags',[]),'status':note.get('status','active'),'snippet':snippet(body,tokens),'score':score,'rank':len(output)+1,'engine':engine,
                        'revision':note['revision'],'sourceField':field,'sourceScope':'active','coverage':coverage[note['id']],
-                       'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2)})
+                       'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2),'idfCoverage':rarity[note['id']]})
         if note.get('sources'):output[-1]['sources']=note['sources']
         if note.get('file_hashes'):output[-1]['file_hashes']=note['file_hashes']
         if is_interim({'type':note.get('type'),'title':note['title'],'body':body}):output[-1]['interim']=True
@@ -822,6 +843,8 @@ def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,reso
         ranked=[]
         engine='canonical_bm25'
         coverage={}
+        rarity={}
+        df={}
         common=set()
         similarity=None
         units={}
@@ -853,13 +876,17 @@ def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,reso
                         marks=','.join('?'*len(missing))
                         rowids_by_id.update(db.execute(f'SELECT id,rowid FROM notes WHERE id IN ({marks})',missing).fetchall())
                 cand_rowids=[rowids_by_id[note['id']] for note,_ in ranked if note['id'] in rowids_by_id]
-                per_row,informative,common=_coverage_fts(db,tokens,cand_rowids)
+                per_row,informative,common,weighted=_coverage_fts(db,tokens,cand_rowids)
                 coverage={note['id']:per_row.get(rowids_by_id.get(note['id']),0)/max(1,len(informative)) if informative else 0.0 for note,_ in ranked}
+                rarity={note['id']:weighted.get(rowids_by_id.get(note['id']),0.0) for note,_ in ranked}
             finally:db.close()
         else:
             ranked=_fallback(tokens,active)
             common=_common_fallback(tokens,notes)
         wanted={stem(t) for t in tokens if t not in common}
+        if not fresh and wanted:   # no index: the words' note counts come from the inventory, as _common_fallback's do
+            bags=[stems(n['title'])|stems(n['body']) for n in notes]
+            df={t:sum(t in bag for bag in bags) for t in wanted}
         from . import aliases as learned
         named=learned.matched(root,domain,{stem(t) for t in tokens})
         output=[]
@@ -876,12 +903,15 @@ def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,reso
             room=2*room
         for note,score in ranked[:room]:
             title=stems(note['title'])
-            if note['id'] not in coverage:coverage[note['id']]=len(wanted&(title|stems(note['body'])))/len(wanted) if wanted else 0.0
+            if note['id'] not in coverage:
+                held=wanted&(title|stems(note['body']))
+                coverage[note['id']]=len(held)/len(wanted) if wanted else 0.0
+                rarity[note['id']]=idf_coverage(held,wanted,df,len(notes)) if wanted else 0.0
             field='title' if wanted&title else 'tags' if wanted&stems(' '.join(note.get('tags',[]))) else 'body'
             output.append({'id':note['id'],'domain':domain,'path':note['path'],'title':note['title'],'type':note.get('type','knowledge'),'updated':str(note.get('updated') or '')[:10],
                            'tags':note.get('tags',[]),'status':note.get('status','active'),'snippet':snippet(note['body'],tokens),'score':score,'rank':len(output)+1,'engine':engine,
                            'revision':note['revision'],'sourceField':field,'sourceScope':'active','coverage':coverage[note['id']],
-                           'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2)})
+                           'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2),'idfCoverage':rarity.get(note['id'],0.0)})
             if note.get('sources'):output[-1]['sources']=note['sources']
             if note.get('file_hashes'):output[-1]['file_hashes']=note['file_hashes']
             if is_interim(note):output[-1]['interim']=True
@@ -920,15 +950,18 @@ def sibling_search(query,domain,root=None,limit=5):
                 listed|={row[0] for row in batch}
                 if len(found)>=limit or len(tokens)==1:break
             ranked=[(ids[note_id],-score) for note_id,score,_ in found]
-            per_row,informative,common=_coverage_fts(db,tokens)
+            per_row,informative,common,weighted=_coverage_fts(db,tokens)
             coverage={note_id:per_row.get(rowid,0)/max(1,len(informative)) for note_id,_,rowid in found} if informative else {note_id:0.0 for note_id,_,_ in found}
+            rarity={note_id:weighted.get(rowid,0.0) for note_id,_,rowid in found}
             from . import semantic
             similarity,_,info=_semantic(db,query,ids,root,domain,[note_id for note_id,_,_ in found]) if semantic.load(root) else (None,{},{'backend':'lexical'})   # no model: nothing to score, so no unit index is opened
             if similarity is not None:
                 ranked=_fuse(ranked,similarity,ids)
                 rowids=dict(db.execute('SELECT id,rowid FROM notes').fetchall())
                 for note,_ in ranked:
-                    if note['id'] not in coverage:coverage[note['id']]=per_row.get(rowids[note['id']],0)/max(1,len(informative)) if informative else 0.0
+                    if note['id'] not in coverage:
+                        coverage[note['id']]=per_row.get(rowids[note['id']],0)/max(1,len(informative)) if informative else 0.0
+                        rarity[note['id']]=weighted.get(rowids[note['id']],0.0)
             ranked=ranked[:max(1,min(100,limit))]
             bodies={i:(b,t) for i,b,t in db.execute(f"SELECT id,body,tags FROM notes WHERE id IN ({','.join('?'*len(ranked))})",[n['id'] for n,_ in ranked])} if ranked else {}
         finally:db.close()
@@ -944,7 +977,7 @@ def sibling_search(query,domain,root=None,limit=5):
         except ValueError:tags=[]
         output.append({'id':note['id'],'domain':domain,'path':note['path'],'title':note['title'],'type':note['type'],'updated':str(note['updated'] or '')[:10],'tags':tags,
                        'status':'active','snippet':snippet(body,tokens),'score':score,'rank':len(output)+1,'engine':'fts5+semantic' if similarity is not None else 'fts5','revision':note['revision'],
-                       'sourceScope':'active','coverage':coverage[note['id']],'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2),'backend':info['backend']})
+                       'sourceScope':'active','coverage':coverage[note['id']],'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2),'idfCoverage':rarity[note['id']],'backend':info['backend']})
         if is_interim({'type':note['type'],'title':note['title'],'body':body}):output[-1]['interim']=True
         if similarity is not None:output[-1].update(similarity=round(similarity.get(note['id'],0.0),4),similarityScored=note['id'] in similarity)
     return output
@@ -1091,6 +1124,8 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
     floor_margin=tuned(root,'COVERAGE_FLOOR_MARGIN',COVERAGE_FLOOR_MARGIN);margin=tuned(root,'STRONG_MARGIN',STRONG_MARGIN)
     # Body coverage needed: half the prompt's words; with no model to check meaning, the store may ask for more (LEX-1).
     floor=0.5 if near is not None else tuned(root,'LEXICAL_BODY_COVERAGE',0.5)
+    # and, unless the title or an alias vouches for the note, those words must not be the routine ones while the rare ones are missing (LEX-1).
+    rare=None if near is not None else tuned(root,'LEXICAL_IDF_COVERAGE',LEXICAL_IDF_COVERAGE)
     def relevant(hits):
         kept=[]
         for hit in hits:
@@ -1103,7 +1138,8 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
             if not informative:gate='dropped:no_informative'   # only words that appear in most notes
             # One-word prompts ("continue", "yes") inject only on a title (or alias) hit.
             elif informative==1:gate='kept:title' if overlap else 'kept:alias' if alias else 'dropped:one_word_no_title'
-            elif body and hit.get('coverage',0)>=floor and (informative<4 or hit.get('coverage',0)>0.5) and round(hit.get('coverage',0)*informative)>=least:
+            elif body and hit.get('coverage',0)>=floor and (informative<4 or hit.get('coverage',0)>0.5) and round(hit.get('coverage',0)*informative)>=least \
+                    and (rare is None or titled or alias or hit.get('idfCoverage',1.0)>=rare):
                 # Generic words ("python", "query", "file") sit in many bodies; with a model, the note's meaning must not be far off.
                 # A hit the model never scored (a note with no vectors yet) keeps the word test alone.
                 off=near is not None and hit.get('similarityScored') and hit.get('similarity',0)<near-floor_margin
@@ -1123,6 +1159,7 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
                               'relevance':hit.get('relevance'),'similarity':hit.get('similarity'),'gate':gate,
                               # the gate's word inputs, so a labeled trace shows why a note was kept or dropped (core/traces.py)
                               'coverage':round(hit['coverage'],3) if isinstance(hit.get('coverage'),(int,float)) else None,
+                              'idf_coverage':round(hit['idfCoverage'],3) if isinstance(hit.get('idfCoverage'),(int,float)) else None,
                               'title_overlap':overlap,'query_terms':informative})
         return kept
     return relevant

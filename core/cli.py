@@ -525,7 +525,7 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
         if units:hit['evidence']=[{k:u[k] for k in ('heading','role','lines','similarity')} for u in units if u['role']!='overview'][:2]
         if not explain:
             # Trim internal ranking/gate telemetry unless --explain is passed; keeps every field Hivemind's SearchHit reads (REL-P7).
-            for k in ('coverage','titleOverlap','titleTerms','queryTerms','similarityScored','backend','backendReason','gate'):
+            for k in ('coverage','idfCoverage','titleOverlap','titleTerms','queryTerms','similarityScored','backend','backendReason','gate'):
                 hit.pop(k,None)
     result={'ok':True,'mode':scope,'domains':domains,'fallback':fallback,'relevant':gated,'results':hits}
     if explain:

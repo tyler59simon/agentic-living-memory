@@ -79,6 +79,60 @@ class StoreTuning(StoreFixture):
         undo(self.root, result['operation_id'])   # journaled: undo restores the default
         self.assertTrue(self.context('what is the capital of Australia?')[1])
 
+    def test_a_routine_word_does_not_carry_a_body_match_without_a_model(self):
+        # LEX-1: "capital" is in three notes and "australia" in one, so a note holding only "capital" (or only "australia")
+        # covers half the words but less than 0.7 of their rarity weight.
+        capture('Worktree refused', 'Git reports the capital letters in the path differ.', TAGS, 'demo', self.root)
+        capture('Naming rules', 'Use capital letters for constants.', TAGS, 'demo', self.root)
+        capture('Commit style', 'Start the subject with a capital.', TAGS, 'demo', self.root)
+        capture('Travel notes', 'Sydney is in Australia.', TAGS, 'demo', self.root)
+        self.assertEqual(self.context('what is the capital of Australia?')[1], [])
+        self.assertTrue(self.context('capital letters in the path')[1])   # every word found still counts
+        result = self.set('{"LEXICAL_IDF_COVERAGE": 0}')   # 0 turns the check off: half the words is enough again
+        self.assertTrue(self.context('what is the capital of Australia?')[1])
+        from core.governance import undo
+        undo(self.root, result['operation_id'])
+        self.assertEqual(self.context('what is the capital of Australia?')[1], [])
+
+    def test_word_counts_follow_the_search_stemmer(self):
+        # Codex review of LEX-1: the vocab table's light stem of "stopped" ("stopp") is not "stop", so counting from it left
+        # "stopped" out of the weights and the ferry note alone scored 1.0. Counted with the FTS match, each note holds half.
+        capture('Harbour log', 'The ferry left at noon.', TAGS, 'demo', self.root)
+        capture('Bus diary', 'The bus stop moved.', TAGS, 'demo', self.root)
+        capture('Garden plan', 'Plant the beans early.', TAGS, 'demo', self.root)
+        self.assertEqual(self.context('ferry stopped')[1], [])
+        from core.search import search_domain
+        rarity = {h['title']: h['idfCoverage'] for h in search_domain('ferry stopped', 'demo', 5, self.root, ensure_fresh=False)}
+        self.assertAlmostEqual(rarity['Harbour log'], 0.5)
+        self.assertAlmostEqual(rarity['Bus diary'], 0.5)
+
+    def test_a_titled_hit_keeps_its_verdict_and_strength_when_the_rarity_check_fails(self):
+        # Codex review of LEX-1: falling through to kept:title would make the hit strong and skip the sibling lookup.
+        from core import search
+        hit = {'domain': 'demo', 'id': 'x', 'coverage': 2 / 3, 'idfCoverage': 0.3, 'queryTerms': 3, 'titleOverlap': 1, 'titleTerms': 2}
+        [kept] = search.relevance_gate('alpha beta gamma', self.root)([hit])
+        self.assertEqual(kept['gate'], 'kept:coverage')
+        self.assertFalse(search.strong(kept, self.root))
+
+    def test_idf_coverage_weighs_rare_words_and_leaves_out_unknown_ones(self):
+        from core.search import idf_coverage
+        df = {'capital': 3, 'australia': 1, 'zzyzx': 0}
+        rare = idf_coverage({'australia'}, ['capital', 'australia'], df, 4)
+        self.assertGreater(rare, 0.5)
+        self.assertAlmostEqual(idf_coverage({'capital'}, ['capital', 'australia'], df, 4), 1 - rare)
+        # a word no note holds cannot be matched, so it does not count against the note
+        self.assertEqual(idf_coverage({'capital'}, ['capital', 'zzyzx'], df, 4), 1.0)
+        self.assertEqual(idf_coverage(set(), ['zzyzx'], df, 4), 0.0)
+
+    def test_the_rarity_check_does_not_apply_with_a_model(self):
+        from unittest import mock
+        from core import search
+        hit = {'domain': 'demo', 'id': 'x', 'coverage': 0.5, 'idfCoverage': 0.1, 'queryTerms': 2, 'titleOverlap': 0, 'titleTerms': 2,
+               'similarityScored': True, 'similarity': 0.6}
+        with mock.patch('core.semantic.threshold', return_value=0.45):
+            self.assertEqual(search.relevance_gate('capital australia', self.root)([dict(hit)])[0]['gate'], 'kept:coverage')
+        self.assertEqual(search.relevance_gate('capital australia', self.root)([dict(hit)]), [])   # no model: dropped
+
     def test_strong_coverage_moves_the_strong_bar(self):
         from core import search
         hit = {'gate': 'kept:coverage', 'coverage': 0.7}

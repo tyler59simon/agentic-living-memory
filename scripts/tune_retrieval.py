@@ -25,8 +25,9 @@ from core import semantic,settings,tuning
 # Values tried per key; the current value is always tried too.
 GRID={'STRONG_COVERAGE':(0.6,0.65,0.7,0.75,0.8,0.85,0.9),'STRONG_MARGIN':(0.0,0.05,0.1,0.15,0.2),
       'COVERAGE_FLOOR_MARGIN':(0.0,0.025,0.05,0.1,0.15),'min_similarity':(0.35,0.4,0.45,0.5,0.55),
-      'STRENGTH_NUDGE':(0.0,0.025,0.05,0.1),'LEXICAL_BODY_COVERAGE':(0.5,0.6,0.67,0.75,1.0)}
-LEXICAL=('STRONG_COVERAGE','STRENGTH_NUDGE','LEXICAL_BODY_COVERAGE')
+      'STRENGTH_NUDGE':(0.0,0.025,0.05,0.1),'LEXICAL_BODY_COVERAGE':(0.5,0.6,0.67,0.75,1.0),
+      'LEXICAL_IDF_COVERAGE':(0.0,0.6,0.65,0.7,0.75,0.8)}
+LEXICAL=('STRONG_COVERAGE','STRENGTH_NUDGE','LEXICAL_BODY_COVERAGE','LEXICAL_IDF_COVERAGE')
 MODEL=('STRONG_COVERAGE','STRENGTH_NUDGE','STRONG_MARGIN','COVERAGE_FLOOR_MARGIN','min_similarity')
 
 def defaults(root):
@@ -34,7 +35,8 @@ def defaults(root):
     from core import search,usage
     name=semantic.installed(root)
     base={'STRONG_COVERAGE':search.STRONG_COVERAGE,'STRONG_MARGIN':search.STRONG_MARGIN,'COVERAGE_FLOOR_MARGIN':search.COVERAGE_FLOOR_MARGIN,
-          'min_similarity':semantic.MODELS[name]['min_similarity'] if name else 0.45,'STRENGTH_NUDGE':usage.STRENGTH_NUDGE,'LEXICAL_BODY_COVERAGE':0.5}
+          'min_similarity':semantic.MODELS[name]['min_similarity'] if name else 0.45,'STRENGTH_NUDGE':usage.STRENGTH_NUDGE,'LEXICAL_BODY_COVERAGE':0.5,
+          'LEXICAL_IDF_COVERAGE':search.LEXICAL_IDF_COVERAGE}
     return {**base,**tuning.overrides(root)}
 
 def split(cases,share,seed):

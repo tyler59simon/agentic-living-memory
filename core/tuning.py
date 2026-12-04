@@ -17,6 +17,7 @@ TUNABLE={
     'min_similarity':(0.3,0.7),          # the model's similarity threshold (semantic.threshold)
     'STRENGTH_NUDGE':(0.0,0.1),          # most a note's recent use raises its score (usage)
     'LEXICAL_BODY_COVERAGE':(0.5,1.0),   # with no model: the share of the prompt's words a note's body must hold
+    'LEXICAL_IDF_COVERAGE':(0.0,1.0),    # with no model: that share weighted by word rarity (search.idf_coverage); 0 turns it off
 }
 MODEL_ONLY=('STRONG_MARGIN','COVERAGE_FLOOR_MARGIN','min_similarity')
 _cache={}   # str(bindings path) -> (mtime_ns, size, overrides)

@@ -43,7 +43,7 @@ class TraceJournal(Base):
         [candidate]=[c for c in row['candidates'] if c['ref']==f"demo:{self.cache['id']}"]
         self.assertTrue(candidate['gate'].startswith('kept'))
         self.assertEqual(set(candidate),set(traces.FIELDS))
-        self.assertIsInstance(candidate['coverage'],float);self.assertGreater(candidate['title_overlap'],0);self.assertGreater(candidate['query_terms'],1)
+        self.assertIsInstance(candidate['coverage'],float);self.assertIsInstance(candidate['idf_coverage'],float);self.assertGreater(candidate['title_overlap'],0);self.assertGreater(candidate['query_terms'],1)
 
     def test_a_note_already_shown_this_session_is_recorded_as_shown_before(self):
         settings.set_(self.root,'retrieval_traces','true')
