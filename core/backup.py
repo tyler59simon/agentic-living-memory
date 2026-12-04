@@ -30,6 +30,8 @@ LEGACY_NOTEBOOK=re.compile(r'domains/[A-Za-z0-9_.-]+/notebooks/[^/\\]+/(?:[^/\\]
 LEDGER=re.compile(r'ledger/sessions-\d{4}\.jsonl')
 MAINT=re.compile(r'maintenance\.json|maintenance/(?:state\.json|runs/\d{4}-\d{2}-\d{2}/[A-Za-z0-9_-]{1,100}\.json)')
 MEMBER=re.compile(r'domains/[A-Za-z0-9_.-]+/(?:notes|archive)/(?:[^/\\]+/)*[^/\\]+\.md')
+# A domain's learned aliases (core/aliases.py): the only record of the aliases the user removed, which must not be learned again.
+ALIASES=re.compile(r'domains/[A-Za-z0-9_.-]+/aliases\.json')
 MANIFEST='manifest.json'
 NAME=re.compile(r'lm-(\d{8}-\d{6})(?:-(\d+))?\.zip')
 
@@ -46,6 +48,7 @@ def canonical_files(root):
         found+=sorted(rel for rel in (p.relative_to(root).as_posix() for p in (root/'brand').glob('*.logo') if p.is_file() and not is_link_or_junction(p)) if BRAND.fullmatch(rel))
     for domain in sorted((root/'domains').iterdir()) if (root/'domains').is_dir() and not is_link_or_junction(root/'domains') else []:
         if is_link_or_junction(domain):continue
+        if (domain/'aliases.json').is_file() and not is_link_or_junction(domain/'aliases.json'):found.append((domain/'aliases.json').relative_to(root).as_posix())
         for folder in ('notes','archive'):
             base=domain/folder
             if base.is_dir() and not is_link_or_junction(base):
@@ -64,7 +67,7 @@ def _maintenance_files(root):
 
 def _allowed(name):
     if not name or name.startswith('/') or '\\' in name or any(part in ('','.','..') for part in name.split('/')):return False
-    return name in TOP_LEVEL or name in LEGACY or bool(LEGACY_NOTEBOOK.fullmatch(name)) or name==MANIFEST or bool(MEMBER.fullmatch(name)) or bool(LEDGER.fullmatch(name)) or bool(MAINT.fullmatch(name)) or bool(BRAND.fullmatch(name))
+    return name in TOP_LEVEL or name in LEGACY or bool(LEGACY_NOTEBOOK.fullmatch(name)) or name==MANIFEST or bool(MEMBER.fullmatch(name)) or bool(ALIASES.fullmatch(name)) or bool(LEDGER.fullmatch(name)) or bool(MAINT.fullmatch(name)) or bool(BRAND.fullmatch(name))
 
 def snapshots(root):
     """Existing snapshots, newest first: by timestamp, then by same-second sequence (lm-T.zip, lm-T-1.zip, ...)."""
@@ -298,7 +301,7 @@ def _restore_backup(root,source,max_member_bytes=None,max_total_bytes=None):
     if REGISTRY in wanted or LEGACY_REGISTRY in wanted:   # a restore never reopens a document folder the user made hidden since
         wanted.update(restore_texts(root,wanted.pop(REGISTRY,None),wanted.pop(LEGACY_REGISTRY,None)))   # an older snapshot's registry lands at the new name
     # Notes of covered domains and the top-level files.
-    current=[rel for rel in canonical_files(root) if not MAINT.fullmatch(rel) and (rel in TOP_LEVEL or BRAND.fullmatch(rel) or (MEMBER.fullmatch(rel) and rel.split('/')[1] in covered))]
+    current=[rel for rel in canonical_files(root) if not MAINT.fullmatch(rel) and (rel in TOP_LEVEL or BRAND.fullmatch(rel) or ((MEMBER.fullmatch(rel) or ALIASES.fullmatch(rel)) and rel.split('/')[1] in covered))]
     changes={}
     unchanged=0
     for rel,text in wanted.items():

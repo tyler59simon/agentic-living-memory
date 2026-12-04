@@ -110,6 +110,12 @@ class SyntheticFixture(unittest.TestCase):
             self.assertEqual(EVAL.main(['--fixture', str(SYNTHETIC), '--config', 'A', '--baseline', str(path)]), 2)
         self.assertIn('baseline_mismatch', err.getvalue())
 
+    def test_config_s_teaches_the_fixture_aliases_and_reaches_paraphrases_without_new_false_injections(self):
+        hard = REPO / 'scripts' / 'fixtures' / 'eval_hard.json'
+        base, taught = EVAL.run(hard, config='A'), EVAL.run(hard, config='S')
+        self.assertGreater(taught['units']['by_kind']['paraphrase']['hit'], base['units']['by_kind']['paraphrase']['hit'])
+        self.assertEqual(EVAL.regressions({k: v for k, v in taught.items() if k != 'run'}, {k: v for k, v in base.items() if k != 'run'}), [])
+
     def test_distractors_replace_the_fixture_count_for_synthetic_fixtures_only(self):
         from unittest.mock import patch
         seen = []

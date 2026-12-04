@@ -148,6 +148,7 @@ def _positive_sources(fixture,root,cwd):
 #   D  native units: every section embedded, sqlite-vec KNN
 #   E  D plus the injection controller (core/injection.py): evidence, follow-ups, acks, per-section dedupe, one budget
 #   L  A plus the injection controller: the live prompt hook of a store with no model
+#   S  A plus learned aliases (core/aliases.py) taught from the fixture's "aliases" list
 CONFIGS={
     'A':{'semantic':False,'source':'units','units':True,'native':None,'delivery':False},
     'B':{'semantic':True,'source':'notes','units':True,'native':None,'delivery':False},
@@ -156,6 +157,7 @@ CONFIGS={
     'D':{'semantic':True,'source':'units','units':True,'native':None,'delivery':False},
     'E':{'semantic':True,'source':'units','units':True,'native':None,'delivery':True},
     'L':{'semantic':False,'source':'units','units':True,'native':None,'delivery':True},
+    'S':{'semantic':False,'source':'units','units':True,'native':None,'delivery':False,'aliases':True},
 }
 
 def configure(name):
@@ -166,6 +168,17 @@ def configure(name):
     semantic.USE_SEMANTIC,search.SEMANTIC_SOURCE,vectors.USE_UNITS,vectors.NATIVE,runtime.DELIVERY=c['semantic'],c['source'],c['units'],c['native'],c['delivery']
     def restore():semantic.USE_SEMANTIC,search.SEMANTIC_SOURCE,vectors.USE_UNITS,vectors.NATIVE,runtime.DELIVERY=saved
     return restore
+
+def _teach(fixture,root,domain,keys):
+    """Config S: turn learned_aliases on and teach each "aliases" entry ({"note": "@key", "search": "words"}) as two sessions
+    that searched those words and then opened the note."""
+    from core import aliases,settings
+    settings.set_(root,'learned_aliases','true')
+    for entry in fixture.get('aliases') or []:
+        words=aliases.phrase(entry['search'])
+        if not words:raise ValueError(f"aliases entry {entry!r}: the search has no informative words or more than {aliases.MAX_STEMS}")
+        note_domain,note_id=keys[entry['note'].lstrip('@')].split(':',1)
+        for session in ('eval-1','eval-2'):aliases._candidate(root,note_domain,note_id,words,session)
 
 def _pct(values,q):
     values=sorted(values)
@@ -454,6 +467,7 @@ def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,cop
                 if tuning:
                     from core import settings
                     settings.set_(store,'retrieval_tuning',json.dumps(tuning))
+                if config and CONFIGS[config].get('aliases'):_teach(fixture,store,domain,keys)
                 if wants:
                     semantic.install(store,Path(model_dir).name,model_dir)
                     started=time.perf_counter();semantic.rebuild_all(store,units=True);index['build_s']=round(time.perf_counter()-started,2)
@@ -556,7 +570,7 @@ def main(argv=None):
     parser.add_argument('--fixture',required=True);parser.add_argument('--root');parser.add_argument('--json',action='store_true')
     parser.add_argument('--strength',choices=['on','off'],help='Override core.usage.USE_STRENGTH for this run, to compare orderings')
     parser.add_argument('--semantic',choices=['on','off'],help='Override core.semantic.USE_SEMANTIC (on needs `semantic install` in the store); indexes are rebuilt to match and restored afterwards')
-    parser.add_argument('--config',choices=sorted(CONFIGS),help='Retrieval variant for a synthetic fixture: A lexical, B Python note-level, C native note-level, P Python units, D native units, E D plus the injection controller, L A plus the injection controller')
+    parser.add_argument('--config',choices=sorted(CONFIGS),help='Retrieval variant for a synthetic fixture: A lexical, B Python note-level, C native note-level, P Python units, D native units, E D plus the injection controller, L A plus the injection controller, S A plus learned aliases from the fixture')
     parser.add_argument('--model-dir',help='Folder with the pinned model files, installed into the temporary store of a synthetic fixture')
     parser.add_argument('--copy',action='store_true',help='Run a real store in a temporary copy: the store is never touched, and false injection is measured per kind through the whole prompt hook')
     parser.add_argument('--keep',action='store_true',help='With --copy: keep the copy and name it in the report')

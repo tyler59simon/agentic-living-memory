@@ -746,6 +746,9 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 <!-- flags:begin -->
 | Command | Flags of its own |
 | --- | --- |
+| `aliases` | none |
+| `aliases list` | none |
+| `aliases remove` | none |
 | `archive` | `--expected-revision`, `--payload-file`, `--session`, `--turn` |
 | `ask` | `--limit` |
 | `backup` | `--keep` |

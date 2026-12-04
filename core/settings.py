@@ -9,7 +9,7 @@ from .repository import canonical_json,digest,read_json,roll_forward_pending,sto
 
 DEFAULTS={'search_scope':{'global_domains':['_global'],'foreign_domains':[]},'repo_aliases':{},
           'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto',
-          'retrieval_traces':False,'retrieval_tuning':None,'retrieval_learning':None}
+          'retrieval_traces':False,'retrieval_tuning':None,'retrieval_learning':None,'learned_aliases':False}
 HELP={'search_scope':'global_domains and foreign_domains: the domains search adds beyond the active, parent and child ones',
       'repo_aliases':'{"REPO_FOLDER_NAME": ["alias", ...]}: other names a prompt may use for a repo',
       'suggest_bind':'false stops the one-line hint to bind an unbound git repo at session start',
@@ -21,6 +21,7 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki and dashboard pages not scoped to one branded project (default: Living Memory); the logo is copied into the store',
       'retrieval_tuning':'{"STRONG_COVERAGE": 0.8, ...}: per-store values for retrieval constants (core/tuning.py lists the keys and ranges); scripts/tune_retrieval.py proposes them from labeled prompts; null goes back to the code defaults',
       'retrieval_learning':'{"mode": "auto", "daily_budget_usd": "0.25", "model": "haiku"} labels traced prompts with a model once a day, checks the labels against which notes the agent read, and tunes retrieval_tuning from them once enough exist: auto applies an accepted change and says so once, review asks first (alm learning). Turns the trace journal on; spends money; off by default',
+      'learned_aliases':'true learns the agent\'s own words for a note: words it searched for before opening a note whose title lacks some of them, once two sessions agree; indexed like title words, listed and removed with aliases list and aliases remove (off by default)',
       'retrieval_traces':'true keeps a local journal of each prompt (private spans and credentials removed) and the notes the prompt hook weighed, for eval sample to turn into a fixture you label; kept 30 days in .turns, never backed up (off by default)'}
 
 def _key(key):
@@ -40,7 +41,7 @@ def validate(key,value):
         from .runner import MODES
         if value not in MODES:raise ValueError('invalid_value: model_runner is auto, claude, session or none')
         return value   # checked and its logo read in set_, which has the store
-    if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project','retrieval_traces'):
+    if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project','retrieval_traces','learned_aliases'):
         if not isinstance(value,bool):raise ValueError(f'invalid_value: {key} is true or false')
         return value
     if key=='retrieval_tuning':

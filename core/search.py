@@ -4,7 +4,7 @@ import hashlib,json,math,re,sqlite3,struct,tempfile,os
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
-from .common import memory_root,canonical_domain
+from .common import memory_root,canonical_domain,load_bindings
 from .repository import inventory,store_lock,digest
 
 # Function words plus conversational filler, so "how is the webcam issue going" searches for "webcam".
@@ -79,16 +79,20 @@ def query_terms(text,vocab=None):
 
 def domain_dir(domain,root=None):return Path(root or memory_root())/'domains'/canonical_domain(domain,Path(root or memory_root()))
 # Bump when the index schema changes, so an index built by older code counts as stale and is rebuilt.
-INDEX_VERSION=6
+INDEX_VERSION=7
+# bm25 weight of the aliases column (learned aliases, core/aliases.py): below the title's 5.0, above the body's 1.0.
+ALIAS_WEIGHT=2.0
+BM25=f'bm25(notes_fts,5.0,3.0,1.0,{ALIAS_WEIGHT})'
 # What stored vectors were made from: the model and how a note becomes embedding text. Separate from INDEX_VERSION,
 # so a schema change rebuilds the index without re-embedding every note.
 EMBED_VERSION=2
 # An installed model's vector identity (EMBED_VERSION, name and pinned revision) is part of the fingerprint, so
 # installing, removing or re-pinning it, or changing how notes become embedding text, makes the index stale.
 # Without one the fingerprint is unchanged, so lexical indexes built by earlier releases stay fresh.
-def _fingerprint(notes,model=None):
+def _fingerprint(notes,model=None,aliases=None):
     key=[INDEX_VERSION,[(n.get('id'),n['revision']) for n in notes]]
     if model:key.insert(1,model)
+    if aliases:key.append(sorted(aliases.items()))   # learned aliases are indexed, so a change makes the index stale
     return hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest()
 # Notes the model ranks this high join the lexical list in reciprocal rank fusion.
 SEMANTIC_TOP=20
@@ -242,14 +246,15 @@ def note_commands(note):
         swallowed('search.note_commands',exc,None)
         return explicit
 
-def _index_note(db,domain,n,model,kept,reuse,fresh):
+def _index_note(db,domain,n,model,kept,reuse,fresh,aliases=None):
     """Insert one note into a new search index (row, full-text row, lookup tables and vector); return its stems for the vocabulary."""
     from . import semantic
     cmds=note_commands(n)
     values=(domain,n['id'],n.get('prefix','NOTE'),n['title'],n.get('type','knowledge'),n.get('status','active'),n.get('created'),n.get('updated'),n.get('review_by'),n.get('context',''),json.dumps(n.get('tags',[])),n['body'],n['path'],n['digest'],n['revision'],n.get('schema_version',1),json.dumps(n.get('files') or []),json.dumps(cmds),n.get('repo') or '',json.dumps(n.get('sources') or []),json.dumps(n.get('file_hashes') or []),n.get('checked') or '')
     cursor=db.execute('INSERT INTO notes VALUES('+','.join('?'*22)+')',values)
-    words=stems(n['title']+' '+n['body']) if n.get('status','active')=='active' else []
-    db.execute('INSERT INTO notes_fts(rowid,title,tags,body) VALUES(?,?,?,?)',(cursor.lastrowid,n['title'],' '.join(n.get('tags',[])),n['body']))
+    alias=(aliases or {}).get(n['id'],'') if n.get('status','active')=='active' else ''
+    words=stems(n['title']+' '+n['body']+' '+alias) if n.get('status','active')=='active' else []
+    db.execute('INSERT INTO notes_fts(rowid,title,tags,body,aliases) VALUES(?,?,?,?,?)',(cursor.lastrowid,n['title'],' '.join(n.get('tags',[])),n['body'],alias))
     # Secondary lookup tables for O(log N) file and command matching (REL-P2).
     fpaths=set()
     for raw in list(n.get('files') or [])+[s['path'] for s in (n.get('sources') or [])+(n.get('file_hashes') or []) if isinstance(s,dict) and s.get('path')]:
@@ -294,6 +299,8 @@ def rebuild_index(domain,root=None,skipped=None):
         from . import vectors
         reuse=vectors.reuse(domain,root,identity)
         fresh={}
+        from . import aliases as learned
+        alias_text=learned.indexed(root,domain)
         fd,name=tempfile.mkstemp(prefix='.search-',suffix='.sqlite3',dir=directory)
         os.close(fd)
         db=sqlite3.connect(name)
@@ -309,7 +316,7 @@ def rebuild_index(domain,root=None,skipped=None):
             db.execute('CREATE INDEX note_commands_prog ON note_commands(program)')
             db.execute('CREATE INDEX note_commands_note ON note_commands(note_id)')
             db.execute('CREATE TABLE vocab(stem TEXT PRIMARY KEY,df INTEGER NOT NULL)')
-            db.execute("CREATE VIRTUAL TABLE notes_fts USING fts5(title,tags,body,tokenize='porter unicode61')")
+            db.execute("CREATE VIRTUAL TABLE notes_fts USING fts5(title,tags,body,aliases,tokenize='porter unicode61')")
             db.execute('CREATE TABLE metadata(fingerprint TEXT,vectors TEXT)')
             if model:db.execute('CREATE TABLE vectors(rowid INTEGER PRIMARY KEY,vec BLOB NOT NULL)')
             indexed=[]  # one transaction: each note's savepoint below must not commit on its own
@@ -320,7 +327,7 @@ def rebuild_index(domain,root=None,skipped=None):
                 # validate lists it, and rebuilding search for every other note matters more (GOV-3).
                 db.execute('SAVEPOINT note')
                 try:
-                    words=_index_note(db,domain,n,model,kept,reuse,fresh)
+                    words=_index_note(db,domain,n,model,kept,reuse,fresh,alias_text)
                 except (TypeError,AttributeError,ValueError,sqlite3.Error) as exc:
                     db.execute('ROLLBACK TO note')
                     db.execute('RELEASE note')
@@ -333,7 +340,7 @@ def rebuild_index(domain,root=None,skipped=None):
                 indexed.append(n)
             db.executemany('INSERT INTO vocab VALUES(?,?)',df.items())
             db.execute(f'PRAGMA user_version={INDEX_VERSION}')   # update_index changes only an index this code built
-            fingerprint=_fingerprint(notes,_vector_identity(root))
+            fingerprint=_fingerprint(notes,_vector_identity(root),alias_text)
             db.execute('INSERT INTO metadata VALUES(?,?)',(fingerprint,identity))
             db.commit()
             db.close()
@@ -367,13 +374,16 @@ def update_index(domain,root=None,skipped=None):
     with store_lock(root):
         if not path.exists():return rebuild_index(domain,root,skipped)
         notes=inventory(domain,root,retired=True)
-        fingerprint=_fingerprint(notes,_vector_identity(root))
+        from . import aliases as learned
+        alias_text=learned.indexed(root,domain)
+        fingerprint=_fingerprint(notes,_vector_identity(root),alias_text)
         try:
             db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
             try:
                 version=db.execute('PRAGMA user_version').fetchone()[0]
                 stored,stored_identity=db.execute('SELECT fingerprint,vectors FROM metadata').fetchone()
                 rows={r[0]:r[1:] for r in db.execute('SELECT id,rowid,sha256,revision,path,status FROM notes')}
+                had=dict(db.execute("SELECT n.id,f.aliases FROM notes_fts f JOIN notes n ON n.rowid=f.rowid WHERE f.aliases<>''").fetchall()) if version==INDEX_VERSION else {}
                 tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             finally:db.close()
         except (sqlite3.Error,TypeError,ValueError):return rebuild_index(domain,root,skipped)
@@ -381,7 +391,8 @@ def update_index(domain,root=None,skipped=None):
         if version!=INDEX_VERSION or not {'notes','notes_fts','vocab','metadata','note_files','note_commands'}<=tables or ('vectors' in tables)!=bool(stored_identity):
             return rebuild_index(domain,root,skipped)
         current={n['id']:n for n in notes}
-        changed=[n for n in notes if n['id'] not in rows or rows[n['id']][1:4]!=(n['digest'],n['revision'],n['path'])]
+        changed=[n for n in notes if n['id'] not in rows or rows[n['id']][1:4]!=(n['digest'],n['revision'],n['path'])
+                 or had.get(n['id'],'')!=(alias_text.get(n['id'],'') if n.get('status','active')=='active' else '')]
         moved={n['id'] for n in changed}
         gone=[i for i in rows if i not in current or i in moved]
         if stored==fingerprint and not changed and not gone:return len(rows)
@@ -406,8 +417,8 @@ def update_index(domain,root=None,skipped=None):
                 gone_text={}
                 for i in range(0,len(gone_rowids),500):
                     chunk=gone_rowids[i:i+500]
-                    for rid,t,b in db.execute(f"SELECT rowid,title,body FROM notes WHERE rowid IN ({','.join('?'*len(chunk))})",chunk):
-                        gone_text[rid]=(t,b)
+                    for rid,t,b,a in db.execute(f"SELECT n.rowid,n.title,n.body,f.aliases FROM notes n JOIN notes_fts f ON f.rowid=n.rowid WHERE n.rowid IN ({','.join('?'*len(chunk))})",chunk):
+                        gone_text[rid]=(t,b+' '+(a or ''))
                 for note_id in gone:
                     rowid,_,revision,_,status=rows[note_id]
                     if model:
@@ -423,7 +434,7 @@ def update_index(domain,root=None,skipped=None):
                         df.subtract(stems(t+' '+b))
             for n in changed:
                 db.execute('SAVEPOINT note')
-                try:words=_index_note(db,domain,n,model,kept,reuse,fresh)
+                try:words=_index_note(db,domain,n,model,kept,reuse,fresh,alias_text)
                 except (TypeError,AttributeError,ValueError,sqlite3.Error) as exc:
                     db.execute('ROLLBACK TO note')
                     db.execute('RELEASE note')
@@ -468,7 +479,8 @@ def _fresh(domain,root,notes):
     if not path.exists():return False
     try:
         db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
-        try:return db.execute('SELECT fingerprint FROM metadata').fetchone()[0]==_fingerprint(notes,_vector_identity(root))
+        from . import aliases as learned
+        try:return db.execute('SELECT fingerprint FROM metadata').fetchone()[0]==_fingerprint(notes,_vector_identity(root),learned.indexed(root,domain))
         finally:db.close()
     except (sqlite3.Error,IndexError,TypeError):return False
 
@@ -687,6 +699,13 @@ def _filter_matches(note,filters):
         elif note.get(k)!=v:return False
     return True
 
+def _match(joiner,tokens,root):
+    """The FTS5 query for these terms. With learned_aliases off, the aliases column is left out: an index built while it was on
+    still holds alias text until its next refresh."""
+    from .aliases import enabled
+    match=joiner.join('"'+t+'"' for t in tokens)
+    return match if enabled(load_bindings(root)) else '{title tags body} : ('+match+')'
+
 def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
     """Lock-free, parse-free search over search.sqlite3 for hooks (ensure_fresh=False, REL-P2).
     Verifies only shortlisted hits against their canonical files via _unchanged()."""
@@ -713,8 +732,8 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
         found=[]
         listed=set()
         for joiner in (' AND ',' OR '):
-            match=joiner.join('"'+t+'"' for t in tokens)
-            batch=db.execute('SELECT n.id,bm25(notes_fts,5.0,3.0,1.0),n.rowid FROM notes_fts JOIN notes n ON n.rowid=notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts,5.0,3.0,1.0)',(match,)).fetchall()
+            match=_match(joiner,tokens,root)
+            batch=db.execute(f'SELECT n.id,{BM25},n.rowid FROM notes_fts JOIN notes n ON n.rowid=notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY {BM25}',(match,)).fetchall()
             found+=[row for row in batch if row[0] in ids and row[0] not in listed]
             listed|={row[0] for row in batch}
             if sum(ids[r[0]].get('status','active')=='active' for r in found)>=limit or len(tokens)==1:break
@@ -750,6 +769,8 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
     finally:
         db.close()
     wanted={stem(t) for t in tokens if t not in common}
+    from . import aliases as learned
+    named=learned.matched(root,domain,{stem(t) for t in tokens})
     output=[]
     spent={'active':0,'resolved':0}
     for note,score in shortlist:
@@ -764,7 +785,7 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
         output.append({'id':note['id'],'domain':domain,'path':note['path'],'title':note['title'],'type':note.get('type','knowledge'),'updated':str(note.get('updated') or '')[:10],
                        'tags':note.get('tags',[]),'status':note.get('status','active'),'snippet':snippet(body,tokens),'score':score,'rank':len(output)+1,'engine':engine,
                        'revision':note['revision'],'sourceField':field,'sourceScope':'active','coverage':coverage[note['id']],
-                       'titleOverlap':len(wanted&title),'titleTerms':len(title),'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2)})
+                       'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2)})
         if note.get('sources'):output[-1]['sources']=note['sources']
         if note.get('file_hashes'):output[-1]['file_hashes']=note['file_hashes']
         if is_interim({'type':note.get('type'),'title':note['title'],'body':body}):output[-1]['interim']=True
@@ -812,8 +833,8 @@ def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,reso
                 # Notes with every term first; when they do not fill the limit, notes with some terms follow, so one
                 # weak all-terms match cannot hide a note whose title carries most of the query.
                 for joiner in (' AND ',' OR '):
-                    match=joiner.join('"'+t+'"' for t in tokens)
-                    batch=db.execute('SELECT n.id,bm25(notes_fts,5.0,3.0,1.0),n.rowid FROM notes_fts JOIN notes n ON n.rowid=notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts,5.0,3.0,1.0)',(match,)).fetchall()
+                    match=_match(joiner,tokens,root)
+                    batch=db.execute(f'SELECT n.id,{BM25},n.rowid FROM notes_fts JOIN notes n ON n.rowid=notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY {BM25}',(match,)).fetchall()
                     found+=[row for row in batch if row[0] in ids and row[0] not in listed]
                     listed|={row[0] for row in batch}
                     if sum(ids[r[0]].get('status','active')=='active' for r in found)>=limit or len(tokens)==1:break   # resolved notes fill no slot
@@ -836,6 +857,8 @@ def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,reso
             ranked=_fallback(tokens,active)
             common=_common_fallback(tokens,notes)
         wanted={stem(t) for t in tokens if t not in common}
+        from . import aliases as learned
+        named=learned.matched(root,domain,{stem(t) for t in tokens})
         output=[]
         room=max(1,min(100,limit))
         if resolved:   # a resolved note never takes an active note's slot: each kind keeps up to `limit` hits, in ranked order
@@ -855,7 +878,7 @@ def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,reso
             output.append({'id':note['id'],'domain':domain,'path':note['path'],'title':note['title'],'type':note.get('type','knowledge'),'updated':str(note.get('updated') or '')[:10],
                            'tags':note.get('tags',[]),'status':note.get('status','active'),'snippet':snippet(note['body'],tokens),'score':score,'rank':len(output)+1,'engine':engine,
                            'revision':note['revision'],'sourceField':field,'sourceScope':'active','coverage':coverage[note['id']],
-                           'titleOverlap':len(wanted&title),'titleTerms':len(title),'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2)})
+                           'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2)})
             if note.get('sources'):output[-1]['sources']=note['sources']
             if note.get('file_hashes'):output[-1]['file_hashes']=note['file_hashes']
             if is_interim(note):output[-1]['interim']=True
@@ -888,8 +911,8 @@ def sibling_search(query,domain,root=None,limit=5):
             found=[]
             listed=set()
             for joiner in (' AND ',' OR '):   # as search_domain: notes with every term first, then notes with some
-                match=joiner.join('"'+t+'"' for t in tokens)
-                batch=db.execute('SELECT n.id,bm25(notes_fts,5.0,3.0,1.0),n.rowid FROM notes_fts JOIN notes n ON n.rowid=notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts,5.0,3.0,1.0)',(match,)).fetchall()
+                match=_match(joiner,tokens,root)
+                batch=db.execute(f'SELECT n.id,{BM25},n.rowid FROM notes_fts JOIN notes n ON n.rowid=notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY {BM25}',(match,)).fetchall()
                 found+=[row for row in batch if row[0] in ids and row[0] not in listed]
                 listed|={row[0] for row in batch}
                 if len(found)>=limit or len(tokens)==1:break
@@ -908,6 +931,8 @@ def sibling_search(query,domain,root=None,limit=5):
         finally:db.close()
     except (sqlite3.Error,TypeError,IndexError):return []
     wanted={stem(t) for t in tokens if t not in common}
+    from . import aliases as learned
+    named=learned.matched(root,domain,{stem(t) for t in tokens})
     output=[]
     for note,score in ranked:
         title=stems(note['title'])
@@ -916,7 +941,7 @@ def sibling_search(query,domain,root=None,limit=5):
         except ValueError:tags=[]
         output.append({'id':note['id'],'domain':domain,'path':note['path'],'title':note['title'],'type':note['type'],'updated':str(note['updated'] or '')[:10],'tags':tags,
                        'status':'active','snippet':snippet(body,tokens),'score':score,'rank':len(output)+1,'engine':'fts5+semantic' if similarity is not None else 'fts5','revision':note['revision'],
-                       'sourceScope':'active','coverage':coverage[note['id']],'titleOverlap':len(wanted&title),'titleTerms':len(title),'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2),'backend':info['backend']})
+                       'sourceScope':'active','coverage':coverage[note['id']],'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2),'backend':info['backend']})
         if is_interim({'type':note['type'],'title':note['title'],'body':body}):output[-1]['interim']=True
         if similarity is not None:output[-1].update(similarity=round(similarity.get(note['id'],0.0),4),similarityScored=note['id'] in similarity)
     return output
@@ -1066,15 +1091,19 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
             overlap=hit.get('titleOverlap',0)
             title=hit.get('titleTerms',0)
             informative=hit.get('queryTerms',count)
+            # A learned alias (core/aliases.py) whose every word is in the query: the agent's own name for the note.
+            alias=hit.get('aliasOverlap',0)>0
+            titled=overlap>=2 or (title and overlap/title>=0.5)
             if not informative:gate='dropped:no_informative'   # only words that appear in most notes
-            # One-word prompts ("continue", "yes") inject only on a title hit.
-            elif informative==1:gate='kept:title' if overlap else 'dropped:one_word_no_title'
+            # One-word prompts ("continue", "yes") inject only on a title (or alias) hit.
+            elif informative==1:gate='kept:title' if overlap else 'kept:alias' if alias else 'dropped:one_word_no_title'
             elif body and hit.get('coverage',0)>=floor and (informative<4 or hit.get('coverage',0)>0.5) and round(hit.get('coverage',0)*informative)>=least:
                 # Generic words ("python", "query", "file") sit in many bodies; with a model, the note's meaning must not be far off.
                 # A hit the model never scored (a note with no vectors yet) keeps the word test alone.
                 off=near is not None and hit.get('similarityScored') and hit.get('similarity',0)<near-floor_margin
-                gate='kept:title' if off and (overlap>=2 or (title and overlap/title>=0.5)) else 'dropped:off_meaning' if off else 'kept:coverage'
-            elif overlap>=2 or (title and overlap/title>=0.5):gate='kept:title'
+                gate='kept:title' if off and titled else 'kept:alias' if off and alias else 'dropped:off_meaning' if off else 'kept:coverage'
+            elif titled:gate='kept:title'
+            elif alias:gate='kept:alias'
             # Same meaning in other words ("laid out" for "layout"): only a clear semantic match counts. Just above the
             # threshold, a generic prompt ("a good name for this python variable") matches notes that merely share its topic.
             elif near is not None and hit.get('similarity',0)>=near+margin:gate='kept:semantic'
@@ -1094,7 +1123,7 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
 def strong(hit,root):
     """True when the relevance gate kept this hit on a clear match: its title, most of the query's words, or a similarity well above the model's threshold."""
     gate=hit.get('gate')
-    if gate=='kept:title':return True
+    if gate in ('kept:title','kept:alias'):return True
     from .tuning import value as tuned
     if gate=='kept:coverage':return hit.get('coverage',0)>=tuned(root,'STRONG_COVERAGE',STRONG_COVERAGE)
     if gate=='kept:semantic':

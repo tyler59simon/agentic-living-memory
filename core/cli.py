@@ -781,13 +781,13 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
  'project':'Create or change a project','projects':'List projects','system':'Create or change a system','systems':'List systems','type':'Create, change or retire a custom note type','types':'List note types, built-in and custom','source':'Add or remove a knowledge-base source','sources':'List knowledge-base sources',
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
  'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
- 'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings','learning':'Automatic retrieval learning: status, run, accept or reject a proposal, label a prompt',
+ 'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings','learning':'Automatic retrieval learning: status, run, accept or reject a proposal, label a prompt','aliases':'List or remove learned aliases (learned_aliases)',
  'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','mcp':'MCP server a harness starts from its MCP config (setup.py --mcp)','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
  ('Everyday',('help','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
- ('Maintenance',('review','maintenance','job','learning','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
+ ('Maintenance',('review','maintenance','job','learning','aliases','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
  ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','mcp','version')))
@@ -1474,11 +1474,21 @@ def build_parser():
     g=q.add_mutually_exclusive_group(required=True)
     g.add_argument('--relevant',nargs='+',metavar='REF',help='The notes that should have been shown')
     g.add_argument('--none',action='store_true',help='No note should have been shown')
+    p=sub('aliases')
+    als=p.add_subparsers(dest='action',required=True,metavar='ACTION')
+    q=als.add_parser('list',description='Learned aliases: the words agents searched for before opening a note whose title lacks some of them (learned_aliases)',help='List learned aliases (default)')
+    common(q,True)
+    q.add_argument('reference',nargs='?',help='Only this note (ref, ID prefix or exact title)')
+    q=als.add_parser('remove',description='Remove a learned alias; it is not learned again, and undo reverts the removal',help='Remove one alias')
+    common(q,True)
+    q.add_argument('reference',help='The note (ref, ID prefix or exact title)')
+    q.add_argument('alias',nargs='+',help='The alias as aliases list prints it, or the words searched for')
     parser.subs=subs   # main() reads the command names from it
     return parser
 
 _DEFAULT_SUBACTION={'proposals':({'list','show','accept','reject'},'list'),'job':({'list','show','submit','drop'},'list'),
                     'learning':({'status','run','accept','reject','resolve'},'status'),
+                    'aliases':({'list','remove'},'list'),
                     'views':({'list','add','update','remove','render','published'},'list'),
                     'taxonomy':({'show','add'},'show')}
 _GLOBAL_VAL_OPTS={'--root','--domain','--cwd','--actor'}
@@ -1988,6 +1998,9 @@ def _cmd_search(args,root,domain,cwd,session,subs):
             return {'ok':True,'mode':'file','file':wanted,'domains':domains,'fallback':fallback,'results':hits}
         filters['file']={'*':wanted,**{k:child_path(wanted,domain,k,config) for k in kids_of}} if kids_of else wanted
     result=_note_hits(root,domain,args.query,args.scope,args.limit,args.rebuild,filters,config,globals_,primary,foreign,args.explain)
+    if args.actor=='main':
+        from .aliases import record_search
+        record_search(root,session,args.query,[f"{h['domain']}:{h['id']}" for h in result.get('results',[])])   # learned_aliases
     if not filters:
         result['pages']=_page_hits(root,page_domains,args.query,max(1,min(20,args.limit)))
     each=None if filters else _each_question(args.query,max(1,min(20,args.limit)),lambda q,n:dict({k:v for k,v in _note_hits(root,domain,q,args.scope,n,args.rebuild,filters,config,globals_,primary,foreign).items() if k in {'results','relevant'}},pages=_page_hits(root,page_domains,q,n)))
@@ -2039,6 +2052,9 @@ def _cmd_read(args,root,domain,cwd,session,subs):
     if args.actor!='viewer':
         from .usage import record
         record(root,'read',[f'{d}:{n}'],session=session)   # the session ties a read to the prompt before it (core/learning.py)
+        if args.actor=='main':   # learned_aliases: only the main agent teaches (core/aliases.py)
+            from .aliases import learn_from_read
+            learn_from_read(root,session,f'{d}:{n}')
     return result
 
 def _cmd_version(args,root,domain,cwd,session,subs):
@@ -2758,6 +2774,15 @@ def _cmd_learning(args,root,domain,cwd,session,subs):
     if a=='reject':return learning.reject(root)
     return learning.resolve_label(root,args.key,[] if args.none else args.relevant)
 
+def _cmd_aliases(args,root,domain,cwd,session,subs):
+    from . import aliases
+    if args.action=='list' and not args.reference:
+        if not domain:raise ValueError(UNBOUND)
+        return aliases.listing(root,domain)
+    d,n=_reference(args.reference,domain,root)
+    if args.action=='list':return aliases.listing(root,d,n)
+    return aliases.remove(root,d,n,' '.join(args.alias))
+
 def _eval_sample(args,root,domain):
     from .traces import sample,enabled
     if not domain:raise ValueError(UNBOUND)
@@ -2826,7 +2851,7 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
     raise ValueError('Unsupported command')
 
 _COMMAND_HANDLERS={
-    'bind':_cmd_bind,'unbind':_cmd_unbind,'config':_cmd_config,'learning':_cmd_learning,
+    'bind':_cmd_bind,'unbind':_cmd_unbind,'config':_cmd_config,'learning':_cmd_learning,'aliases':_cmd_aliases,
     'capture':_cmd_capture,'propose':_cmd_capture,'search':_cmd_search,'read':_cmd_read,
     'version':_cmd_version,'update':_cmd_update,'supersede':_cmd_supersede,'review':_cmd_review,
     'open':_cmd_open,'check':_cmd_check,'timeline':_cmd_timeline,'merge':_cmd_merge,

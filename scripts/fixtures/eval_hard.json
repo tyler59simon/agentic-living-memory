@@ -1,5 +1,5 @@
 {
- "comment": "Synthetic fixture of harder retrieval cases (scripts/eval_retrieval.py --config A|P|D|E). Every note and prompt is invented: a fictional ride-booking service. Kinds: paraphrase (the prompt shares no content word with the note), polarity (a rejected or negated option must not appear on a line without its marker), superseded (the replaced note must never be injected), near-miss (a lookalike note on a neighbouring subject must not be injected), hard-negative (general questions in the store's vocabulary: nothing should be injected; prompts avoid the seeded distractor topics, such as recipe and garden). A superseded case with an empty expect states a fact only the replaced note holds: nothing may be injected, the replaced note least of all. Sessions test follow-ups and a topic change. Built 2026-12-04 for the measured-learning plan, Phase 1.",
+ "comment": "Synthetic fixture of harder retrieval cases (scripts/eval_retrieval.py --config A|P|D|E). Every note and prompt is invented: a fictional ride-booking service. Kinds: paraphrase (the prompt shares no content word with the note), polarity (a rejected or negated option must not appear on a line without its marker), superseded (the replaced note must never be injected), near-miss (a lookalike note on a neighbouring subject must not be injected), hard-negative (general questions in the store's vocabulary: nothing should be injected; prompts avoid the seeded distractor topics, such as recipe and garden). A superseded case with an empty expect states a fact only the replaced note holds: nothing may be injected, the replaced note least of all. Sessions test follow-ups and a topic change. Built 2026-12-04 for the measured-learning plan, Phase 1. aliases: config S only; each entry is a search an agent ran in two earlier sessions before opening the note, in the wording the user tends to use, so a later prompt in that wording can name the note.",
  "domain": "evalhard",
  "distractors": 60,
  "notes": [
@@ -82,5 +82,17 @@
    {"prompt": "what is the rider cancellation fee", "expect": ["@cancel_fee"]},
    {"prompt": "now, how are drivers paid?", "expect": ["@driver_pay"]},
    {"prompt": "what about the instant option?", "answer": "1 percent"}]}
+ ],
+ "aliases": [
+   {"note": "@gps_retention", "search": "where cars drove"},
+   {"note": "@driver_pay", "search": "behind the wheel money"},
+   {"note": "@driver_docs", "search": "permits coverage proofs"},
+   {"note": "@cancel_fee", "search": "passenger backs out"},
+   {"note": "@paging", "search": "matching riders breaking"},
+   {"note": "@eta", "search": "car reaches rider"},
+   {"note": "@surge_new", "search": "fares multiplied"},
+   {"note": "@tiles", "search": "offline street drawings"},
+   {"note": "@refunds", "search": "helpdesk give back"},
+   {"note": "@pin_bug", "search": "meeting spot flights"}
  ]
 }
