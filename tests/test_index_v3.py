@@ -99,6 +99,21 @@ class IndexV3(StoreFixture):
         self.assertEqual(info['detail']['reindexed_other'], [])
         self.assertNotIn('_global', [c.args[0] for c in listed.call_args_list if c.args])   # a current index costs one PRAGMA
 
+    def test_neighbour_refreshes_wait_for_no_lock_after_a_timeout_and_skip_a_large_domain(self):
+        capture('Global fact', 'A fact every project shares.', ['subject/project', 'concern/architecture'], '_global', self.root)
+        with patch.object(search, 'INDEX_VERSION', 2):
+            search.rebuild_index('_global', self.root)
+        # Each lock wait costs the hook timeout: once the store lock timed out, no other domain waits for it.
+        info = {}
+        with patch.object(search, 'refresh_stale', side_effect=TimeoutError('timed out locking')) as refresh:
+            runtime._process('claude', 'session-start', {'cwd': self.cwd, 'session_id': 's1'}, self.root, info)
+        self.assertEqual(refresh.call_count, 1)
+        self.assertEqual(info['detail']['reindexed_other'], [])
+        # A neighbour over REFRESH_MAX files is not parsed only to be declined.
+        with patch.object(search, 'REFRESH_MAX', 0), patch.object(search, 'inventory', wraps=search.inventory) as listed:
+            self.assertFalse(search.refresh_outdated('_global', self.root))
+        self.assertEqual(listed.call_count, 0)
+
     def test_session_start_skips_a_very_large_domain_and_survives_a_failure(self):
         self.note()
         with patch.object(search, 'INDEX_VERSION', 2):

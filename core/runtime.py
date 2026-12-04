@@ -1465,15 +1465,18 @@ def _process(harness,event,payload,root=None,info=None):
         try:
             from .search import refresh_stale
             detail['reindexed']=refresh_stale(domain,root)
+            locked=False
         except Exception as exc:
             from .logs import swallowed
             swallowed('runtime.refresh_stale',exc,root)
+            locked=isinstance(exc,TimeoutError)
         # Hints also read scope domains and _global: after an upgrade that bumps INDEX_VERSION, rebuild their indexes too.
+        # A held store lock costs HOOK_LOCK_TIMEOUT per wait: after one timeout the rest wait for the next SessionStart.
         detail['reindexed_other']=[]
         try:
             from .common import global_domains
             from .search import refresh_outdated
-            others=[d for d in dict.fromkeys(scope_domains(domain,bindings)+global_domains(root)) if d!=domain]
+            others=[] if locked else [d for d in dict.fromkeys(scope_domains(domain,bindings)+global_domains(root)) if d!=domain]
         except Exception as exc:
             from .logs import swallowed
             swallowed('runtime.refresh_stale',exc,root)
@@ -1484,6 +1487,7 @@ def _process(harness,event,payload,root=None,info=None):
             except Exception as exc:
                 from .logs import swallowed
                 swallowed('runtime.refresh_stale',exc,root)
+                if isinstance(exc,TimeoutError):break
         from .briefs import brief_folder
         resolved=[] if _subagent(payload) else auto_resolve(root,domain,bindings,session)
         detail['auto_resolved']=len(resolved)
