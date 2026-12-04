@@ -9,7 +9,7 @@ from .repository import canonical_json,digest,read_json,roll_forward_pending,sto
 
 DEFAULTS={'search_scope':{'global_domains':['_global'],'foreign_domains':[]},'repo_aliases':{},
           'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto',
-          'retrieval_traces':False,'retrieval_tuning':None}
+          'retrieval_traces':False,'retrieval_tuning':None,'retrieval_learning':None}
 HELP={'search_scope':'global_domains and foreign_domains: the domains search adds beyond the active, parent and child ones',
       'repo_aliases':'{"REPO_FOLDER_NAME": ["alias", ...]}: other names a prompt may use for a repo',
       'suggest_bind':'false stops the one-line hint to bind an unbound git repo at session start',
@@ -20,6 +20,7 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'model_runner':'auto (default), claude, session or none: how maintenance, the digest refresh and agent wiki and PDF builds get a model. auto uses claude -p and, after claude is refused, hands the work to the session as jobs; none uses no model',
       'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki and dashboard pages not scoped to one branded project (default: Living Memory); the logo is copied into the store',
       'retrieval_tuning':'{"STRONG_COVERAGE": 0.8, ...}: per-store values for retrieval constants (core/tuning.py lists the keys and ranges); scripts/tune_retrieval.py proposes them from labeled prompts; null goes back to the code defaults',
+      'retrieval_learning':'{"mode": "auto", "daily_budget_usd": "0.25", "model": "haiku"} labels traced prompts with a model once a day, checks the labels against which notes the agent read, and tunes retrieval_tuning from them once enough exist: auto applies an accepted change and says so once, review asks first (alm learning). Turns the trace journal on; spends money; off by default',
       'retrieval_traces':'true keeps a local journal of each prompt (private spans and credentials removed) and the notes the prompt hook weighed, for eval sample to turn into a fixture you label; kept 30 days in .turns, never backed up (off by default)'}
 
 def _key(key):
@@ -50,6 +51,16 @@ def validate(key,value):
         scope={k:_names(value.get(k,DEFAULTS['search_scope'][k]),f'search_scope.{k}') for k in ('global_domains','foreign_domains')}
         if not scope['global_domains']:raise ValueError('invalid_value: search_scope.global_domains needs at least one domain')
         return scope
+    if key=='retrieval_learning':
+        if not isinstance(value,dict) or set(value)-{'mode','daily_budget_usd','model'} or not {'mode','daily_budget_usd'}<=set(value):
+            raise ValueError('invalid_value: retrieval_learning takes mode, daily_budget_usd and an optional model, for example {"mode": "auto", "daily_budget_usd": "0.25", "model": "haiku"}')
+        if value['mode'] not in ('auto','review'):raise ValueError('invalid_value: retrieval_learning.mode is auto (apply and say so) or review (ask first)')
+        try:budget=float(str(value['daily_budget_usd']))
+        except ValueError:budget=-1.0
+        if isinstance(value['daily_budget_usd'],bool) or not 0.01<=budget<=5:raise ValueError('invalid_value: retrieval_learning.daily_budget_usd is a dollar amount from 0.01 to 5')
+        model=value.get('model','haiku')
+        if not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',model):raise ValueError('invalid_value: retrieval_learning.model is a model alias such as haiku or sonnet')
+        return {'mode':value['mode'],'daily_budget_usd':f'{budget:.2f}','model':model}
     if key=='digest_refresh':
         if not isinstance(value,dict) or set(value)-{'daily_budget_usd','model'} or 'daily_budget_usd' not in value:
             raise ValueError('invalid_value: digest_refresh takes daily_budget_usd and an optional model, for example {"daily_budget_usd": "1.00", "model": "haiku"}')

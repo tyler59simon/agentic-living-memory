@@ -17,7 +17,7 @@ from .common import atomic_write, file_lock
 from .repository import canonical_json, now, read_json
 
 PREFIX = 'job-'
-KINDS = ('maintenance', 'wiki-outline', 'wiki-place', 'wiki-page', 'pdf-outline', 'pdf-place', 'pdf-section', 'digest')
+KINDS = ('maintenance', 'wiki-outline', 'wiki-place', 'wiki-page', 'pdf-outline', 'pdf-place', 'pdf-section', 'digest', 'retrieval-labels')
 SHOW_CHARS = 60000   # packet characters per job show; --offset pages through a longer one
 ANSWER_MAX = 512 * 1024
 INSTRUCTIONS = ('This is model work Living Memory would otherwise send to a tool-free `claude -p` call. Follow the policy as your instructions. '
@@ -226,7 +226,8 @@ def resume(root, row):
     return getattr(importlib.import_module('.' + module, __package__), name)(root, owner)
 
 
-RESUME = {'maintenance': ('maintenance', 'resume_session'), 'wiki': ('wiki_agent', 'resume_session'), 'pdf': ('pdf_agent', 'resume_session'), 'digest': ('digest_refresh', 'resume_session')}   # owner kind -> (core module, function(root, owner))
+RESUME = {'maintenance': ('maintenance', 'resume_session'), 'wiki': ('wiki_agent', 'resume_session'), 'pdf': ('pdf_agent', 'resume_session'), 'digest': ('digest_refresh', 'resume_session'),
+          'learning': ('learning', 'resume_session')}   # owner kind -> (core module, function(root, owner))
 
 
 def drop(root, jid):

@@ -91,7 +91,7 @@ class SyntheticFixture(unittest.TestCase):
             EVAL.regressions(report, {'retrieval': {'hit@3': 1.0}})   # a report from before run identities
         with self.assertRaisesRegex(ValueError, 'baseline_empty'):
             EVAL.regressions(report, {'run': run, 'units': {'hit': 1.0}})
-        self.assertNotEqual(run['fixture_sha256'], EVAL.run_identity(REPO / 'tests' / 'fixtures' / 'eval_hard.json', config='A')['fixture_sha256'])
+        self.assertNotEqual(run['fixture_sha256'], EVAL.run_identity(REPO / 'scripts' / 'fixtures' / 'eval_hard.json', config='A')['fixture_sha256'])
 
     def test_baseline_sets_the_exit_code(self):
         from unittest.mock import patch

@@ -1449,6 +1449,15 @@ def _process(harness,event,payload,root=None,info=None):
             except Exception as exc:
                 from .logs import swallowed
                 swallowed('runtime.jobs_line',exc,root)
+            # Retrieval learning (core/learning.py): a change it applied (once), or a proposal and disputed labels in review mode.
+            try:
+                from .learning import session_line as learning_line
+                said=learning_line(root,bindings)
+                detail['learning']=bool(said)
+                if said:prefix+=said+'\n'
+            except Exception as exc:
+                from .logs import swallowed
+                swallowed('runtime.learning_line',exc,root)
         try:
             from . import maintenance
             detail['maintenance']=maintenance.schedule(root,subagent=_subagent(payload),plan=str(payload.get('permission_mode') or payload.get('permissionMode') or '').lower()=='plan',compact=source=='compact')
@@ -1461,6 +1470,9 @@ def _process(harness,event,payload,root=None,info=None):
         # The daily digest refresh (core/digest_refresh.py): off unless the user set digest_refresh with a budget.
         from . import digest_refresh
         detail['digest_refresh']=digest_refresh.schedule(root,bindings,subagent=_subagent(payload),plan=str(payload.get('permission_mode') or payload.get('permissionMode') or '').lower()=='plan',compact=source=='compact')
+        # Retrieval learning (core/learning.py): off unless the user set retrieval_learning; a detached run at most once a day.
+        from . import learning
+        detail['learning_run']=learning.schedule(root,bindings,subagent=_subagent(payload),plan=str(payload.get('permission_mode') or payload.get('permissionMode') or '').lower()=='plan',compact=source=='compact')
         # Prompts and tool hints read the index without checking it: bring a stale one (older schema, notes edited outside the scripts) up to date now.
         try:
             from .search import refresh_stale

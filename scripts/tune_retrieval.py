@@ -9,7 +9,7 @@ holdout part without more false injections there, and every `--guard` synthetic 
 it never writes your store (`undo` reverts the command if you run it).
 
     py -3.15 scripts/tune_retrieval.py --fixture ~/LivingMemory/.eval/labels.json [--root STORE] [--semantic on|off]
-        [--guard tests/fixtures/eval_hard.json] [--model-dir DIR] [--holdout 0.34] [--passes 2] [--seed 0] [--json]
+        [--guard scripts/fixtures/eval_hard.json] [--model-dir DIR] [--holdout 0.34] [--passes 2] [--seed 0] [--json]
 
 --semantic off tunes the store as it behaves with no model (the lexical keys only, LEX-1); on (the default when a model is
 installed) tunes the model keys as well. Guards run as the live hook does: config L (no model) or E (model, needs --model-dir).
@@ -100,7 +100,17 @@ def guards(paths,current,proposed,semantic_on,model_dir):
         out[str(path)]=ev.regressions(*reversed(runs))   # regressions(report, baseline): proposed against current
     return out
 
-def tune(fixture_path,root=None,semantic_mode=None,guard_paths=(),model_dir=None,share=1/3,passes=2,seed=0,log=lambda s:None):
+def gain(part,before,after):
+    """Holdout cases a proposal turned right, less those it turned wrong: positives that gained a hit plus negatives that lost a
+    false injection (both rates are shares of their class)."""
+    pos=sum(bool(c.get('expect')) for c in part);neg=len(part)-pos
+    # The rates come rounded to three places; the gain is a whole number of cases, so round it back to one.
+    return round((after['hit@3'] or 0)*pos-(before['hit@3'] or 0)*pos+((before['false_injection'] or 0)-(after['false_injection'] or 0))*neg)
+
+def tune(fixture_path,root=None,semantic_mode=None,guard_paths=(),model_dir=None,share=1/3,passes=2,seed=0,log=lambda s:None,
+         max_changes=None,min_holdout_gain=0):
+    """max_changes keeps only that many changed keys, those that score best alone on the tune cases; min_holdout_gain is how many
+    holdout cases (net) the proposal must turn right. The scheduled learning run (core/learning.py) passes 1 and 2."""
     from core.storage import resolve_root
     fixture=json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig'))
     if fixture.get('notes'):raise ValueError('tune_retrieval tunes a real store: give a labeled fixture of your prompts (alm eval sample); synthetic fixtures are --guard')
@@ -115,14 +125,19 @@ def tune(fixture_path,root=None,semantic_mode=None,guard_paths=(),model_dir=None
         current=defaults(store.root);tune_cases,hold_cases=split(cases,share,seed)
         started=time.perf_counter()
         proposed,_=search(store,current,keys,tune_cases,passes,log)
+        moved=[k for k in keys if proposed[k]!=current[k]]
+        if max_changes is not None and len(moved)>max_changes:
+            alone=sorted(moved,key=lambda k:-store.measure({**current,k:proposed[k]},tune_cases)[0])[:max_changes]
+            proposed={**current,**{k:proposed[k] for k in alone}};log(f'kept {alone} of {moved}')
         report={'semantic':'on' if semantic_on else 'off','keys':list(keys),'cases':{'tune':len(tune_cases),'holdout':len(hold_cases)},
                 'current':{k:current[k] for k in keys},'proposed':{k:proposed[k] for k in keys}}
         for name,part in (('tune',tune_cases),('holdout',hold_cases)):
             before,after=store.measure(current,part),store.measure(proposed,part)
             report[name]={'before':{'score':before[0],**before[1]},'after':{'score':after[0],**after[1]}}
         changed={k:proposed[k] for k in keys if proposed[k]!=current[k]}
-        h=report['holdout']
-        better=bool(changed) and h['after']['score']>h['before']['score']+1e-9 and (h['after']['false_injection'] or 0)<=(h['before']['false_injection'] or 0)
+        h=report['holdout'];h['gain']=gain(hold_cases,h['before'],h['after'])
+        better=(bool(changed) and h['after']['score']>h['before']['score']+1e-9 and (h['after']['false_injection'] or 0)<=(h['before']['false_injection'] or 0)
+                and h['gain']>=min_holdout_gain-1e-9)
         report['guards']=guards(guard_paths,{k:current[k] for k in keys},{k:proposed[k] for k in keys},semantic_on,model_dir) if better and guard_paths else {}
         accepted=better and not any(report['guards'].values())
         report.update(changed=changed,accepted=accepted,seconds=round(time.perf_counter()-started,1))
@@ -134,6 +149,7 @@ def tune(fixture_path,root=None,semantic_mode=None,guard_paths=(),model_dir=None
             report['command_powershell']=f"alm --root '{source}' config set retrieval_tuning '{values.replace(chr(34),chr(92)+chr(34))}'"
         else:
             report['reason']=('no value scored better on the tune cases' if not changed else
+                              f'the proposal did not turn at least {min_holdout_gain} holdout case(s) right without more false injections' if not better and min_holdout_gain else
                               'the proposal did not score better on the holdout cases without more false injections' if not better else
                               'a guard fixture got worse: '+'; '.join(f"{Path(p).name}: {', '.join(r['metric'] for r in rows)}" for p,rows in report['guards'].items() if rows))
         return report

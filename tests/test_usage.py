@@ -35,7 +35,8 @@ class Diary(StoreFixture):
         cache = capture('Cache eviction policy', 'The cache uses LRU eviction.', TAGS, 'demo', self.root)
         runtime.process('claude', 'session-start', self.payload(), self.root)
         runtime.process('claude', 'user-prompt', self.payload(prompt=f'cache eviction policy {SECRET_WORDS[0]} {SECRET_WORDS[1]}'), self.root)
-        self.assertEqual(self.cli('read', 'demo:' + cache['id'][:8])[0], 0)
+        with patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': 's1'}):   # the harness gives shell commands the hook's session
+            self.assertEqual(self.cli('read', 'demo:' + cache['id'][:8])[0], 0)
         self.assertEqual(self.cli('update', 'demo:' + cache['id'], '--summary', 'LRU, now with a TTL.')[0], 0)
         code, dup = self.cli('capture', 'Prefer small commits', 'Keep commits small.', '--type', 'preference',
                              '--tag', 'subject/project', '--tag', 'concern/decision')

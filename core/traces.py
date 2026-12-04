@@ -39,7 +39,9 @@ def write_private(path,text,append=False):
     handle=os.open(path,flags,FILE_MODE)
     with os.fdopen(handle,'wb') as out:out.write(text.encode('utf-8'))
 
-def enabled(bindings):return isinstance(bindings,dict) and bindings.get('retrieval_traces') is True
+def enabled(bindings):
+    """On with retrieval_traces, or with retrieval_learning (core/learning.py), which labels the journal's rows."""
+    return isinstance(bindings,dict) and (bindings.get('retrieval_traces') is True or isinstance(bindings.get('retrieval_learning'),dict))
 
 def _path(root,when):return Path(root)/'.turns'/f'{PREFIX}{when:%Y-%m-%d}.jsonl'
 

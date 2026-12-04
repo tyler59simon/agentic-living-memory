@@ -23,6 +23,7 @@ ALLOWED_SUBCOMMANDS = {
 # propose, a draft in .turns/ that only the main agent turns into a note (proposals accept, or capture --from-proposal with an edited note) or rejects.
 MUTATING_SUBCOMMANDS = {
     'eval',   # eval sample prints or writes past prompts from the trace journal
+    'learning',   # run, accept, reject and resolve write labels and settings, and status prints past prompts
     'capture', 'capture-finalize', 'update', 'supersede', 'backup', 'check', 'confirm', 'resolve', 'reopen', 'restore',
     'off', 'on', 'undo', 'archive', 'rewrite', 'remap', 'promote', 'source', 'project', 'system', 'type',
     'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',

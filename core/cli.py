@@ -781,13 +781,13 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
  'project':'Create or change a project','projects':'List projects','system':'Create or change a system','systems':'List systems','type':'Create, change or retire a custom note type','types':'List note types, built-in and custom','source':'Add or remove a knowledge-base source','sources':'List knowledge-base sources',
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
  'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
- 'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings',
+ 'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings','learning':'Automatic retrieval learning: status, run, accept or reject a proposal, label a prompt',
  'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','mcp':'MCP server a harness starts from its MCP config (setup.py --mcp)','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
  ('Everyday',('help','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
- ('Maintenance',('review','maintenance','job','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
+ ('Maintenance',('review','maintenance','job','learning','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
  ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','mcp','version')))
@@ -1458,10 +1458,27 @@ def build_parser():
     q=js.add_parser('drop',description='Remove a job without doing it',help='Remove a job')
     common(q,True)
     q.add_argument('id',help='Job ID (8 hex digits)')
+    p=sub('learning')
+    ls=p.add_subparsers(dest='action',required=True,metavar='ACTION')
+    q=ls.add_parser('status',description='Labels gathered, the last run and tune, and a waiting or applied change (retrieval_learning)',help='Show learning state (default)')
+    common(q,True)
+    q=ls.add_parser('run',description='Label pending traced prompts and tune when enough labels exist, now in the foreground (it can take minutes and spend part of the daily budget)',help='Run once now')
+    common(q,True)
+    q=ls.add_parser('accept',description='Apply the waiting retrieval tuning proposal (review mode); undo reverts it',help='Apply the proposal')
+    common(q,True)
+    q=ls.add_parser('reject',description='Drop the waiting proposal; the same values are not proposed again soon',help='Drop the proposal')
+    common(q,True)
+    q=ls.add_parser('resolve',description='Label one traced prompt yourself, for example a disputed one that learning status lists',help='Label one prompt')
+    common(q,True)
+    q.add_argument('key',help='Label key, as learning status prints it')
+    g=q.add_mutually_exclusive_group(required=True)
+    g.add_argument('--relevant',nargs='+',metavar='REF',help='The notes that should have been shown')
+    g.add_argument('--none',action='store_true',help='No note should have been shown')
     parser.subs=subs   # main() reads the command names from it
     return parser
 
 _DEFAULT_SUBACTION={'proposals':({'list','show','accept','reject'},'list'),'job':({'list','show','submit','drop'},'list'),
+                    'learning':({'status','run','accept','reject','resolve'},'status'),
                     'views':({'list','add','update','remove','render','published'},'list'),
                     'taxonomy':({'show','add'},'show')}
 _GLOBAL_VAL_OPTS={'--root','--domain','--cwd','--actor'}
@@ -2021,7 +2038,7 @@ def _cmd_read(args,root,domain,cwd,session,subs):
         result.update(body=note['body'][:max(0,min(64000,args.max_chars))],truncated=len(note['body'])>max(0,min(64000,args.max_chars)))
     if args.actor!='viewer':
         from .usage import record
-        record(root,'read',[f'{d}:{n}'])
+        record(root,'read',[f'{d}:{n}'],session=session)   # the session ties a read to the prompt before it (core/learning.py)
     return result
 
 def _cmd_version(args,root,domain,cwd,session,subs):
@@ -2721,6 +2738,9 @@ def _cmd_job(args,root,domain,cwd,session,subs):
         rows=jobs.rows(root)
         return {'ok':True,'jobs':rows,'hint':'Session jobs wait for the user: do one only when the user asks (job show ID, then job submit ID --payload-file FILE).' if rows else None}
     if a=='show':
+        # A retrieval-labels packet holds past prompts, which eval sample and learning status keep from subagents and viewers too.
+        if args.actor in {'subagent','viewer'} and jobs.get(root,args.id).get('kind')=='retrieval-labels':
+            raise ValueError('Only the main agent reads a retrieval-labels job: it holds past prompts; run job show as --actor main')
         return jobs.show(root,args.id,args.offset)
     if a=='drop':
         return jobs.drop(root,args.id)
@@ -2728,6 +2748,15 @@ def _cmd_job(args,root,domain,cwd,session,subs):
     raw=args.payload_file.read_text(encoding='utf-8-sig')
     row=jobs.submit(root,args.id,raw)
     return {'ok':True,'job':row['id'],'kind':row['kind'],'stored':True,'result':jobs.resume(root,row)}
+
+def _cmd_learning(args,root,domain,cwd,session,subs):
+    from . import learning
+    a=args.action
+    if a=='status':return learning.status(root)
+    if a=='run':return learning.run(root)
+    if a=='accept':return learning.accept(root)
+    if a=='reject':return learning.reject(root)
+    return learning.resolve_label(root,args.key,[] if args.none else args.relevant)
 
 def _eval_sample(args,root,domain):
     from .traces import sample,enabled
@@ -2797,7 +2826,7 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
     raise ValueError('Unsupported command')
 
 _COMMAND_HANDLERS={
-    'bind':_cmd_bind,'unbind':_cmd_unbind,'config':_cmd_config,
+    'bind':_cmd_bind,'unbind':_cmd_unbind,'config':_cmd_config,'learning':_cmd_learning,
     'capture':_cmd_capture,'propose':_cmd_capture,'search':_cmd_search,'read':_cmd_read,
     'version':_cmd_version,'update':_cmd_update,'supersede':_cmd_supersede,'review':_cmd_review,
     'open':_cmd_open,'check':_cmd_check,'timeline':_cmd_timeline,'merge':_cmd_merge,

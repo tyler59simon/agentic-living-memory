@@ -193,17 +193,20 @@ class SecurityBoundaries(StoreFixture):
         bpath = self.root / 'bindings.json'
         cfg = json.loads(bpath.read_text(encoding='utf-8'))
         cfg['digest_refresh'] = {'daily_budget_usd': '1.00', 'model': 'haiku'}   # the shape config set stores
+        cfg['retrieval_learning'] = {'mode': 'auto', 'daily_budget_usd': '0.25', 'model': 'haiku'}
         bpath.write_text(json.dumps(cfg), encoding='utf-8')
         snap = backup.backup(self.root)['backup']
         backup.restore_backup(self.root, snap)
         restored = json.loads(bpath.read_text(encoding='utf-8'))
         self.assertNotIn('digest_refresh', restored)
+        self.assertNotIn('retrieval_learning', restored)
         self.assertIsNone(digest_refresh.setting(restored))
 
     def test_relocate_disables_digest_refresh(self):
         bpath = self.root / 'bindings.json'
         cfg = json.loads(bpath.read_text(encoding='utf-8'))
         cfg['digest_refresh'] = {'daily_budget_usd': '1.00', 'model': 'haiku'}   # the shape config set stores
+        cfg['retrieval_learning'] = {'mode': 'auto', 'daily_budget_usd': '0.25', 'model': 'haiku'}
         bpath.write_text(json.dumps(cfg), encoding='utf-8')
         cfg_file = self.base / 'cfg' / 'config.json'
         cfg_file.parent.mkdir(parents=True, exist_ok=True)
@@ -214,6 +217,7 @@ class SecurityBoundaries(StoreFixture):
         self.assertEqual(res['status'], 'committed')
         relocated_cfg = json.loads((dest / 'bindings.json').read_text(encoding='utf-8'))
         self.assertNotIn('digest_refresh', relocated_cfg)
+        self.assertNotIn('retrieval_learning', relocated_cfg)
         self.assertIsNone(digest_refresh.setting(relocated_cfg))
         self.assertTrue(storage._bindings_matches(self.root, dest, storage._hash(bpath)))
 

@@ -62,6 +62,19 @@ class Tune(StoreFixture):
             self.assertEqual(store.fixture,{'domain':'demo','cwd':'x'})
         finally:store.close()
 
+    def test_gain_counts_holdout_cases_turned_right(self):
+        part=[{'expect':['x']}]*4+[{'expect':[]}]*5
+        self.assertEqual(TUNE.gain(part,{'hit@3':0.5,'false_injection':0.6},{'hit@3':0.75,'false_injection':0.2}),3)
+        twelve=[{'expect':['x']}]*12   # two hits to four, from rates rounded to three places: 1.992 is two cases
+        self.assertEqual(TUNE.gain(twelve,{'hit@3':0.167,'false_injection':None},{'hit@3':0.333,'false_injection':None}),2)
+
+    def test_an_unattended_run_changes_one_key_and_needs_a_holdout_gain(self):
+        report=TUNE.tune(self.fixture(),self.root,min_holdout_gain=99)
+        self.assertFalse(report['accepted']);self.assertIn('at least 99 holdout case',report['reason'])
+        two=lambda store,start,keys,cases,passes,log:({**start,'STRONG_COVERAGE':0.9,'LEXICAL_BODY_COVERAGE':1.0},0)
+        with patch.object(TUNE,'search',two):report=TUNE.tune(self.fixture(),self.root,max_changes=1)
+        self.assertEqual(list(report['changed']),['LEXICAL_BODY_COVERAGE'])   # the one that scores best alone
+
     def test_nothing_is_proposed_when_no_value_does_better(self):
         report=TUNE.tune(self.fixture(('recipe for pancakes','weather in lisbon','tallest mountain','best chess opening')),self.root)
         self.assertFalse(report['accepted'])
@@ -75,7 +88,7 @@ class Tune(StoreFixture):
         self.assertIn('g.json: units.hit',report['reason'])
 
     def test_synthetic_fixtures_and_thin_fixtures_are_refused(self):
-        with self.assertRaisesRegex(ValueError,'guard'):TUNE.tune(REPO/'tests'/'fixtures'/'eval_hard.json',self.root)
+        with self.assertRaisesRegex(ValueError,'guard'):TUNE.tune(REPO/'scripts'/'fixtures'/'eval_hard.json',self.root)
         path=Path(tempfile.mkdtemp(dir=self.base))/'thin.json'
         path.write_text(json.dumps({'domain':'demo','cwd':str(self.base/'project'),'retrieval':[{'prompt':'x','expect':[]}]}),encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'at least 2 positive'):TUNE.tune(path,self.root)
