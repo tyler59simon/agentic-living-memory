@@ -27,6 +27,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 - MCP-1 stage 2: `alm mcp --server write` (alm-write) serves `capture`, `update`, `check`, `confirm` and `resolve` for the main agent, in Claude Code only. Its PreToolUse hook refuses subagent calls and adds the session to each call through `updatedInput`, so an MCP capture settles the Stop reminder like a shell capture; the server refuses a write without a session. `setup.py claude --mcp` registers it once the hooks carry the new `mcp__alm-write__.*` matcher. Rerun `integrations/setup.py claude --hooks` after installing.
 - `scripts/run_tests.py` runs the unit suite in parallel worker processes, balanced by the per-module times in `tests/timings.json`.
 - `scripts/eval_retrieval.py --distractors N` measures a synthetic fixture with N seeded filler notes, and `--baseline FILE` exits 1 when a gated metric is worse than in an earlier `--json` report. `tests/fixtures/eval_hard.json` adds paraphrase, polarity, superseded, near-miss, hard-negative and follow-up cases.
+- Retrieval trace journal, off by default: `config set retrieval_traces true` records each searched prompt (credentials redacted) with the notes the prompt hook weighed and why, in `.turns/` for 30 days and never in a backup. `alm eval sample` turns recent traces into a draft fixture for `eval_retrieval.py` that you label. Each relevance-gate trace row now carries its coverage, title overlap and query-term count.
 
 ### Changed
 

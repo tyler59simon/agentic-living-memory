@@ -159,6 +159,11 @@ class ClaudeIntegrationFixes(StoreFixture):
                 self.assertIn('allow',self.run_hook('pre-tool-use',event))
         event=self.payload(tool_name='Bash',tool_input={'command':self.memory("search 'q'")},agent_id='a1')
         self.assertIn('allow',self.run_hook('pre-tool-use',event))
+    def test_subagents_cannot_export_traced_prompts(self):
+        for rest in ('eval sample','eval sample --out labels.json'):   # both hand out past prompts from the trace journal
+            with self.subTest(rest=rest):
+                event=self.payload(tool_name='Bash',tool_input={'command':self.memory(rest)},agent_id='a1')
+                self.assertIn('deny',self.run_hook('pre-tool-use',event))
     def cli(self,*argv):
         import contextlib
         from revision_fill import main

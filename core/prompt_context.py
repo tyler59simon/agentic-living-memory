@@ -217,7 +217,7 @@ def context(cwd, prompt, root, active=None, shown=(), overview_done=False, deliv
         try:
             from .search import strong
             if not any(strong(h, root) for h in found):
-                sibling = sibling_hit(prompt, root, bindings, _own_scope(active, bindings, root), not queries)
+                sibling = sibling_hit(prompt, root, bindings, _own_scope(active, bindings, root), not queries, trace.get('candidates'))
                 if sibling:
                     found = found + [sibling]
                     trace['sibling'] = f"{sibling['domain']}:{sibling['id']}"
@@ -290,13 +290,13 @@ def _own_scope(active, bindings, root):
     }
 
 
-def sibling_hit(prompt, root, bindings, skip, body=True):
+def sibling_hit(prompt, root, bindings, skip, body=True, trace=None):
     """The one strong, portable note another bound project holds for a prompt this project answers weakly, else None."""
     try:
         from .common import _entries
         from .search import _unchanged, relevance_gate as _gate, sibling_search, strong
         names = sorted(n for n, _, _ in _entries(bindings) if n not in skip and (root / 'domains' / n / 'notes').is_dir())[:SIBLING_DOMAINS]
-        gate = _gate(prompt, root, body=body)
+        gate = _gate(prompt, root, trace, body=body)
         best = None
         for name in names:
             try:

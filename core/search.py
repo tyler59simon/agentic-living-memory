@@ -1027,7 +1027,10 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
                 # keep runs before search_domains replaces score with the fused rank score
                 trace.append({'ref':f"{hit['domain']}:{hit['id']}",'rank':hit.get('rank'),'engine':hit.get('engine'),
                               'engine_score':round(hit['score'],4) if isinstance(hit.get('score'),(int,float)) else None,
-                              'relevance':hit.get('relevance'),'similarity':hit.get('similarity'),'gate':gate})
+                              'relevance':hit.get('relevance'),'similarity':hit.get('similarity'),'gate':gate,
+                              # the gate's word inputs, so a labeled trace shows why a note was kept or dropped (core/traces.py)
+                              'coverage':round(hit['coverage'],3) if isinstance(hit.get('coverage'),(int,float)) else None,
+                              'title_overlap':overlap,'query_terms':informative})
         return kept
     return relevant
 def strong(hit,root):

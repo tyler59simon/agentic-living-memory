@@ -22,13 +22,13 @@ class Config(StoreFixture):
 
     def test_get_shows_defaults_and_stored_values(self):
         settings=self.ok('get')['settings']
-        self.assertEqual(set(settings),{'search_scope','repo_aliases','suggest_bind','auto_resolve','auto_rebaseline','cross_project','digest_refresh','brand','model_runner'})
+        self.assertEqual(set(settings),{'search_scope','repo_aliases','suggest_bind','auto_resolve','auto_rebaseline','cross_project','digest_refresh','brand','model_runner','retrieval_traces'})
         self.assertEqual(settings['auto_resolve'],{'value':True,'default':True})
         self.assertEqual(settings['search_scope']['value']['global_domains'],['_global'])
         self.assertEqual(self.ok('get','cross_project')['settings'],{'cross_project':{'value':True,'default':True}})
 
     def test_each_setting_round_trips(self):
-        cases={'suggest_bind':False,'auto_resolve':False,'cross_project':False,'repo_aliases':{'agentic-living-memory':['LM','alm']},
+        cases={'retrieval_traces':True,'suggest_bind':False,'auto_resolve':False,'cross_project':False,'repo_aliases':{'agentic-living-memory':['LM','alm']},
                'search_scope':{'global_domains':['_global'],'foreign_domains':['other']}}
         for key,value in cases.items():
             with self.subTest(key=key):

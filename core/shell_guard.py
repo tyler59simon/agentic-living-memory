@@ -22,6 +22,7 @@ ALLOWED_SUBCOMMANDS = {
 # Subagents are read-only: these are denied for them even though the main agent gets them auto-allowed. Their one write is
 # propose, a draft in .turns/ that only the main agent turns into a note (proposals accept, or capture --from-proposal with an edited note) or rejects.
 MUTATING_SUBCOMMANDS = {
+    'eval',   # eval sample prints or writes past prompts from the trace journal
     'capture', 'capture-finalize', 'update', 'supersede', 'backup', 'check', 'confirm', 'resolve', 'reopen', 'restore',
     'off', 'on', 'undo', 'archive', 'rewrite', 'remap', 'promote', 'source', 'project', 'system', 'type',
     'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',

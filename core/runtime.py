@@ -1663,6 +1663,12 @@ def _process(harness,event,payload,root=None,info=None):
         if usage_batch:
             from .usage import record_many
             record_many(root,usage_batch,session)
+        # Opt-in trace journal (config retrieval_traces): the prompt and what the gate weighed, for a fixture the user labels.
+        # Machine messages and subagent prompts are not questions a person asked, so they are left out.
+        if isinstance(prompt,str) and not MACHINE_PROMPT.match(prompt) and not _subagent(payload):
+            from . import traces
+            if traces.enabled(bindings):
+                traces.record(root,session,cwd,domain,prompt,ids[len(map_refs)+len(brief_refs):],overview,detail)
         result['context']=resume+header+('\n'+maps_text if maps_text else '')+('\n'+hits if hits else '')
         if resumed:detail['resumed']=True
         fits=lambda text:not DELIVERY or len(result['context'])+len(text)+1+sum(len(g)+1 for g in governance)<=injection.PROMPT_CAP

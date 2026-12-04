@@ -773,7 +773,7 @@ def _maintenance_hint(root):
 HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the source checkout and install it','bind':'Bind a domain to project folders','unbind':'Remove a domain binding','capture':'Save a note','propose':'Stage a draft note for the main agent (subagents)','proposals':'List, show, accept or reject staged notes and page edits','job':'Model work waiting for this session: list, show, submit or drop','search':'Find notes, pages, sources and links; list notes','read':'Show one note',
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
  'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip file','import':'Import an exported zip','confirm':'Mark a note still true',
- 'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','logs':'Show the operational log','delete':'Delete one note',
+ 'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
  'rewrite':'Rewrite several note bodies','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
  'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types, --baseline or --document-folders)','rebuild':'Rebuild search indexes',
@@ -787,7 +787,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Pull the sour
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
  ('Everyday',('help','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
- ('Maintenance',('review','maintenance','job','rebaseline','stats','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
+ ('Maintenance',('review','maintenance','job','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
  ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','mcp','version')))
@@ -1162,6 +1162,14 @@ def build_parser():
     p=sub('stats')
     p.add_argument('--days',type=int,default=30,help='Window, at most 30 (the diary keeps 30 days)')
     p.add_argument('--limit',type=int,default=10)
+    p=sub('eval')
+    es=p.add_subparsers(dest='action',required=True,metavar='ACTION')
+    q=es.add_parser('sample',description='Draft a retrieval fixture from the trace journal (config set retrieval_traces true): recent prompts of the '
+                    'domain, half that injected notes and half that did not, with expect set to the notes the hook chose, for you to correct',help='Draft a fixture to label')
+    common(q,True)
+    q.add_argument('--n',type=int,default=40,help='Prompts to draw, at most 200')
+    q.add_argument('--days',type=int,default=14,help='Window, at most 30 (the journal keeps 30 days)')
+    q.add_argument('--out',type=Path,help='Write the fixture to this file instead of returning it; an existing file is refused')
     p=sub('logs')
     p.add_argument('--level',choices=['debug','info','warning','error'],default='info',help='Lowest level shown')
     p.add_argument('--kind',choices=['hook','command','internal'])
@@ -2721,6 +2729,26 @@ def _cmd_job(args,root,domain,cwd,session,subs):
     row=jobs.submit(root,args.id,raw)
     return {'ok':True,'job':row['id'],'kind':row['kind'],'stored':True,'result':jobs.resume(root,row)}
 
+def _eval_sample(args,root,domain):
+    from .traces import sample,enabled
+    if not domain:raise ValueError(UNBOUND)
+    fixture=sample(root,domain,max(1,min(200,args.n)),max(1,min(30,args.days)))
+    out={'ok':True,'traces':'on' if enabled(load_bindings(root)) else 'off',**fixture['sampled'],'cases':len(fixture['retrieval'])}
+    if not fixture['retrieval']:
+        out['hint']=('no traced prompts for this domain yet; turn the journal on with config set retrieval_traces true' if out['traces']=='off'
+                     else 'no traced prompts for this domain in the window yet')
+    if args.out is None:return {**out,'fixture':fixture}
+    from .paths import is_within
+    path=args.out.expanduser().resolve()
+    # Inside the store only its .eval folder, where personal fixtures live (VALIDATION.md); nothing reads it as notes or settings.
+    if is_within(path,Path(root)) and not is_within(path,Path(root)/'.eval'):
+        raise ValueError(f'invalid_value: --out {path} is inside the memory store; use its .eval folder ({Path(root)/".eval"}) or a folder outside the store')
+    from .traces import write_private
+    path.parent.mkdir(parents=True,exist_ok=True)
+    try:write_private(path,json.dumps(fixture,indent=1,ensure_ascii=False)+'\n')   # created exclusively: never overwrites
+    except FileExistsError:raise ValueError(f'exists: {path}; choose another --out or delete the file first') from None
+    return {**out,'out':str(path)}
+
 def _cmd_misc(args,root,domain,cwd,session,subs):
     cmd=args.command
     if cmd=='doc':
@@ -2731,6 +2759,8 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
         return list_domains(root)
     if cmd=='doctor':
         return doctor(root,cwd,args.root,domain,read_only=args.actor in {'subagent','viewer'})
+    if cmd=='eval':
+        return _eval_sample(args,root,domain)
     if cmd=='stats':
         from .usage import stats
         from .runtime import parent_domains
@@ -2784,7 +2814,7 @@ _COMMAND_HANDLERS={
     'remap':_cmd_governance_ops,'promote':_cmd_governance_ops,
     'ingest':_cmd_ingest_ops,'export':_cmd_ingest_ops,'import':_cmd_ingest_ops,
     'ingest-scan':_cmd_ingest_ops,'ingest-skip':_cmd_ingest_ops,'source-sync':_cmd_ingest_ops,
-    'job':_cmd_job,'doc':_cmd_misc,'proposals':_cmd_misc,'domains':_cmd_misc,'doctor':_cmd_misc,'stats':_cmd_misc,
+    'job':_cmd_job,'eval':_cmd_misc,'doc':_cmd_misc,'proposals':_cmd_misc,'domains':_cmd_misc,'doctor':_cmd_misc,'stats':_cmd_misc,
     'recap':_cmd_misc,'query':_cmd_misc,'ask':_cmd_misc,'capture-finalize':_cmd_misc,
 }
 if __name__=='__main__':raise SystemExit(main())

@@ -8,7 +8,8 @@ from .common import load_bindings,safe_domain
 from .repository import canonical_json,digest,read_json,roll_forward_pending,store_lock,transaction
 
 DEFAULTS={'search_scope':{'global_domains':['_global'],'foreign_domains':[]},'repo_aliases':{},
-          'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto'}
+          'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto',
+          'retrieval_traces':False}
 HELP={'search_scope':'global_domains and foreign_domains: the domains search adds beyond the active, parent and child ones',
       'repo_aliases':'{"REPO_FOLDER_NAME": ["alias", ...]}: other names a prompt may use for a repo',
       'suggest_bind':'false stops the one-line hint to bind an unbound git repo at session start',
@@ -17,7 +18,8 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'cross_project':'false stops the sibling-domain lookup when no local note matches strongly',
       'digest_refresh':'{"daily_budget_usd": "1.00", "model": "haiku"} rewrites stale digests with a headless agent once a day (spends money; off by default)',
       'model_runner':'auto (default), claude, session or none: how maintenance, the digest refresh and agent wiki and PDF builds get a model. auto uses claude -p and, after claude is refused, hands the work to the session as jobs; none uses no model',
-      'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki and dashboard pages not scoped to one branded project (default: Living Memory); the logo is copied into the store'}
+      'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki and dashboard pages not scoped to one branded project (default: Living Memory); the logo is copied into the store',
+      'retrieval_traces':'true keeps a local journal of each prompt (private spans and credentials removed) and the notes the prompt hook weighed, for eval sample to turn into a fixture you label; kept 30 days in .turns, never backed up (off by default)'}
 
 def _key(key):
     if key not in DEFAULTS:raise ValueError(f"unknown_setting: {key!r}; settings are {', '.join(DEFAULTS)}")
@@ -36,7 +38,7 @@ def validate(key,value):
         from .runner import MODES
         if value not in MODES:raise ValueError('invalid_value: model_runner is auto, claude, session or none')
         return value   # checked and its logo read in set_, which has the store
-    if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project'):
+    if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project','retrieval_traces'):
         if not isinstance(value,bool):raise ValueError(f'invalid_value: {key} is true or false')
         return value
     if key=='search_scope':

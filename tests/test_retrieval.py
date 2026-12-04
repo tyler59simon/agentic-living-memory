@@ -341,6 +341,15 @@ class SiblingNotes(StoreFixture):
         self.assertIn('Zebra proxy timeout', lines[1])
         self.assertNotIn('§', lines[1])   # a pointer, not evidence
 
+    def test_the_sibling_pointer_is_among_the_traced_candidates(self):
+        from core import settings, traces
+        settings.set_(self.root, 'retrieval_traces', 'true')
+        self.prompt('zebra proxy timeout')
+        [row] = traces.rows(self.root, days=1)
+        ref = f"a:{self.fix['id']}"
+        self.assertIn(ref, row['injected'])
+        self.assertIn(ref, [c['ref'] for c in row['candidates']])   # so a draft fixture can show its title and verdict
+
     def test_only_portable_notes_cross_projects(self):
         capture('Zebra proxy decision', 'Zebra proxy timeout is a decision for project a.', TAGS, 'a', self.root, type='decision', allow_similar=True)
         capture('Zebra proxy timeout alpha', 'Zebra proxy timeout in alpha.', TAGS + ['project/alpha'], 'a', self.root, type='knowledge', allow_similar=True)
