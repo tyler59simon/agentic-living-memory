@@ -767,7 +767,8 @@ def _related_hits(note,domain,root,skip,domains=None):
             pair=pair_score(scorers[h['domain']],note['title'],h['title'],kind,h.get('type'))
             sim=h.get('similarity')
             is_strong=bool(strong(h,root))
-            second=pair>=0.5 or (near is not None and sim is not None and sim>=near+STRONG_MARGIN)
+            from .tuning import value as tuned
+            second=pair>=0.5 or (near is not None and sim is not None and sim>=near+tuned(root,'STRONG_MARGIN',STRONG_MARGIN))
             out.append({**h,'rank':rank,'gate':h.get('gate'),'coverage':h.get('coverage'),'similarity':sim,'pair_score':round(pair,3),
                         'strong':is_strong,'owed_bar':rank==1 and is_strong and bool(second)})
         return out

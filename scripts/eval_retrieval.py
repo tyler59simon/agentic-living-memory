@@ -147,6 +147,7 @@ def _positive_sources(fixture,root,cwd):
 #   P  Python units: every section embedded, scored in Python (separates indexing from acceleration)
 #   D  native units: every section embedded, sqlite-vec KNN
 #   E  D plus the injection controller (core/injection.py): evidence, follow-ups, acks, per-section dedupe, one budget
+#   L  A plus the injection controller: the live prompt hook of a store with no model
 CONFIGS={
     'A':{'semantic':False,'source':'units','units':True,'native':None,'delivery':False},
     'B':{'semantic':True,'source':'notes','units':True,'native':None,'delivery':False},
@@ -154,6 +155,7 @@ CONFIGS={
     'P':{'semantic':True,'source':'units','units':True,'native':False,'delivery':False},
     'D':{'semantic':True,'source':'units','units':True,'native':None,'delivery':False},
     'E':{'semantic':True,'source':'units','units':True,'native':None,'delivery':True},
+    'L':{'semantic':False,'source':'units','units':True,'native':None,'delivery':True},
 }
 
 def configure(name):
@@ -425,13 +427,16 @@ def regressions(report,baseline):
     if not compared:raise ValueError('baseline_empty: no gated metric has a value in both reports')
     return worse
 
-def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,copy=False,keep=False,distractors=None):
+def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,copy=False,keep=False,distractors=None,tuning=None):
     """semantic_mode 'on'/'off' measures with or without the installed semantic model, then puts the indexes back.
     A synthetic fixture runs in a temporary store; model_dir installs that model (a folder holding the pinned files,
     as `semantic install --from` takes) into it, and config picks a variant (CONFIGS). distractors replaces the synthetic
     fixture's count of seeded filler notes, to measure the same cases in a larger store. copy runs a real store in a
     temporary copy, so the store itself is never touched and the whole prompt hook can be measured; keep leaves the copy
-    behind (the report's 'copy' names it)."""
+    behind (the report's 'copy' names it). tuning (a retrieval_tuning dict) is set in the temporary store of a synthetic fixture
+    before it is measured (scripts/tune_retrieval.py checks proposed values this way)."""
+    if tuning and not json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig')).get('notes'):
+        raise ValueError('tuning applies to a synthetic fixture; tune_retrieval.py sets it in its copy of a real store')
     fixture=json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig'))
     if distractors is not None:
         if not fixture.get('notes'):raise ValueError('--distractors needs a synthetic fixture (one with a "notes" list)')
@@ -446,6 +451,9 @@ def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,cop
             with tempfile.TemporaryDirectory(prefix='living-memory-eval-',ignore_cleanup_errors=True) as directory:
                 store=Path(directory)/'store'
                 cwd,domain,keys=_build(fixture,store);index={}
+                if tuning:
+                    from core import settings
+                    settings.set_(store,'retrieval_tuning',json.dumps(tuning))
                 if wants:
                     semantic.install(store,Path(model_dir).name,model_dir)
                     started=time.perf_counter();semantic.rebuild_all(store,units=True);index['build_s']=round(time.perf_counter()-started,2)
@@ -548,7 +556,7 @@ def main(argv=None):
     parser.add_argument('--fixture',required=True);parser.add_argument('--root');parser.add_argument('--json',action='store_true')
     parser.add_argument('--strength',choices=['on','off'],help='Override core.usage.USE_STRENGTH for this run, to compare orderings')
     parser.add_argument('--semantic',choices=['on','off'],help='Override core.semantic.USE_SEMANTIC (on needs `semantic install` in the store); indexes are rebuilt to match and restored afterwards')
-    parser.add_argument('--config',choices=sorted(CONFIGS),help='Retrieval variant for a synthetic fixture: A lexical, B Python note-level, C native note-level, P Python units, D native units, E D plus the injection controller')
+    parser.add_argument('--config',choices=sorted(CONFIGS),help='Retrieval variant for a synthetic fixture: A lexical, B Python note-level, C native note-level, P Python units, D native units, E D plus the injection controller, L A plus the injection controller')
     parser.add_argument('--model-dir',help='Folder with the pinned model files, installed into the temporary store of a synthetic fixture')
     parser.add_argument('--copy',action='store_true',help='Run a real store in a temporary copy: the store is never touched, and false injection is measured per kind through the whole prompt hook')
     parser.add_argument('--keep',action='store_true',help='With --copy: keep the copy and name it in the report')

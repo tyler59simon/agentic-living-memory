@@ -9,7 +9,7 @@ from .repository import canonical_json,digest,read_json,roll_forward_pending,sto
 
 DEFAULTS={'search_scope':{'global_domains':['_global'],'foreign_domains':[]},'repo_aliases':{},
           'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto',
-          'retrieval_traces':False}
+          'retrieval_traces':False,'retrieval_tuning':None}
 HELP={'search_scope':'global_domains and foreign_domains: the domains search adds beyond the active, parent and child ones',
       'repo_aliases':'{"REPO_FOLDER_NAME": ["alias", ...]}: other names a prompt may use for a repo',
       'suggest_bind':'false stops the one-line hint to bind an unbound git repo at session start',
@@ -19,6 +19,7 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'digest_refresh':'{"daily_budget_usd": "1.00", "model": "haiku"} rewrites stale digests with a headless agent once a day (spends money; off by default)',
       'model_runner':'auto (default), claude, session or none: how maintenance, the digest refresh and agent wiki and PDF builds get a model. auto uses claude -p and, after claude is refused, hands the work to the session as jobs; none uses no model',
       'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki and dashboard pages not scoped to one branded project (default: Living Memory); the logo is copied into the store',
+      'retrieval_tuning':'{"STRONG_COVERAGE": 0.8, ...}: per-store values for retrieval constants (core/tuning.py lists the keys and ranges); scripts/tune_retrieval.py proposes them from labeled prompts; null goes back to the code defaults',
       'retrieval_traces':'true keeps a local journal of each prompt (private spans and credentials removed) and the notes the prompt hook weighed, for eval sample to turn into a fixture you label; kept 30 days in .turns, never backed up (off by default)'}
 
 def _key(key):
@@ -41,6 +42,9 @@ def validate(key,value):
     if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project','retrieval_traces'):
         if not isinstance(value,bool):raise ValueError(f'invalid_value: {key} is true or false')
         return value
+    if key=='retrieval_tuning':
+        from .tuning import validate as tuning
+        return tuning(value) or None   # {} is the same as no overrides
     if key=='search_scope':
         if not isinstance(value,dict) or set(value)-{'global_domains','foreign_domains'}:raise ValueError('invalid_value: search_scope takes only global_domains and foreign_domains')
         scope={k:_names(value.get(k,DEFAULTS['search_scope'][k]),f'search_scope.{k}') for k in ('global_domains','foreign_domains')}

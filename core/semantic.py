@@ -248,8 +248,11 @@ def _unload():
     _errors.clear()
 
 def threshold(root):
+    """The installed model's similarity threshold (the store's retrieval_tuning may set it), or None without a model."""
     name=installed(root)
-    return MODELS[name]['min_similarity'] if name else None
+    if not name:return None
+    from .tuning import value
+    return value(root,'min_similarity',MODELS[name]['min_similarity'])
 
 def _sha256(path):
     digest=hashlib.sha256()

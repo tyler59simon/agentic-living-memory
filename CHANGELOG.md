@@ -28,6 +28,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 - `scripts/run_tests.py` runs the unit suite in parallel worker processes, balanced by the per-module times in `tests/timings.json`.
 - `scripts/eval_retrieval.py --distractors N` measures a synthetic fixture with N seeded filler notes, and `--baseline FILE` exits 1 when a gated metric is worse than in an earlier `--json` report. `tests/fixtures/eval_hard.json` adds paraphrase, polarity, superseded, near-miss, hard-negative and follow-up cases.
 - Retrieval trace journal, off by default: `config set retrieval_traces true` records each searched prompt (credentials redacted) with the notes the prompt hook weighed and why, in `.turns/` for 30 days and never in a backup. `alm eval sample` turns recent traces into a draft fixture for `eval_retrieval.py` that you label. Each relevance-gate trace row now carries its coverage, title overlap and query-term count.
+- Per-store retrieval tuning: `config set retrieval_tuning '{"KEY": value}'` overrides six retrieval constants within fixed ranges (core/tuning.py), journaled and undoable. `LEXICAL_BODY_COVERAGE` is new: how much of a prompt a note's body must cover when no model is installed (default 0.5, as before). `scripts/tune_retrieval.py` proposes values from a labeled fixture and accepts them only when held-back prompts and guard fixtures agree.
 
 ### Changed
 

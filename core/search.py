@@ -981,9 +981,11 @@ def search_domains(query,domains,limit=3,root=None,filters=None,rebuild=False,we
     from . import usage
     if usage.USE_STRENGTH and hits:
         # Reinforcement breaks near-ties: notes in use recently and repeatedly rise a little.
+        from .tuning import value as tuned
         power=usage.strength_map(Path(root or memory_root()),{h['domain'] for h in hits})
         top=max(power.values(),default=0) or 1
-        for hit in hits:hit['score']*=1+usage.STRENGTH_NUDGE*power.get(f"{hit['domain']}:{hit['id']}",0)/top
+        nudge=tuned(root or memory_root(),'STRENGTH_NUDGE',usage.STRENGTH_NUDGE)
+        for hit in hits:hit['score']*=1+nudge*power.get(f"{hit['domain']}:{hit['id']}",0)/top
     ranked=sorted(hits,key=lambda h:(-h['score'],h['domain'],h['id']))
     for position,hit in placed:
         at=min(position+RESOLVED_DEMOTION,len(ranked))
@@ -1000,8 +1002,12 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
     match by chance ("each", "one", "change"), so only its title (or its meaning) can vouch for the note. least is
     the number of query words body coverage must find: a short piece of a long prompt covers itself too easily."""
     from .semantic import threshold
+    from .tuning import value as tuned
     count=len({stem(t) for t in query_terms(query or '')})
     near=threshold(root)
+    floor_margin=tuned(root,'COVERAGE_FLOOR_MARGIN',COVERAGE_FLOOR_MARGIN);margin=tuned(root,'STRONG_MARGIN',STRONG_MARGIN)
+    # Body coverage needed: half the prompt's words; with no model to check meaning, the store may ask for more (LEX-1).
+    floor=0.5 if near is not None else tuned(root,'LEXICAL_BODY_COVERAGE',0.5)
     def relevant(hits):
         kept=[]
         for hit in hits:
@@ -1011,15 +1017,15 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
             if not informative:gate='dropped:no_informative'   # only words that appear in most notes
             # One-word prompts ("continue", "yes") inject only on a title hit.
             elif informative==1:gate='kept:title' if overlap else 'dropped:one_word_no_title'
-            elif body and hit.get('coverage',0)>=0.5 and (informative<4 or hit.get('coverage',0)>0.5) and round(hit.get('coverage',0)*informative)>=least:
+            elif body and hit.get('coverage',0)>=floor and (informative<4 or hit.get('coverage',0)>0.5) and round(hit.get('coverage',0)*informative)>=least:
                 # Generic words ("python", "query", "file") sit in many bodies; with a model, the note's meaning must not be far off.
                 # A hit the model never scored (a note with no vectors yet) keeps the word test alone.
-                off=near is not None and hit.get('similarityScored') and hit.get('similarity',0)<near-COVERAGE_FLOOR_MARGIN
+                off=near is not None and hit.get('similarityScored') and hit.get('similarity',0)<near-floor_margin
                 gate='kept:title' if off and (overlap>=2 or (title and overlap/title>=0.5)) else 'dropped:off_meaning' if off else 'kept:coverage'
             elif overlap>=2 or (title and overlap/title>=0.5):gate='kept:title'
             # Same meaning in other words ("laid out" for "layout"): only a clear semantic match counts. Just above the
             # threshold, a generic prompt ("a good name for this python variable") matches notes that merely share its topic.
-            elif near is not None and hit.get('similarity',0)>=near+STRONG_MARGIN:gate='kept:semantic'
+            elif near is not None and hit.get('similarity',0)>=near+margin:gate='kept:semantic'
             else:gate='dropped:weak'
             hit['gate']=gate
             if gate.startswith('kept'):kept.append(hit)
@@ -1037,11 +1043,12 @@ def strong(hit,root):
     """True when the relevance gate kept this hit on a clear match: its title, most of the query's words, or a similarity well above the model's threshold."""
     gate=hit.get('gate')
     if gate=='kept:title':return True
-    if gate=='kept:coverage':return hit.get('coverage',0)>=STRONG_COVERAGE
+    from .tuning import value as tuned
+    if gate=='kept:coverage':return hit.get('coverage',0)>=tuned(root,'STRONG_COVERAGE',STRONG_COVERAGE)
     if gate=='kept:semantic':
         from .semantic import threshold
         near=threshold(root)
-        return near is not None and hit.get('similarity',0)>=near+STRONG_MARGIN
+        return near is not None and hit.get('similarity',0)>=near+tuned(root,'STRONG_MARGIN',STRONG_MARGIN)
     return False
 def note_hits(refs,root=None,query=None):
     """Search-shaped hits for these 'domain:id' refs, active notes and resolved bugs and risks, in the order given, with their units scored

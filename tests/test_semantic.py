@@ -38,6 +38,12 @@ class SemanticCase(StoreFixture):
 
     def install(self):return semantic.install(self.root,'tiny',self.source)
 
+    def test_the_store_may_set_the_similarity_threshold(self):
+        from core import settings
+        self.install();self.assertEqual(semantic.threshold(self.root),0.45)
+        settings.set_(self.root,'retrieval_tuning','{"min_similarity": 0.6}')
+        self.assertEqual(semantic.threshold(self.root),0.6)
+
     def test_rehearsal_deletes_its_copy_of_a_store_with_a_model(self):
         # The migration maps the copy's model file; Windows refused to delete it while mapped (WinError 32) and the script exited 1.
         self.note('Cache rebuild','The cache is rebuildable.');self.install()

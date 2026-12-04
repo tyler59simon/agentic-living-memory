@@ -48,5 +48,55 @@ class Tuning(StoreFixture):
         self.assertFalse(search.strong({'coverage': 1.0}, self.root))   # a hit the gate never judged
 
 
+class StoreTuning(StoreFixture):
+    """config set retrieval_tuning: per-store overrides of the retrieval constants (core/tuning.py)."""
+    def context(self, prompt):
+        return runtime.context(str(self.base / 'project'), prompt, self.root, 'demo')
+
+    def set(self, value):
+        from core import settings
+        return settings.set_(self.root, 'retrieval_tuning', value)
+
+    def test_only_known_keys_within_their_ranges_are_stored(self):
+        from core import settings
+        for bad, message in (('{"COMMON_SHARE": 0.5}', 'no key'), ('{"STRONG_COVERAGE": 0.2}', '0.5 to 0.95'),
+                             ('{"STRONG_COVERAGE": true}', '0.5 to 0.95'), ('[0.8]', 'maps tunable names')):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, message):
+                self.set(bad)
+        self.set('{"STRONG_COVERAGE": 0.8}')
+        self.assertEqual(settings.get(self.root, 'retrieval_tuning')['settings']['retrieval_tuning'], {'value': {'STRONG_COVERAGE': 0.8}, 'default': False})
+        self.set('{}')   # no overrides is the default
+        self.assertTrue(settings.get(self.root, 'retrieval_tuning')['settings']['retrieval_tuning']['default'])
+
+    def test_lexical_body_coverage_drops_a_one_word_body_match_without_a_model(self):
+        # LEX-1: with no model, one of two prompt words in a body is enough by default.
+        capture('Worktree refused', 'Git reports the capital letters in the path differ.', TAGS, 'demo', self.root)
+        self.assertTrue(self.context('what is the capital of Australia?')[1])
+        result = self.set('{"LEXICAL_BODY_COVERAGE": 1.0}')
+        self.assertEqual(self.context('what is the capital of Australia?')[1], [])
+        self.assertTrue(self.context('capital letters in the path')[1])   # every word found still counts
+        from core.governance import undo
+        undo(self.root, result['operation_id'])   # journaled: undo restores the default
+        self.assertTrue(self.context('what is the capital of Australia?')[1])
+
+    def test_strong_coverage_moves_the_strong_bar(self):
+        from core import search
+        hit = {'gate': 'kept:coverage', 'coverage': 0.7}
+        self.assertFalse(search.strong(hit, self.root))
+        self.set('{"STRONG_COVERAGE": 0.6}')
+        self.assertTrue(search.strong(hit, self.root))
+
+    def test_model_only_keys_change_nothing_without_a_model(self):
+        from core import semantic
+        self.set('{"min_similarity": 0.6, "STRONG_MARGIN": 0.0}')
+        self.assertIsNone(semantic.threshold(self.root))
+        self.assertFalse(search_strong_semantic(self.root))
+
+
+def search_strong_semantic(root):
+    from core import search
+    return search.strong({'gate': 'kept:semantic', 'similarity': 0.99}, root)
+
+
 if __name__ == '__main__':
     unittest.main()
