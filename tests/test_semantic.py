@@ -38,6 +38,15 @@ class SemanticCase(StoreFixture):
 
     def install(self):return semantic.install(self.root,'tiny',self.source)
 
+    def test_rehearsal_deletes_its_copy_of_a_store_with_a_model(self):
+        # The migration maps the copy's model file; Windows refused to delete it while mapped (WinError 32) and the script exited 1.
+        self.note('Cache rebuild','The cache is rebuildable.');self.install()
+        spec=importlib.util.spec_from_file_location('rehearse_store',Path(__file__).resolve().parents[1]/'scripts'/'rehearse_store.py')
+        rehearse=importlib.util.module_from_spec(spec);spec.loader.exec_module(rehearse)
+        out=io.StringIO()
+        with patch('sys.argv',['rehearse_store.py','--root',str(self.root)]),contextlib.redirect_stdout(out):code=rehearse.main()
+        self.assertEqual(code,0,out.getvalue());self.assertTrue(json.loads(out.getvalue())['ok'])
+
     def test_a_note_left_out_of_the_index_is_left_out_of_semantic_search_too(self):
         from core.validate import reconcile
         self.install()

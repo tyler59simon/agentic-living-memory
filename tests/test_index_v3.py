@@ -82,6 +82,23 @@ class IndexV3(StoreFixture):
         runtime._process('claude', 'session-start', {'cwd': self.cwd, 'session_id': 's2'}, self.root, info)
         self.assertFalse(info['detail']['reindexed'])   # a fresh index is left alone
 
+    def test_session_start_rebuilds_an_older_global_index_so_its_command_hints_return(self):
+        from core import commands
+        capture('Maven wrapper from Git Bash', 'Running `cmd /c mvnw.cmd` from Git Bash builds nothing; use ./mvnw.',
+                ['subject/project', 'concern/architecture'], '_global', self.root, type='bug')
+        with patch.object(search, 'INDEX_VERSION', 2):
+            search.rebuild_index('_global', self.root)   # as the release before an upgrade left it
+        self.assertEqual(commands.command_notes('cmd /c mvnw.cmd verify', ['_global'], self.root), [])
+        info = {}
+        runtime._process('claude', 'session-start', {'cwd': self.cwd, 'session_id': 's1'}, self.root, info)
+        self.assertEqual(info['detail']['reindexed_other'], ['_global'])
+        self.assertEqual(len(commands.command_notes('cmd /c mvnw.cmd verify', ['_global'], self.root)), 1)
+        info = {}
+        with patch.object(search, 'inventory', wraps=search.inventory) as listed:
+            runtime._process('claude', 'session-start', {'cwd': self.cwd, 'session_id': 's2'}, self.root, info)
+        self.assertEqual(info['detail']['reindexed_other'], [])
+        self.assertNotIn('_global', [c.args[0] for c in listed.call_args_list if c.args])   # a current index costs one PRAGMA
+
     def test_session_start_skips_a_very_large_domain_and_survives_a_failure(self):
         self.note()
         with patch.object(search, 'INDEX_VERSION', 2):

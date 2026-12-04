@@ -486,6 +486,20 @@ def refresh_stale(domain,root=None):
         rebuild_index(domain,root)
         return True
 
+def refresh_outdated(domain,root=None):
+    """refresh_stale for a domain the session reads but does not write to (scope domains, _global): only when its index
+    is missing or another release built it, so a current one costs one PRAGMA, not an inventory. True when rebuilt."""
+    root=Path(root or memory_root()).resolve()
+    path=domain_dir(domain,root)/'search.sqlite3'
+    if path.exists():
+        try:
+            db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+            try:
+                if db.execute('PRAGMA user_version').fetchone()[0]==INDEX_VERSION:return False
+            finally:db.close()
+        except sqlite3.Error:pass
+    return refresh_stale(domain,root)
+
 def _fallback(tokens,notes):
     if not tokens:return []
     wanted={stem(t) for t in tokens}

@@ -1468,6 +1468,22 @@ def _process(harness,event,payload,root=None,info=None):
         except Exception as exc:
             from .logs import swallowed
             swallowed('runtime.refresh_stale',exc,root)
+        # Hints also read scope domains and _global: after an upgrade that bumps INDEX_VERSION, rebuild their indexes too.
+        detail['reindexed_other']=[]
+        try:
+            from .common import global_domains
+            from .search import refresh_outdated
+            others=[d for d in dict.fromkeys(scope_domains(domain,bindings)+global_domains(root)) if d!=domain]
+        except Exception as exc:
+            from .logs import swallowed
+            swallowed('runtime.refresh_stale',exc,root)
+            others=[]
+        for other in others:
+            try:
+                if refresh_outdated(other,root):detail['reindexed_other'].append(other)
+            except Exception as exc:
+                from .logs import swallowed
+                swallowed('runtime.refresh_stale',exc,root)
         from .briefs import brief_folder
         resolved=[] if _subagent(payload) else auto_resolve(root,domain,bindings,session)
         detail['auto_resolved']=len(resolved)
