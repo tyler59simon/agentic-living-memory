@@ -559,27 +559,79 @@ def _common_fallback(tokens,notes):
     bags=[stems(n['title'])|stems(n['body']) for n in notes]
     return {t for t in tokens if sum(stem(t) in bag for bag in bags)>COMMON_SHARE*len(notes)}
 
+SENTENCE_END=re.compile(r'[.!?]\s')
+HEADING_MAX=60   # characters of a section heading in a snippet label
+
+def _sections(body):
+    """(text, [(offset, heading)]): the body as one line of plain text, with where each ## section starts in it (heading None
+    before the first heading). A ## line inside a fenced code block is text, as note_format.split treats it. The text equals
+    plain(body) with whitespace collapsed."""
+    from .note_format import _FENCE,_H2,plain,strip_title
+    parts=[[None,[]]];fence=None
+    for line in strip_title(body).replace('\r\n','\n').split('\n'):
+        mark=_FENCE.match(line)
+        if fence:
+            parts[-1][1].append(line)
+            if mark and mark[1][0]==fence[0] and len(mark[1])>=len(fence) and not line.strip().strip(fence[0]):fence=None
+            continue
+        if mark:fence=mark[1]
+        found=None if mark else _H2.match(line.strip())
+        if found:parts.append([found[1],[]])
+        else:parts[-1][1].append(line)
+    text='';marks=[]
+    for heading,lines in parts:
+        flat=' '.join(plain('\n'.join(lines)).split())
+        if not flat:continue
+        if text:text+=' '
+        marks.append((len(text),heading));text+=flat
+    return text,marks
+
+def _label(heading):
+    heading=' '.join(str(heading).split())
+    return '§ '+(heading if len(heading)<=HEADING_MAX else heading[:HEADING_MAX-1].rstrip()+'…')+': '
+
 def snippet(body,tokens,width=SNIPPET):
-    """The densest window of whole-word matches, trimmed to word boundaries, whitespace collapsed."""
-    from .note_format import plain
-    # Section headings and list markup are layout, not content.
-    text=' '.join(plain(body).split())
+    """The window that holds the most different query words (then the tightest, then the most matches), whitespace collapsed
+    and cut at words. It starts where the sentence or section holding its first match starts, when that is near and every word
+    that won still fits, and each ## section in it is marked "§ Heading: ", so a rejected option or a negation is not read as
+    what the note decided (Phase 5, 2026-12-04). Counting different words first keeps a word repeated in filler from winning.
+    Labels count toward width."""
+    text,marks=_sections(body)
     if len(text)<=width:return text
     wanted={stem(t) for t in tokens}
-    words=[(m.start(),m.end(),stem(m[0].casefold())) for m in re.finditer(r'[^\W_]+',text)]
-    hits=[s for s,_,w in words if w in wanted]
-    if not hits:start=0
-    else:
-        best=max(hits,key=lambda s:sum(1 for h in hits if s<=h<s+width))
-        start=max(0,best-width//5)
-    if start:
-        space=text.rfind(' ',0,start)
-        start=space+1 if space>=0 else start
-    end=min(len(text),start+width)
+    hits=[(m.start(),m.end(),w) for m in re.finditer(r'[^\W_]+',text) if (w:=stem(m[0].casefold())) in wanted]
+    room=width-len(_label('x'*HEADING_MAX))   # what the excerpt keeps when a full-length label leads it
+    start=0
+    if hits:
+        import bisect
+        at=[h for h,_,_ in hits]
+        def window(i):return hits[i:bisect.bisect_left(at,at[i]+width)]   # only the hits a window holds are scored
+        def score(i):
+            first={}
+            for h,e,w in window(i):first.setdefault(w,(h,e))
+            return len(first),-(max(h for h,_ in first.values())-at[i]),len(window(i))
+        i=max(range(len(hits)),key=score)   # ties keep the earliest
+        best=at[i];first={}
+        for h,e,w in window(i):first.setdefault(w,(h,e))
+        reach=max(e for _,e in first.values())   # the end of the last word that won: it must stay in the excerpt
+        opening=max([o for o,_ in marks if o<=best]+[m.end() for m in SENTENCE_END.finditer(text,0,best)])
+        if best-opening<=width//2 and reach-opening<=room:start=opening
+        else:
+            start=max(0,min(best-width//5,reach-room))
+            if start and text[start-1]!=' ':
+                space=text.find(' ',start,best)
+                start=space+1 if space>=0 else start
+    head=next((h for o,h in reversed(marks) if o<=start),None)
+    lead=_label(head) if head else ''
+    inline=lambda a,b:[(o,_label(h)) for o,h in marks if a<o<b and h]
+    budget=width-len(lead)-sum(len(l) for _,l in inline(start,start+width))
+    end=min(len(text),start+max(budget,width//3))
     if end<len(text):
         space=text.rfind(' ',start,end)
         if space>start:end=space
-    return ('… ' if start else '')+text[start:end]+(' …' if end<len(text) else '')
+    out='';pos=start
+    for o,l in inline(start,end):out+=text[pos:o]+l;pos=o
+    return ('… ' if start else '')+lead+out+text[pos:end]+(' …' if end<len(text) else '')
 
 def vocabulary(domains,root=None,wanted=None):
     """(N, {stem: df}) over the active notes of these domains, from their indexes (read-only: a hook never rebuilds).

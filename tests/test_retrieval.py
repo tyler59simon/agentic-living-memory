@@ -101,6 +101,61 @@ class Retrieval(StoreFixture):
         inner = text.strip('… ').split(' ')
         self.assertTrue(all(word in body.split() for word in inner))
 
+    # Phase 5 (2026-12-04): a snippet must not cut a rejected option loose from what says it was rejected.
+    FILLER = ' '.join(f'Context sentence {i} about the checkout service, its queue, the ledger and the billing team.' for i in range(12))
+    DECISION = ('Payments run synchronously inside the checkout request.\n\n## Context\n' + FILLER + '\n\n## Alternatives considered\n'
+                '- Asynchronous processing for payments through the job queue: rejected, because retries could double-charge a customer card.\n'
+                '- Batch settlement at night: rejected, too slow for refunds.')
+
+    def test_a_snippet_in_a_section_names_the_section_and_keeps_the_whole_sentence(self):
+        text = snippet(self.DECISION, ['asynchronous', 'processing', 'payments', 'job', 'queue'])
+        self.assertTrue(text.startswith('… § Alternatives considered: Asynchronous processing for payments'), text)
+        self.assertIn('rejected, because retries could double-charge', text)
+
+    def test_different_query_words_beat_a_word_repeated_in_filler(self):
+        text = snippet(self.DECISION, ['job', 'queue', 'retries'])
+        self.assertIn('§ Alternatives considered: Asynchronous processing', text)
+        self.assertNotIn('Context sentence', text)
+
+    def test_a_snippet_starts_at_the_sentence_that_holds_the_match(self):
+        body = ('Opening line of the note. ' * 30) + 'The cache uses LRU eviction with a cap. ' + ('Closing words here. ' * 30)
+        text = snippet(body, ['eviction'], 120)
+        self.assertTrue(text.startswith('… The cache uses LRU eviction'), text)
+
+    def test_a_snippet_from_the_start_or_of_a_short_note_has_no_heading(self):
+        self.assertEqual(snippet('Short body.\n\n## Why\nBecause.', ['because']), 'Short body. Because.')
+        self.assertFalse(snippet(self.DECISION, [], 120).startswith('…'))
+
+    def test_each_section_in_a_snippet_keeps_its_own_heading(self):
+        body = ('Deploys use the pipeline. ' * 20 + '\n\n## Alternatives considered\nManual deployment was rejected.\n\n'
+                '## Details\nAutomation is the approved approach for production.')
+        text = snippet(body, ['manual', 'deployment', 'automation'])
+        self.assertIn('§ Alternatives considered: Manual deployment was rejected. § Details: Automation is the approved', text)
+
+    def test_snapping_to_the_sentence_start_keeps_every_word_that_won(self):
+        body = 'Intro. ' * 40 + 'Start ' + 'pad ' * 50 + 'alpha ' + 'pad ' * 75 + 'omega end. ' + 'Tail. ' * 60
+        text = snippet(body, ['alpha', 'omega'])
+        self.assertIn('alpha', text);self.assertIn('omega', text)
+        self.assertLessEqual(len(text), 450 + 4)
+
+    def test_a_heading_inside_a_fenced_example_is_not_a_section(self):
+        body = ('Intro text. ' * 30 + '\n\n## Why\nAn example:\n```\n## Alternatives considered\nnot real\n```\n'
+                + 'Use the approved retry policy for uploads. ' + 'More text. ' * 30)
+        text = snippet(body, ['approved', 'retry', 'policy'])
+        self.assertIn('§ Why:', text);self.assertNotIn('§ Alternatives considered', text)
+
+    def test_a_long_heading_is_shortened_and_counts_toward_the_width(self):
+        body = 'Intro text. ' * 40 + '\n\n## ' + 'Very long heading words ' * 10 + '\nThe cache eviction rule is LRU. ' + 'More. ' * 80
+        text = snippet(body, ['eviction'], 200)
+        self.assertIn('eviction', text);self.assertLessEqual(len(text), 200 + 4)
+        self.assertIn('…: ', text)
+
+    def test_a_long_repetitive_note_stays_quick(self):
+        import time
+        body = 'queue ' * 6000 + 'payment queue retries. ' + 'filler ' * 100
+        started = time.perf_counter();snippet(body, ['queue', 'payment', 'retries'])
+        self.assertLess(time.perf_counter() - started, 1.5)
+
 
 class SessionContext(StoreFixture):
     def start(self):
