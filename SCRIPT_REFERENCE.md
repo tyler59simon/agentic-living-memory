@@ -830,7 +830,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `proposals show` | `--include-hidden`, `--include-private` |
 | `propose` | `--action`, `--allow-similar`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `query` | none |
-| `read` | `--include-hidden`, `--include-private`, `--max-chars`, `--metadata-only`, `--section` |
+| `read` | `--include-hidden`, `--include-private`, `--max-chars`, `--metadata-only`, `--section`, `--session` |
 | `rebaseline` | `--dry-run` |
 | `rebuild` | none |
 | `recap` | `--all-domains`, `--days`, `--project` |

@@ -24,6 +24,8 @@ Codex Windows commands: Codex runs `commandWindows` through a shell that is not 
 
 File hints: before a write tool changes a file, PreToolUse may add up to two notes about it as `additionalContext`. These are notes whose `files` property lists the file, or whose body names its path. Each file gets this once per session, and a missing index gives no hint. A hint never denies or delays a tool call. Map hints on a repo's first reads and command hints use the same channel, so they reach the same hosts.
 
+Session of `read` and `search`: Claude Code sets `CLAUDE_CODE_SESSION_ID` for every shell command, so `alm read` and `alm search` know their session. Codex, Copilot, Factory and Antigravity CLI set no such variable and their hooks cannot add `--session` to a command, so each session start, prompt and tool call naming `alm` records the session and its folder in `.turns/active-sessions.json` (`core/active_sessions.py`). A `read` or a notes `search` with neither `--session` nor the variable takes the one session that was active in its folder, or a folder holding it, in the last 10 minutes; with two sessions active there it takes none. Automatic retrieval learning and learned aliases use that session. Writes never use a guessed session, and `--session` on `read` and `search` overrides the guess.
+
 ## Feature support
 
 What each adapter does, checked against the hosts' hook references on 2026-12-02. "Host limit" means the host gives a hook no way to do it.

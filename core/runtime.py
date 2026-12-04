@@ -1270,6 +1270,9 @@ def _process(harness,event,payload,root=None,info=None):
     pinned=state.get('domain')
     domain=pinned if pinned and pinned in bindings.get('domains',{}) else resolve_domain(cwd,bindings)
     info['domain']=domain
+    if event=='session-end':   # an ended session is no longer the folder's active one (core/active_sessions.py)
+        from .active_sessions import forget
+        forget(root,session)
     tool_info=_parse_tool(payload) if event=='pre-tool-use' else None
     if tool_info is not None:
         # Before off mode and the unbound return: the server refuses a write without the session this adds.
@@ -1298,6 +1301,13 @@ def _process(harness,event,payload,root=None,info=None):
                 _update(root,session,lambda s:s.update(off_told=True))
                 return {'context':OFF_NOTICE}
         return {}
+    # Harnesses without a session env var: alm read and search find this session by its folder (core/active_sessions.py).
+    # A tool call naming alm counts loosely (any form the agent typed): a false match only refreshes a session that is active anyway.
+    # A subagent's call is not the main agent's activity; a tool's own working folder (Codex workdir) is where its command runs.
+    if not _subagent(payload) and (event in ('session-start','user-prompt') or (tool_info is not None and re.search(r'(?<![\w-])(?:alm|living_memory)(?:\.py|\.exe|\.cmd)?(?![\w-])',tool_info[2] or ''))):
+        from .active_sessions import note
+        given=(tool_info[1].get('workdir') or tool_info[1].get('cwd')) if tool_info is not None and isinstance(tool_info[1],dict) else None
+        note(root,harness,session,given if isinstance(given,str) and os.path.isabs(given) else cwd)
     resumed=bool(state.get('resumed'))
     source=str(payload.get('source') or '').lower()
     transcript=None if _subagent(payload) else _transcript(payload)

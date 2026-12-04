@@ -42,6 +42,16 @@ def _turn(root,session,turn):
     if not value.get('turn'):raise ValueError('No prompt recorded for this session yet; pass --turn')
     return value['turn']
 
+def _inferred_session(args,root,cwd):
+    """For a read or a notes search that named no session (Codex, Copilot, Factory and Antigravity set no session variable),
+    the one session active in this folder (core/active_sessions.py), else None. Used only to credit the read or search to a
+    session (usage, learning, learned aliases): it never picks the domain, and writes and other search forms never guess."""
+    notes_search=args.command=='search' and (getattr(args,'query','') or '').strip() and not any(getattr(args,f,False) for f in ('sources','pages','transcript','links'))
+    if args.command!='read' and not notes_search:return None
+    from .active_sessions import infer
+    try:return infer(root,cwd)
+    except OSError:return None
+
 def _session_state(root,session):
     """The hooks' state for a session ({} when there is none or it is unreadable)."""
     if not session:return {}
@@ -536,7 +546,7 @@ def _search_scope(root,domain):
 
 # The forms of `search` and the flags each takes besides the query and --limit. A mode flag (--sources, --pages, --transcript, --links) chooses a form; without one,
 # a query or --file is a notes search and nothing else lists notes. Default --limit: 5, pages 10, list 200.
-SEARCH_FLAGS={'notes':{'--file','--scope','--filter','--rebuild','--explain','--type','--tag','--status','--project','--all-domains'},'sources':set(),'pages':{'--all-domains'},'transcript':{'--session','--all'},'links':{'--all-domains','--status'},
+SEARCH_FLAGS={'notes':{'--file','--scope','--filter','--rebuild','--explain','--type','--tag','--status','--project','--all-domains','--session'},'sources':set(),'pages':{'--all-domains'},'transcript':{'--session','--all'},'links':{'--all-domains','--status'},
               'list':{'--type','--tag','--status','--project','--all-domains','--with-summary','--offset'}}
 SEARCH_LIMIT={'notes':5,'sources':5,'pages':10,'transcript':5,'list':200}
 SEARCH_FORM={'notes':'a notes search (a query)','sources':'search --sources','pages':'search --pages','transcript':'search --transcript','links':'search --links','list':'a list of notes (no query)'}
@@ -1051,7 +1061,7 @@ def build_parser():
     p.add_argument('--explain',action='store_true',help='Add why each note was found: backend, scores, gate and the section the prompt hook would deliver')
     p.add_argument('--pages',action='store_true',help='Pages of document folders only (with --all-domains: every domain)')
     p.add_argument('--transcript',action='store_true',help="This session's own transcript, for detail a compaction summarized away; needs --session")
-    p.add_argument('--session',help='--transcript: the session ID')
+    p.add_argument('--session',help='--transcript: the session whose transcript to search; a notes search: the session searching (defaults to $CLAUDE_CODE_SESSION_ID, else the one session active in this folder)')
     p.add_argument('--all',action='store_true',help='--transcript: search the whole transcript, not only what precedes the latest compaction')
     p.add_argument('--links',action='store_true',help='The [[Title]] link graph between notes (no query)')
     p.add_argument('--status',choices=['active','resolved','archived','superseded','any'],help='Filter by status (--links: active or any; notes/list: default active)')
@@ -1067,6 +1077,7 @@ def build_parser():
     p.add_argument('--max-chars',type=int,default=16000)
     p.add_argument('--metadata-only',action='store_true')
     p.add_argument('--section',help='Only this section, by heading (as search evidence and prompt lines name it)')
+    p.add_argument('--session',help='The session reading (defaults to $CLAUDE_CODE_SESSION_ID, else the one session active in this folder)')
     p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='Show a note withheld because a file it was made from is now in a hidden document folder (user only; refused to agents)')
     p=sub('update')
     p.add_argument('reference')
@@ -1643,7 +1654,7 @@ def main(argv=None):
         if cmd=='maintenance' and args.action not in {'status','preview','history'} and args.actor in {'subagent','viewer'}:
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: maintenance status, preview and history are allowed; run the rest as --actor main')
         if cmd in SWITCH-{'status'} and args.actor in {'subagent','viewer'}:raise ValueError('Only the user turns Living Memory on or off; run it as --actor main')
-        session=getattr(args,'session',None) or os.environ.get(SESSION_ENV)
+        session=session or _inferred_session(args,root,cwd)   # after the domain is chosen: a guess never picks it
         if cmd not in OFF_ALLOWED:
             from .runtime import env_off
             if env_off():raise ValueError('memory_off: LIVING_MEMORY_OFF=1 is set in this environment; unset it to use Living Memory')

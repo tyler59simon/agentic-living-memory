@@ -82,7 +82,7 @@ class Refusals(Fixture):
     def test_flags_of_another_form_are_refused_with_the_right_one_named(self):
         self.note()
         for argv,said in ((('search','cache','--with-summary'),'list'),(('search','cache','--offset','1'),'list'),
-                          (('search','cache','--session','s'),'--transcript'),(('search','cache','--all'),'--transcript'),
+                          (('search','cache','--pages','--session','s'),'--transcript'),(('search','cache','--all'),'--transcript'),
                           (('search','--scope','all'),'notes search'),(('search','--explain'),'notes search'),(('search','--filter','type=decision'),'notes search'),
                           (('search','cache','--sources','--scope','all'),'search --sources'),(('search','cache','--sources','--file','a.py'),'search --sources'),
                           (('search','cache','--pages','--filter','type=decision'),'search --pages'),(('search','cache','--pages','--type','plan'),'search --pages'),
