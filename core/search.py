@@ -213,12 +213,15 @@ def _embedding_text(note):
     from .note_format import sections,plain
     return note['title']+'\n'+plain(sections(note['body']).get('summary',''))
 
-def _vector_identity(root):
-    """What stored vectors depend on besides each note's own text: the model (its name and pinned revision) and
-    how a note becomes embedding text (EMBED_VERSION). None without a model."""
+def _vector_identity(root,weighted=True):
+    """What stored vectors depend on besides each note's own text: the model (its name and pinned revision), how a note
+    becomes embedding text (EMBED_VERSION) and, with semantic_weighting on, the weight snapshot's digest (weighted=False: the
+    knowledge base, which embeds unweighted). None without a model."""
     from . import semantic
     name=semantic.installed(root)
-    return f"{EMBED_VERSION}:{name}@{semantic.MODELS.get(name,{}).get('revision','')}" if name else None
+    if not name:return None
+    found=semantic.weights(root) if weighted else None
+    return f"{EMBED_VERSION}:{name}@{semantic.MODELS.get(name,{}).get('revision','')}"+(f"+w{found['digest']}" if found else '')
 
 def _stored_vectors(path,identity):
     """{(note id, revision): vector blob} from the index about to be replaced, when the same model made them.
@@ -947,12 +950,12 @@ def sibling_search(query,domain,root=None,limit=5):
     return output
 
 _queries={}
-def _query_vector(model,query):
+def _query_vector(model,query,weighted=True):
     """The query's embedding, computed once per process for a query searched in several domains."""
-    key=(id(model),query)
+    key=(id(model),getattr(model,'weights_digest',None) if weighted else None,query)   # the same model reweighted embeds the query differently
     if key not in _queries:
         if len(_queries)>64:_queries.clear()
-        _queries[key]=model.embed(query)
+        _queries[key]=model.embed(query,weighted) if weighted is not True else model.embed(query)
     return _queries[key]
 
 def _similarities(db,query,ids,root):
@@ -961,8 +964,11 @@ def _similarities(db,query,ids,root):
     from . import semantic
     model=semantic.load(root)
     if not model:return None
-    try:rows=db.execute('SELECT n.id,v.vec FROM vectors v JOIN notes n ON n.rowid=v.rowid').fetchall()
-    except sqlite3.Error:return None   # built before the model was installed, or without it
+    try:
+        # Vectors made with another model or weight snapshot (a reweight not yet rebuilt here) are not comparable: lexical only.
+        if db.execute('SELECT vectors FROM metadata').fetchone()[0]!=_vector_identity(root):return None
+        rows=db.execute('SELECT n.id,v.vec FROM vectors v JOIN notes n ON n.rowid=v.rowid').fetchall()
+    except (sqlite3.Error,TypeError):return None   # built before the model was installed, or without it
     try:wanted=_query_vector(model,query)
     except (ValueError,struct.error):return None
     if wanted is None:return {}

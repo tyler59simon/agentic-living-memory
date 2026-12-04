@@ -210,6 +210,18 @@ class Index(Kb):
             self.assertTrue(sources.search(self.root,'demo','cache layout note')[0]['path']=='docs/oncall.txt')
             semantic.remove(self.root);self.assertIsNone(self.sync()['vectors']);
             with contextlib.closing(self.db()) as db:self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='vec'").fetchone())
+    def test_semantic_weighting_leaves_the_knowledge_base_vectors_alone(self):
+        # The weights come from the notes; the knowledge base embeds unweighted, so turning weighting on re-embeds nothing here
+        # and its meaning matches keep working without a sync.
+        source=self.base/'tiny';hashes=write_model(source)
+        with patch.dict(semantic.MODELS,{'tiny':{'repo':'none/tiny','revision':'0','min_similarity':0.45,'files':hashes}},clear=True):
+            self.addCleanup(semantic._unload);semantic.install(self.root,'tiny',source)
+            self.note('Note layout','note layout');self.note('Note cache','note cache')
+            (self.repo/'docs'/'screens.txt').write_text('Every screen is laid out on a twelve column grid.\n');self.sync()
+            self.cli('config','set','semantic_weighting','true')
+            self.assertIsNotNone(semantic.weights(self.root))
+            self.assertEqual(self.sync()['vectors']['embedded'],0)
+            self.assertEqual(sources.search(self.root,'demo','layout')[0]['path'],'docs/screens.txt')
     def test_a_chunk_with_no_shared_word_is_found_by_meaning_for_a_question_but_not_by_the_hook(self):
         source=self.base/'tiny';hashes=write_model(source)
         with patch.dict(semantic.MODELS,{'tiny':{'repo':'none/tiny','revision':'0','min_similarity':0.45,'files':hashes}},clear=True):

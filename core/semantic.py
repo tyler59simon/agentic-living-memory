@@ -21,6 +21,14 @@ MAX_TOKENS=512
 ROW_CACHE=1024
 STALE_PARTIAL_SECONDS=3600   # a .partial- folder older than this is from an install that was killed
 HEARTBEAT_SECONDS=60   # a download touches its .partial- folder this often
+# Store-aware weighting (semantic_weighting, Phase 4 of the retrieval plan approved by the user on 2026-12-04). A word piece in many
+# of the store's notes says little about any one of them, as lexical search's COMMON_SHARE already assumes: its row counts
+# w(t) = max(WEIGHT_FLOOR, log(1 + N/df(t)) / log(1 + N)) in a text's sum, with df(t) the active notes, in every domain, holding
+# it. The table is a frozen snapshot (WEIGHTS), so a note written later is embedded like the rest; `semantic reweight` takes a
+# new one, and SessionStart suggests it once the active note count has moved REWEIGHT_DRIFT from the snapshot's.
+WEIGHTS='weights.json'
+WEIGHT_FLOOR=0.1
+REWEIGHT_DRIFT=0.25
 # Pinned to a Hugging Face commit and the bytes it served. min_similarity: the cosine at which a note found only by
 # meaning is shown on a prompt. Chosen 2026-11-06 by an eval bake-off against potion-base-8M: both reached hit@3 1.0
 # (lexical 0.909), but unrelated prompts scored at most 0.30 here and 0.46 with the smaller model.
@@ -123,6 +131,8 @@ class Model:
         if max(self.vocab.values(),default=-1)>=self.rows:raise ValueError('semantic_model_corrupt: vocabulary is larger than the embedding matrix')
         self._format='<'+str(self.dim)+self._code
         self._cache=OrderedDict()
+        self.weights=None   # {piece id: weight} from the store's snapshot (load sets it), else every piece counts 1
+        self.weights_digest=None
 
     def close(self):self._map.close()
 
@@ -160,11 +170,12 @@ class Model:
             if current:words.append(current)
         return words
 
-    def tokenize(self,text):
-        """Vocabulary ids, as `tokenizers` gives them without special tokens, truncated, unknown pieces dropped."""
+    def tokenize(self,text,limit=MAX_TOKENS):
+        """Vocabulary ids, as `tokenizers` gives them without special tokens, truncated to limit (None: the whole text, for
+        counting), unknown pieces dropped."""
         ids=[]
         for word in self._words(self._normalize(text)):
-            if len(ids)>=MAX_TOKENS:break
+            if limit and len(ids)>=limit:break
             if len(word)>self.max_chars:
                 ids.append(self.unk)
                 continue
@@ -185,7 +196,7 @@ class Model:
                 pieces.append(found)
                 start=end
             ids.extend(pieces)
-        return [i for i in ids[:MAX_TOKENS] if i is not None and i!=self.unk]
+        return [i for i in (ids[:limit] if limit else ids) if i is not None and i!=self.unk]
 
     def row(self,index):
         cache=self._cache
@@ -196,14 +207,22 @@ class Model:
         else:cache.move_to_end(index)
         return row
 
-    def embed(self,text):
-        """The unit-length mean of the text's piece rows, or None when no piece is known."""
+    def embed(self,text,weighted=True):
+        """The unit-length mean of the text's piece rows (each scaled by its store weight when weighting is on and weighted),
+        or None when no piece is known. The knowledge base embeds unweighted: the weights describe the notes, not documents."""
         ids=self.tokenize(text)
         if not ids:return None
-        total=list(self.row(ids[0]))
-        add=operator.add
-        for index in ids[1:]:
-            total=list(map(add,total,self.row(index)))
+        weights=self.weights if weighted else None
+        if weights:
+            total=[0.0]*self.dim
+            for index in ids:
+                factor=weights.get(index,1.0)
+                total=[a+factor*b for a,b in zip(total,self.row(index))]
+        else:
+            total=list(self.row(ids[0]))
+            add=operator.add
+            for index in ids[1:]:
+                total=list(map(add,total,self.row(index)))
         norm=math.sqrt(sum(map(operator.mul,total,total)))
         return array.array('f',(v/norm for v in total)) if norm else None
 
@@ -238,7 +257,94 @@ def load(root):
         except (OSError,ValueError,KeyError,TypeError,struct.error) as error:
             _loaded[folder]=None
             _errors[folder]=str(error)
-    return _loaded[folder]
+    model=_loaded[folder]
+    if model:
+        found=weights(root)
+        model.weights,model.weights_digest=(found['table'],found['digest']) if found else (None,None)
+    return model
+
+def weighting_on(root):
+    from .common import load_bindings
+    return load_bindings(root).get('semantic_weighting') is True
+
+_weight_cache={}
+def weights(root):
+    """The store's weight snapshot as {'digest', 'table', 'notes', 'made'} when semantic_weighting is on and the snapshot was made
+    with the installed model; else None (every piece counts 1). Read once per file version."""
+    name=installed(root)
+    if not name or not weighting_on(root):return None
+    path=models_dir(root)/WEIGHTS
+    try:stat=path.stat()
+    except OSError:return None
+    key=(stat.st_mtime_ns,stat.st_size)
+    cached=_weight_cache.get(str(path))
+    if not cached or cached[0]!=key:
+        try:
+            raw=path.read_bytes();data=json.loads(raw)
+            value={'digest':hashlib.sha256(raw).hexdigest()[:16],'table':{int(k):float(v) for k,v in data['weights'].items()},
+                   'model':data['model'],'revision':data['revision'],'notes':int(data['notes']),'made':data.get('made')}
+        except (OSError,ValueError,KeyError,TypeError,AttributeError):value=None
+        cached=_weight_cache[str(path)]=(key,value)
+    value=cached[1]
+    return value if value and value['model']==name and value['revision']==MODELS[name].get('revision','') else None
+
+def _active_notes(root):
+    """Every active note's title and body, across the store's domains."""
+    from .repository import inventory
+    for directory in sorted((Path(root)/'domains').iterdir()) if (Path(root)/'domains').is_dir() else []:
+        if (directory/'notes').is_dir():
+            for note in inventory(directory.name,root):
+                if note.get('status','active')=='active':yield note['title']+'\n'+note['body']
+
+def reweight(root):
+    """Take a new weight snapshot from the active notes, then rebuild every index with it. Needs a model and the setting on."""
+    from .common import atomic_write
+    name=installed(root)
+    if not name:raise ValueError('semantic_model_missing: semantic weighting needs a model; run semantic install first')
+    if not weighting_on(root):raise ValueError('semantic_weighting_off: turn it on with config set semantic_weighting true (that takes the snapshot too)')
+    model=load(root)
+    if not model:raise ValueError(f"semantic_model_unreadable: {_errors.get(str((models_dir(root)/name).resolve()),'unreadable')}")
+    df={};total=0
+    for text in _active_notes(root):
+        total+=1
+        for index in set(model.tokenize(text,None)):df[index]=df.get(index,0)+1   # a long note's later sections are embedded too
+    scale=math.log(1+total) if total>1 else 0
+    table={}
+    for index,count in df.items():
+        weight=max(WEIGHT_FLOOR,math.log(1+total/count)/scale) if scale else 1.0
+        if weight<0.9995:table[str(index)]=round(weight,4)
+    from .repository import store_lock
+    text=json.dumps({'model':name,'revision':MODELS[name].get('revision',''),'notes':total,'made':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
+                     'floor':WEIGHT_FLOOR,'weights':dict(sorted(table.items(),key=lambda kv:int(kv[0])))},separators=(',',':'))+'\n'
+    # Index writers embed and label vectors under the store lock, so none sees the old weights with the new digest.
+    with store_lock(Path(root).resolve()):atomic_write(models_dir(root)/WEIGHTS,text)
+    rebuilt=rebuild_all(root,units=True)
+    return {**status(root),'rebuilt':rebuilt}
+
+def apply_weighting(root):
+    """After config set semantic_weighting: on takes a snapshot and rebuilds; off rebuilds unweighted and keeps the snapshot,
+    unused, so `undo` of that change (which restores only the setting) finds it again. Without a model nothing is stored."""
+    if not installed(root):return {'rebuilt':[],'hint':'no semantic model is installed, so the setting waits for semantic install'}
+    if weighting_on(root):return reweight(root)
+    return {**status(root),'rebuilt':rebuild_all(root,units=True)}
+
+def drift(root):
+    """(snapshot notes, active notes now) when weighting is on and the count moved REWEIGHT_DRIFT or more, else None.
+    Counts from the search indexes only, so a hook can afford it."""
+    import sqlite3
+    found=weights(root)
+    if not found:return None
+    now=0
+    for directory in sorted((Path(root)/'domains').iterdir()) if (Path(root)/'domains').is_dir() else []:
+        path=directory/'search.sqlite3'
+        if not path.is_file():continue
+        try:
+            db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+            try:now+=db.execute("SELECT count(*) FROM notes WHERE status='active'").fetchone()[0]
+            finally:db.close()
+        except sqlite3.Error:continue
+    before=found['notes']
+    return (before,now) if abs(now-before)/max(1,before)>=REWEIGHT_DRIFT else None
 
 def _unload():
     """Close every mapped model file (Windows cannot delete a mapped file) and forget it."""
@@ -328,6 +434,7 @@ def install(root,name=DEFAULT_MODEL,source=None):
         (partial/MARKER).write_text(json.dumps({'model':name,'revision':spec['revision'],'files':spec['files']},indent=1),encoding='utf-8')
         os.replace(partial,folder/name)
     finally:sh.rmtree(partial,ignore_errors=True)
+    if weighting_on(root):return reweight(root)   # the old snapshot was made with another model's pieces
     rebuilt=rebuild_all(root)
     return {**status(root),'rebuilt':rebuilt}
 
@@ -355,6 +462,7 @@ def remove(root):
     existed=folder.is_dir()
     _unload()
     if existed:
+        (folder/WEIGHTS).unlink(missing_ok=True)
         for other in folder.iterdir():
             if other.is_dir():_retire(other)
         from .paths import remove_empty_dir
@@ -384,6 +492,8 @@ def status(root):
     # The backend a prompt would use now: native needs the extension, the switch on and a fresh vec0 table.
     backend='lexical' if not model else 'native' if native['loadable'] and native['enabled'] and units and all(u.get('native_table')=='fresh' for u in units.values()) else 'python'
     result={'enabled':bool(model),'model':name,'dim':model.dim if model else None,'available':list(MODELS),'indexes':indexes,'backend':backend,'native':native,'units':units}
+    found=weights(root) if model else None
+    result['weighting']={'setting':'on' if weighting_on(root) else 'off','snapshot':{k:found[k] for k in ('digest','notes','made')} if found else None}
     if folder:result['size_bytes']=sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
     if name and not model:result['error']=_errors.get(str(folder.resolve()),'unreadable')
     return result

@@ -849,6 +849,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `semantic native` | none |
 | `semantic rebuild` | none |
 | `semantic remove` | none |
+| `semantic reweight` | none |
 | `semantic status` | none |
 | `serve` | `--stdio` |
 | `setup` | `--location`, `--non-interactive`, `--source` |

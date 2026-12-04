@@ -1273,6 +1273,8 @@ def build_parser():
     common(q,True)
     q=ss.add_parser('rebuild',description='Rebuild semantic embeddings across domains',help='Rebuild embeddings')
     common(q,True)
+    q=ss.add_parser('reweight',description='Take a new semantic_weighting snapshot from the active notes and rebuild the embeddings with it',help='New weight snapshot')
+    common(q,True)
     q=ss.add_parser('native',description='Show or toggle native sqlite-vec KNN acceleration',help='Toggle native KNN')
     common(q,True)
     q.add_argument('value',nargs='?',choices=['on','off'],help='on or off')
@@ -1716,7 +1718,11 @@ def _cmd_config(args,root,domain,cwd,session,subs):
     from . import settings
     if args.action=='get':
         return settings.get(root,args.key)
-    return settings.set_(root,args.key,args.value)
+    result=settings.set_(root,args.key,args.value)
+    if args.key=='semantic_weighting' and result['value']!=result['previous']:
+        from . import semantic
+        result['weighting']=semantic.apply_weighting(root)   # a snapshot and a rebuild now, never later in a hook
+    return result
 
 def _cmd_unbind(args,root,domain,cwd,session,subs):
     from .init_domain import unbind_domain,unbind_prefix
@@ -2450,6 +2456,7 @@ def _cmd_semantic(args,root,domain,cwd,session,subs):
     if args.action=='rebuild':
         rebuilt=semantic.rebuild_all(root,units=True)
         return {**semantic.status(root),'rebuilt':rebuilt}
+    if args.action=='reweight':return semantic.reweight(root)
     return semantic.remove(root) if args.action=='remove' else semantic.status(root)
 
 def _cmd_views(args,root,domain,cwd,session,subs):

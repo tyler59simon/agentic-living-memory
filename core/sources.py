@@ -892,7 +892,7 @@ def _embed(db,root,deadline):
     from . import semantic
     from .search import _vector_identity
     model=semantic.load(root)
-    identity=_vector_identity(root) if model else None
+    identity=_vector_identity(root,weighted=False) if model else None   # semantic_weighting describes the notes, not these files
     have=_has_vectors(db)
     if not model:
         if have:
@@ -907,7 +907,7 @@ def _embed(db,root,deadline):
     done=0
     for cid,symbol,text in db.execute('SELECT c.id,f.symbol,f.text FROM chunk c JOIN chunk_fts f ON f.rowid=c.id LEFT JOIN vec v ON v.rowid=c.id WHERE v.rowid IS NULL LIMIT ?',(EMBED_MAX,)).fetchall():
         if time.monotonic()>deadline:break
-        vector=model.embed((symbol+'\n'+text)[:2000])
+        vector=model.embed((symbol+'\n'+text)[:2000],weighted=False)
         db.execute('INSERT INTO vec VALUES(?,?)',(cid,semantic.to_blob(vector) if vector else b''))
         done+=1
     return {'embedded':done,'pending':db.execute('SELECT count(*) FROM chunk c LEFT JOIN vec v ON v.rowid=c.id WHERE v.rowid IS NULL').fetchone()[0]}
@@ -1309,8 +1309,8 @@ def _chunk_similarity(db,root,query,ids):
         from . import semantic
         from .search import _vector_identity,_query_vector
         model=semantic.load(root)
-        if not model or not ids or not _has_vectors(db) or _meta(db,'vectors')!=_vector_identity(root):return {}
-        wanted=_query_vector(model,query)
+        if not model or not ids or not _has_vectors(db) or _meta(db,'vectors')!=_vector_identity(root,weighted=False):return {}
+        wanted=_query_vector(model,query,weighted=False)
         if wanted is None:return {}
         return {r:semantic.cosine(wanted,semantic.from_blob(b)) for r,b in db.execute(f"SELECT rowid,vec FROM vec WHERE rowid IN ({','.join('?'*len(ids))})",ids) if b}
     except (sqlite3.Error,ValueError,struct.error):return {}
@@ -1331,8 +1331,8 @@ def _semantic_rows(db,root,query,limit=SEMANTIC_TOP):
         from . import semantic,vectors
         from .search import _vector_identity,_query_vector
         model=semantic.load(root)
-        if not model or not _has_vectors(db) or _meta(db,'vectors')!=_vector_identity(root):return []
-        wanted=_query_vector(model,query)
+        if not model or not _has_vectors(db) or _meta(db,'vectors')!=_vector_identity(root,weighted=False):return []
+        wanted=_query_vector(model,query,weighted=False)
         if wanted is None:return []
         size=model.dim*4
         native=vectors.enabled(root) and vectors.load(db)[0]

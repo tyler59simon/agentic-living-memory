@@ -90,10 +90,11 @@ def search(store,start,keys,cases,passes,log):
         if not moved:break
     return best,best_score
 
-def guards(paths,current,proposed,semantic_on,model_dir):
-    """Per guard fixture, the gated metrics the proposal makes worse than the current values ([] passes)."""
+def guards(paths,current,proposed,semantic_on,model_dir,weighted=False):
+    """Per guard fixture, the gated metrics the proposal makes worse than the current values ([] passes). weighted: the store
+    uses semantic_weighting, so the guards run W, which takes its own snapshot from the fixture's notes."""
     out={}
-    config='E' if semantic_on else 'L'   # as the live prompt hook runs: the injection controller on
+    config=('W' if weighted else 'E') if semantic_on else 'L'   # as the live prompt hook runs: the injection controller on
     if semantic_on and not model_dir:raise ValueError('--guard with a semantic model needs --model-dir')
     for path in paths:
         runs=[ev.run(path,config=config,model_dir=model_dir if semantic_on else None,tuning=values) for values in (current,proposed)]
@@ -121,6 +122,7 @@ def tune(fixture_path,root=None,semantic_mode=None,guard_paths=(),model_dir=None
     store=Store(source,fixture,semantic_mode)
     try:
         semantic_on=semantic.installed(store.root) is not None and semantic.USE_SEMANTIC
+        weighted=semantic_on and semantic.weights(store.root) is not None
         keys=MODEL if semantic_on else LEXICAL
         current=defaults(store.root);tune_cases,hold_cases=split(cases,share,seed)
         started=time.perf_counter()
@@ -138,7 +140,7 @@ def tune(fixture_path,root=None,semantic_mode=None,guard_paths=(),model_dir=None
         h=report['holdout'];h['gain']=gain(hold_cases,h['before'],h['after'])
         better=(bool(changed) and h['after']['score']>h['before']['score']+1e-9 and (h['after']['false_injection'] or 0)<=(h['before']['false_injection'] or 0)
                 and h['gain']>=min_holdout_gain-1e-9)
-        report['guards']=guards(guard_paths,{k:current[k] for k in keys},{k:proposed[k] for k in keys},semantic_on,model_dir) if better and guard_paths else {}
+        report['guards']=guards(guard_paths,{k:current[k] for k in keys},{k:proposed[k] for k in keys},semantic_on,model_dir,weighted) if better and guard_paths else {}
         accepted=better and not any(report['guards'].values())
         report.update(changed=changed,accepted=accepted,seconds=round(time.perf_counter()-started,1))
         if accepted:
