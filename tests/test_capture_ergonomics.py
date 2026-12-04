@@ -41,6 +41,13 @@ class CaptureErgonomics(StoreFixture):
         self.assertEqual({r['type'] for r in new['related']},{'decision','policy'})
         self.assertIn(f"supersede REF --expected-revision ITS_REV --by demo:{new['id']}@{new['revisions']['demo:'+new['id']]}",new['related_hint']);self.assertNotIn(f"demo:{new['id']}",[r['ref'] for r in new['related']])
         self.assertNotIn('related',self.note('Unrelated billing rounding','Invoices round half up to cents.',type='decision'))
+    def test_a_negated_decision_lists_the_decision_it_contradicts(self):
+        # Polarity is invisible to retrieval: the contradicting note must still be offered for supersede at capture.
+        old=self.note('Use asynchronous processing for payments','Card payments are processed asynchronously by a background worker.',type='decision')
+        with self.assertRaisesRegex(ValueError,rf"possible_duplicate.*demo:{old['id']}.*--supersedes"):   # a lookalike title is refused
+            self.note('Do not use asynchronous processing for payments','Card payments are not processed asynchronously.',type='decision')
+        new=self.note('Payments are processed synchronously again','Card payments are no longer processed asynchronously by a background worker; checkout waits for the payment.',type='decision')
+        self.assertIn(f"demo:{old['id']}",[r['ref'] for r in new.get('related',[])])
     def test_related_hits_carry_the_signals_a_reminder_would_weigh(self):
         from core.notes import _related_hits,related_domains
         old=self.note('Index storage engine','We keep the search index in SQLite FTS5 files, one per domain.',type='decision')

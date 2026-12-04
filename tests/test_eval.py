@@ -68,6 +68,70 @@ class SyntheticFixture(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '@missing'):
             EVAL.run(path)
 
+    def test_regressions_name_only_gated_metrics_that_got_worse(self):
+        baseline = {'retrieval': {'hit@3': 0.8, 'false_injection': 0.1, 'mean_ms': 10},
+                    'units': {'recall@3': 0.9, 'polarity_errors': 0, 'hit': None}}
+        report = {'retrieval': {'hit@3': 0.9, 'false_injection': 0.2, 'mean_ms': 99},   # better, worse, not gated
+                  'units': {'recall@3': 0.9, 'polarity_errors': 1, 'hit': 0.5}}          # same, worse, no baseline value
+        self.assertEqual(EVAL.regressions(report, baseline), [
+            {'metric': 'retrieval.false_injection', 'baseline': 0.1, 'now': 0.2},
+            {'metric': 'units.polarity_errors', 'baseline': 0, 'now': 1}])
+        self.assertEqual(EVAL.regressions(report, report), [])
+        # A forbidden injection in an ordinary retrieval case is counted by the list's length.
+        self.assertEqual(EVAL.regressions({'retrieval': {'forbid_violations': [{'prompt': 'p', 'refs': ['x']}]}},
+                                          {'retrieval': {'forbid_violations': []}}),
+                         [{'metric': 'retrieval.forbid_violations', 'baseline': 0, 'now': 1}])
+
+    def test_a_baseline_of_another_run_or_with_nothing_to_compare_is_refused(self):
+        run = EVAL.run_identity(SYNTHETIC, config='A')
+        report = {'run': run, 'retrieval': {'hit@3': 1.0}}
+        with self.assertRaisesRegex(ValueError, 'baseline_mismatch'):
+            EVAL.regressions(report, {'run': {**run, 'config': 'D'}, 'retrieval': {'hit@3': 1.0}})
+        with self.assertRaisesRegex(ValueError, 'baseline_mismatch'):
+            EVAL.regressions(report, {'retrieval': {'hit@3': 1.0}})   # a report from before run identities
+        with self.assertRaisesRegex(ValueError, 'baseline_empty'):
+            EVAL.regressions(report, {'run': run, 'units': {'hit': 1.0}})
+        self.assertNotEqual(run['fixture_sha256'], EVAL.run_identity(REPO / 'tests' / 'fixtures' / 'eval_hard.json', config='A')['fixture_sha256'])
+
+    def test_baseline_sets_the_exit_code(self):
+        from unittest.mock import patch
+        import contextlib, io
+        path = Path(self._tmp()) / 'base.json'
+        path.write_text(json.dumps({'run': EVAL.run_identity(SYNTHETIC), 'retrieval': {'hit@3': 1.0}}), encoding='utf-8')
+        fake = lambda hit: (lambda *a, **k: {'units': {'cases': 0, 'hit@3': None}, 'retrieval': {'hit@3': hit}})
+        for hit, code in ((0.5, 1), (1.0, 0)):
+            err = io.StringIO()
+            with patch.object(EVAL, 'run', fake(hit)), patch.object(EVAL, '_table', lambda r: ''), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(EVAL.main(['--fixture', str(SYNTHETIC), '--baseline', str(path)]), code)
+            self.assertEqual('retrieval.hit@3 1.0 -> 0.5' in err.getvalue(), code == 1)
+        err = io.StringIO()
+        with patch.object(EVAL, 'run', fake(1.0)), patch.object(EVAL, '_table', lambda r: ''),              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(EVAL.main(['--fixture', str(SYNTHETIC), '--config', 'A', '--baseline', str(path)]), 2)
+        self.assertIn('baseline_mismatch', err.getvalue())
+
+    def test_distractors_replace_the_fixture_count_for_synthetic_fixtures_only(self):
+        from unittest.mock import patch
+        seen = []
+        def build(fixture, root):
+            seen.append(fixture['distractors']); raise RuntimeError('stop')
+        with patch.object(EVAL, '_build', build), self.assertRaisesRegex(RuntimeError, 'stop'):
+            EVAL.run(SYNTHETIC, distractors=7)
+        self.assertEqual(seen, [7])
+        real = Path(self._tmp()) / 'real.json'
+        real.write_text(json.dumps({'domain': 'demo', 'cwd': '.', 'retrieval': []}), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'synthetic'):
+            EVAL.run(real, distractors=7)
+
+    def test_filler_tags_are_registered_when_distractors_are_seeded(self):
+        # Every fixture note brings its own tags: the filler notes' tags must still be in the temporary taxonomy.
+        fixture = {'domain': 'tagged', 'distractors': 1, 'notes': [{'key': 'a', 'title': 'Alpha rule', 'body': 'Alpha body.',
+                                                                    'tags': ['subject/project', 'concern/decision'], 'type': 'decision'}]}
+        root = Path(self._tmp()) / 'store'
+        _, domain, keys = EVAL._build(fixture, root)
+        from core.repository import inventory
+        self.assertEqual(len(inventory(domain, root)), 2)
+
 
 class RealStoreMode(StoreFixture):
     def test_refs_short_refs_and_titles_resolve(self):

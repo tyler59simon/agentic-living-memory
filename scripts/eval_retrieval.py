@@ -32,7 +32,8 @@ def _build(fixture,root):
     init_domain(domain,[str(project)],root)
     for name,folder in (fixture.get('domains') or {}).items():
         if name!=domain:(root.parent/folder).mkdir(exist_ok=True);init_domain(name,[str(root.parent/folder)],root)
-    tags=sorted({t for n in fixture['notes'] for t in n.get('tags',['subject/project','concern/knowledge'])})
+    filler=['subject/project','concern/knowledge']   # the seeded filler notes' tags, registered whenever filler is seeded
+    tags=sorted({t for n in fixture['notes'] for t in n.get('tags',filler)}|(set(filler) if int(fixture.get('distractors',0)) else set()))
     atomic_write(root/'tag_taxonomy.json',canonical_json({'tags':tags}))
     keys={}
     for n in fixture['notes']:
@@ -50,7 +51,7 @@ def _build(fixture,root):
     for i in range(int(fixture.get('distractors',0))):
         topic=topics[i%len(topics)];text=' '.join(rng.choice(words) for _ in range(18))
         capture(f'{topic.title()} note {i}',f'Notes about {topic}: {text}.\n\n## Details\n'+' '.join(rng.choice(words) for _ in range(30))+'.',
-                ['subject/project','concern/knowledge'],domain,root,allow_similar=True)
+                filler,domain,root,allow_similar=True)
     if fixture.get('source_files'):
         # The project holds a git repo of docs and code (a .git folder is all discovery needs): the knowledge base indexes it.
         from core import sources
@@ -215,6 +216,8 @@ def evaluate_units(fixture,root,cwd,domain,resolve):
             'mrr':round(sum(1/r['first_rank'] for r in positive if r['first_rank'])/len(positive),3) if positive else None,
             'hit':_ratio(sum(bool(r['hit']) for r in positive),len(positive)),
             'false_injection':_ratio(sum(bool(r['false']) for r in negative),len(negative)),
+            # Not a false injection (the titles overview is offered on purpose when nothing matched), but context all the same.
+            'overview_on_negatives':_ratio(sum(bool(r['overview']) for r in negative),len(negative)),
             'answered_in_context':_ratio(sum(r['answered_in_context'] for r in positive),len(positive)),
             'answered':_ratio(len(answered),len(positive)),
             'polarity_errors':sum(r['polarity_error'] for r in rows),'forbid_violations':sum(bool(r['forbidden']) for r in rows),
@@ -392,13 +395,47 @@ def evaluate(fixture,root,cwd=None,domain=None,keys=None,harness='claude',hooked
 
 COPY_SKIP=('*.lock','.operations','backups','logs','.views')   # journals, snapshots and logs a prompt never reads
 
-def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,copy=False,keep=False):
+# The metrics --baseline compares: (section, metric, direction), +1 when higher is better, -1 when lower is better.
+# A list (forbidden injections) is compared by its length.
+GATED=(('retrieval','hit@3',1),('retrieval','false_injection',-1),('retrieval','forbid_violations',-1),('long_prompts','recall',1),('long_prompts','false_injection',-1),
+       ('quiz','recall',1),('quiz','false_injection',-1),('commands','recall',1),('commands','false_hint',-1),
+       ('units','recall@3',1),('units','hit',1),('units','false_injection',-1),('units','polarity_errors',-1),('units','forbid_violations',-1),('units','overview_on_negatives',-1),
+       ('sessions','correct',1))
+
+def run_identity(fixture_path,config=None,distractors=None,semantic=None,strength=None,copy=False):
+    """What makes two reports comparable: the fixture (by name and content hash) and every switch that changes the measurement."""
+    import hashlib
+    data=Path(fixture_path).expanduser().read_bytes()
+    return {'fixture':Path(fixture_path).name,'fixture_sha256':hashlib.sha256(data).hexdigest(),'config':config,'distractors':distractors,
+            'semantic':semantic,'strength':strength,'copy':bool(copy)}
+
+def regressions(report,baseline):
+    """The gated metrics that got worse than in baseline: an earlier --json report of the same run (report['run'], run_identity).
+    A metric missing or None on either side is not compared. Raises ValueError when the runs differ or no gated metric was compared,
+    so a wrong baseline file cannot pass as a clean comparison."""
+    if baseline.get('run')!=report.get('run'):
+        raise ValueError(f"baseline_mismatch: the baseline measured {json.dumps(baseline.get('run'))}, this run {json.dumps(report.get('run'))}")
+    worse=[];compared=0
+    for section,metric,direction in GATED:
+        old=(baseline.get(section) or {}).get(metric);new=(report.get(section) or {}).get(metric)
+        old,new=(len(v) if isinstance(v,list) else v for v in (old,new))
+        if isinstance(old,(int,float)) and isinstance(new,(int,float)):
+            compared+=1
+            if (new-old)*direction<-1e-9:worse.append({'metric':f'{section}.{metric}','baseline':old,'now':new})
+    if not compared:raise ValueError('baseline_empty: no gated metric has a value in both reports')
+    return worse
+
+def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,copy=False,keep=False,distractors=None):
     """semantic_mode 'on'/'off' measures with or without the installed semantic model, then puts the indexes back.
     A synthetic fixture runs in a temporary store; model_dir installs that model (a folder holding the pinned files,
-    as `semantic install --from` takes) into it, and config picks a variant (CONFIGS). copy runs a real store in a
+    as `semantic install --from` takes) into it, and config picks a variant (CONFIGS). distractors replaces the synthetic
+    fixture's count of seeded filler notes, to measure the same cases in a larger store. copy runs a real store in a
     temporary copy, so the store itself is never touched and the whole prompt hook can be measured; keep leaves the copy
     behind (the report's 'copy' names it)."""
     fixture=json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig'))
+    if distractors is not None:
+        if not fixture.get('notes'):raise ValueError('--distractors needs a synthetic fixture (one with a "notes" list)')
+        fixture['distractors']=distractors
     if fixture.get('notes'):
         if semantic_mode:raise ValueError('--semantic needs a real store: synthetic fixtures run in a temporary store with no model (use --model-dir)')
         from core import semantic,vectors
@@ -454,7 +491,7 @@ def _units_table(report):
                 f"  recall@1/3/5     {u['recall@1']} / {u['recall@3']} / {u['recall@5']}   MRR {u['mrr']}",
                 f"  injected hit     {u['hit']}   false injection {u['false_injection']}",
                 f"  answered         {u['answered_in_context']} in the hook's text, {u['answered']} with one follow-up read",
-                f"  polarity errors  {u['polarity_errors']}   forbidden injected {u['forbid_violations']}",
+                f"  polarity errors  {u['polarity_errors']}   forbidden injected {u['forbid_violations']}   overview on negatives {u['overview_on_negatives']}",
                 f"  chars            {u['injected_chars']} injected + {u['read_chars']} read; ~{u['tokens_per_answered']} tokens per answered case (chars/4)",
                 f"  latency          p50 {u['p50_ms']} ms, p95 {u['p95_ms']} ms (prompt-time retrieval, in process)"]
         lines+=[f"  {k:<11} {v['hit']}/{v['cases']} injected, {v['answered_in_context']} answered in the hook's text" for k,v in u['by_kind'].items()]
@@ -515,16 +552,27 @@ def main(argv=None):
     parser.add_argument('--model-dir',help='Folder with the pinned model files, installed into the temporary store of a synthetic fixture')
     parser.add_argument('--copy',action='store_true',help='Run a real store in a temporary copy: the store is never touched, and false injection is measured per kind through the whole prompt hook')
     parser.add_argument('--keep',action='store_true',help='With --copy: keep the copy and name it in the report')
+    parser.add_argument('--distractors',type=int,help='Seeded filler notes in a synthetic fixture, replacing its own count (store-size runs)')
+    parser.add_argument('--baseline',help='An earlier --json report of the same fixture and variant: exit 1 when a gated metric got worse')
     args=parser.parse_args(argv)
     if args.keep and not args.copy:parser.error('--keep needs --copy')
+    if args.distractors is not None and args.distractors<0:parser.error('--distractors must be 0 or more')
+    baseline=json.loads(Path(args.baseline).expanduser().read_text(encoding='utf-8-sig')) if args.baseline else None
     if args.strength:
         from core import usage
         usage.USE_STRENGTH=args.strength=='on'
     import os
     os.environ.setdefault('LIVING_MEMORY_NO_BACKGROUND','1')   # the hook may start a source sync; an eval must not leave processes behind
-    report=run(args.fixture,args.root,args.semantic,args.config,args.model_dir,args.copy,args.keep)
+    report=run(args.fixture,args.root,args.semantic,args.config,args.model_dir,args.copy,args.keep,args.distractors)
+    report['run']=run_identity(args.fixture,args.config,args.distractors,args.semantic,args.strength,args.copy)
     if args.copy and report.get('copy'):print(f"Store copy kept: {report['copy']}",file=sys.stderr)
     if report.get('reindexed'):print(f"Stale index rebuilt in the copy first: {', '.join(report['reindexed'])}",file=sys.stderr)
     print(json.dumps(report,indent=2,ensure_ascii=False) if args.json else _table(report))
+    if baseline is not None:
+        try:worse=regressions(report,baseline)
+        except ValueError as error:print(error,file=sys.stderr);return 2
+        for row in worse:print(f"Worse than the baseline: {row['metric']} {row['baseline']} -> {row['now']}",file=sys.stderr)
+        if worse:return 1
+    return 0
 
-if __name__=='__main__':main()
+if __name__=='__main__':sys.exit(main())
