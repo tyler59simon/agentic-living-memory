@@ -103,7 +103,7 @@ class Guard(Folder):
         for rel in ('app.py','new.txt','menu.md'):
             with self.subTest(rel=rel):
                 deny=self.hook('Write',{'file_path':str(self.nb/rel)})['deny'];self.assertIn('doc propose --file',deny)
-        for rel,label in (('logo.png','binary file'),('a.pdf','PDF'),('b.docx','Word document'),('c.hmdoc','Hivemind rich page'),('new.canvas','Hivemind rich page')):
+        for rel,label in (('logo.png','binary file'),('a.pdf','PDF'),('b.docx','Word document'),('c.hmdoc','rich page'),('new.canvas','rich page')):
             with self.subTest(rel=rel):
                 deny=self.hook('Edit',{'file_path':str(self.nb/rel)})['deny']
                 self.assertIn(f'is a {label} of document folder',deny);self.assertIn('doc read --file',deny);self.assertIn('Tell the user',deny)

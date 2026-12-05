@@ -43,7 +43,7 @@ Write a section with `--section 'Heading' 'Text'` on `capture` or `update`. On `
 
 ## Diagrams
 
-Draw a Mermaid diagram when a flow, sequence, state change or module layout is easier to see than to read. Obsidian draws them, and so does the Hivemind note view; the terminal and the dashboard show the source.
+Draw a Mermaid diagram when a flow, sequence, state change or module layout is easier to see than to read. Obsidian draws them, and so do client apps that render Markdown; the terminal and the dashboard show the source.
 
 | Type | A diagram that usually helps |
 |---|---|

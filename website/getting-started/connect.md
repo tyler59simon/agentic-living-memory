@@ -1,0 +1,96 @@
+# Connect a harness
+
+You connect a harness by running `integrations/setup.py HARNESS --hooks` from the installed copy of ALM. It adds ALM's hook handlers to the harness's hook configuration and a managed instruction block to its global instruction file, as one journaled write you can undo.
+
+`install.py --wire-all` runs this command for every harness it finds, so you need this page only to wire one harness by hand, check the result or remove it.
+
+The diagram shows what one wiring run writes in the harness's home folder.
+
+```mermaid
+flowchart LR
+  S["integrations/setup.py<br>claude --hooks"] --> C["settings.json: hook handlers"]
+  S --> I["CLAUDE.md: managed block"]
+  S --> O[".living-memory-ownership.json"]
+  S --> J[".operations: journal for undo"]
+```
+
+## Run the wiring command
+
+Run setup from the installed package, not from your Git checkout, so live hooks change only through an install. `HARNESS` is one of `claude`, `codex`, `copilot`, `factory` or `antigravity`.
+
+=== "Windows"
+
+    ```powershell
+    py -3 $env:LOCALAPPDATA/agentic-living-memory/app/integrations/setup.py claude --hooks
+    ```
+
+=== "macOS and Linux"
+
+    ```sh
+    python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py claude --hooks
+    ```
+
+- **`--hooks`:** Factory defaults to instructions only and needs it for native hooks. The other four harnesses get hooks either way; `install.py` passes it for all of them.
+- **`--home PATH`:** wire a harness home other than the default (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.factory`, or `~/.gemini/config` for Antigravity CLI).
+- **`--location PATH`:** pick the store on a first run when setup has not chosen one yet.
+- **`--mcp`:** only register the optional MCP servers (alm-read, plus alm-write in Claude Code). Nothing needs them.
+
+The handlers hold the absolute path of the Python that ran setup. After you upgrade, move or remove that Python, every hooked event fails until you wire the harness again.
+
+## What wiring changes
+
+Setup merges ALM's handlers into the harness's own files and keeps every unrelated setting and hook.
+
+| Harness | Hook configuration | Instruction file |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `~/.claude/CLAUDE.md` |
+| Codex | `~/.codex/hooks.json` | `~/.codex/AGENTS.md` |
+| Copilot CLI | `~/.copilot/hooks/agentic-living-memory.json` | `~/.copilot/copilot-instructions.md` |
+| Factory | `~/.factory/hooks.json` (with `--hooks`) | `~/.factory/AGENTS.md` |
+| Antigravity CLI | `~/.gemini/config/hooks.json` (group `agentic-living-memory`) | `~/.gemini/config/GEMINI.md` |
+
+Setup also writes an ownership record (`.living-memory-ownership.json`, or `.living-memory-antigravity-ownership.json` for Antigravity CLI) with digests of what it wrote. Its journal sits in the harness home, and its operation IDs start `s-HARNESS-`. `alm undo s-HARNESS-...` restores the previous settings and instruction files byte for byte.
+
+When you edit a managed handler or the managed block by hand, the next setup run stops before writing and names the file. Undo the edit, or add `--adopt`: setup then takes ownership, replaces your edit and prints the diff it replaced on stderr.
+
+## The instruction block
+
+The managed block sits between `<!-- agentic-living-memory:begin -->` and `<!-- agentic-living-memory:end -->`. It holds the static protocol: when to save, the brief and map rules, and the command shapes. It applies only when the session's context has a `Living Memory session=` line with a domain, which the session start hook adds in bound projects; unbound projects ignore it.
+
+The hooks add only per-session data, such as the domain, the exact command and the tag list. When the block is missing or out of date, the session start hook injects a shorter fallback protocol instead, so an agent never sees two different copies of the rules.
+
+## Start from the template
+
+If you have no global instruction file yet, copy a starter from `templates/` before you wire the harness. Each has an empty `## Agentic Living Memory` section that setup fills, then Behavior and Writing style sections you can edit freely.
+
+- `templates/CLAUDE.md` to `~/.claude/CLAUDE.md`
+- `templates/AGENTS.md` to `~/.codex/AGENTS.md` or `~/.factory/AGENTS.md`
+- `templates/GEMINI.md` to `~/.gemini/config/GEMINI.md`
+
+With an existing file, paste the sections you want into it, outside the begin and end markers.
+
+## Check the wiring
+
+Restart the harness, or review the new hooks where it asks you to (Codex and Antigravity CLI list them under `/hooks`). Then run:
+
+```sh
+alm doctor --cwd C:/Projects/MyProject
+```
+
+The `Hooks:` line lists each wired harness as `ok` or `needs attention`. `alm --json doctor` shows each check under `hooks.wiring`: the config file, the script and interpreter the handlers run, and any `problems`, such as a missing interpreter, an out-of-date instruction block or (Claude Code) a setting that blocks hooks. `doctor` reports hook trust as `unknown`, because trust is the harness's own decision.
+
+After a session in the bound project, `hooks.last_delivery` names the harness and event of the last hook call ALM received.
+
+## Unwire
+
+```sh
+python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py claude --uninstall
+```
+
+`--uninstall` removes only ALM's handlers and block, keeps your other hooks and text, and leaves the store and its pointer untouched. `install.py --uninstall` refuses while any harness still runs hooks from the installed package, and names the `setup.py HARNESS --uninstall` command for each.
+
+## Next
+
+- [Harness guides](../harnesses/index.md) list the hooks each harness gets.
+- [Your first session](first-session.md) tries capture, read, update and undo.
+- The [integration reference](../reference/integration.md) has the full feature table.

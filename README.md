@@ -55,6 +55,8 @@ Notes have thirteen types: knowledge, decision, preference, context, status, bug
 
 ## Documentation
 
+The documentation site is at https://tyler59simon.github.io/agentic-living-memory/. The files below are its reference section.
+
 - [Protocol](PROTOCOL.md), [script reference](SCRIPT_REFERENCE.md), [installation](INSTALLATION.md), [native integration](INTEGRATION.md)
 - [Architecture](ARCHITECTURE.md), [note types and use cases](NOTE_TYPES.md), [writing notes](WRITING.md), [recovery](RECOVERY.md), [maintenance](MAINTENANCE.md), [note maintenance](NOTE_MAINTENANCE.md), [tagging](TAGGING.md)
 - [Obsidian](OBSIDIAN.md), [document folders](DOCUMENT_FOLDERS.md), [validation](VALIDATION.md)

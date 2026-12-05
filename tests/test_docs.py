@@ -1,0 +1,171 @@
+"""The documentation site: scripts/build_docs.py, the hand-written pages and the theme. Zensical is not needed."""
+import importlib.util
+from pathlib import Path
+import re
+import tomllib
+import unittest
+
+from core.style import prose, style_warnings
+
+ROOT = Path(__file__).resolve().parents[1]
+WEBSITE = ROOT / 'website'
+MAX_WORDS = 1000   # a hand-written page holds one topic; a longer one is split
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location('build_docs', ROOT / 'scripts' / 'build_docs.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+docs = _load()
+
+
+def nav_pages(entries):
+    for entry in entries:
+        if isinstance(entry, str):
+            yield entry
+        else:
+            for value in entry.values():
+                yield from ([value] if isinstance(value, str) else nav_pages(value))
+
+
+def split_page(text):
+    """(title, body) of a page: the H1 line and the rest, after any front matter (such as `hide: [navigation]`)."""
+    text = re.sub(r'\A---\n.*?\n---\n', '', text, flags=re.S)
+    match = re.match(r'\s*# (.+)\n', text)
+    return (match.group(1).strip(), text[match.end():]) if match else ('', text)
+
+
+def as_note(body):
+    """A page body shaped like a note for the style checks: the opening paragraph is the summary, and what follows it
+    before the first heading (buttons, cards) goes into a section of its own."""
+    body = body.strip('\n')
+    opening, _, rest = body.partition('\n\n')
+    if rest and not rest.lstrip().startswith('## '):
+        rest = '## Opening\n\n' + rest
+    return opening + ('\n\n' + rest if rest else '')
+
+
+def luminance(colour):
+    channels = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in channels]
+    return .2126 * r + .7152 * g + .0722 * b
+
+
+def contrast(a, b):
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + .05) / (lo + .05)
+
+
+class Assembly(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.site = docs.Site('main')
+        docs.assemble(cls.site)
+
+    def test_every_nav_entry_is_a_page(self):
+        config = tomllib.loads((WEBSITE / 'zensical.toml').read_text(encoding='utf-8'))
+        pages = list(nav_pages(config['project']['nav']))
+        self.assertGreater(len(pages), 30)
+        missing = [page for page in pages if page not in self.site.pages]
+        self.assertEqual(missing, [])
+
+    def test_every_reference_doc_is_in_the_nav(self):
+        config = (WEBSITE / 'zensical.toml').read_text(encoding='utf-8')
+        for page in docs.REFERENCE.values():
+            self.assertIn(f'"reference/{page}"', config)
+
+    def test_links_to_site_pages_stay_relative_and_the_rest_go_to_github(self):
+        resolve = self.site.resolve
+        self.assertEqual(resolve('PROTOCOL.md#hooks', 'SCRIPT_REFERENCE.md', 'reference/command-line.md'), 'protocol.md#hooks')
+        self.assertEqual(resolve('../reference/protocol.md', 'website/concepts/notes.md', 'concepts/notes.md'), '../reference/protocol.md')
+        self.assertEqual(resolve('core/cli.py', 'ARCHITECTURE.md', 'reference/architecture.md'),
+                         'https://github.com/tyler59simon/agentic-living-memory/blob/main/core/cli.py')
+        self.assertEqual(resolve('templates', 'INSTALLATION.md', 'reference/installation.md'),
+                         'https://github.com/tyler59simon/agentic-living-memory/tree/main/templates')
+        for target in ('https://example.com/x', '#local', 'mailto:a@example.com'):
+            self.assertEqual(resolve(target, 'PROTOCOL.md', 'reference/protocol.md'), target)
+        self.assertEqual(docs.Site('v1.0.0').github('README.md'), 'https://github.com/tyler59simon/agentic-living-memory/blob/v1.0.0/README.md')
+
+    def test_rewrite_leaves_code_fences_alone(self):
+        text = '[a](PROTOCOL.md)\n```\n[b](PROTOCOL.md)\n```\n'
+        out = self.site.rewrite(text, 'SCRIPT_REFERENCE.md', 'reference/command-line.md')
+        self.assertEqual(out, '[a](protocol.md)\n```\n[b](PROTOCOL.md)\n```\n')
+
+    def test_no_page_names_the_companion_app(self):
+        # The site describes client apps in general (decided 2026-12-05); a reference doc must not bring a name back.
+        name = re.compile('hive' + 'mind', re.I)
+        for site_path, (repo_path, text) in self.site.pages.items():
+            self.assertIsNone(name.search(text), site_path)
+        for path in WEBSITE.rglob('*'):
+            if path.is_file() and path.suffix in {'.md', '.toml', '.css', '.js', '.txt'}:
+                self.assertIsNone(name.search(path.read_text(encoding='utf-8')), path)
+
+
+class Pages(unittest.TestCase):
+    """Hand-written pages follow WRITING.md, checked by the same code that checks notes."""
+
+    def pages(self):
+        pages = docs.guide_pages()
+        self.assertGreater(len(pages), 30)
+        return pages
+
+    def test_pages_pass_the_note_style_checks(self):
+        for path in self.pages():
+            title, body = split_page(path.read_text(encoding='utf-8'))
+            with self.subTest(page=path.relative_to(WEBSITE).as_posix()):
+                self.assertTrue(title, 'a page starts with "# Title"')
+                warnings = [w for w in style_warnings({'title': title, 'body': as_note(body), 'type': 'knowledge'}) if w.startswith('style:')]
+                self.assertEqual(warnings, [])
+
+    def test_pages_hold_one_topic(self):
+        for path in self.pages():
+            words = len(prose(path.read_text(encoding='utf-8')).split())
+            with self.subTest(page=path.relative_to(WEBSITE).as_posix()):
+                self.assertLessEqual(words, MAX_WORDS)
+
+    def test_diagrams_are_small(self):
+        fence = re.compile(r'(?ms)^```mermaid\n(.*?)^```')
+        for path in self.pages():
+            for diagram in fence.findall(path.read_text(encoding='utf-8')):
+                with self.subTest(page=path.relative_to(WEBSITE).as_posix()):
+                    first = diagram.split('\n', 1)[0].split()[0]
+                    self.assertIn(first, {'flowchart', 'sequenceDiagram', 'stateDiagram-v2'})
+                    self.assertLessEqual(len([line for line in diagram.splitlines()[1:] if line.strip()]), 24)
+
+
+class Theme(unittest.TestCase):
+    def blocks(self):
+        css = (WEBSITE / 'stylesheets' / 'purple.css').read_text(encoding='utf-8')
+        found = {}
+        for scheme in ('slate', 'default'):
+            block = re.search(r'\[data-md-color-scheme="%s"\] \{([^}]*)\}' % scheme, css).group(1)
+            found[scheme] = dict(re.findall(r'--pu-([a-z-]+):\s*(#[0-9a-f]{6})', block))
+        return found
+
+    def test_text_and_links_pass_wcag_aa_in_both_schemes(self):
+        for scheme, colours in self.blocks().items():
+            for fg in ('text', 'muted', 'link', 'hover'):
+                for bg in ('page', 'card', 'code'):
+                    with self.subTest(scheme=scheme, fg=fg, bg=bg):
+                        self.assertGreaterEqual(contrast(colours[fg], colours[bg]), 4.5)
+            for fg in ('sidebar-text', 'sidebar-muted'):
+                for bg in ('sidebar', 'sidebar-active'):
+                    with self.subTest(scheme=scheme, fg=fg, bg=bg):
+                        self.assertGreaterEqual(contrast(colours[fg], colours[bg]), 4.5)
+            with self.subTest(scheme=scheme, fg='text', bg='node'):
+                self.assertGreaterEqual(contrast(colours['text'], colours['node']), 4.5)
+
+    def test_button_text_on_the_accent_fill(self):
+        self.assertGreaterEqual(contrast('#1b0626', '#c884f4'), 4.5)
+        self.assertGreaterEqual(contrast('#1b0626', '#dcaafa'), 4.5)
+
+    def test_dark_is_the_default_scheme(self):
+        config = tomllib.loads((WEBSITE / 'zensical.toml').read_text(encoding='utf-8'))
+        self.assertEqual(config['project']['theme']['palette'][0]['scheme'], 'slate')
+
+
+if __name__ == '__main__':
+    unittest.main()

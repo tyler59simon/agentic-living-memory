@@ -11,7 +11,7 @@ from .note_types import NOTE_TYPES
 from .instructions import FALLBACK_PROTOCOL,AUTO_MEMORY,fallback_usage,installed
 from .shell_guard import (
     SCRIPT,GLOBAL_OPTIONS,VALUE_OPTIONS,ALLOWED_SUBCOMMANDS,MUTATING_SUBCOMMANDS,
-    HIVEMIND_GOVERNED,HIVEMIND_DENY,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,MCP_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
+    HIVEMIND_GOVERNED,HIVEMIND_DENY,CLIENT_SESSION_VARS,client_session,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,MCP_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
     SHELL_META,POWERSHELL_META,STOP_PARSING,POWERSHELL_QUOTES,SHELL_GRAMMARS,
     SHELL_WRAPPERS,PREFIX_COMMANDS,INTERPRETER,ASSIGNMENT,PAGE_ID,FILE_OPTIONS,
     READONLY_SIMPLE,READONLY_GIT,VARIABLE_PARAMETER,FOREACH_PROPERTIES,FIND_WRITERS,NULL_SINKS,
@@ -127,7 +127,7 @@ STORE_WRITE_DENY=('Change memory only through the Living Memory script (CMD): ne
 def protected(path,cwd,root):return protected_rule(path,cwd,root) is not None
 
 # Who may not edit a file of a document folder (a registered folder outside the store) directly: 'all' agent sessions,
-# 'hivemind' (only the agent terminals Hivemind starts) or 'off'. They stage the edit with doc propose --file instead.
+# 'client' (only the agent terminals a client app starts) or 'off'. They stage the edit with doc propose --file instead.
 FOLDER_GUARD='all'
 
 def folder_rule(path,cwd,root):
@@ -173,7 +173,7 @@ def folder_deny(path,entry,cmd):
         return (f'Living Memory: {path} is a {READ_ONLY_LABEL.get(kind,"read-only file")} of document folder {entry.get("path")}; agents can read it with '
                 f'{cmd} doc read --file "{path}" but not change it. Tell the user.')
     return (f'Living Memory: {path} is a file of document folder {entry.get("path")}. Read it with {cmd} doc read --file "{path}", then stage your edit with '
-            f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, in Hivemind or from a terminal with alm proposals accept|reject.')
+            f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, in a client app or from a terminal with alm proposals accept|reject.')
 
 def private_reach_rule(name,args,text,cwd,root,grammar=None):
     """The refusal for an agent's read, search, listing or shell command that reaches into a hidden document folder
@@ -1199,8 +1199,8 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
     if rule:
         detail.update(tool=name,decision='deny:protected:'+rule)
         return {'deny':STORE_WRITE_DENY}
-    if os.environ.get('HIVEMIND_SESSION') and text and hivemind_governed(text,grammar):
-        detail.update(tool=name,decision='deny:hivemind')
+    if client_session() and text and hivemind_governed(text,grammar):
+        detail.update(tool=name,decision='deny:client_session')
         return {'deny':HIVEMIND_DENY}
     if text and include_private(text,grammar):
         detail.update(tool=name,decision='deny:hidden')
@@ -1209,7 +1209,7 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
     if server:   # G8: its requests could carry --include-hidden past this check
         detail.update(tool=name,decision='deny:'+server)
         return {'deny':MCP_DENY if server=='mcp' else SERVE_DENY}
-    if name in EDIT_TOOLS and (FOLDER_GUARD=='all' or (FOLDER_GUARD=='hivemind' and os.environ.get('HIVEMIND_SESSION'))):
+    if name in EDIT_TOOLS and (FOLDER_GUARD=='all' or (FOLDER_GUARD=='client' and client_session())):
         for raw in raw_paths(args):
             entry=folder_rule(raw,cwd,root)
             if entry:

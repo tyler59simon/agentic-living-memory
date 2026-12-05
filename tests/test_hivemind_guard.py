@@ -39,12 +39,12 @@ class HivemindGuard(StoreFixture):
                     self.assertEqual(result.get('deny'), REASON)
                     self.assertNotIn('allow', result)
 
-    def test_decision_detail_is_deny_hivemind(self):
+    def test_decision_detail_is_deny_client_session(self):
         logs.use(self.root)
         runtime.process('claude', 'user-prompt', {'cwd': str(self.base / 'project'), 'session_id': 's1', 'prompt': 'work on it'}, self.root)
         self.run_hook('claude', 'Bash', self.memory('undo op-1'))
         row = logs.entries(self.root, 'debug', limit=10, kind='hook')[0][0]
-        self.assertEqual(row['detail']['decision'], 'deny:hivemind')
+        self.assertEqual(row['detail']['decision'], 'deny:client_session')
 
     def test_adapters_emit_the_deny(self):
         from hooks import claude_hooks, codex_hooks
@@ -103,13 +103,19 @@ class HivemindGuard(StoreFixture):
     def test_no_refusal_without_the_variable(self):
         for value in (None, ''):
             with self.subTest(value=value):
-                env = {k: v for k, v in os.environ.items() if k != 'HIVEMIND_SESSION'}
+                env = {k: v for k, v in os.environ.items() if k not in runtime.CLIENT_SESSION_VARS}
                 if value is not None:
                     env['HIVEMIND_SESSION'] = value
                 with patch.dict(os.environ, env, clear=True):
                     for command in (self.memory(BULK), self.memory('setup'), f'cd x && {self.memory("undo op-1")}', 'alm recover op-1'):
                         self.assertFalse(self.denied(command), command)
                         self.assertFalse(self.denied(command, harness='codex', tool='shell'), command)
+
+    def test_the_new_variable_name_is_refused_like_the_old_one(self):
+        with patch.dict(os.environ, {'LIVING_MEMORY_CLIENT_SESSION': 'c-1'}):
+            os.environ.pop('HIVEMIND_SESSION')
+            self.assertTrue(self.denied(self.memory('undo op-1')))
+            self.assertTrue(self.denied(self.memory(BULK), harness='codex', tool='shell'))
 
     def test_non_shell_tools_are_not_checked(self):
         payload = {'cwd': str(self.base / 'project'), 'session_id': 's1', 'tool_name': 'Read',
@@ -160,7 +166,7 @@ class HivemindCli(StoreFixture):
 
     def refused(self, err):
         error = json.loads(err)['error']
-        return error['code'] == 'hivemind' and error['message'].endswith(REASON)
+        return error['code'] == 'client_session' and error['message'].endswith(REASON)
 
     def with_env(self, value):
         env = patch.dict(os.environ, {'HIVEMIND_SESSION': value} if value else {}, clear=False)
@@ -195,7 +201,7 @@ class HivemindCli(StoreFixture):
         rows = json.loads(out)
         self.assertEqual(rows[0]['exit_code'], 0)
         self.assertEqual(rows[1]['exit_code'], 2)
-        self.assertEqual(json.loads(rows[1]['error'])['error']['code'], 'hivemind')
+        self.assertEqual(json.loads(rows[1]['error'])['error']['code'], 'client_session')
 
     def test_serve_refuses_a_governed_request(self):
         self.with_env('hm-1')
@@ -203,7 +209,7 @@ class HivemindCli(StoreFixture):
         code, out, err = self.run_main('serve', '--stdio', stdin=lines)
         replies = [json.loads(l) for l in out.splitlines()]
         self.assertEqual(replies[0]['exit_code'], 2)
-        self.assertEqual(replies[0]['error']['code'], 'hivemind')
+        self.assertEqual(replies[0]['error']['code'], 'client_session')
         self.assertEqual(replies[1]['exit_code'], 0)
 
     def test_page_proposals_are_refused_inside_a_terminal_but_listing_is_not(self):
@@ -216,7 +222,7 @@ class HivemindCli(StoreFixture):
         code, out, err = self.run_main('--json', 'proposals', 'list')
         self.assertEqual(code, 0, err)
         code, out, err = self.run_main('--json', 'proposals', 'show', 'abcdef123456')
-        self.assertNotEqual(json.loads(err)['error']['code'], 'hivemind')   # reads are open: this one finds nothing
+        self.assertNotEqual(json.loads(err)['error']['code'], 'client_session')   # reads are open: this one finds nothing
 
 
 if __name__ == '__main__':

@@ -23,6 +23,7 @@ alm = "core.cli:main"
 
 [project.urls]
 Source = "https://github.com/tyler59simon/agentic-living-memory"
+Documentation = "https://tyler59simon.github.io/agentic-living-memory/"
 
 [tool.setuptools]
 packages = ["core"]

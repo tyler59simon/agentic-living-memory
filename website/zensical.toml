@@ -1,0 +1,118 @@
+# Site configuration. scripts/build_docs.py copies this file next to the generated pages in
+# build/website/docs/ and builds the site into build/website/site/. Paths are relative to that copy.
+# Markdown extensions are Zensical's defaults: admonitions, content tabs, the Mermaid fence and more.
+[project]
+site_name = "Agentic Living Memory"
+site_description = "Local memory for coding agents: Markdown notes, SQLite search and native hooks for Claude Code, Codex, Copilot, Factory and Antigravity CLI"
+site_url = "https://tyler59simon.github.io/agentic-living-memory/"
+repo_url = "https://github.com/tyler59simon/agentic-living-memory"
+repo_name = "agentic-living-memory"
+copyright = "Copyright 2026 Tyler Simon. Apache License 2.0."
+docs_dir = "docs"
+site_dir = "site"
+extra_css = ["stylesheets/purple.css"]
+# ALM's own copy of Mermaid; with it loaded, the theme does not fetch Mermaid from a CDN.
+extra_javascript = ["javascripts/mermaid.min.js"]
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    "getting-started/index.md",
+    { "Install" = "getting-started/install.md" },
+    { "Connect your agent" = "getting-started/connect.md" },
+    { "Your first session" = "getting-started/first-session.md" },
+  ] },
+  { "Concepts" = [
+    { "Notes and note types" = "concepts/notes.md" },
+    { "Domains and projects" = "concepts/domains.md" },
+    { "Revisions, journal and undo" = "concepts/revisions.md" },
+    { "Briefs and maps" = "concepts/core-notes.md" },
+    { "Search, ask and recall" = "concepts/recall.md" },
+    { "Document folders" = "concepts/document-folders.md" },
+  ] },
+  { "Harness guides" = [
+    "harnesses/index.md",
+    { "Claude Code" = "harnesses/claude-code.md" },
+    { "Codex" = "harnesses/codex.md" },
+    { "Copilot" = "harnesses/copilot.md" },
+    { "Factory" = "harnesses/factory.md" },
+    { "Antigravity CLI" = "harnesses/antigravity.md" },
+  ] },
+  { "How-to" = [
+    { "Keep notes current" = "how-to/keep-current.md" },
+    { "Run maintenance" = "how-to/maintenance.md" },
+    { "Use document folders" = "how-to/document-folders.md" },
+    { "Sync with Obsidian" = "how-to/obsidian.md" },
+    { "Back up and recover" = "how-to/backup-recover.md" },
+    { "Turn on semantic search" = "how-to/semantic-search.md" },
+    { "Tag notes" = "how-to/tagging.md" },
+  ] },
+  { "How it works" = [
+    "how-it-works/index.md",
+    { "Storage" = "how-it-works/storage.md" },
+    { "Write path" = "how-it-works/write-path.md" },
+    { "Indexes and retrieval" = "how-it-works/retrieval.md" },
+    { "Hooks and injection" = "how-it-works/hooks.md" },
+    { "Maintenance and background jobs" = "how-it-works/background.md" },
+    { "Design decisions and limits" = "how-it-works/decisions.md" },
+  ] },
+  { "Evaluation" = [
+    { "Retrieval measurements" = "evaluation/retrieval.md" },
+    { "Compared with other approaches" = "evaluation/comparison.md" },
+    { "Trust and data handling" = "evaluation/trust.md" },
+    { "Limitations" = "evaluation/limitations.md" },
+  ] },
+  { "Reference" = [
+    { "Command line" = "reference/command-line.md" },
+    { "Protocol" = "reference/protocol.md" },
+    { "Note types" = "reference/note-types.md" },
+    { "Writing notes" = "reference/writing.md" },
+    { "Tagging" = "reference/tagging.md" },
+    { "Installation" = "reference/installation.md" },
+    { "Native integration" = "reference/integration.md" },
+    { "Architecture" = "reference/architecture.md" },
+    { "Document folders" = "reference/document-folders.md" },
+    { "Obsidian" = "reference/obsidian.md" },
+    { "Maintenance" = "reference/maintenance.md" },
+    { "Note maintenance" = "reference/note-maintenance.md" },
+    { "Recovery" = "reference/recovery.md" },
+    { "Validation" = "reference/validation.md" },
+    { "Security" = "reference/security.md" },
+    { "Contributing" = "reference/contributing.md" },
+    { "Changelog" = "reference/changelog.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+# The fonts are self-hosted (website/fonts), so the site makes no font requests.
+font = false
+features = [
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+# Dark first (the default), then light on the toggle. primary and accent are "custom" so only
+# website/stylesheets/purple.css sets colours.
+[[project.theme.palette]]
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"

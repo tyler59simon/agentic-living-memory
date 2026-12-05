@@ -104,7 +104,7 @@ class UpgradeCommand(StoreFixture):
         self.assertNotIn('upgrade',ALLOWED_SUBCOMMANDS);self.assertIn('upgrade',HIVEMIND_GOVERNED)   # the hook refuses it in Hivemind terminals too
         with patch('core.upgrade.run') as run:
             code,text=self.run_cli('--json','upgrade','--actor','subagent');self.assertNotEqual(code,0);self.assertIn('read-only',text)
-            with patch.dict(os.environ,{'HIVEMIND_SESSION':'s'}):code,text=self.run_cli('--json','upgrade');self.assertNotEqual(code,0);self.assertIn('hivemind',text)
+            with patch.dict(os.environ,{'HIVEMIND_SESSION':'s'}):code,text=self.run_cli('--json','upgrade');self.assertNotEqual(code,0);self.assertIn('client_session',text)
             run.assert_not_called()
 
 class InstallerEntryPoints(StoreFixture):

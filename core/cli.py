@@ -6,6 +6,7 @@ from .common import load_bindings,resolve_domain,canonical_domain
 from .repository import read_json,inventory,store_lock,canonical_json,now
 from .note_types import NOTE_TYPES,TYPE_NAME
 from .links import note_links
+from .shell_guard import client_session
 
 def _payload(args):
     if getattr(args,'payload_file',None):raw=args.payload_file.read_text(encoding='utf-8')
@@ -417,7 +418,7 @@ def _sees_withheld(args):
 def _withheld_row(row,stale):
     """What an agent gets of a withheld note: its identity and the notice, never the title or text that came from the hidden file."""
     return {**{k:row[k] for k in WITHHELD_KEYS if k in row},'title':'Withheld note','withheld':True,'stale':stale,
-            'next':'The user can read it with --include-hidden at a terminal (refused to agents) or review it in Hivemind.'}
+            'next':'The user can read it with --include-hidden at a terminal (refused to agents) or review it in a client app.'}
 
 def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False):
     """One page of notes across domains, newest update first, with the revision a later update must expect. Unless reveal,
@@ -637,7 +638,7 @@ def error_code(message,exc=None):
     import re
     if isinstance(exc,TimeoutError) and message.startswith('timed out locking'):return 'busy'   # common.file_lock
     head=re.split(r''': |["']''',message,maxsplit=1)[0].lower()
-    return 'hivemind' if head=='hivemind' else 'revision_required' if head=='revision_required' else 'stale' if 'stale' in head else 'conflict' if 'conflict' in head else 'invalid'
+    return 'client_session' if head=='client_session' else 'revision_required' if head=='revision_required' else 'stale' if 'stale' in head else 'conflict' if 'conflict' in head else 'invalid'
 
 def next_step(code,message,command=None):
     """One plain next step for an error an agent can act on, else None."""
@@ -1241,7 +1242,7 @@ def build_parser():
     g.add_argument('--schema',action='store_true',help='Upgrade bindings, the tag taxonomy and the schema version')
     g.add_argument('--note-types',action='store_true',help="Rename notes to their type's filename prefix")
     g.add_argument('--baseline',action='store_true',help='Keep the old verification baseline of notes whose checked date predates their last update')
-    g.add_argument('--document-folders',action='store_true',help='Move the folder registry and proposal records to the document folder layout and fold Hivemind folder settings into the registry')
+    g.add_argument('--document-folders',action='store_true',help='Move the folder registry and proposal records to the document folder layout and fold the folder settings a client app kept into the registry')
     p=sub('rebuild')
     p.add_argument('name',nargs='?')
     p=sub('rebaseline')
@@ -1380,7 +1381,7 @@ def build_parser():
     def pdf_output(q):
         q.add_argument('--cover',action='store_true',help='Start with a cover page')
         q.add_argument('--contents',action='store_true',help='Add a contents page (links; the PDF also has bookmarks)')
-        q.add_argument('--theme',choices=['purple','emerald','emerald-light'],default='emerald-light',help='Hivemind theme (default emerald-light); dark themes print a dark cover and light pages')
+        q.add_argument('--theme',choices=['purple','emerald','emerald-light'],default='emerald-light',help='Page theme (default emerald-light); dark themes print a dark cover and light pages')
         q.add_argument('--paper',choices=['letter','a4'],default='letter',help='Paper size (default letter)')
         q.add_argument('--format',choices=['pdf','html','json'],help='The PDF, its print page, or the document as JSON (json without --out prints it); default: from the --out extension, else pdf')
         q.add_argument('--out',type=Path,help='Write here instead of <store>/.views/<domain>/pdf/')
@@ -1558,15 +1559,15 @@ def main(argv=None):
     cwd=args.cwd or os.getcwd()
     invocation={'start':time.perf_counter(),'argv':given}
     try:
-        # Agents started inside a Hivemind terminal inherit HIVEMIND_SESSION; Hivemind's own backend does not. Every path (batch and serve
+        # Agents started in a client app's terminal inherit LIVING_MEMORY_CLIENT_SESSION (runtime.client_session); the app's own backend does not. Every path (batch and serve
         # re-enter main) reaches this point before a governed command runs.
-        if os.environ.get('HIVEMIND_SESSION') and (args.command in {'undo','recover','upgrade','setup'}|DIRECT_WRITES|BULK_WRITES|VAULT_SYNCS or (args.command=='taxonomy' and args.action=='add') or (args.command=='config' and args.action=='set') or (args.command=='doc' and args.doc_action in DOC_WRITES)
+        if client_session() and (args.command in {'undo','recover','upgrade','setup'}|DIRECT_WRITES|BULK_WRITES|VAULT_SYNCS or (args.command=='taxonomy' and args.action=='add') or (args.command=='config' and args.action=='set') or (args.command=='doc' and args.doc_action in DOC_WRITES)
                                                     or (args.command=='proposals' and args.action in {'accept','reject'} and _proposal_kind(getattr(args,'id',None))=='page')):
             from .runtime import HIVEMIND_DENY
-            raise ValueError('hivemind: '+HIVEMIND_DENY)
-        # Hidden document folders stay out of agent sessions; only a user terminal or local client without HIVEMIND_SESSION asks for them (NS-2A).
-        if os.environ.get('HIVEMIND_SESSION') and getattr(args,'include_private',False):
-            raise ValueError('hivemind: --include-hidden is not available in agent sessions; hidden document folders are excluded.')
+            raise ValueError('client_session: '+HIVEMIND_DENY)
+        # Hidden document folders stay out of agent sessions; only a user terminal or local client outside a client session asks for them (NS-2A).
+        if client_session() and getattr(args,'include_private',False):
+            raise ValueError('client_session: --include-hidden is not available in agent sessions; hidden document folders are excluded.')
         # The hook refuses the flag to every agent; the CLI refuses it to a declared subagent too, for hosts without the hook.
         if getattr(args,'actor',None)=='subagent' and getattr(args,'include_private',False):
             raise ValueError('--include-hidden is not available to subagents; hidden document folders are excluded.')
@@ -1634,7 +1635,7 @@ def main(argv=None):
             if stray:raise ValueError(', '.join(stray)+(' only applies' if len(stray)==1 else ' only apply')+' with --agent --build')
         if cmd=='wiki' and args.build:
             if args.actor in {'subagent','viewer'}:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' cannot build the agent wiki (it calls a model and costs money); run it as --actor main')
-            if os.environ.get('HIVEMIND_SESSION'):raise ValueError('hivemind: Building the agent wiki spends money, so the user starts it from a terminal or local client, not an agent session.')
+            if client_session():raise ValueError('client_session: Building the agent wiki spends money, so the user starts it from a terminal or local client, not an agent session.')
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('The agent wiki cannot be built from inside a model call')
         if cmd=='wiki' and (args.out or args.format!='json') and args.actor in {'subagent','viewer'}:
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: wiki --format json (no --out) is allowed; run the rest as --actor main')
@@ -1645,7 +1646,7 @@ def main(argv=None):
                 (args.action=='export' or sub_action=='export') and args.format=='json' and not args.out)
             if not reads:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: pdf export --format json (no --out), pdf agent list and show, and pdf browser are allowed; run the rest as --actor main')
         if cmd=='pdf' and getattr(args,'agent_action',None)=='build':
-            if os.environ.get('HIVEMIND_SESSION'):raise ValueError('hivemind: Building an agent PDF document spends money, so the user starts it from a terminal or local client, not an agent session.')
+            if client_session():raise ValueError('client_session: Building an agent PDF document spends money, so the user starts it from a terminal or local client, not an agent session.')
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('An agent PDF document cannot be built from inside a model call')
         if cmd=='config' and args.action=='set' and args.actor in {'subagent','viewer'}:
             raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: config get is allowed; run config set as --actor main')
@@ -2496,7 +2497,7 @@ def _cmd_views(args,root,domain,cwd,session,subs):
         return views.update_query(root,ref,_spec_file(spec_file) if spec_file else None,args.title)
     if ref and views.QUERY_ID.fullmatch(ref) and action in {'remove','render'}:
         if action=='render':
-            raise ValueError('query_views_run_in_hivemind: a query view is evaluated by an external UI client; ALM stores its spec')
+            raise ValueError('query_views_run_in_client: a query view is evaluated by an external UI client; ALM stores its spec')
         return views.remove(root,ref)
     if not ref:
         raise ValueError(f'views {action} needs a note: REF, ID prefix or exact title')

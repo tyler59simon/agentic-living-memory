@@ -37,7 +37,7 @@ Docs, comments, commit messages and notes follow [WRITING.md](WRITING.md): plain
 
 - The full test suite passes on your platform.
 - New behavior has a test; a bug fix has a test that failed before the fix.
-- The JSON output of `alm version` keeps its fields; Hivemind reads them.
+- The JSON output of `alm version` keeps its fields; client apps read them.
 - No new required dependency; an optional extra follows the rules under [Dependencies](#dependencies).
 - Docs that describe the changed behavior are updated, and `CHANGELOG.md` has an entry under the unreleased version.
 

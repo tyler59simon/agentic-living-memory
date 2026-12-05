@@ -31,14 +31,23 @@ MUTATING_SUBCOMMANDS = {
     'sync', 'overlay-build', 'overlay-sync-all',
 }
 
-# Hivemind sets HIVEMIND_SESSION for every program it starts in a terminal. Undo, the direct writes and the bulk writes there are the user's, done in Hivemind.
+# A client app sets LIVING_MEMORY_CLIENT_SESSION for every program it starts in an agent terminal. Undo, the direct writes and the bulk
+# writes there are the user's, done in the app. HIVEMIND_SESSION is the variable's old name, still read for apps that set only it.
+CLIENT_SESSION_VARS = ('LIVING_MEMORY_CLIENT_SESSION', 'HIVEMIND_SESSION')
+
+
+def client_session():
+    """The session ID a client app gave an agent terminal, or None outside one."""
+    return next((os.environ[name] for name in CLIENT_SESSION_VARS if os.environ.get(name)), None)
+
+
 HIVEMIND_GOVERNED = {
     'undo', 'recover', 'upgrade', 'setup', 'archive', 'rewrite', 'remap', 'promote', 'source', 'project', 'system', 'type',
     'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'sync', 'overlay-build', 'overlay-sync-all',
 }
 HIVEMIND_DENY = (
     'Undo, setup, upgrade, the direct writes (archive, rewrite, remap, promote, taxonomy add, source, project, system, type), the bulk writes (delete, merge, retag, '
-    'migrate, restore-backup, import, ingest, overlay-teardown), a vault sync run by hand and document folder writes (settling a page proposal included) are for the user to do in Hivemind, '
+    'migrate, restore-backup, import, ingest, overlay-teardown), a vault sync run by hand and document folder writes (settling a page proposal included) are for the user to do in the client app, '
     'not for an agent. Stage a page edit with doc propose; for the rest, tell the user what to change.'
 )
 # `doc` actions that write. `doc propose` is missing on purpose: it only stages an edit for the user, so agents may run it.
@@ -46,7 +55,7 @@ DOC_WRITE_ACTIONS = {'undo', 'folder'}
 # What agents may run. Anything else after `doc`, an unknown word included, counts as a write.
 DOC_AGENT_ACTIONS = {'read', 'propose'}
 PRIVATE_DENY = 'Living Memory: hidden document folders are excluded from agent sessions, so --include-hidden is not available here.'
-SERVE_DENY = 'Living Memory: serve is the request server for apps such as Hivemind, not for agents; run the command itself.'
+SERVE_DENY = 'Living Memory: serve is the request server for client apps, not for agents; run the command itself.'
 MCP_DENY = 'Living Memory: mcp is the MCP server a harness starts from its own config, not a command for agents; call its tools, or run the command itself.'
 # Request servers: their requests would reach the store with arguments this hook never sees.
 SERVER_COMMANDS = frozenset({'serve', 'mcp'})

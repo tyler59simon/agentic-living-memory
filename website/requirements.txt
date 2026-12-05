@@ -1,0 +1,3 @@
+# Documentation site build (scripts/build_docs.py). Not a package dependency: the store and hooks never import these.
+zensical==0.1.5
+zensical-ui==0.0.44

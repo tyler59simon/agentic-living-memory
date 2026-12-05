@@ -74,7 +74,7 @@ SessionStart shows it right after the project line, up to 600 characters (the wh
 
 The hooks deliver maps without a search:
 
-- **UserPromptSubmit** detects the repos a prompt names (the full folder name, two or more of its name words in a row such as "architecture suite", one distinctive word such as "hivemind", or a `repo_aliases` entry in `bindings.json`), plus the repo holding cwd. Candidates are the git repos at or directly under each bound folder.
+- **UserPromptSubmit** detects the repos a prompt names (the full folder name, two or more of its name words in a row such as "architecture suite", one distinctive word such as "ledger", or a `repo_aliases` entry in `bindings.json`), plus the repo holding cwd. Candidates are the git repos at or directly under each bound folder.
 
   A mapped repo's map body (at most 3,000 characters, then a `(truncated; read the rest: read REF)` line; at most 2 maps) is injected once per revision, outside the three-hit cap, with its update date and the commits since; when a file the map cites (its `files`, paths its body names, build files such as pom.xml or package.json, decision documents such as ADRs) changed after the map was written, the line says `STALE: a, b changed since DATE` instead, and a Stop reminder (`stale`, once per note per session, only when the turn touched the repo and the map was not updated) asks for `update REF --set-detail`.
 
@@ -355,13 +355,13 @@ For the rest of the session, a capture or update with `--session` that repeats s
 
 ## Document folders
 
-The pages of document folders are not notes. A document folder is a folder outside the store that the user registered; its pages are its files (outside dot-folders). Binary files, PDF and Word documents and Hivemind rich pages (`.hmdoc`, `.canvas`) are read-only; the other pages are text.
+The pages of document folders are not notes. A document folder is a folder outside the store that the user registered; its pages are its files (outside dot-folders). Binary files, PDF and Word documents and rich pages (`.hmdoc`, `.canvas`) are read-only; the other pages are text.
 
-Agents find them with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`), read them with `doc read --file PATH`, and change a text page only with `doc propose --file PATH`, which stages the whole new text against the revision they read; the user accepts or rejects it in Hivemind, from a terminal with `alm proposals accept|reject`, or in Claude Code by approving the agent's command in the permission prompt.
+Agents find them with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`), read them with `doc read --file PATH`, and change a text page only with `doc propose --file PATH`, which stages the whole new text against the revision they read; the user accepts or rejects it in a client app, from a terminal with `alm proposals accept|reject`, or in Claude Code by approving the agent's command in the permission prompt.
 
 An Edit, Write or apply_patch on any file of a document folder is refused in every agent session (shell writes and copies of the folder are not covered). `proposals` lists, shows, accepts and rejects staged notes and page edits; only the user settles page edits. The PreToolUse hook never allows an agent's `proposals accept|reject` of a page edit: Claude Code, in its `default`, `acceptEdits`, `plan` and `auto` permission modes, asks the user with the start of the diff in the permission prompt, and every other mode and harness refuses the command and tells the agent to ask the user to run it ([DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#who-may-do-what)).
 
-Every other `doc` action (`doc folder`, `doc undo`) is the main actor's: the hook denies it to subagents and to agents in a Hivemind terminal, and never auto-allows it. Hidden document folders look missing to every agent command, and the hook refuses, best effort, an agent's read, search, listing or shell command that reaches into one (a search from a root that holds one is refused with a request to narrow it); searchable ones are found by `search` and `ask`, and only injectable ones reach prompts, as labelled source excerpts. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
+Every other `doc` action (`doc folder`, `doc undo`) is the main actor's: the hook denies it to subagents and to agents in a client app's agent terminal, and never auto-allows it. Hidden document folders look missing to every agent command, and the hook refuses, best effort, an agent's read, search, listing or shell command that reaches into one (a search from a root that holds one is refused with a request to narrow it); searchable ones are found by `search` and `ask`, and only injectable ones reach prompts, as labelled source excerpts. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
 
 ## Compaction
 

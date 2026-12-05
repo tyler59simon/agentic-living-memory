@@ -1,0 +1,407 @@
+/* Purple theme for the documentation site, dark by default with a light scheme on the toggle.
+   Dark: page #1b0626, panels #251332, accent #c884f4. Light: the same hues on a near-white lavender page, with
+   the accent darkened to #8048b0 wherever it is text. Text is a soft off-white in dark mode, not pure white, to cut
+   glare. tests/test_docs.py checks that text and link colours in both schemes pass WCAG AA (4.5:1). */
+
+@font-face {
+  font-family: "Plus Jakarta Sans Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("../fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("../fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --md-text-font: "Plus Jakarta Sans Variable";
+  --md-code-font: "JetBrains Mono Variable";
+}
+
+/* Dark */
+[data-md-color-scheme="slate"] {
+  --pu-page: #1b0626;
+  --pu-card: #251332;
+  --pu-text: #ece4f3;
+  --pu-muted: #bba9cb;
+  --pu-border: #3d2450;
+  --pu-code: #170d24;
+  --pu-link: #c884f4;
+  --pu-hover: #e2bdfb;
+  --pu-topbar: #1b0727;
+  --pu-mark: #4c2d64;
+  --pu-sidebar: #190621;
+  --pu-sidebar-text: #ece4f3;
+  --pu-sidebar-muted: #bba9cb;
+  --pu-sidebar-active: #4c2d64;
+  --pu-node: #341848;
+  --pu-node-border: #8048b0;
+}
+
+/* Light */
+[data-md-color-scheme="default"] {
+  --pu-page: #f7f3fa;
+  --pu-card: #ffffff;
+  --pu-text: #1b0626;
+  --pu-muted: #5b4a6a;
+  --pu-border: #e1d5eb;
+  --pu-code: #f3edf8;
+  --pu-link: #8048b0;
+  --pu-hover: #5c2a8a;
+  --pu-topbar: #ffffff;
+  --pu-mark: #f1dcff;
+  --pu-sidebar: #f0e8f7;
+  --pu-sidebar-text: #1b0626;
+  --pu-sidebar-muted: #4f3e5e;
+  --pu-sidebar-active: #e0cdf0;
+  --pu-node: #f3e8fc;
+  --pu-node-border: #b07ce0;
+}
+
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  --md-hue: 280;
+  --md-default-bg-color: var(--pu-page);
+  --md-default-bg-color--light: color-mix(in srgb, var(--pu-page) 70%, transparent);
+  --md-default-bg-color--lighter: color-mix(in srgb, var(--pu-page) 30%, transparent);
+  --md-default-bg-color--lightest: color-mix(in srgb, var(--pu-page) 12%, transparent);
+  --md-default-fg-color: var(--pu-text);
+  --md-default-fg-color--light: var(--pu-muted);
+  --md-default-fg-color--lighter: color-mix(in srgb, var(--pu-muted) 55%, transparent);
+  --md-default-fg-color--lightest: color-mix(in srgb, var(--pu-muted) 12%, transparent);
+  --md-primary-fg-color: var(--pu-text);
+  --md-primary-fg-color--light: var(--pu-muted);
+  --md-primary-fg-color--dark: var(--pu-text);
+  --md-primary-bg-color: var(--pu-topbar);
+  --md-primary-bg-color--light: var(--pu-muted);
+  --md-accent-fg-color: var(--pu-hover);
+  --md-accent-fg-color--transparent: color-mix(in srgb, var(--pu-link) 12%, transparent);
+  --md-accent-bg-color: var(--pu-card);
+  --md-accent-bg-color--light: var(--pu-muted);
+  --md-typeset-color: var(--pu-text);
+  --md-typeset-a-color: var(--pu-link);
+  --md-typeset-mark-color: var(--pu-mark);
+  --md-typeset-table-color: var(--pu-border);
+  --md-typeset-table-color--light: color-mix(in srgb, var(--pu-border) 30%, transparent);
+  --md-code-bg-color: var(--pu-code);
+  --md-code-bg-color--light: color-mix(in srgb, var(--pu-code) 90%, transparent);
+  --md-code-bg-color--lighter: color-mix(in srgb, var(--pu-code) 54%, transparent);
+  --md-code-fg-color: var(--pu-text);
+  --md-footer-bg-color: #190621;
+  --md-footer-bg-color--dark: #12041b;
+  --md-footer-fg-color: #ece4f3;
+  --md-footer-fg-color--light: #bba9cb;
+  --md-footer-fg-color--lighter: #9c88ae;
+  --md-admonition-bg-color: var(--pu-card);
+  --md-admonition-fg-color: var(--pu-text);
+  /* Diagrams take the page's colours and fonts. */
+  --md-mermaid-font-family: var(--md-text-font-family);
+  --md-mermaid-edge-color: var(--pu-muted);
+  --md-mermaid-node-bg-color: var(--pu-node);
+  --md-mermaid-node-fg-color: var(--pu-text);
+  --md-mermaid-label-bg-color: var(--pu-card);
+  --md-mermaid-label-fg-color: var(--pu-text);
+  --md-mermaid-sequence-actor-bg-color: var(--pu-node);
+  --md-mermaid-sequence-actor-fg-color: var(--pu-text);
+  --md-mermaid-sequence-actor-border-color: var(--pu-node-border);
+  --md-mermaid-sequence-actor-line-color: var(--pu-muted);
+  --md-mermaid-sequence-actorman-bg-color: var(--pu-node);
+  --md-mermaid-sequence-actorman-line-color: var(--pu-node-border);
+  --md-mermaid-sequence-box-bg-color: var(--pu-card);
+  --md-mermaid-sequence-box-fg-color: var(--pu-text);
+  --md-mermaid-sequence-label-bg-color: var(--pu-node);
+  --md-mermaid-sequence-label-fg-color: var(--pu-text);
+  --md-mermaid-sequence-loop-bg-color: var(--pu-card);
+  --md-mermaid-sequence-loop-fg-color: var(--pu-text);
+  --md-mermaid-sequence-loop-border-color: var(--pu-border);
+  --md-mermaid-sequence-message-fg-color: var(--pu-text);
+  --md-mermaid-sequence-message-line-color: var(--pu-muted);
+  --md-mermaid-sequence-note-bg-color: var(--pu-mark);
+  --md-mermaid-sequence-note-fg-color: var(--pu-text);
+  --md-mermaid-sequence-note-border-color: var(--pu-node-border);
+  --md-mermaid-sequence-number-bg-color: var(--pu-link);
+  --md-mermaid-sequence-number-fg-color: var(--pu-page);
+}
+
+/* Header and section tabs */
+.md-header,
+.md-tabs {
+  background-color: var(--pu-topbar);
+  color: var(--pu-text);
+  box-shadow: none;
+}
+.md-header {
+  border-bottom: 1px solid var(--pu-border);
+}
+.md-tabs {
+  border-bottom: 1px solid var(--pu-border);
+}
+.md-tabs__link {
+  font-weight: 600;
+  opacity: .8;
+}
+.md-tabs__item--active .md-tabs__link {
+  opacity: 1;
+  color: var(--pu-link);
+}
+.md-header__button.md-logo,
+.md-nav__button.md-logo {
+  display: none;
+}
+.md-header__title {
+  font-weight: 700;
+  margin-left: .8rem;
+}
+
+/* A wider page than the theme's 61rem, so code, cards and diagrams have room; prose keeps its own measure below */
+.md-grid {
+  max-width: 72rem;
+}
+
+/* Content on a card with a comfortable line length */
+.md-main__inner {
+  margin-top: 1.4rem;
+}
+.md-content__inner {
+  background: var(--pu-card);
+  border: 1px solid var(--pu-border);
+  border-radius: .6rem;
+  padding: 1.6rem 2rem 2rem;
+  margin: 0 .8rem 1.6rem;
+}
+.md-content__inner::before {
+  display: none;
+}
+@media screen and (max-width: 44.9375em) {
+  .md-content__inner {
+    padding: 1.2rem 1rem 1.4rem;
+    margin: 0 0 1.2rem;
+    border-radius: 0;
+    border-width: 1px 0;
+  }
+}
+
+/* Typography: 17px body, 1.65 line height, about 70 characters a line of prose */
+.md-typeset {
+  font-size: .85rem;
+  line-height: 1.65;
+}
+.md-typeset > p,
+.md-typeset > ul,
+.md-typeset > ol,
+.md-typeset > blockquote {
+  max-width: 36em;   /* about 70 characters */
+}
+.md-typeset h1 {
+  font-size: 1.9em;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  margin-bottom: .8em;
+}
+.md-typeset h2 {
+  font-size: 1.35em;
+  margin-top: 2.2em;
+  margin-bottom: .7em;
+}
+.md-typeset h3 {
+  font-size: 1.1em;
+  margin-top: 1.8em;
+  margin-bottom: .5em;
+}
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  color: var(--pu-text);
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+.md-typeset a {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--pu-link) 35%, transparent);
+  text-underline-offset: .18em;
+}
+.md-typeset a:hover,
+.md-typeset a:focus {
+  color: var(--pu-hover);
+  text-decoration-color: currentColor;
+}
+.md-typeset .headerlink,
+.md-typeset .md-button {
+  text-decoration: none;
+}
+.md-typeset code {
+  border-radius: .3rem;
+  font-size: .85em;
+}
+.md-typeset pre > code {
+  border: 1px solid var(--pu-border);
+  border-radius: .5rem;
+  line-height: 1.55;
+}
+/* A code block's title line, used for the command whose output a block shows */
+.md-typeset .highlight span.filename {
+  background: var(--pu-code);
+  border: 1px solid var(--pu-border);
+  border-bottom: none;
+  border-radius: .5rem .5rem 0 0;
+  color: var(--pu-muted);
+  font-family: var(--md-code-font-family);
+  font-weight: 500;
+  font-size: .8em;
+}
+.md-typeset .highlight span.filename + pre > code {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.md-typeset table:not([class]) {
+  border: 1px solid var(--pu-border);
+  border-radius: .5rem;
+  font-size: .8rem;
+}
+.md-typeset table:not([class]) th {
+  background: var(--pu-code);
+  min-width: 0;
+}
+/* Tighter cells than the theme's, so a results table with many columns fits the card */
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+  padding: .7em .8em;
+}
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: .5rem;
+  font-size: .8rem;
+}
+
+/* Diagrams sit on a soft panel with room around them */
+.md-typeset .mermaid {
+  background: color-mix(in srgb, var(--pu-page) 55%, var(--pu-card));
+  border: 1px solid var(--pu-border);
+  border-radius: .6rem;
+  padding: 1.2rem .8rem;
+  margin: 1.4em 0;
+  text-align: center;
+}
+
+/* Buttons: the accent is a fill under dark text */
+.md-typeset .md-button {
+  border-radius: .5rem;
+  color: var(--pu-text);
+  border-color: var(--pu-border);
+  font-weight: 600;
+}
+.md-typeset .md-button--primary {
+  background-color: #c884f4;
+  border-color: #c884f4;
+  color: #1b0626;
+}
+.md-typeset .md-button:hover,
+.md-typeset .md-button:focus,
+.md-typeset .md-button--primary:hover,
+.md-typeset .md-button--primary:focus {
+  background-color: #dcaafa;
+  border-color: #dcaafa;
+  color: #1b0626;
+}
+
+/* Home page cards */
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid > .card {
+  background: color-mix(in srgb, var(--pu-page) 45%, var(--pu-card));
+  border: 1px solid var(--pu-border);
+  border-radius: .6rem;
+  padding: 1rem 1.1rem;
+}
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid > .card:hover {
+  border-color: var(--pu-node-border);
+  box-shadow: none;
+}
+
+/* Navigation sidebar */
+.md-sidebar--primary,
+.md-sidebar--primary .md-nav__title {
+  background: var(--pu-sidebar);
+  color: var(--pu-sidebar-text);
+  box-shadow: none;
+}
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary {
+    border-radius: .6rem;
+    margin-left: .8rem;
+    height: fit-content;
+  }
+}
+.md-sidebar--primary .md-nav__link {
+  color: var(--pu-sidebar-muted);
+}
+.md-sidebar--primary .md-nav__item--section > .md-nav__link {
+  color: var(--pu-sidebar-text);
+  font-weight: 700;
+}
+.md-sidebar--primary .md-nav__link:hover,
+.md-sidebar--primary .md-nav__link:focus {
+  color: var(--pu-sidebar-text);
+}
+.md-sidebar--primary .md-nav__link--active {
+  border-radius: .3rem;
+  box-shadow: inset 3px 0 0 #c884f4;
+  padding-left: .4rem;
+  color: var(--pu-sidebar-text);
+  font-weight: 600;
+}
+.md-sidebar--primary {
+  --md-default-bg-color: var(--pu-sidebar);
+  --md-accent-fg-color: var(--pu-sidebar-text);
+  --md-accent-fg-color--transparent: var(--pu-sidebar-active);
+  --md-typeset-a-color: var(--pu-sidebar-text);
+  --md-default-fg-color: var(--pu-sidebar-text);
+  --md-default-fg-color--light: var(--pu-sidebar-muted);
+}
+
+/* Table of contents: the active entry in the link colour */
+.md-nav--secondary .md-nav__link--active {
+  color: var(--pu-link);
+}
+
+.md-search__form {
+  border-radius: .5rem;
+}
+.md-footer-meta {
+  background-color: var(--md-footer-bg-color--dark);
+}
+
+/* No motion for readers who ask for less */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

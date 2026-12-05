@@ -277,7 +277,7 @@ class QueryViews(Fixture):
         self.assertEqual([r['kind'] for r in self.ok('views')['views']],['note','query'])
         views.refresh('demo',self.root);reconcile('demo',self.root)
         self.assertEqual(self.ok('views','render','--all')['count'],1);self.assertEqual(len(self.ok('views','render','--all','--format','json')['models']),1)
-        self.assertIn('query_views_run_in_hivemind',self.refused('views','render',qid));self.refused('views','render',qid,'--format','json')
+        self.assertIn('query_views_run_in_client',self.refused('views','render',qid));self.refused('views','render',qid,'--format','json')
         self.assertEqual((views.warnings(self.root),views.behind(self.root,['demo'])),([],[]));self.assertFalse([w for w in self.ok('doctor')['warnings'] if 'view' in w])
         self.ok('--cwd',str(self.base),'views','published',note_id,'--url','https://claude.ai/artifact/abc');self.ok('update',note_id,'--add-detail','changed');self.assertEqual(len(views.behind(self.root,['demo'])),1)
         self.ok('views','remove',note_id);self.assertFalse(page.exists());self.assertEqual([r['id'] for r in self.ok('views')['views']],[qid])   # removing a note view keeps the query views

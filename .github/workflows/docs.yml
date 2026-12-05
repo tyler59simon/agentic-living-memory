@@ -1,0 +1,45 @@
+name: Documentation site
+# Builds the site with scripts/build_docs.py (Zensical, strict: a broken link fails the build) and deploys it to
+# GitHub Pages. Runs only by hand: Actions > Documentation site > Run workflow, or `gh workflow run docs.yml`.
+# Needs Settings > Pages > Source: GitHub Actions.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: website/requirements.txt
+      - name: Install Zensical
+        run: python -m pip install -r website/requirements.txt
+      - name: Check the pages
+        run: python -m unittest tests.test_docs
+      - name: Build the site
+        run: python scripts/build_docs.py
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        with:
+          path: build/website/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

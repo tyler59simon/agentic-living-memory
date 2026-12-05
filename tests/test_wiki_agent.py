@@ -752,7 +752,7 @@ class Command(Base):
         for actor,word in (('subagent','Subagents'),('viewer','Viewers')):
             for extra in ((),('--format','json'),('--dry-run',)):
                 code,err=self.cli_json('wiki','--agent','--build',*extra,actor=actor);self.assertNotEqual(code,0);self.assertIn(word+' cannot build',err['error']['message'])
-        for name,text in (('HIVEMIND_SESSION','hivemind'),('LIVING_MEMORY_MAINTENANCE_CHILD','inside a model call')):
+        for name,text in (('HIVEMIND_SESSION','client_session'),('LIVING_MEMORY_CLIENT_SESSION','client_session'),('LIVING_MEMORY_MAINTENANCE_CHILD','inside a model call')):
             with patch.dict(os.environ,{name:'1'}):
                 code,err=self.cli_json('wiki','--agent','--build');self.assertNotEqual(code,0);self.assertIn(text,err['error']['message'])
                 code,err=self.cli_json('wiki','--agent','--build','--dry-run');self.assertNotEqual(code,0)   # even a dry run: the guard is about who may start it

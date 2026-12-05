@@ -103,7 +103,7 @@ The main agent may run `maintenance status`, `preview`, `history` and `disable` 
 
 ## Discovery by other tools
 
-`version` lists `maintenance` under `capabilities` with its version and actions. Hivemind and other clients read that, then use the public commands (`maintenance status`, `preview`, `history`, `restore`); they need no private interface. The `review` rows carry `maintenance: {permitted, protected}`.
+`version` lists `maintenance` under `capabilities` with its version and actions. Client apps read that, then use the public commands (`maintenance status`, `preview`, `history`, `restore`); they need no private interface. The `review` rows carry `maintenance: {permitted, protected}`.
 
 ## Backup, restore and relocation
 

@@ -37,7 +37,7 @@ FOLDER_ID=re.compile(r'(?:df|nb)-[0-9a-f]{10}')   # a document folder's id: df- 
 # What agents may do with a file of a document folder (stage E): text files are read and proposed to; these are read only.
 SNIFF_BYTES=8192   # a NUL byte here makes a file binary
 READ_ONLY_EXT={'.pdf':'pdf','.docx':'docx','.hmdoc':'rich','.canvas':'rich'}   # PDF, Word, and Hivemind's rich JSON pages (text, but not agents' to change)
-READ_ONLY_LABEL={'binary':'binary file','pdf':'PDF','docx':'Word document','rich':'Hivemind rich page','large':'text file over 4 MiB'}
+READ_ONLY_LABEL={'binary':'binary file','pdf':'PDF','docx':'Word document','rich':'rich page','large':'text file over 4 MiB'}
 
 
 def no_dot_parts(rel):

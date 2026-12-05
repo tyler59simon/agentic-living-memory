@@ -180,14 +180,14 @@ class HivemindSession(Fixture):
         with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
             for argv in (('archive','demo:'+n['id']),('rewrite',),('remap',),('promote','demo:'+n['id']),('source','add'),('project','create'),('system','create'),('taxonomy','add','concern/x'),('undo','op-1'),('delete','demo:'+n['id']),('merge',),('retag',),('sync',str(self.base/'vault')),('overlay-build',str(self.base/'vault')),('overlay-sync-all',)):
                 with self.subTest(argv=argv):
-                    code,error=self.cli(*argv);self.assertEqual(code,2);self.assertIn('hivemind:',json.dumps(error))
+                    code,error=self.cli(*argv);self.assertEqual(code,2);self.assertIn('client_session:',json.dumps(error))
             self.assertEqual(self.cli('taxonomy')[0],0);self.assertEqual(self.cli('projects')[0],0)
         self.assertEqual(find_note(n['id'],'demo',self.root)[1]['status'],'active')
     def test_the_hook_refuses_them_too(self):
         cmd=lambda rest:f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo {rest}'
         def denied(rest):
             payload={'cwd':str(self.base/'project'),'session_id':'s1','tool_name':'Bash','tool_input':{'command':cmd(rest)}}
-            return 'Hivemind' in str(runtime.process('claude','pre-tool-use',payload,self.root).get('deny',''))
+            return runtime.process('claude','pre-tool-use',payload,self.root).get('deny')==runtime.HIVEMIND_DENY
         with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
             for rest in ('archive demo:abc','rewrite','remap','promote demo:abc','source add','project create','system create','taxonomy add concern/x','delete demo:abc','merge','retag','setup claude','sync vault','overlay-build vault','overlay-sync-all'):
                 with self.subTest(rest=rest):self.assertTrue(denied(rest))

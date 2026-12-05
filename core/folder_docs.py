@@ -96,7 +96,7 @@ def resolve(root,file,cwd=None,include_private=False):
 READ_ONLY_REASON={'pdf':'the text extracted from a PDF, page by page (a form feed between pages); agents can read it but not change this file',
                   'docx':'the text of a Word document as Markdown (headings, list items, tables); agents can read it but not change this file',
                   'binary':'a binary file has no text to show; agents cannot change it',
-                  'rich':'a Hivemind rich page; agents can read its text but not change it',
+                  'rich':'a rich page; agents can read its text but not change it',
                   'large':f'too large to change (over {docs.MAX_PAGE_BYTES // (1024 * 1024)} MiB): the text is cut there, and agents cannot change this file'}
 
 
@@ -209,7 +209,7 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
                'session':hashlib.sha256(session.encode()).hexdigest()[:16] if session else None,**({'encoding':encoding} if encoding!='utf-8' else {})}   # no encoding: UTF-8
         rel=_rel(domain,nb,pid)
         receipt=docs._commit(root,{rel:docs._proposal_text(value)},'doc_propose',_meta(domain,nb),{'domain':domain,'folder_id':nb,'path':hit['rel'],'proposal':pid},{rel:None})
-        receipt.update(id=pid,status='proposed',next=f"Only the user settles it: in Hivemind, or from a terminal with alm proposals accept {pid} or alm proposals reject {pid}")
+        receipt.update(id=pid,status='proposed',next=f"Only the user settles it: in a client app, or from a terminal with alm proposals accept {pid} or alm proposals reject {pid}")
         if warnings:receipt.setdefault('warnings',[]).extend(warnings)
         return receipt
 
