@@ -29,6 +29,11 @@ COVERAGE_FLOOR_MARGIN=0.05
 # copy of the real store with the model off, 0 against 0.7: false injection 0.625 to 0.438 at the same hit@3 0.476, and no
 # gated change on scripts/fixtures/eval_hard.json configs A, L, D and E).
 LEXICAL_IDF_COVERAGE=0.7
+# With no model, a kept hit's fused score is multiplied by 1 + this x the share of the prompt's informative words in its title
+# (RANK-TITLE-1), so a short note named for the prompt outranks a long note whose body repeats every word. Measured 2026-12-04
+# on a copy of the real store with the model off, 0 against 1: hit@3 0.476 to 0.81 at the same false injection 0.438 (every
+# value from 0.25 to 4 scored the same), and no change on scripts/fixtures/eval_hard.json configs A and L.
+LEXICAL_TITLE_RANK=1.0
 SNIPPET=450
 # A word found in this share of a domain's notes says nothing about which note is meant ("project", "status").
 COMMON_SHARE=0.4
@@ -1086,7 +1091,8 @@ def search_domains(query,domains,limit=3,root=None,filters=None,rebuild=False,we
         found=search_domain(query,domain,max(20,limit),root,mine,rebuild,resolved,ensure_fresh=ensure_fresh)
         for hit in keep(found) if keep else found:
             placed=hit.get('status')=='resolved' and strong(hit,root)
-            hit['score']=weight/(60+hit['rank'])*(RESOLVED_FACTOR if hit.get('status')=='resolved' and not placed else 1)
+            boost=hit.pop('titleBoost',1)   # not for a weak resolved hit: its half score must stay below the active ones
+            hit['score']=weight/(60+hit['rank'])*(RESOLVED_FACTOR if hit.get('status')=='resolved' and not placed else boost)
             hits.append(hit)
     # Fused scores sit close together (rank 1 is 2/61, rank 10 is 2/70; the strength nudge below is worth several places), so the half
     # score sinks a resolved note below every kept active hit. One that strongly matches is scored in full and merged by domain weight;
@@ -1126,6 +1132,8 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
     floor=0.5 if near is not None else tuned(root,'LEXICAL_BODY_COVERAGE',0.5)
     # and, unless the title or an alias vouches for the note, those words must not be the routine ones while the rare ones are missing (LEX-1).
     rare=None if near is not None else tuned(root,'LEXICAL_IDF_COVERAGE',LEXICAL_IDF_COVERAGE)
+    # Kept hits named for the prompt rank first (RANK-TITLE-1); search_domains applies the boost to the fused score.
+    title_rank=0 if near is not None else tuned(root,'LEXICAL_TITLE_RANK',LEXICAL_TITLE_RANK)
     def relevant(hits):
         kept=[]
         for hit in hits:
@@ -1151,7 +1159,9 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
             elif near is not None and hit.get('similarity',0)>=near+margin:gate='kept:semantic'
             else:gate='dropped:weak'
             hit['gate']=gate
-            if gate.startswith('kept'):kept.append(hit)
+            if gate.startswith('kept'):
+                kept.append(hit)
+                if title_rank and informative:hit['titleBoost']=1+title_rank*overlap/informative
             if isinstance(trace,list):
                 # keep runs before search_domains replaces score with the fused rank score
                 trace.append({'ref':f"{hit['domain']}:{hit['id']}",'rank':hit.get('rank'),'engine':hit.get('engine'),

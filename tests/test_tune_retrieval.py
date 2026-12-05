@@ -41,6 +41,9 @@ class Tune(StoreFixture):
         self.assertIn('LEXICAL_IDF_COVERAGE',TUNE.LEXICAL)   # LEX-1: tuned without a model
         self.assertNotIn('LEXICAL_IDF_COVERAGE',TUNE.MODEL)
         self.assertEqual(TUNE.defaults(self.root)['LEXICAL_IDF_COVERAGE'],0.7)
+        self.assertIn('LEXICAL_TITLE_RANK',TUNE.LEXICAL)   # RANK-TITLE-1
+        self.assertNotIn('LEXICAL_TITLE_RANK',TUNE.MODEL)
+        self.assertEqual(TUNE.defaults(self.root)['LEXICAL_TITLE_RANK'],1.0)
 
     def test_a_stricter_lexical_body_coverage_is_proposed_and_checked_on_held_back_prompts(self):
         before=(self.root/'bindings.json').read_bytes()

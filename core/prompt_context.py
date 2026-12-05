@@ -306,7 +306,7 @@ def sibling_hit(prompt, root, bindings, skip, body=True, trace=None):
                 swallowed('runtime.sibling_hit', exc, root)
                 continue
             for h in hits:
-                h['score'] = 2 / (60 + h['rank'])
+                h['score'] = 2 / (60 + h['rank']) * h.pop('titleBoost', 1)   # with no model, the note named for the prompt wins a tie (RANK-TITLE-1)
                 if (
                     h.get('queryTerms', 0) >= SIBLING_LEAST_TERMS
                     and strong(h, root)

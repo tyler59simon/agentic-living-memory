@@ -133,6 +133,52 @@ class StoreTuning(StoreFixture):
             self.assertEqual(search.relevance_gate('capital australia', self.root)([dict(hit)])[0]['gate'], 'kept:coverage')
         self.assertEqual(search.relevance_gate('capital australia', self.root)([dict(hit)]), [])   # no model: dropped
 
+    def test_a_note_named_for_the_prompt_outranks_a_long_note_without_a_model(self):
+        # RANK-TITLE-1: the backlog's body repeats every prompt word, so bm25 ranks it first; the title share puts the policy first.
+        capture('Release backlog', ' '.join(f'Item {i}: check the cache eviction and the cache size, eviction runs nightly.' for i in range(12)),
+                TAGS, 'demo', self.root, type='plan')
+        policy = capture('Cache eviction policy', 'LRU with a 500 entry cap.', TAGS, 'demo', self.root, allow_similar=True)
+        first = lambda: self.context('how does cache eviction work?')[1][0]
+        self.assertEqual(first(), f"demo:{policy['id']}")
+        self.set('{"LEXICAL_TITLE_RANK": 0}')   # 0 turns the boost off: bm25 order again
+        self.assertNotEqual(first(), f"demo:{policy['id']}")
+
+    def test_the_title_boost_does_not_lift_a_weak_resolved_hit(self):
+        # Codex review of RANK-TITLE-1: boosted, the old fix (half score) beat the parent domain's first active hit for the third place.
+        from unittest import mock
+        from core import search
+        def found(query, domain, *a, **kw):
+            hit = lambda id, rank, title=0, coverage=1.0, status='active': {'domain': domain, 'id': id, 'rank': rank, 'titleOverlap': title, 'titleTerms': 3,
+                                                                            'coverage': coverage, 'queryTerms': 3, 'status': status}
+            return [hit('current', 1)] if domain == 'parent' else [hit('a', 1), hit('b', 2), hit('old', 3, 2, 2 / 3, 'resolved')]
+        with mock.patch('core.usage.USE_STRENGTH', False), mock.patch.object(search, 'search_domain', side_effect=found):
+            ids = [h['id'] for h in search.search_domains('cache eviction schedule', ['demo', 'parent'], 3, self.root,
+                                                          keep=search.relevance_gate('cache eviction schedule', self.root), resolved=True)]
+        self.assertEqual(ids, ['a', 'b', 'current'])
+
+    def test_the_sibling_lookup_prefers_the_note_named_for_the_prompt(self):
+        # Codex review of RANK-TITLE-1: two equally covered notes in other projects; the one titled for the prompt takes the one slot.
+        from unittest import mock
+        from core import prompt_context, search
+        from core.init_domain import init_domain
+        for name in ('a', 'b'):
+            init_domain(name, [str(self.base / name)], self.root)
+        def found(query, name, root):
+            return [{'domain': name, 'id': name, 'rank': 1 if name == 'a' else 2, 'coverage': 1.0, 'relevance': 1.0, 'queryTerms': 2,
+                     'titleOverlap': 0 if name == 'a' else 2, 'titleTerms': 2, 'path': 'x', 'revision': 'r'}]
+        with mock.patch.object(search, 'sibling_search', side_effect=found), mock.patch.object(search, '_unchanged', return_value=True):
+            best = prompt_context.sibling_hit('cache eviction', self.root, runtime.load_bindings(self.root), {'demo'})
+        self.assertEqual(best['domain'], 'b')
+
+    def test_the_title_boost_does_not_apply_with_a_model(self):
+        from unittest import mock
+        from core import search
+        hit = lambda: {'domain': 'demo', 'id': 'x', 'coverage': 1.0, 'idfCoverage': 1.0, 'queryTerms': 2, 'titleOverlap': 2, 'titleTerms': 3,
+                       'similarityScored': True, 'similarity': 0.9}
+        with mock.patch('core.semantic.threshold', return_value=0.45):
+            self.assertNotIn('titleBoost', search.relevance_gate('cache eviction', self.root)([hit()])[0])
+        self.assertEqual(search.relevance_gate('cache eviction', self.root)([hit()])[0]['titleBoost'], 1 + search.LEXICAL_TITLE_RANK)
+
     def test_strong_coverage_moves_the_strong_bar(self):
         from core import search
         hit = {'gate': 'kept:coverage', 'coverage': 0.7}
