@@ -521,7 +521,18 @@ class GateMeaning(StoreFixture):
         self.assertEqual(self.verdict(coverage=1.0, similarity=0.0), 'kept:coverage')
 
     def test_a_title_match_survives_the_meaning_floor(self):
-        self.assertEqual(self.verdict(coverage=1.0, titleOverlap=2, similarity=0.10, similarityScored=True), 'kept:title')
+        self.assertEqual(self.verdict(coverage=1.0, titleOverlap=3, similarity=0.10, similarityScored=True), 'kept:title')
+        self.assertEqual(self.verdict(coverage=1.0, titleOverlap=2, titleTerms=4, similarity=0.10, similarityScored=True), 'kept:title')   # half its title
+
+    def test_two_shared_title_words_need_a_meaning_score(self):
+        # TITLE-PAIR-1: "upgrade the Oracle database" shares "steps" and "upgrade" with an unrelated decision's long title
+        self.assertEqual(self.verdict(titleOverlap=2, similarity=0.30, similarityScored=True), 'dropped:weak')
+        self.assertEqual(self.verdict(coverage=1.0, titleOverlap=2, similarity=0.30, similarityScored=True), 'dropped:off_meaning')
+        self.assertEqual(self.verdict(titleOverlap=2, similarity=0.40, similarityScored=True), 'kept:title')
+        self.assertEqual(self.verdict(titleOverlap=2, similarity=0.0, similarityScored=False), 'kept:title')   # never scored: the word test
+        self.assertEqual(self.verdict(threshold=None, titleOverlap=2, similarity=0.10, similarityScored=True), 'kept:title')   # no model
+        with patch('core.search.TITLE_PAIR_SIMILARITY', 0):
+            self.assertEqual(self.verdict(titleOverlap=2, similarity=0.30, similarityScored=True), 'kept:title')   # 0 turns it off
 
     def test_a_meaning_only_match_needs_a_clear_margin(self):
         self.assertEqual(self.verdict(similarity=0.50, similarityScored=True), 'dropped:weak')

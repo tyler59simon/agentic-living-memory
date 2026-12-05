@@ -25,6 +25,11 @@ STRONG_MARGIN=0.1
 # Body coverage also needs a meaning score no lower than the model's threshold minus this (EVAL-1, tuned on the real-store
 # fixture 2026-11-15: wrongly kept hits scored 0.17 to 0.35, every expected note 0.44 or more).
 COVERAGE_FLOOR_MARGIN=0.05
+# With a model, a title that shares exactly two of the prompt's words (and under half its own) vouches for a note only when the note's
+# meaning scores at least this (TITLE-PAIR-1, measured 2026-12-05 on the synthetic bank store: two-word title keeps below 0.40 were
+# never an expected note, and carried every off-topic injection; three shared words still vouch alone, as expected notes matched that
+# way score as low as 0.36). 0 turns it off. A note the model never scored keeps the old test.
+TITLE_PAIR_SIMILARITY=0.40
 # With no model, a body-coverage hit with no title or alias match also needs this idf_coverage (LEX-1, measured 2026-12-04 on a
 # copy of the real store with the model off, 0 against 0.7: false injection 0.625 to 0.438 at the same hit@3 0.476, and no
 # gated change on evaluation/fixtures/eval_hard.json configs A, L, D and E).
@@ -1227,6 +1232,7 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
     rare=None if near is not None else tuned(root,'LEXICAL_IDF_COVERAGE',LEXICAL_IDF_COVERAGE)
     # Kept hits named for the prompt rank first (RANK-TITLE-1); search_domains applies the boost to the fused score.
     title_rank=0 if near is not None else tuned(root,'LEXICAL_TITLE_RANK',LEXICAL_TITLE_RANK)
+    pair_floor=tuned(root,'TITLE_PAIR_SIMILARITY',TITLE_PAIR_SIMILARITY) if near is not None else 0
     def relevant(hits):
         kept=[]
         for hit in hits:
@@ -1235,7 +1241,8 @@ def relevance_gate(query,root,trace=None,body=True,least=0):
             informative=hit.get('queryTerms',count)
             # A learned alias (core/aliases.py) whose every word is in the query: the agent's own name for the note.
             alias=hit.get('aliasOverlap',0)>0
-            titled=overlap>=2 or (title and overlap/title>=0.5)
+            pair_ok=not pair_floor or not hit.get('similarityScored') or hit.get('similarity',0)>=pair_floor
+            titled=(title and overlap/title>=0.5) or overlap>=3 or (overlap==2 and pair_ok)
             if not informative:gate='dropped:no_informative'   # only words that appear in most notes
             # One-word prompts ("continue", "yes") inject only on a title (or alias) hit.
             elif informative==1:gate='kept:title' if overlap else 'kept:alias' if alias else 'dropped:one_word_no_title'
