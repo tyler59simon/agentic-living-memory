@@ -1,4 +1,4 @@
-"""scripts/tune_retrieval.py: per-store tuning proposed from labeled prompts and checked on held-back ones."""
+"""evaluation/tune_retrieval.py: per-store tuning proposed from labeled prompts and checked on held-back ones."""
 import importlib.util,json,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -7,8 +7,8 @@ from test_core import StoreFixture
 from core.notes import capture
 
 REPO=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(REPO/'scripts'))
-SPEC=importlib.util.spec_from_file_location('tune_retrieval',REPO/'scripts'/'tune_retrieval.py')
+sys.path.insert(0,str(REPO/'evaluation'))
+SPEC=importlib.util.spec_from_file_location('tune_retrieval',REPO/'evaluation'/'tune_retrieval.py')
 TUNE=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(TUNE)
 TAGS=['subject/project','concern/architecture']
 NOTES=(('Worktree refused','Git reports the capital letters in the path differ.'),
@@ -104,7 +104,7 @@ class Tune(StoreFixture):
         self.assertIn('g.json: units.hit',report['reason'])
 
     def test_synthetic_fixtures_and_thin_fixtures_are_refused(self):
-        with self.assertRaisesRegex(ValueError,'guard'):TUNE.tune(REPO/'scripts'/'fixtures'/'eval_hard.json',self.root)
+        with self.assertRaisesRegex(ValueError,'guard'):TUNE.tune(REPO/'evaluation'/'fixtures'/'eval_hard.json',self.root)
         path=Path(tempfile.mkdtemp(dir=self.base))/'thin.json'
         path.write_text(json.dumps({'domain':'demo','cwd':str(self.base/'project'),'retrieval':[{'prompt':'x','expect':[]}]}),encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'at least 2 positive'):TUNE.tune(path,self.root)

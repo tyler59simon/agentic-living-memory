@@ -2,14 +2,14 @@
 
 Build the store once, then measure; every run is its own process on a throwaway copy of that store (the model is shared by a junction).
 
-  py -3.15 scripts/measure_memory.py build --out DIR [--notes 1000] [--model-from STORE]
-      DIR/store and DIR/project, built with scripts/benchmark.py synthetic_store. --model-from copies STORE/.models (read only) so
+  py -3.15 evaluation/measure_memory.py build --out DIR [--notes 1000] [--model-from STORE]
+      DIR/store and DIR/project, built with evaluation/benchmark.py synthetic_store. --model-from copies STORE/.models (read only) so
       the prompt hook and `semantic rebuild` have a model; without it semantic search is off.
-  py -3.15 scripts/measure_memory.py run --out DIR [--runs 3] [--only NAME ...] [--json FILE]
+  py -3.15 evaluation/measure_memory.py run --out DIR [--runs 3] [--only NAME ...] [--json FILE]
       NAME: serve-soak (300 requests; peak working set after each 50), baseline-bare, baseline-runtime, baseline-cli, hook-session-start, hook-prompt, cli-search, semantic-rebuild, serve.
       Each entry runs --runs times plain (wall time, peak working set and peak commit read from the process handle after exit) and
       --runs times under tracemalloc (peak of Python allocations, top call sites near that peak; wall time there is inflated).
-  py -3.15 scripts/measure_memory.py diary --out DIR [--rows 5000 50000 500000] [--json FILE]
+  py -3.15 evaluation/measure_memory.py diary --out DIR [--rows 5000 50000 500000] [--json FILE]
       How often the hooks read the usage diary, rows written per hook, and the time and memory of core.usage reads at those sizes.
 
 Peak working set is RAM resident at the peak and includes the memory-mapped model pages touched. Peak commit (PeakPagefileUsage)
@@ -42,7 +42,7 @@ def own_peaks():
 
 # ---------------------------------------------------------------- stores
 def build(out,notes,model_from):
-    sys.path.insert(0,str(REPO));sys.path.insert(0,str(REPO/'scripts'))
+    sys.path.insert(0,str(REPO));sys.path.insert(0,str(REPO/'evaluation'))
     import benchmark
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
     root,project,ms=benchmark.synthetic_store(out,notes,semantic_from=model_from)

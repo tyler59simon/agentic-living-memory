@@ -1,5 +1,5 @@
 {
-  "comment": "Synthetic eval fixture: scripts/eval_retrieval.py builds these notes into a temporary store. Cases name notes as @key.",
+  "comment": "Synthetic eval fixture: evaluation/eval_retrieval.py builds these notes into a temporary store. Cases name notes as @key.",
   "domain": "evaldemo",
   "notes": [
     {"key": "deploy", "type": "knowledge", "title": "Deploy the package with install.py", "body": "Edit the source repo, run the tests, then install.py --plan and --apply-plan to deploy the package."},

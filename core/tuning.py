@@ -2,7 +2,7 @@
 
 Only the keys in TUNABLE, each within its range, are accepted (settings.validate). A key the store does not set keeps the
 code default, read at call time, so the code constants stay the defaults and tests can still patch them. MODEL_ONLY keys
-act only with a semantic model installed; without one they are stored but change nothing. scripts/tune_retrieval.py
+act only with a semantic model installed; without one they are stored but change nothing. evaluation/tune_retrieval.py
 proposes values from labeled prompts and prints the command; it never writes the store.
 """
 from __future__ import annotations

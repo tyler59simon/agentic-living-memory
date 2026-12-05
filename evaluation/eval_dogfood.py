@@ -4,7 +4,7 @@ No model and no network. The repository's tracked files are copied into a tempor
 checkout or the real store is touched), bound to a domain of an empty temporary store, indexed with `source-sync`, and each
 question goes through the real `ask` command. A question passes when one of its expected files is among the cited excerpts.
 
-    py -3.15 scripts/eval_dogfood.py [--repo PATH] [--questions FILE] [--limit 5] [--json] [--out DIR]
+    py -3.15 evaluation/eval_dogfood.py [--repo PATH] [--questions FILE] [--limit 5] [--json] [--out DIR]
 
 Questions: {"questions": [{"q": "...", "expect": ["path/one.py", "DOC.md"]}, ...]}. Reports hit@1, hit@LIMIT, MRR, per-question
 results, sync time and ask p50/p95 in ms, and writes the report to .cache/eval/dogfood-<UTC timestamp>.json.
@@ -18,7 +18,7 @@ sys.path.insert(0,str(ROOT))
 from core.cli import main
 
 TARGET=0.8
-DEFAULT_QUESTIONS=ROOT/'tests'/'fixtures'/'dogfood_questions.json'
+DEFAULT_QUESTIONS=ROOT/'evaluation'/'fixtures'/'dogfood_questions.json'
 SKIP_PARTS={'.git','.cache','__pycache__','node_modules'}
 
 def tracked_files(repo):

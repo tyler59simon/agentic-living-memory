@@ -1,7 +1,7 @@
 """MAINT-1F dry-run gate: one real reviewer dry run on a labelled fixture store, or on a copy of the real store. Never writes the source store.
 
-  python scripts/eval_maintenance.py fixture          # build a labelled throwaway store, dry run, score every decision
-  python scripts/eval_maintenance.py copy [--root R]  # copy the real store, preview and dry run one domain, print every decision
+  python evaluation/eval_maintenance.py fixture          # build a labelled throwaway store, dry run, score every decision
+  python evaluation/eval_maintenance.py copy [--root R]  # copy the real store, preview and dry run one domain, print every decision
 
 Each mode makes one paid call through the installed `claude` CLI, bounded by the maintenance limits (Sonnet, 1 USD, 300 s).
 """

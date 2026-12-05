@@ -5,11 +5,11 @@ part and a holdout part (positives and negatives each, seeded), and searches the
 (coordinate descent, `--passes` rounds) for the values that score best on the tune part. The score is
 hit@3 + (1 - false injection) - forbidden injections per case. A proposal is accepted only when it scores higher on the
 holdout part without more false injections there, and every `--guard` synthetic fixture shows no worse gated metric
-(scripts/eval_retrieval.py GATED). It prints the values and the `alm config set retrieval_tuning` command to apply them;
+(evaluation/eval_retrieval.py GATED). It prints the values and the `alm config set retrieval_tuning` command to apply them;
 it never writes your store (`undo` reverts the command if you run it).
 
-    py -3.15 scripts/tune_retrieval.py --fixture ~/LivingMemory/.eval/labels.json [--root STORE] [--semantic on|off]
-        [--guard scripts/fixtures/eval_hard.json] [--model-dir DIR] [--holdout 0.34] [--passes 2] [--seed 0] [--json]
+    py -3.15 evaluation/tune_retrieval.py --fixture ~/LivingMemory/.eval/labels.json [--root STORE] [--semantic on|off]
+        [--guard evaluation/fixtures/eval_hard.json] [--model-dir DIR] [--holdout 0.34] [--passes 2] [--seed 0] [--json]
 
 --semantic off tunes the store as it behaves with no model (the lexical keys only, LEX-1); on (the default when a model is
 installed) tunes the model keys as well. Guards run as the live hook does: config L (no model) or E (model, needs --model-dir).

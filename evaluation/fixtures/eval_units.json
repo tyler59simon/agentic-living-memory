@@ -1,5 +1,5 @@
 {
- "comment": "Synthetic fixture for section-level retrieval and token-aware delivery (scripts/eval_retrieval.py --config). Every note and prompt is invented. units: one prompt each, scored by rank (recall@k, MRR over search_domains), by injection, and by whether the injected text already holds the answer phrase; a miss that injected the note is charged one follow-up read. sessions: prompts in one session through the real prompt hook.",
+ "comment": "Synthetic fixture for section-level retrieval and token-aware delivery (evaluation/eval_retrieval.py --config). Every note and prompt is invented. units: one prompt each, scored by rank (recall@k, MRR over search_domains), by injection, and by whether the injected text already holds the answer phrase; a miss that injected the note is charged one follow-up read. sessions: prompts in one session through the real prompt hook.",
  "domain": "evalunits",
  "notes": [
   {

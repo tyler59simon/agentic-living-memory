@@ -1,4 +1,4 @@
-"""Retrieval and signal defaults tuned with scripts/eval_retrieval.py on 2026-11-06 (Phase 3, slice 4)."""
+"""Retrieval and signal defaults tuned with evaluation/eval_retrieval.py on 2026-11-06 (Phase 3, slice 4)."""
 import unittest
 from test_core import StoreFixture
 from core import runtime
@@ -36,7 +36,7 @@ class Tuning(StoreFixture):
         self.assertEqual(runtime.durable_signal('in future please run the tests first'), 'preference')
 
     def test_the_cross_project_strong_bar_is_pinned(self):
-        # Tuned on tests/fixtures/eval_cross.json (UX-C7): a paraphrase at 0.6 coverage or a meaning match under threshold + 0.1 stays local.
+        # Tuned on evaluation/fixtures/eval_cross.json (UX-C7): a paraphrase at 0.6 coverage or a meaning match under threshold + 0.1 stays local.
         from core import search
         self.assertEqual((search.STRONG_COVERAGE, search.STRONG_MARGIN), (0.75, 0.1))
         hit = lambda gate, **kw: {'gate': gate, **kw}

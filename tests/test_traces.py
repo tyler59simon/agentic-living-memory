@@ -143,7 +143,7 @@ class Sample(Base):
 
     def test_a_sampled_fixture_runs_in_eval_retrieval(self):
         self.seed()
-        spec=importlib.util.spec_from_file_location('eval_retrieval',REPO/'scripts'/'eval_retrieval.py')
+        spec=importlib.util.spec_from_file_location('eval_retrieval',REPO/'evaluation'/'eval_retrieval.py')
         evaluation=importlib.util.module_from_spec(spec);spec.loader.exec_module(evaluation)
         report=evaluation.evaluate(traces.sample(self.root,'demo',n=10),self.root)
         self.assertEqual((report['retrieval']['cases'],report['retrieval']['hit@3']),(3,1.0))

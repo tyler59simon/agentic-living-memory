@@ -215,7 +215,11 @@ class Tuning(Base):
         self.assertEqual(out['status'],'applied')
         fixture,guards,kw=tuner.calls[0]
         self.assertEqual((len(fixture['retrieval']),fixture['domain'],kw),(60,'demo',{'max_changes':1,'min_holdout_gain':2}))
-        self.assertEqual(guards,[learning.GUARD]);self.assertTrue(learning.GUARD.is_file())   # the guard ships in scripts/
+        self.assertEqual(guards,[learning.GUARD]);self.assertTrue(learning.GUARD.is_file())   # the guard ships in evaluation/
+        from core.installer_lifecycle import _payload
+        shipped=_payload(Path(learning.__file__).resolve().parents[1])   # what install.py copies: the tuner and its guard go with the package
+        self.assertIn('evaluation/tune_retrieval.py',shipped);self.assertIn('evaluation/eval_retrieval.py',shipped);self.assertIn('evaluation/fixtures/eval_hard.json',shipped)
+        self.assertTrue(learning.TUNER.is_file())
         self.assertEqual(tuning.overrides(self.root),{'COVERAGE_FLOOR_MARGIN':0.025})
         bindings=json.loads((self.root/'bindings.json').read_text())
         line=learning.session_line(self.root,bindings)

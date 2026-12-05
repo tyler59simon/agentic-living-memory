@@ -14,7 +14,7 @@ scripts/learn_retrieval.py detached, which runs `run`:
    next prompt. A note the agent read that the judge left out is a disagreement: the label is disputed and stays out of tuning.
    In review mode the user can settle it (`learning resolve`); auto mode never asks.
 4. When at least MIN_PER_CLASS undisputed positive and negative labels of one domain exist, TUNE_EVERY has passed since the last
-   tune and NEW_LABELS labels came since, run scripts/tune_retrieval.py on them with the shipped guard fixture, changing at most
+   tune and NEW_LABELS labels came since, run evaluation/tune_retrieval.py on them with the shipped guard fixture, changing at most
    one key and only when the held-back prompts gain at least MIN_GAIN cases. auto applies an accepted change (config set
    retrieval_tuning, journaled; undo reverts it) and SessionStart says so once; review keeps it as a proposal for
    `learning accept` or `learning reject`.
@@ -47,8 +47,8 @@ MICRO=1_000_000
 CALL_MIN=MICRO//100   # the smallest cap a judge call gets: one cent
 STATE='retrieval-learning.json'
 SCRIPT=Path(__file__).resolve().parents[1]/'scripts'/'learn_retrieval.py'
-TUNER=Path(__file__).resolve().parents[1]/'scripts'/'tune_retrieval.py'
-GUARD=Path(__file__).resolve().parents[1]/'scripts'/'fixtures'/'eval_hard.json'
+TUNER=Path(__file__).resolve().parents[1]/'evaluation'/'tune_retrieval.py'
+GUARD=Path(__file__).resolve().parents[1]/'evaluation'/'fixtures'/'eval_hard.json'
 MARKER='last-retrieval-learning.json'
 OWNER={'kind':'learning'}
 KIND='retrieval-labels'

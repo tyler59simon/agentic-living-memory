@@ -796,7 +796,7 @@ def related_scan_ids(domain,root,notes=None):
 def scan_related(domain,root,widened=None,notes=None,only=None):
     """(note, hits) for every active decision, policy and preference note of a domain (only those with an id in `only`, when given), run through
     the related check as if it were being captured now: the note itself and the notes capture lists as `similar` are skipped. `widened` is the
-    list of domains to search (default the domain). A generator, so a caller may stop early. Shared by the maintenance backfill and scripts/eval_related.py."""
+    list of domains to search (default the domain). A generator, so a caller may stop early. Shared by the maintenance backfill and evaluation/eval_related.py."""
     active=[n for n in (notes if notes is not None else inventory(domain,root)) if n.get('status','active')=='active']
     pool=[n for n in active if not n.get('sources')]
     for note in active:

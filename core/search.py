@@ -19,7 +19,7 @@ MAX_TERMS=32
 RESOLVED_TYPES=('bug','risk')  # a strong match is demoted by rank places instead (search_domains)
 RESOLVED_FACTOR=0.5
 RESOLVED_DEMOTION=1
-# A relevance-gate verdict is strong (search.strong) when the title matched, or coverage / similarity clears these bars; tuned on tests/fixtures/eval_cross.json.
+# A relevance-gate verdict is strong (search.strong) when the title matched, or coverage / similarity clears these bars; tuned on evaluation/fixtures/eval_cross.json.
 STRONG_COVERAGE=0.75
 STRONG_MARGIN=0.1
 # Body coverage also needs a meaning score no lower than the model's threshold minus this (EVAL-1, tuned on the real-store
@@ -27,12 +27,12 @@ STRONG_MARGIN=0.1
 COVERAGE_FLOOR_MARGIN=0.05
 # With no model, a body-coverage hit with no title or alias match also needs this idf_coverage (LEX-1, measured 2026-12-04 on a
 # copy of the real store with the model off, 0 against 0.7: false injection 0.625 to 0.438 at the same hit@3 0.476, and no
-# gated change on scripts/fixtures/eval_hard.json configs A, L, D and E).
+# gated change on evaluation/fixtures/eval_hard.json configs A, L, D and E).
 LEXICAL_IDF_COVERAGE=0.7
 # With no model, a kept hit's fused score is multiplied by 1 + this x the share of the prompt's informative words in its title
 # (RANK-TITLE-1), so a short note named for the prompt outranks a long note whose body repeats every word. Measured 2026-12-04
 # on a copy of the real store with the model off, 0 against 1: hit@3 0.476 to 0.81 at the same false injection 0.438 (every
-# value from 0.25 to 4 scored the same), and no change on scripts/fixtures/eval_hard.json configs A and L.
+# value from 0.25 to 4 scored the same), and no change on evaluation/fixtures/eval_hard.json configs A and L.
 LEXICAL_TITLE_RANK=1.0
 # With no model, a note whose body is longer than this many words is judged on its best block (one top-level bullet or
 # paragraph, with the title) instead of its whole body (BIG-NOTE-1): a 40,000-word backlog holds almost every prompt word

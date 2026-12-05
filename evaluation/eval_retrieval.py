@@ -11,7 +11,7 @@ overview and source excerpts to the notes: false_injection_by_kind says which of
 A case may set "cwd" (a synthetic fixture: "@project" or "@project/sub") and "first_prompt": false (a later
 prompt of its session, so the map and brief count as already shown).
 
-    py -3.15 scripts/eval_retrieval.py --fixture ~/LivingMemory/.eval/sandbox.json [--root STORE] [--copy [--keep]] [--json]
+    py -3.15 evaluation/eval_retrieval.py --fixture ~/LivingMemory/.eval/sandbox.json [--root STORE] [--copy [--keep]] [--json]
 """
 from __future__ import annotations
 import argparse,json,shutil,sys,tempfile,time
@@ -449,7 +449,7 @@ def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,cop
     fixture's count of seeded filler notes, to measure the same cases in a larger store. copy runs a real store in a
     temporary copy, so the store itself is never touched and the whole prompt hook can be measured; keep leaves the copy
     behind (the report's 'copy' names it). tuning (a retrieval_tuning dict) is set in the temporary store of a synthetic fixture
-    before it is measured (scripts/tune_retrieval.py checks proposed values this way)."""
+    before it is measured (evaluation/tune_retrieval.py checks proposed values this way)."""
     if tuning and not json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig')).get('notes'):
         raise ValueError('tuning applies to a synthetic fixture; tune_retrieval.py sets it in its copy of a real store')
     fixture=json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig'))

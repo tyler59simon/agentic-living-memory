@@ -176,7 +176,7 @@ class SemanticCase(StoreFixture):
         self.assertTrue(self.install()['enabled'])
 
     def test_eval_semantic_mode_restores_the_indexes_and_refuses_synthetic_fixtures(self):
-        spec=importlib.util.spec_from_file_location('eval_retrieval',Path(__file__).resolve().parents[1]/'scripts'/'eval_retrieval.py')
+        spec=importlib.util.spec_from_file_location('eval_retrieval',Path(__file__).resolve().parents[1]/'evaluation'/'eval_retrieval.py')
         evaluation=importlib.util.module_from_spec(spec);spec.loader.exec_module(evaluation)
         layout=self.note('Layout rules','Sections follow a fixed order.');self.install()
         fixture=self.base/'fixture.json'
@@ -186,7 +186,7 @@ class SemanticCase(StoreFixture):
         self.assertTrue(_fresh('demo',self.root,inventory('demo',self.root,retired=True)))
         self.assertEqual(evaluation.run(fixture,self.root,'on')['retrieval']['hit@3'],1.0)
         with self.assertRaisesRegex(ValueError,'needs a real store'):
-            evaluation.run(Path(__file__).resolve().parent/'fixtures'/'eval_synthetic.json',None,'on')
+            evaluation.run(Path(__file__).resolve().parents[1]/'evaluation'/'fixtures'/'eval_synthetic.json',None,'on')
 
     def test_lexical_leader_stays_first_and_no_model_means_no_semantic_fields(self):
         cache=self.note();self.note('Layout rules','Sections follow a fixed order.')

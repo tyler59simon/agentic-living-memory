@@ -7,7 +7,7 @@ capped at PROMPT_CHARS. Files are created owner-only. One file per UTC day in .t
 (capture.prune) removes old days, and backups never include it (backup.canonical_files is an allowlist). Writes fail open: the journal must never
 cost a hook.
 
-`eval sample` (sample) turns recent rows into a draft fixture in the scripts/eval_retrieval.py schema: `expect` holds
+`eval sample` (sample) turns recent rows into a draft fixture in the evaluation/eval_retrieval.py schema: `expect` holds
 what the hook chose (injected, or kept but already shown earlier in the session), for the user to correct, and each case
 lists the candidates with their gate verdicts.
 """
@@ -116,6 +116,6 @@ def sample(root,domain,n=40,days=14,seed=0):
     return {'comment':('Draft drawn from the retrieval trace journal by `eval sample`. For each case, make `expect` the notes that should be '
                        'injected (empty: nothing should be) and put notes that must never be injected in `forbid`; `candidates` lists what '
                        'the hook weighed, with its gate verdict, and is ignored by the scorer. Delete cases you cannot judge. Run: '
-                       'py -3.15 scripts/eval_retrieval.py --fixture THIS_FILE --copy'),
+                       'py -3.15 evaluation/eval_retrieval.py --fixture THIS_FILE --copy'),
             'domain':domain,'cwd':cwd,'sampled':{'traced':len(traced),'prompts':len(unique),'injected':len(hit),'quiet':len(quiet),'days':days},
             'retrieval':cases}

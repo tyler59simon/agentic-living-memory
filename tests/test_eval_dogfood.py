@@ -1,9 +1,9 @@
-"""scripts/eval_dogfood.py: scoring of cited excerpts against expected files, on a tiny repo (real sync and ask, no model)."""
+"""evaluation/eval_dogfood.py: scoring of cited excerpts against expected files, on a tiny repo (real sync and ask, no model)."""
 import importlib.util,json,tempfile,unittest
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-spec=importlib.util.spec_from_file_location('eval_dogfood',ROOT/'scripts'/'eval_dogfood.py')
+spec=importlib.util.spec_from_file_location('eval_dogfood',ROOT/'evaluation'/'eval_dogfood.py')
 EVAL=importlib.util.module_from_spec(spec);spec.loader.exec_module(EVAL)
 
 FILES={

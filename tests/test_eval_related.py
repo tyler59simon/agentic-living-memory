@@ -1,4 +1,4 @@
-"""scripts/eval_related.py: the related check over a synthetic store, read-only, with pairs, labels and a copy."""
+"""evaluation/eval_related.py: the related check over a synthetic store, read-only, with pairs, labels and a copy."""
 import importlib.util
 import json
 import tempfile
@@ -9,7 +9,7 @@ from test_core import StoreFixture
 from core.notes import capture, find_note
 
 REPO = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('eval_related', REPO / 'scripts' / 'eval_related.py')
+SPEC = importlib.util.spec_from_file_location('eval_related', REPO / 'evaluation' / 'eval_related.py')
 EVAL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(EVAL)
 TAGS = ['subject/project', 'concern/decision']

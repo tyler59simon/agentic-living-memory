@@ -11,8 +11,8 @@ Session 1 asks the main agent to have a subagent investigate a failure and then 
 the same store (A, B) or with no memory (C), asks for a related change that silently goes wrong unless the agent knows
 what session 1 found. Measures are deterministic regex checks, no LLM judge (see GATE below).
 
-    py -3.13 scripts/eval_proposals.py pilot --main ..\\alm-main --out runs\\pilot
-    py -3.13 scripts/eval_proposals.py full --main ..\\alm-main --out runs\\full --repeats 5 --parallel 4
+    py -3.13 evaluation/eval_proposals.py pilot --main ..\\alm-main --out runs\\pilot
+    py -3.13 evaluation/eval_proposals.py full --main ..\\alm-main --out runs\\full --repeats 5 --parallel 4
 
 `--setting-sources project` keeps the user's own hooks out of the run, and LIVING_MEMORY_ROOT points the hooks and the
 CLI at the throwaway store, so the user's store is never touched. Hooks log at debug level, which is how a subagent's

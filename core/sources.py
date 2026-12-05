@@ -1278,7 +1278,7 @@ def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least
             if len(words)==1 or sum(1 for r in rows if not (code_first and _is_test(r[2])))>=limit*3:break
         # An explicit question (no gate: ask, search --sources, pages) keeps the lexical order with test files last, and only
         # when its lexical rows run out gets the chunks nearest it in meaning, found on their own: a chunk that says it in
-        # other words can answer. Fusing the two orders ranked worse (scripts/eval_ask.py, 2026-12-05). The prompt hook's
+        # other words can answer. Fusing the two orders ranked worse (evaluation/eval_ask.py, 2026-12-05). The prompt hook's
         # gate needs matched words, so it keeps the lexical candidates, reordered by meaning.
         rows=_tests_last(rows,query,len(rows)) if explicit else _tests_last(_fuse_vectors(db,root,query,rows),query)
         fts={}   # chunk id -> the query words FTS5 (porter stems) matched in it: the floor judges what found the chunk, not only _covers' stems

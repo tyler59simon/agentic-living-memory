@@ -596,11 +596,11 @@ class Service(Base):
         self.assertEqual(ms.state(self.root,self.now)['domain_cursor'],'other')
 
 class Gate(StoreFixture):
-    """scripts/eval_maintenance.py fixture mode, with a scripted reviewer in place of the paid call."""
+    """evaluation/eval_maintenance.py fixture mode, with a scripted reviewer in place of the paid call."""
     def gate(self,choose):
         import tempfile
         from unittest import mock
-        from scripts import eval_maintenance as gate
+        from evaluation import eval_maintenance as gate
         labels={};self.packets=[]
         def adapter(req):
             self.packets.append(json.loads(req['packet']));decisions=[]

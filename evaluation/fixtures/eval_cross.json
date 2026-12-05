@@ -1,5 +1,5 @@
 {
- "comment": "Cross-project eval fixture (UX-C6, UX-C7): scripts/eval_retrieval.py builds these notes into a temporary store with three bound projects. The cwd is evalcross; cases name notes as @key. Positives expect a strong portable note from a sibling project when evalcross answers weakly, or a resolved bug; forbids are notes that must never be injected.",
+ "comment": "Cross-project eval fixture (UX-C6, UX-C7): evaluation/eval_retrieval.py builds these notes into a temporary store with three bound projects. The cwd is evalcross; cases name notes as @key. Positives expect a strong portable note from a sibling project when evalcross answers weakly, or a resolved bug; forbids are notes that must never be injected.",
  "domain": "evalcross",
  "domains": {
   "evalcross": "project",

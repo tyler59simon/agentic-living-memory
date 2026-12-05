@@ -21,7 +21,7 @@ Metrics per variant, overall and per kind:
   negatives_with_excerpts  negative questions that got any excerpt
   chars       excerpt characters returned per question (tokens about chars/4), and p50/p95 latency
 
-    python scripts/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V] [--limit 5] [--json]
+    python evaluation/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V] [--limit 5] [--json]
 """
 from __future__ import annotations
 import argparse,json,sqlite3,sys,time

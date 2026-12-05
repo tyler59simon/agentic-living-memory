@@ -192,4 +192,4 @@ Each hook is a Python process start (about 100-150 ms) plus retrieval (about 30-
 
 Hook retrieval reads the domain's search index without the store lock and checks only the shortlisted hits against their files (`core/search.py` `_search_index_readonly`); `alm search` and other CLI searches still take the lock and read every note to confirm the index is fresh, so they grow linearly with the domain.
 
-Run scripts/benchmark.py for exact results (written to .cache/benchmark.json). There is no performance guarantee.
+Run evaluation/benchmark.py for exact results (written to .cache/benchmark.json). There is no performance guarantee.

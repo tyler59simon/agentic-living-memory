@@ -1,0 +1,17 @@
+# Evaluation
+
+Measurement scripts for Living Memory and the fixtures they score. Each script works on a temporary store or on a copy unless its usage line says otherwise, and none writes to the user's store. Run them from the repository root; `VALIDATION.md` gives the full options and the recorded results.
+
+| Script | Measures |
+| --- | --- |
+| `benchmark.py` | Search latency and a small quality check on synthetic notes; `--scale N`, `--sources N` and `--vectors N` time larger synthetic stores. |
+| `eval_retrieval.py` | Prompt injection, session start and durable signals against a fixture of prompts and the notes each should or should not surface. |
+| `eval_ask.py` | The source excerpts `ask` (and the alm-read MCP tool) returns, against questions with known answer files and lines. |
+| `eval_related.py` | How often the capture-time related check would fire. |
+| `eval_dogfood.py` | Excerpts cited for written questions about a repository indexed into a fresh store. |
+| `eval_maintenance.py` | The maintenance reviewer's dry-run decisions on a labelled fixture store or a store copy. |
+| `eval_proposals.py` | Real-agent runs of the subagent proposal inbox. |
+| `measure_memory.py` | Peak memory per entry point on a synthetic store (Windows). |
+| `tune_retrieval.py` | Per-store retrieval tuning proposed from labeled prompts and checked on held-back ones. Automatic learning (`core/learning.py`) runs it from the installed package, so this folder ships with the package. |
+
+`fixtures/` holds the synthetic fixtures: `eval_hard.json` (the guard automatic learning checks every change against), `eval_cross.json`, `eval_synthetic.json`, `eval_units.json` and `dogfood_questions.json`. Personal fixtures built from a real store stay outside the repository, for example in `~/LivingMemory/.eval/`.

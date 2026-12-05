@@ -263,7 +263,7 @@ class Limits(Kb):
         with patch.object(sources,'implicit_sources',return_value=found):self.assertEqual(sources.resolve(self.root,'demo'),[]) # a repo that is the store
     def test_benchmark_case_reports_the_numbers(self):
         import importlib.util
-        found=importlib.util.spec_from_file_location('benchmark',Path(__file__).resolve().parents[1]/'scripts'/'benchmark.py');bench=importlib.util.module_from_spec(found);found.loader.exec_module(bench)
+        found=importlib.util.spec_from_file_location('benchmark',Path(__file__).resolve().parents[1]/'evaluation'/'benchmark.py');bench=importlib.util.module_from_spec(found);found.loader.exec_module(bench)
         with contextlib.redirect_stdout(io.StringIO()):value=bench.sources_scale(90,6)
         self.assertEqual((value['indexed_files'],value['idle_unchanged']),(90,90));self.assertTrue(value['met'],value)
 

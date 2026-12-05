@@ -1,4 +1,4 @@
-"""scripts/eval_retrieval.py: metrics over the real retrieval, session-start and signal code."""
+"""evaluation/eval_retrieval.py: metrics over the real retrieval, session-start and signal code."""
 import importlib.util
 import json
 import tempfile
@@ -9,10 +9,10 @@ from test_core import StoreFixture
 from core.notes import capture, short_ref
 
 REPO = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('eval_retrieval', REPO / 'scripts' / 'eval_retrieval.py')
+SPEC = importlib.util.spec_from_file_location('eval_retrieval', REPO / 'evaluation' / 'eval_retrieval.py')
 EVAL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(EVAL)
-SYNTHETIC = REPO / 'tests' / 'fixtures' / 'eval_synthetic.json'
+SYNTHETIC = REPO / 'evaluation' / 'fixtures' / 'eval_synthetic.json'
 TAGS = ['subject/project', 'concern/decision']
 
 
@@ -91,7 +91,7 @@ class SyntheticFixture(unittest.TestCase):
             EVAL.regressions(report, {'retrieval': {'hit@3': 1.0}})   # a report from before run identities
         with self.assertRaisesRegex(ValueError, 'baseline_empty'):
             EVAL.regressions(report, {'run': run, 'units': {'hit': 1.0}})
-        self.assertNotEqual(run['fixture_sha256'], EVAL.run_identity(REPO / 'scripts' / 'fixtures' / 'eval_hard.json', config='A')['fixture_sha256'])
+        self.assertNotEqual(run['fixture_sha256'], EVAL.run_identity(REPO / 'evaluation' / 'fixtures' / 'eval_hard.json', config='A')['fixture_sha256'])
 
     def test_baseline_sets_the_exit_code(self):
         from unittest.mock import patch
@@ -111,7 +111,7 @@ class SyntheticFixture(unittest.TestCase):
         self.assertIn('baseline_mismatch', err.getvalue())
 
     def test_config_s_teaches_the_fixture_aliases_and_reaches_paraphrases_without_new_false_injections(self):
-        hard = REPO / 'scripts' / 'fixtures' / 'eval_hard.json'
+        hard = REPO / 'evaluation' / 'fixtures' / 'eval_hard.json'
         base, taught = EVAL.run(hard, config='A'), EVAL.run(hard, config='S')
         self.assertGreater(taught['units']['by_kind']['paraphrase']['hit'], base['units']['by_kind']['paraphrase']['hit'])
         self.assertEqual(EVAL.regressions({k: v for k, v in taught.items() if k != 'run'}, {k: v for k, v in base.items() if k != 'run'}), [])

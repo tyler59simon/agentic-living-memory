@@ -111,7 +111,7 @@ class Weighting(StoreFixture):
     def test_the_tuner_guards_run_weighted_when_the_store_is(self):
         import importlib.util
         from pathlib import Path
-        spec=importlib.util.spec_from_file_location('tune_retrieval',Path(__file__).resolve().parents[1]/'scripts'/'tune_retrieval.py')
+        spec=importlib.util.spec_from_file_location('tune_retrieval',Path(__file__).resolve().parents[1]/'evaluation'/'tune_retrieval.py')
         tune=importlib.util.module_from_spec(spec);spec.loader.exec_module(tune)
         seen=[]
         with patch.object(tune.ev,'run',lambda path,config,**k:seen.append(config) or {}),patch.object(tune.ev,'regressions',lambda *a:[]):

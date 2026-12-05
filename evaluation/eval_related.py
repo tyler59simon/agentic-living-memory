@@ -5,7 +5,7 @@ note's parent, child and global domains), skipping the note itself and the near-
 are reported: `listing` (everything the check returns, top 3) and `owed` (rank 1, a strong match, and a second signal: title score
 >= 0.5 or a meaning match well above the model's threshold). It never writes the store: use --copy on a live store.
 
-    py -3.15 scripts/eval_related.py --root STORE [--copy [--keep]] [--pair NEW OLD]... [--labels FILE] [--sample 20] [--days 30] [--json]
+    py -3.15 evaluation/eval_related.py --root STORE [--copy [--keep]] [--pair NEW OLD]... [--labels FILE] [--sample 20] [--days 30] [--json]
 
 --pair NEW OLD (repeatable; refs or exact titles) reports whether the check finds OLD for NEW; a retired OLD is restored to active in the
 copy only (needs --copy). --labels FILE is JSON {"NEWREF|OLDREF": true|false}; precision is counted over labelled pairs.
