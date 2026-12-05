@@ -1,0 +1,146 @@
+{
+ "comment": "Words and sentence templates for evaluation/bank_store.py. Slots in braces are filled from model.json and the seeded generator: svc (service name), entity (entity in words), Entity (class name), dep (a dependency's name), param (a setting in words), key (its config key), value, alert, code (error code), topic, job, team, person, event, verb, field, table, endpoint, flag, env, other (another entity in words).",
+ "first_names": ["Amara", "Ben", "Chen", "Dalia", "Elif", "Farid", "Grace", "Hugo", "Ines", "Jonah", "Kavya", "Liam", "Mei", "Nadia", "Omar", "Priya", "Quentin", "Rosa", "Sanjay", "Tamsin", "Uma", "Viktor", "Wen", "Ximena", "Yusuf", "Zara", "Aiden", "Bianca", "Callum", "Diego", "Esme", "Felix", "Gita", "Hassan", "Iris", "Jules", "Kenji", "Lena", "Mateo", "Noor"],
+ "last_names": ["Abara", "Bergstrom", "Castillo", "Dube", "Eriksen", "Fontaine", "Gallagher", "Hosseini", "Ito", "Jovanovic", "Kowalski", "Lindgren", "Mbeki", "Nakamura", "Okafor", "Petrov", "Quinlan", "Rahman", "Sato", "Tremblay", "Ueda", "Varga", "Whitfield", "Xu", "Yilmaz", "Zielinski", "Achebe", "Brennan", "Delacroix", "Haddad"],
+ "params": [
+  ["retry max attempts", "count", 2, 8],
+  ["retry backoff", "seconds", 5, 120],
+  ["request timeout", "milliseconds", 250, 9000],
+  ["cutoff time", "time", 0, 0],
+  ["batch size", "count", 50, 5000],
+  ["hold period", "days", 1, 10],
+  ["grace period", "days", 2, 30],
+  ["review threshold", "dollars", 500, 250000],
+  ["daily limit", "dollars", 1000, 100000],
+  ["velocity window", "minutes", 5, 240],
+  ["cache lifetime", "seconds", 30, 3600],
+  ["page size limit", "count", 25, 500],
+  ["reconciliation tolerance", "cents", 1, 500],
+  ["archive age", "days", 30, 2555],
+  ["lock expiry", "hours", 1, 72],
+  ["review deadline", "hours", 4, 120],
+  ["worker concurrency", "count", 2, 64],
+  ["alert threshold", "percent", 1, 40],
+  ["purge age", "days", 90, 3650],
+  ["file size limit", "megabytes", 5, 500]
+ ],
+ "events": ["created", "updated", "approved", "declined", "reversed", "settled", "expired", "posted", "failed", "retried", "closed", "escalated"],
+ "verbs": ["validate", "reconcile", "post", "settle", "reverse", "accrue", "screen", "enrich", "route", "archive", "notify", "recalculate", "release", "expire", "reprice", "freeze", "export", "import", "match", "aggregate"],
+ "conditions": ["LagHigh", "ErrorRateHigh", "QueueBacklog", "LatencyHigh", "CutoffMissed", "ReconciliationBreak", "StuckPending", "DeadLetterGrowing", "VolumeDrop", "DuplicateSpike"],
+ "fields": [["amount", "decimal"], ["currency", "string"], ["status", "status"], ["createdAt", "timestamp"], ["updatedAt", "timestamp"], ["effectiveDate", "date"], ["accountId", "id"], ["customerId", "id"], ["referenceNumber", "string"], ["channel", "string"], ["branchCode", "string"], ["reasonCode", "string"], ["sourceSystem", "string"], ["version", "int"], ["expiresAt", "timestamp"], ["approvedBy", "string"], ["riskScore", "decimal"], ["externalId", "string"], ["settlementDate", "date"], ["postingDate", "date"], ["productCode", "string"], ["region", "string"], ["priority", "int"], ["batchId", "id"]],
+ "statuses": ["PENDING", "ACTIVE", "APPROVED", "DECLINED", "REVERSED", "SETTLED", "EXPIRED", "CLOSED", "FAILED", "ON_HOLD"],
+ "envs": ["dev", "test", "staging", "prod"],
+ "overview": [
+  "{svc} owns {purpose}.",
+  "The {entity} model is the heart of {svc}: every {other} refers to one, and nothing else writes it.",
+  "{svc} calls {dep} to {verb} each {entity} before it is stored.",
+  "A {entity} moves through PENDING, then ACTIVE or DECLINED, and ends CLOSED; only the {svc} service changes its status.",
+  "{svc} publishes a {topic} event whenever a {entity} is {event}.",
+  "The {team} team owns {svc}; {person} is the technical lead and the first reviewer for changes to the {entity} flow.",
+  "Reads of {entity} records go to the replica; writes go to the primary and are confirmed before the {event} event is sent.",
+  "{svc} keeps {entity} history for audit: every change writes a row to {table} with the user or job that made it.",
+  "Each {entity} carries a reference number that downstream systems, including {dep}, use to match records.",
+  "{svc} rejects a {entity} that fails validation with error {code} and never retries it on its own."
+ ],
+ "rule": [
+  "The {param} for {entity} processing is {value}; it is read from {key} at startup.",
+  "When the {param} is exceeded, {svc} marks the {entity} ON_HOLD and raises {alert}.",
+  "{key} sets the {param} ({value} by default); operations may lower it during an incident but must not raise it without a change ticket.",
+  "A {entity} that is still PENDING after the {param} is moved to the exception queue for manual review.",
+  "The {param} applies per {other}, not per customer, so two {entity} records for the same customer are counted separately.",
+  "{svc} checks the {param} before calling {dep}; a request over it fails fast with {code}.",
+  "Changing {key} needs a restart in {env}; the value is cached for the life of the process.",
+  "The {param} was chosen with {dep} so both services agree on when a {entity} is late.",
+  "In {env} the {param} is relaxed to {value} so test runs finish quickly.",
+  "If {key} is missing, {svc} refuses to start rather than guess a {param}."
+ ],
+ "ops": [
+  "{alert} pages the {team} on-call when it fires for ten minutes in {env}.",
+  "The dashboard for {svc} shows {entity} throughput, the error rate by code and the queue depth for {topic}.",
+  "A spike in {code} errors usually means {dep} is slow; check its latency panel before restarting anything.",
+  "{job} runs every night after the core batch and writes a summary row per {entity} status.",
+  "Replays of {topic} are safe: consumers ignore a {entity} event whose version they have already applied.",
+  "The dead letter queue for {topic} is drained by hand after the cause is fixed; never purge it.",
+  "Logs for {svc} carry the {entity} reference number in every line, so one search finds the whole path.",
+  "During month end, {svc} raises worker concurrency for {entity} processing and lowers it again on the first business day."
+ ],
+ "comment": [
+  "Validates the {entity} before it is stored; a failure returns {code}.",
+  "Applies the {param} from {key}.",
+  "Publishes the {event} event on {topic} after the transaction commits.",
+  "Calls {dep} to {verb} the {entity}; retried with backoff on timeouts only.",
+  "Looks up the {entity} by reference number; returns empty when it was archived.",
+  "Converts the {entity} to the record {dep} expects.",
+  "Marks the {entity} ON_HOLD when the {param} is exceeded and raises {alert}.",
+  "Recalculates totals for the {entity} after a reversal.",
+  "Writes an audit row to {table} for every status change.",
+  "Skips {entity} records that belong to a closed {other}."
+ ],
+ "adr_context": [
+  "{svc} processed {entity} records one at a time, and the nightly run started to finish after the {param} on busy days.",
+  "Two services wrote {entity} status, so {dep} sometimes saw a CLOSED record reopen.",
+  "The {param} lived in code, so every change needed a release.",
+  "Auditors asked for a full history of each {entity}, and the current table keeps only the latest state.",
+  "{dep} began rejecting requests over its rate limit during month end, and {svc} retried them at once."
+ ],
+ "adr_decision": [
+  "{svc} becomes the only writer of {entity} status; other services send commands and listen on {topic}.",
+  "Move the {param} into configuration as {key}, with {value} as the default.",
+  "Process {entity} records in batches, with the batch size set by configuration and checked against the {param}.",
+  "Keep an append-only history table, {table}, beside the current state.",
+  "Retry calls to {dep} with exponential backoff, at most the configured retry max attempts, and send the rest to the exception queue."
+ ],
+ "adr_consequence": [
+  "Reports that read {entity} status from other services must switch to the {topic} feed.",
+  "Operations can tune the {param} without a release, so the runbook now says who may change it.",
+  "Storage for {table} grows by about a row per change; the archive job moves rows older than the archive age.",
+  "A slow {dep} now delays {entity} processing instead of failing it, so the {alert} alert matters more.",
+  "Tests for the {entity} flow use a fake {dep} that can be told to time out."
+ ],
+ "symptom": [
+  "{alert} fires and the {entity} queue depth keeps rising.",
+  "Customers report that a {entity} shows PENDING long after it should have settled.",
+  "{code} errors rise above the alert threshold in {env}.",
+  "The nightly {job} run finishes late and {dep} starts its own run without our file.",
+  "Reconciliation between {svc} and {dep} shows a break for {entity} totals."
+ ],
+ "step": [
+  "Open the {svc} dashboard and check whether {dep} latency rose at the same time.",
+  "Look up a stuck {entity} by reference number in the logs and note the last event it published.",
+  "Check the dead letter queue for {topic}; if it is growing, stop the consumer before it fills.",
+  "Confirm the value of {key} in {env}; a recent change may have lowered the {param}.",
+  "If {dep} is down, switch the {flag} flag off so {svc} queues {entity} work instead of failing it.",
+  "Rerun {job} for the affected business date once the cause is fixed.",
+  "Post the reference numbers of affected {entity} records in the incident channel for the {team} team.",
+  "Release the held {entity} records with the operator override, two people approving."
+ ],
+ "rollback": [
+  "Turn the {flag} flag back on and watch {alert} for fifteen minutes.",
+  "Redeploy the previous {svc} release; the {table} schema is backward compatible for one release.",
+  "Restore the old value of {key} and restart the {svc} pods one at a time."
+ ],
+ "incident_summary": [
+  "For about {value} minutes, {svc} could not {verb} {entity} records and customers saw delays.",
+  "A configuration change lowered the {param} in {env}, and {entity} processing stopped at the limit.",
+  "{dep} returned errors during month end and {svc} retried too fast, which made the backlog worse."
+ ],
+ "incident_cause": [
+  "The retry loop for {dep} did not back off, so every {entity} retried at once when {dep} recovered.",
+  "A deploy changed the default of {key} and the new value was not in the {env} overrides.",
+  "The {job} job read a partial file because the upstream transfer finished after the cutoff time.",
+  "A schema change to {table} added a column without a default, and older pods failed to write {entity} rows."
+ ],
+ "incident_action": [
+  "Add a backoff test for calls to {dep}.",
+  "Alert when {key} differs between {env} and the documented value.",
+  "Make {job} wait for the upstream completion marker before reading.",
+  "Add a migration check to the pipeline that rejects columns without defaults on {table}."
+ ],
+ "glossary": [
+  "{term}: the {svc} record that {meaning}.",
+  "{term} is the name {team} uses for a {entity} that {meaning}."
+ ],
+ "meanings": ["is waiting for a second approval", "was reversed after posting", "belongs to a closed account", "is held for review", "settled on a later business date", "was created by the nightly batch", "came from a partner channel", "was repaired by an operator"],
+ "flags": ["queue-on-dependency-failure", "strict-validation", "batch-mode", "shadow-scoring", "new-routing", "async-notify", "dual-write", "read-from-replica"],
+ "meeting_topics": ["month-end readiness", "cutoff change", "dependency upgrade", "alert tuning", "on-call handover", "capacity review", "audit findings", "migration plan"]
+}

@@ -276,6 +276,10 @@ def evaluate(fixture,root,cwd=None,domain=None,keys=None,harness='claude',hooked
     negatives through the whole prompt hook for false_injection_by_kind, after every read-only measurement and before
     the session cases, which edit notes."""
     root=Path(root).resolve();cwd=cwd or fixture.get('cwd');domain=domain or fixture.get('domain')
+    if not cwd and domain:   # a real-store fixture may leave cwd out: a folder bound to the domain, as a session there would be
+        from core.common import domain_prefixes,load_bindings
+        folders=domain_prefixes(domain,load_bindings(root))
+        cwd=str(folders[0]) if folders else None
     if not cwd or not domain:raise ValueError('Fixture needs "cwd" and "domain"')
     resolve=_resolver(domain,root,keys or {})
     cases=[]
@@ -319,15 +323,22 @@ def evaluate(fixture,root,cwd=None,domain=None,keys=None,harness='claude',hooked
     command_positive=[c for c in command_cases if c['expect']];command_negative=[c for c in command_cases if not c['expect']]
     # Questions only the project's own docs and code answer: ask must cite the file in its top three, the prompt hook must inject an excerpt
     # of it, and nothing the notes or the sources cannot answer (these and the retrieval and long-prompt negatives) may inject one.
+    # A synthetic fixture brings its files inline (source_files); a real store's fixture names files its knowledge base already indexes.
     source_cases=[]
-    if fixture.get('source_files'):
+    if fixture.get('source_files') or fixture.get('_score_sources') or (fixture.get('sources') and not fixture.get('notes')):
         from core import sources
         for case in fixture.get('sources',[]):
             started=time.perf_counter();hits=sources.search(root,domain,case['question'],3);ask_ms=(time.perf_counter()-started)*1000
             started=time.perf_counter();_,keys=runtime.prompt_sources(case['question'],root,domain,{},{});hook_ms=(time.perf_counter()-started)*1000
-            expect=case.get('expect');found=[h['path'] for h in hits]
+            # expect is a path in the source, or SOURCE:PATH where several sources share paths (README.md in every repo)
+            # (a path may itself hold a colon, so both readings are tried)
+            expect=case.get('expect');found=[f"{h['source']}:{h['path']}" for h in hits]
+            hit=right=None
+            if expect:
+                hit=expect in found or any(h['path']==expect for h in hits)
+                right=any(k.startswith(expect+':') or f':{expect}:' in k for k in keys)
             source_cases.append({'question':case['question'],'expect':expect,'found':found,'injected':keys,'ms':ask_ms+hook_ms,
-                                 'hit':expect in found if expect else None,'right':any(f':{expect}:' in k for k in keys) if expect else None,'false':bool(keys) if not expect else None})
+                                 'hit':hit,'right':right,'false':bool(keys) if not expect else None})
         for case in fixture.get('retrieval',[]):
             if not case.get('expect'):
                 keys=runtime.prompt_sources(case['prompt'],root,domain,{},{})[1];source_cases.append({'question':case['prompt'],'expect':None,'found':[],'injected':keys,'ms':0,'hit':None,'right':None,'false':bool(keys)})
@@ -419,12 +430,14 @@ GATED=(('retrieval','hit@3',1),('retrieval','false_injection',-1),('retrieval','
        ('units','recall@3',1),('units','hit',1),('units','false_injection',-1),('units','polarity_errors',-1),('units','forbid_violations',-1),('units','overview_on_negatives',-1),
        ('sessions','correct',1))
 
-def run_identity(fixture_path,config=None,distractors=None,semantic=None,strength=None,copy=False):
+SCORED=('retrieval','sources','long_prompts','quiz_prompts','interim','commands','signals','units','sessions')   # the case lists --split filters
+
+def run_identity(fixture_path,config=None,distractors=None,semantic=None,strength=None,copy=False,split=None):
     """What makes two reports comparable: the fixture (by name and content hash) and every switch that changes the measurement."""
     import hashlib
     data=Path(fixture_path).expanduser().read_bytes()
     return {'fixture':Path(fixture_path).name,'fixture_sha256':hashlib.sha256(data).hexdigest(),'config':config,'distractors':distractors,
-            'semantic':semantic,'strength':strength,'copy':bool(copy)}
+            'semantic':semantic,'strength':strength,'copy':bool(copy),**({'split':split} if split else {})}   # an unsplit run keeps its old identity
 
 def regressions(report,baseline):
     """The gated metrics that got worse than in baseline: an earlier --json report of the same run (report['run'], run_identity).
@@ -442,17 +455,25 @@ def regressions(report,baseline):
     if not compared:raise ValueError('baseline_empty: no gated metric has a value in both reports')
     return worse
 
-def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,copy=False,keep=False,distractors=None,tuning=None):
+def run(fixture_path,root=None,semantic_mode=None,config=None,model_dir=None,copy=False,keep=False,distractors=None,tuning=None,split=None):
     """semantic_mode 'on'/'off' measures with or without the installed semantic model, then puts the indexes back.
     A synthetic fixture runs in a temporary store; model_dir installs that model (a folder holding the pinned files,
     as `semantic install --from` takes) into it, and config picks a variant (CONFIGS). distractors replaces the synthetic
     fixture's count of seeded filler notes, to measure the same cases in a larger store. copy runs a real store in a
     temporary copy, so the store itself is never touched and the whole prompt hook can be measured; keep leaves the copy
     behind (the report's 'copy' names it). tuning (a retrieval_tuning dict) is set in the temporary store of a synthetic fixture
-    before it is measured (evaluation/tune_retrieval.py checks proposed values this way)."""
+    before it is measured (evaluation/tune_retrieval.py checks proposed values this way). split ('dev' or 'holdout') keeps only the cases
+    of each case list that carry that "split" label."""
     if tuning and not json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig')).get('notes'):
         raise ValueError('tuning applies to a synthetic fixture; tune_retrieval.py sets it in its copy of a real store')
     fixture=json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig'))
+    if split:
+        # Only the scored case lists are filtered; setup lists (notes, aliases) stay whole. A source-scoring fixture keeps scoring
+        # its negatives for false injection even when the split holds none of its source questions.
+        if fixture.get('sources') and not fixture.get('notes'):fixture['_score_sources']=True
+        for key in SCORED:
+            if isinstance(fixture.get(key),list):fixture[key]=[c for c in fixture[key] if isinstance(c,dict) and c.get('split')==split]
+        if not any(fixture.get(key) for key in SCORED):raise ValueError(f'no case in the fixture has split {split!r}')
     if distractors is not None:
         if not fixture.get('notes'):raise ValueError('--distractors needs a synthetic fixture (one with a "notes" list)')
         fixture['distractors']=distractors
@@ -580,6 +601,7 @@ def main(argv=None):
     parser.add_argument('--copy',action='store_true',help='Run a real store in a temporary copy: the store is never touched, and false injection is measured per kind through the whole prompt hook')
     parser.add_argument('--keep',action='store_true',help='With --copy: keep the copy and name it in the report')
     parser.add_argument('--distractors',type=int,help='Seeded filler notes in a synthetic fixture, replacing its own count (store-size runs)')
+    parser.add_argument('--split',choices=('dev','holdout'),help='Score only the cases labelled with this split')
     parser.add_argument('--baseline',help='An earlier --json report of the same fixture and variant: exit 1 when a gated metric got worse')
     args=parser.parse_args(argv)
     if args.keep and not args.copy:parser.error('--keep needs --copy')
@@ -590,8 +612,8 @@ def main(argv=None):
         usage.USE_STRENGTH=args.strength=='on'
     import os
     os.environ.setdefault('LIVING_MEMORY_NO_BACKGROUND','1')   # the hook may start a source sync; an eval must not leave processes behind
-    report=run(args.fixture,args.root,args.semantic,args.config,args.model_dir,args.copy,args.keep,args.distractors)
-    report['run']=run_identity(args.fixture,args.config,args.distractors,args.semantic,args.strength,args.copy)
+    report=run(args.fixture,args.root,args.semantic,args.config,args.model_dir,args.copy,args.keep,args.distractors,split=args.split)
+    report['run']=run_identity(args.fixture,args.config,args.distractors,args.semantic,args.strength,args.copy,args.split)
     if args.copy and report.get('copy'):print(f"Store copy kept: {report['copy']}",file=sys.stderr)
     if report.get('reindexed'):print(f"Stale index rebuilt in the copy first: {', '.join(report['reindexed'])}",file=sys.stderr)
     print(json.dumps(report,indent=2,ensure_ascii=False) if args.json else _table(report))

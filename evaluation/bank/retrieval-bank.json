@@ -1,0 +1,3032 @@
+{
+ "comment": "Prompts for evaluation/eval_retrieval.py on the synthetic banking store. Notes are named by title (a replaced note, archived, by its id); cwd defaults to the bank domain's bound folder. retrieval: model-written blind from one-line note statements (bank/notes.jsonl); a superseded case forbids the note it replaced. sources: paraphrase questions whose answer is a planted fact in a doc or code file (SOURCE:PATH). split as in ask-bank.json.",
+ "domain": "bank",
+ "retrieval": [
+  {
+   "prompt": "Why do minimum-balance fees in the nightly core batch look at balances that already include interest, and what depends on that step order?",
+   "expect": [
+    "Core Batch: interest accrual runs before fee assessment in the stream"
+   ],
+   "kind": "decision",
+   "note": "N1-01",
+   "split": "dev"
+  },
+  {
+   "prompt": "Fees hit some accounts twice after the nightly stream abended and we reran it. What went wrong with the guard on the rerun?",
+   "expect": [
+    "Core Batch: rerun after abend charged fees twice on FeeAssessment"
+   ],
+   "kind": "bug",
+   "note": "N1-02",
+   "split": "dev"
+  },
+  {
+   "prompt": "The nightly core stream died halfway through. Before I resubmit anything, how do we pick it back up from where it stopped?",
+   "expect": [
+    "Core Batch: restart the nightly stream after an abend in posting"
+   ],
+   "kind": "runbook",
+   "note": "N1-03",
+   "split": "dev"
+  },
+  {
+   "prompt": "What time window does the nightly core batch run in, and when is it considered late enough to escalate?",
+   "expect": [
+    "Core Batch: nightly stream order and approximate clock windows"
+   ],
+   "kind": "knowledge",
+   "note": "N1-04",
+   "split": "dev"
+  },
+  {
+   "prompt": "Someone says the account velocity window in core batch changed recently. What is it set to now, and what was it before?",
+   "expect": [
+    "Core Batch: velocity window for account is now 90 minutes"
+   ],
+   "kind": "superseded",
+   "note": "N1-05",
+   "split": "dev",
+   "forbid": [
+    "bank:b2d25f66-560f-554c-9934-364822227861"
+   ]
+  },
+  {
+   "prompt": "Before an early-close holiday, when does core batch stop accepting control totals compared to a regular day?",
+   "expect": [
+    "Core Batch: control total cutoff moves on bank early-close days"
+   ],
+   "kind": "knowledge",
+   "note": "N1-06",
+   "split": "holdout"
+  },
+  {
+   "prompt": "If the mainframe LPAR running the nightly stream goes down, how does failover to the standby work in core batch?",
+   "expect": [
+    "Core Batch: one LPAR runs the whole nightly window"
+   ],
+   "kind": "risk",
+   "note": "N1-07",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm planning changes around rate table loading in core batch. Is anything about when it runs going to change?",
+   "expect": [
+    "Core Batch: plan to preload rate tables before the stream starts"
+   ],
+   "kind": "plan",
+   "note": "N1-08",
+   "split": "dev"
+  },
+  {
+   "prompt": "A branch manager wants to fix a customer's tax ID in the CIF. Who has to sign off on that edit?",
+   "expect": [
+    "Customer Information File: tax id changes need dual approval"
+   ],
+   "kind": "decision",
+   "note": "N1-09",
+   "split": "dev"
+  },
+  {
+   "prompt": "Two address changes landed for the same customer at nearly the same moment and the older one won. Why did CIF do that?",
+   "expect": [
+    "Customer Information File: address update lost on same-second duplicate"
+   ],
+   "kind": "bug",
+   "note": "N1-10",
+   "split": "dev"
+  },
+  {
+   "prompt": "One customer's record got corrupted in CIF. Is there a way to restore just that person from last night's backup without a full reload?",
+   "expect": [
+    "Customer Information File: reload one customer from the nightly backup"
+   ],
+   "kind": "runbook",
+   "note": "N1-11",
+   "split": "dev"
+  },
+  {
+   "prompt": "When a customer is marked deceased in the CIF, in what order do the flag, the joint links and the publish happen?",
+   "expect": [
+    "Customer Information File: deceased flag propagation order"
+   ],
+   "kind": "knowledge",
+   "note": "N1-12",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the grace period on CustomerRecord now, and did it change recently?",
+   "expect": [
+    "Customer Information File: grace period for customer record is now 5 days"
+   ],
+   "kind": "superseded",
+   "note": "N1-13",
+   "split": "holdout",
+   "forbid": [
+    "bank:515aa318-be60-5c6c-b65d-7f3945fc9ee0"
+   ]
+  },
+  {
+   "prompt": "A downstream team says NameHistory data is missing from the nightly CIF extract. Is that expected?",
+   "expect": [
+    "Customer Information File: record types excluded from the nightly extract"
+   ],
+   "kind": "knowledge",
+   "note": "N1-14",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Month-end is coming. When is the customer master unavailable because of the household rebuild?",
+   "expect": [
+    "Customer Information File: file lock held by month-end job"
+   ],
+   "kind": "risk",
+   "note": "N1-15",
+   "split": "dev"
+  },
+  {
+   "prompt": "Is the paper customer change form going away, and what replaces it at the branch?",
+   "expect": [
+    "Customer Information File: plan to retire the paper change form"
+   ],
+   "kind": "plan",
+   "note": "N1-16",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I need to post a large manual journal entry in the general ledger. Does it need extra approval?",
+   "expect": [
+    "General Ledger: manual journal entries over $250,000 need controller approval"
+   ],
+   "kind": "decision",
+   "note": "N1-17",
+   "split": "dev"
+  },
+  {
+   "prompt": "Period close in the GL keeps hanging on a reversal that spans two periods. Why does the pair matching stall?",
+   "expect": [
+    "General Ledger: period close hangs when a reversal spans two periods"
+   ],
+   "kind": "bug",
+   "note": "N1-18",
+   "split": "dev"
+  },
+  {
+   "prompt": "Finance needs to post into a period that is already closed. What is the process for reopening it?",
+   "expect": [
+    "General Ledger: reopen a closed period for a late adjustment"
+   ],
+   "kind": "runbook",
+   "note": "N1-19",
+   "split": "dev"
+  },
+  {
+   "prompt": "What are the cutoff times by which deposits, loans and cards subledger feeds must reach the general ledger?",
+   "expect": [
+    "General Ledger: subledger feed cutoffs by source system"
+   ],
+   "kind": "knowledge",
+   "note": "N1-20",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Did the journal entry cutoff for the general ledger change? What is the current time?",
+   "expect": [
+    "General Ledger: cutoff time for journal entry is now 14:45 ET"
+   ],
+   "kind": "superseded",
+   "note": "N1-21",
+   "split": "dev",
+   "forbid": [
+    "bank:54e413d5-aa5e-52d1-9f2a-efc05f570e34"
+   ]
+  },
+  {
+   "prompt": "Can I push a chart of accounts change mid-month, or is there a restriction on when it goes live?",
+   "expect": [
+    "General Ledger: chart of accounts changes ship on the first of the month"
+   ],
+   "kind": "knowledge",
+   "note": "N1-22",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Are intercompany eliminations in the GL automated, and will the system tell me if one side doesn't match?",
+   "expect": [
+    "General Ledger: intercompany entries lack automatic elimination"
+   ],
+   "kind": "risk",
+   "note": "N1-23",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Is there a plan to snapshot the trial balance each night instead of computing it when someone asks?",
+   "expect": [
+    "General Ledger: plan to move trial balance to a nightly snapshot"
+   ],
+   "kind": "plan",
+   "note": "N1-24",
+   "split": "dev"
+  },
+  {
+   "prompt": "A customer's e-statement email bounced once and they still did not get paper. How many bounces switch them to paper delivery?",
+   "expect": [
+    "Statements: paper statements are suppressed only after two e-delivery bounces"
+   ],
+   "kind": "decision",
+   "note": "N1-25",
+   "split": "dev"
+  },
+  {
+   "prompt": "Joint account holders' 1099-INT totals are a cent short of the account interest. What causes the rounding gap?",
+   "expect": [
+    "Statements: tax form 1099-INT totals off by one cent on joint accounts"
+   ],
+   "kind": "bug",
+   "note": "N1-26",
+   "split": "dev"
+  },
+  {
+   "prompt": "A statement run went out with a bad template. How do we regenerate it without redoing interest calculations?",
+   "expect": [
+    "Statements: regenerate one statement run after a template defect"
+   ],
+   "kind": "runbook",
+   "note": "N1-27",
+   "split": "holdout"
+  },
+  {
+   "prompt": "When does the print vendor file leave for statements, and by when do we need to hear back from the vendor?",
+   "expect": [
+    "Statements: print vendor file transmission schedule"
+   ],
+   "kind": "knowledge",
+   "note": "N1-28",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A customer is asking about the statements daily limit. What is it now and what was it before the change?",
+   "expect": [
+    "Statements: daily limit for statement is now $35,000"
+   ],
+   "kind": "superseded",
+   "note": "N1-29",
+   "split": "dev",
+   "forbid": [
+    "bank:8e9d7bdb-e62a-5b14-9df2-06434041cc74"
+   ]
+  },
+  {
+   "prompt": "Mail keeps going to an address where statements came back undeliverable. When do we stop mailing there?",
+   "expect": [
+    "Statements: returned mail handling after the third return"
+   ],
+   "kind": "knowledge",
+   "note": "N1-30",
+   "split": "dev"
+  },
+  {
+   "prompt": "A customer wants a statement from nine years ago. How long will retrieval from the archive take?",
+   "expect": [
+    "Statements: archive copy retrieval is slow for old cycles"
+   ],
+   "kind": "risk",
+   "note": "N1-31",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Is a longer statement history export on the roadmap? A customer asked for a full year download.",
+   "expect": [
+    "Statements: plan to add a 12 month e-statement history export"
+   ],
+   "kind": "plan",
+   "note": "N1-32",
+   "split": "dev"
+  },
+  {
+   "prompt": "Who needs to attest to the call report before it goes to the regulator?",
+   "expect": [
+    "Regulatory Reporting: call report is attested by two officers"
+   ],
+   "kind": "decision",
+   "note": "N1-33",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Our liquidity report double counted a deposit that matured right at midnight. What caused that bucket overlap?",
+   "expect": [
+    "Regulatory Reporting: LCR run double counts a maturing deposit at midnight"
+   ],
+   "kind": "bug",
+   "note": "N1-34",
+   "split": "dev"
+  },
+  {
+   "prompt": "The regulator rejected our report submission. After fixing the edit failures, do we send it as a new submission or reuse the old one?",
+   "expect": [
+    "Regulatory Reporting: resubmit a rejected report to the regulator gateway"
+   ],
+   "kind": "runbook",
+   "note": "N1-35",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What internal deadline do we use for regulatory filings relative to the official due date?",
+   "expect": [
+    "Regulatory Reporting: reporting calendar filing deadlines"
+   ],
+   "kind": "knowledge",
+   "note": "N1-36",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Did the call report cutoff time shift recently? I need the current time for planning.",
+   "expect": [
+    "Regulatory Reporting: cutoff time for call report is now 16:30 ET"
+   ],
+   "kind": "superseded",
+   "note": "N1-37",
+   "split": "holdout",
+   "forbid": [
+    "bank:312a7e10-959f-53b2-89d9-ff4f6326e6e4"
+   ]
+  },
+  {
+   "prompt": "What do lineage certificates for a regulatory report need to cover, source-table wise?",
+   "expect": [
+    "Regulatory Reporting: data lineage certificate scope"
+   ],
+   "kind": "knowledge",
+   "note": "N1-38",
+   "split": "dev"
+  },
+  {
+   "prompt": "We have to restate a prior report. Is that process documented, or does it depend on someone specific?",
+   "expect": [
+    "Regulatory Reporting: restatements depend on a single analyst"
+   ],
+   "kind": "risk",
+   "note": "N1-39",
+   "split": "dev"
+  },
+  {
+   "prompt": "Is large exposure reporting still done by hand, or is automation from the credit system planned?",
+   "expect": [
+    "Regulatory Reporting: plan to automate large exposure reporting"
+   ],
+   "kind": "plan",
+   "note": "N1-40",
+   "split": "dev"
+  },
+  {
+   "prompt": "A customer's checking account overdrafts. What does overdraft protection draw on first, savings or the credit line?",
+   "expect": [
+    "Deposit Accounts: overdraft protection draws from savings before credit line"
+   ],
+   "kind": "decision",
+   "note": "N1-41",
+   "split": "dev"
+  },
+  {
+   "prompt": "Some sweep accounts didn't get swept when the balance was exactly at the target. Is that a known bug?",
+   "expect": [
+    "Deposit Accounts: sweep transfers skipped when balance equals target"
+   ],
+   "kind": "bug",
+   "note": "N1-42",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A hold on a deposit account never released. What command clears it, and what should I verify first?",
+   "expect": [
+    "Deposit Accounts: release a stuck hold manually"
+   ],
+   "kind": "runbook",
+   "note": "N1-43",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How long does a stop payment stay active on a deposit account, and does it renew on its own?",
+   "expect": [
+    "Deposit Accounts: stop payment duration and renewal"
+   ],
+   "kind": "knowledge",
+   "note": "N1-44",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the standard hold period on deposit accounts now? I heard it was shortened.",
+   "expect": [
+    "Deposit Accounts: hold period for hold is now 5 days"
+   ],
+   "kind": "superseded",
+   "note": "N1-45",
+   "split": "holdout",
+   "forbid": [
+    "bank:6c00eff6-dd4f-594e-9d03-0859d0c335f4"
+   ]
+  },
+  {
+   "prompt": "A customer can't close their account and support is asking why. What blocks closure?",
+   "expect": [
+    "Deposit Accounts: closing an account requires zero pending items"
+   ],
+   "kind": "knowledge",
+   "note": "N1-46",
+   "split": "dev"
+  },
+  {
+   "prompt": "Balance snapshots sometimes show odd numbers around the time the batch overlaps with the day. Why?",
+   "expect": [
+    "Deposit Accounts: balance snapshot job overlaps with batch"
+   ],
+   "kind": "risk",
+   "note": "N1-47",
+   "split": "dev"
+  },
+  {
+   "prompt": "How many owners can a joint deposit account have?",
+   "expect": [
+    "Deposit Accounts: plan to support three joint owners"
+   ],
+   "kind": "plan",
+   "note": "N1-48",
+   "split": "holdout"
+  },
+  {
+   "prompt": "When do stalled online account applications get closed out, and what happens to the uploaded documents?",
+   "expect": [
+    "Deposit Onboarding: applications abandoned after 14 days are closed, not archived"
+   ],
+   "kind": "decision",
+   "note": "N1-49",
+   "split": "dev"
+  },
+  {
+   "prompt": "Customers who double-clicked submit got funded twice during onboarding. How was the idempotency key fixed?",
+   "expect": [
+    "Deposit Onboarding: funding transfer created twice when applicant double-clicks submit"
+   ],
+   "kind": "bug",
+   "note": "N1-50",
+   "split": "dev"
+  },
+  {
+   "prompt": "An identity check in deposit onboarding has been pending for a long time. How do I safely resubmit it?",
+   "expect": [
+    "Deposit Onboarding: resend a stuck identity check to the verification service"
+   ],
+   "kind": "runbook",
+   "note": "N1-51",
+   "split": "dev"
+  },
+  {
+   "prompt": "A new customer funded their account in the late afternoon. When does the money move and what can they do meanwhile?",
+   "expect": [
+    "Deposit Onboarding: funding transfer cutoff and next-day treatment"
+   ],
+   "kind": "knowledge",
+   "note": "N1-52",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How many tries does an onboarding application get before it fails? I think that limit moved.",
+   "expect": [
+    "Deposit Onboarding: retry max attempts for application is now 4"
+   ],
+   "kind": "superseded",
+   "note": "N1-53",
+   "split": "dev",
+   "forbid": [
+    "bank:865405ab-bad9-5388-815d-6ec979e83b50"
+   ]
+  },
+  {
+   "prompt": "A customer wants to stack a referral code and a promo code on one application. Is that allowed?",
+   "expect": [
+    "Deposit Onboarding: promo codes do not stack"
+   ],
+   "kind": "knowledge",
+   "note": "N1-54",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Customers say document upload fails with a vague error. Which file types are accepted in onboarding?",
+   "expect": [
+    "Deposit Onboarding: document uploads accept three file types only"
+   ],
+   "kind": "risk",
+   "note": "N1-55",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Will existing customers need to retype everything when they open a new account online, or is prefill coming?",
+   "expect": [
+    "Deposit Onboarding: plan to prefill applications from existing customer data"
+   ],
+   "kind": "plan",
+   "note": "N1-56",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How often does KYC require refreshing a customer's information, and does it depend on risk level?",
+   "expect": [
+    "KYC Service: refresh cycles are 12, 36 and 60 months by risk tier"
+   ],
+   "kind": "decision",
+   "note": "N1-57",
+   "split": "holdout"
+  },
+  {
+   "prompt": "After the weekly PEP list reload, all the match scores were empty. What happened with the table load?",
+   "expect": [
+    "KYC Service: PEP match scores reset to zero after vendor list reload"
+   ],
+   "kind": "bug",
+   "note": "N1-58",
+   "split": "holdout"
+  },
+  {
+   "prompt": "An analyst wants to clear a watchlist hit as a false positive alone. What does the process require?",
+   "expect": [
+    "KYC Service: manually clear a watchlist hit as false positive"
+   ],
+   "kind": "runbook",
+   "note": "N1-59",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the deadline for same-day watchlist screening, and what happens to hits found after it?",
+   "expect": [
+    "KYC Service: watchlist screening cutoff and overnight handling"
+   ],
+   "kind": "knowledge",
+   "note": "N1-60",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How long do we keep IdentityVerification records in the archive? I recall it changed.",
+   "expect": [
+    "KYC Service: archive age for identity verification is now 7 years"
+   ],
+   "kind": "superseded",
+   "note": "N1-61",
+   "split": "dev",
+   "forbid": [
+    "bank:cc71c895-4b62-523d-92d7-3eb02bf54273"
+   ]
+  },
+  {
+   "prompt": "Who counts as a beneficial owner for a business customer in KYC?",
+   "expect": [
+    "KYC Service: beneficial owner threshold is 25 percent ownership"
+   ],
+   "kind": "knowledge",
+   "note": "N1-62",
+   "split": "dev"
+  },
+  {
+   "prompt": "The identity vendor is down. Do we have a backup, or do onboarding checks just wait?",
+   "expect": [
+    "KYC Service: vendor outage leaves checks pending with no fallback"
+   ],
+   "kind": "risk",
+   "note": "N1-63",
+   "split": "dev"
+  },
+  {
+   "prompt": "Is a second document verification vendor planned, and when would it take over from the primary?",
+   "expect": [
+    "KYC Service: plan to add a second document verification vendor"
+   ],
+   "kind": "plan",
+   "note": "N1-64",
+   "split": "dev"
+  },
+  {
+   "prompt": "Before I ship a change to an AML monitoring scenario, what testing is required?",
+   "expect": [
+    "AML Monitoring: scenario changes are tested on 90 days of history before release"
+   ],
+   "kind": "decision",
+   "note": "N1-65",
+   "split": "dev"
+  },
+  {
+   "prompt": "Currency transaction report aggregation skipped some exact-amount cash deposits. What was the comparison bug?",
+   "expect": [
+    "AML Monitoring: CTR filing skipped for transactions at exactly $10,000"
+   ],
+   "kind": "bug",
+   "note": "N1-66",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A late feed left gaps in AML alerts. Do I rerun the scenario for the missing dates, and when not?",
+   "expect": [
+    "AML Monitoring: rerun a monitoring scenario after a data feed gap"
+   ],
+   "kind": "runbook",
+   "note": "N1-67",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What is our suspicious activity report filing deadline, and what internal target do we aim for?",
+   "expect": [
+    "AML Monitoring: SAR filing deadline and internal target"
+   ],
+   "kind": "knowledge",
+   "note": "N1-68",
+   "split": "holdout"
+  },
+  {
+   "prompt": "AML scenario velocity window seems different from before. What is it now?",
+   "expect": [
+    "AML Monitoring: velocity window for scenario is now 45 minutes"
+   ],
+   "kind": "superseded",
+   "note": "N1-69",
+   "split": "dev",
+   "forbid": [
+    "bank:939df008-6779-52ac-8dbd-4425d229befa"
+   ]
+  },
+  {
+   "prompt": "How long does a manual risk rating override last in AML before it lapses?",
+   "expect": [
+    "AML Monitoring: customer risk rating overrides expire after 90 days"
+   ],
+   "kind": "knowledge",
+   "note": "N1-70",
+   "split": "dev"
+  },
+  {
+   "prompt": "Alert volume spiked after the quarterly rebuild in AML monitoring. Could peer groups be the reason?",
+   "expect": [
+    "AML Monitoring: peer group rebuild can reclassify customers overnight"
+   ],
+   "kind": "risk",
+   "note": "N1-71",
+   "split": "dev"
+  },
+  {
+   "prompt": "Is there any work planned to detect linked accounts through network analysis in AML?",
+   "expect": [
+    "AML Monitoring: plan to add a network analysis scenario"
+   ],
+   "kind": "plan",
+   "note": "N1-72",
+   "split": "holdout"
+  },
+  {
+   "prompt": "We want to launch a new fraud model. Does it go live right away or run alongside first?",
+   "expect": [
+    "Fraud Scoring: new models run in shadow for 14 days before going live"
+   ],
+   "kind": "decision",
+   "note": "N1-73",
+   "split": "holdout"
+  },
+  {
+   "prompt": "After a device fingerprint reset, fraud scores kept using old data. What was the cache problem?",
+   "expect": [
+    "Fraud Scoring: device fingerprint cache returns stale score after fingerprint reset"
+   ],
+   "kind": "bug",
+   "note": "N1-74",
+   "split": "dev"
+  },
+  {
+   "prompt": "Fraud alerts are spiking after a model release. How do I roll back, and when is rollback warranted?",
+   "expect": [
+    "Fraud Scoring: roll back to the previous scoring model"
+   ],
+   "kind": "runbook",
+   "note": "N1-75",
+   "split": "dev"
+  },
+  {
+   "prompt": "Where do the hold and decline thresholds for fraud scoring live, and who must approve a change?",
+   "expect": [
+    "Fraud Scoring: score thresholds for hold and decline"
+   ],
+   "kind": "knowledge",
+   "note": "N1-76",
+   "split": "dev"
+  },
+  {
+   "prompt": "How many retries does the RiskScore call allow now? I think it was bumped up.",
+   "expect": [
+    "Fraud Scoring: retry max attempts for risk score is now 3"
+   ],
+   "kind": "superseded",
+   "note": "N1-77",
+   "split": "dev",
+   "forbid": [
+    "bank:aca43823-05ee-5de5-a3da-e50117dc01b8"
+   ]
+  },
+  {
+   "prompt": "How long do fraud decision overrides stay in force before they expire?",
+   "expect": [
+    "Fraud Scoring: override entries expire after 30 days"
+   ],
+   "kind": "knowledge",
+   "note": "N1-78",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why is our fraud model training data short on recent fraud cases?",
+   "expect": [
+    "Fraud Scoring: training data has a seven day lag for chargebacks"
+   ],
+   "kind": "risk",
+   "note": "N1-79",
+   "split": "dev"
+  },
+  {
+   "prompt": "Will fraud analysts see why a score was high? Is anything planned for explaining alerts?",
+   "expect": [
+    "Fraud Scoring: plan to add explanation text to analyst alerts"
+   ],
+   "kind": "plan",
+   "note": "N1-80",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Loan origination retries seem to wait longer than the credit pull stays fresh. What is the backoff set to, and why was it changed?",
+   "expect": [
+    "Loan Origination: loan application retry backoff cut to 45 seconds after stale pulls"
+   ],
+   "kind": "superseded",
+   "note": "N2-01",
+   "split": "dev",
+   "forbid": [
+    "bank:58515827-4c47-5c37-ae79-b6ca6657ef36"
+   ]
+  },
+  {
+   "prompt": "We saw duplicate credit decisions in loan origination. What was wrong with how the idempotency key was built?",
+   "expect": [
+    "Loan Origination: duplicate credit decisions from minute-truncated idempotency key"
+   ],
+   "kind": "bug",
+   "note": "N2-02",
+   "split": "dev"
+  },
+  {
+   "prompt": "Loan applications piled up in the dead letter queue. How do I replay them, and in what order and size?",
+   "expect": [
+    "Loan Origination: replay loan-application.failed dead letters after a bureau outage"
+   ],
+   "kind": "runbook",
+   "note": "N2-03",
+   "split": "dev"
+  },
+  {
+   "prompt": "Who should I ask about appraisal questions versus underwriting versus pricing requests in loan origination?",
+   "expect": [
+    "Loan Origination: who owns which entity and the escalation order"
+   ],
+   "kind": "knowledge",
+   "note": "N2-04",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why is the credit report worker run with one fewer connection than the bureau allows?",
+   "expect": [
+    "Loan Origination: credit report workers are capped by the bureau connection limit"
+   ],
+   "kind": "risk",
+   "note": "N2-05",
+   "split": "holdout"
+  },
+  {
+   "prompt": "When is offer shadow scoring supposed to go live in loan origination, and what has to be true first?",
+   "expect": [
+    "Loan Origination: promote shadow-scoring for offers on 2027-01-18"
+   ],
+   "kind": "plan",
+   "note": "N2-06",
+   "split": "dev"
+  },
+  {
+   "prompt": "We missed the collateral cutoff for some loans. Do I rerun valuation for everything or just a subset?",
+   "expect": [
+    "Loan Origination: clear a CollateralCutoffMissed alert"
+   ],
+   "kind": "runbook",
+   "note": "N2-07",
+   "split": "holdout"
+  },
+  {
+   "prompt": "An appraisal came in high on a loan offer. Is there a size above which a second appraiser is required?",
+   "expect": [
+    "Loan Origination: appraisals above the review threshold need a second appraiser"
+   ],
+   "kind": "decision",
+   "note": "N2-08",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Loan offers show old rates after mortgage pricing published a new sheet. When are cached offers dropped?",
+   "expect": [
+    "Loan Origination: offers are purged from cache when a rate sheet publishes"
+   ],
+   "kind": "knowledge",
+   "note": "N2-09",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Customers got duplicate adverse action notices after a decision was reversed. Which key caused that?",
+   "expect": [
+    "Loan Origination: adverse action notices sent twice after reprocessing"
+   ],
+   "kind": "bug",
+   "note": "N2-10",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Afternoon loan payments were posting the next day. What's the loan servicing cutoff now compared to before?",
+   "expect": [
+    "Loan Servicing: loan cutoff moved to 15:00 ET for same-day payoff posting"
+   ],
+   "kind": "superseded",
+   "note": "N2-11",
+   "split": "holdout",
+   "forbid": [
+    "bank:c8feeeae-7721-5d8f-8a4c-575cf37b7242"
+   ]
+  },
+  {
+   "prompt": "Escrow shortage amounts looked wrong for several borrowers. Which tax data did the analysis use by mistake?",
+   "expect": [
+    "Loan Servicing: escrow shortage computed with the prior year tax bill"
+   ],
+   "kind": "bug",
+   "note": "N2-12",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A loan in forbearance got charged a late fee. How do I reverse it from the command line?",
+   "expect": [
+    "Loan Servicing: reverse a late fee charged during a forbearance window"
+   ],
+   "kind": "runbook",
+   "note": "N2-13",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A borrower asks how long their payoff quote is good for, and what happens if the money arrives late.",
+   "expect": [
+    "Loan Servicing: payoff quotes are good for 10 calendar days"
+   ],
+   "kind": "knowledge",
+   "note": "N2-14",
+   "split": "dev"
+  },
+  {
+   "prompt": "We're preparing the cutover of repayment schedules to a dual-write setup. What risk is there during a failover?",
+   "expect": [
+    "Loan Servicing: dual-write on repayment schedules can diverge during a failover"
+   ],
+   "kind": "risk",
+   "note": "N2-15",
+   "split": "dev"
+  },
+  {
+   "prompt": "When will delinquency reporting reads move to the replica, and what condition has to hold?",
+   "expect": [
+    "Loan Servicing: move delinquency reads to the replica in January 2027"
+   ],
+   "kind": "plan",
+   "note": "N2-16",
+   "split": "dev"
+  },
+  {
+   "prompt": "An autopay enrollment is stuck in loan servicing. Can I just fix the row, or is there a better way?",
+   "expect": [
+    "Loan Servicing: recover an autopay enrollment stuck pending"
+   ],
+   "kind": "runbook",
+   "note": "N2-17",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What is the threshold below which a charge-off in loan servicing needs no second reviewer?",
+   "expect": [
+    "Loan Servicing: charge-off review limited to loans over $74,500 by default"
+   ],
+   "kind": "decision",
+   "note": "N2-18",
+   "split": "dev"
+  },
+  {
+   "prompt": "Interest accrual used an old principal balance sometimes in the evening. What was racing with it?",
+   "expect": [
+    "Loan Servicing: principal curtailment applied after the interest accrual run"
+   ],
+   "kind": "bug",
+   "note": "N2-19",
+   "split": "dev"
+  },
+  {
+   "prompt": "Rate sheet publishing was timing out in mortgage pricing. What did we change about batch size?",
+   "expect": [
+    "Mortgage Pricing: rate sheet batch size lowered to 1500 after publish timeouts"
+   ],
+   "kind": "superseded",
+   "note": "N2-20",
+   "split": "dev",
+   "forbid": [
+    "bank:033947ad-19d1-5d48-84b9-d742ff33eca0"
+   ]
+  },
+  {
+   "prompt": "Borrowers were charged lock extension fees twice after retrying. Why did the request id not protect us?",
+   "expect": [
+    "Mortgage Pricing: rate lock extension fee charged twice on retry"
+   ],
+   "kind": "bug",
+   "note": "N2-21",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A bad rate sheet went out in mortgage pricing. How do I undo it safely?",
+   "expect": [
+    "Mortgage Pricing: roll back a bad rate sheet publish"
+   ],
+   "kind": "runbook",
+   "note": "N2-22",
+   "split": "dev"
+  },
+  {
+   "prompt": "A lock request came in early in the morning. Which rate sheet does it use, and when does the new one publish?",
+   "expect": [
+    "Mortgage Pricing: rate sheets publish at 07:30 ET on business days"
+   ],
+   "kind": "knowledge",
+   "note": "N2-23",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A borrower wants a rate lock longer than the investor holds a commitment. What can go wrong?",
+   "expect": [
+    "Mortgage Pricing: investor commitments can expire while a lock is still open"
+   ],
+   "kind": "risk",
+   "note": "N2-24",
+   "split": "dev"
+  },
+  {
+   "prompt": "Someone still downloads the margin table CSV from mortgage pricing. Is that export going away?",
+   "expect": [
+    "Mortgage Pricing: retire the legacy margin table export by 2027-02-28"
+   ],
+   "kind": "plan",
+   "note": "N2-25",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Pricing adjustments missed the investor feed. When is the adjustment cutoff now and why did it move?",
+   "expect": [
+    "Mortgage Pricing: pricing adjustment cutoff moved to 18:30 ET"
+   ],
+   "kind": "superseded",
+   "note": "N2-26",
+   "split": "dev",
+   "forbid": [
+    "bank:80f831fa-cc25-56e1-9aca-223485f83cbb"
+   ]
+  },
+  {
+   "prompt": "The product grid import is broken in mortgage pricing. How do I recover?",
+   "expect": [
+    "Mortgage Pricing: rebuild the product grid after a failed import"
+   ],
+   "kind": "runbook",
+   "note": "N2-27",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Lock desk screen shows wrong expiry times for staff in the Pacific timezone. What is the cause?",
+   "expect": [
+    "Mortgage Pricing: lock desk expiry shown in UTC for west coast users"
+   ],
+   "kind": "bug",
+   "note": "N2-28",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why did the treasury cash position cutoff move earlier, and what is the new time?",
+   "expect": [
+    "Treasury Liquidity: cash position cutoff moved to 19:30 ET for the Fedwire close"
+   ],
+   "kind": "superseded",
+   "note": "N2-29",
+   "split": "dev",
+   "forbid": [
+    "bank:39029221-d9d5-5e7e-90a2-4bf1d1c1c5f2"
+   ]
+  },
+  {
+   "prompt": "Nostro balances were a day behind after a holiday weekend. What went wrong in the import?",
+   "expect": [
+    "Treasury Liquidity: nostro balance off by one day after a weekend holiday"
+   ],
+   "kind": "bug",
+   "note": "N2-30",
+   "split": "dev"
+  },
+  {
+   "prompt": "A liquidity forecast ran on a late ledger feed. How do I rerun it and handle the first result?",
+   "expect": [
+    "Treasury Liquidity: rerun the funding forecast after a late data feed"
+   ],
+   "kind": "runbook",
+   "note": "N2-31",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A liquidity buffer breach just fired. Who gets paged after the on-call analyst, and when?",
+   "expect": [
+    "Treasury Liquidity: liquidity buffer breach pages the treasurer within 5 minutes"
+   ],
+   "kind": "knowledge",
+   "note": "N2-32",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A Fed funds confirmation that arrived by email is not in the cash position. What do I need to do?",
+   "expect": [
+    "Treasury Liquidity: Fed funds trades confirmed by email are not in the position"
+   ],
+   "kind": "risk",
+   "note": "N2-33",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Is a warning for approaching the intraday liquidity limit planned, and when?",
+   "expect": [
+    "Treasury Liquidity: add intraday limit alerts at 80 percent by 2027-01-31"
+   ],
+   "kind": "plan",
+   "note": "N2-34",
+   "split": "dev"
+  },
+  {
+   "prompt": "How often do treasury stress scenarios run now? I remember them being daily.",
+   "expect": [
+    "Treasury Liquidity: stress scenarios rerun weekly instead of daily"
+   ],
+   "kind": "decision",
+   "note": "N2-35",
+   "split": "dev"
+  },
+  {
+   "prompt": "Treasury sweep messages are in the dead letter queue. What usually causes it and how do I recover?",
+   "expect": [
+    "Treasury Liquidity: clear a CashSweepDeadLetterGrowing alert"
+   ],
+   "kind": "runbook",
+   "note": "N2-36",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Reserve totals in treasury are off by a few cents. What rounding mistake causes that?",
+   "expect": [
+    "Treasury Liquidity: reserve requirement rounded in cents twice"
+   ],
+   "kind": "bug",
+   "note": "N2-37",
+   "split": "dev"
+  },
+  {
+   "prompt": "Card issuing retry backoff looks short. What is it now, and why was it reduced?",
+   "expect": [
+    "Card Issuing: card retry backoff set to 10 seconds for embosser outages"
+   ],
+   "kind": "superseded",
+   "note": "N2-38",
+   "split": "holdout",
+   "forbid": [
+    "bank:5e890e6e-2ed3-5160-8ecc-413257430269"
+   ]
+  },
+  {
+   "prompt": "A lost card was activated by the customer. How could activation have missed the lost status?",
+   "expect": [
+    "Card Issuing: activation accepted after the card was reported lost"
+   ],
+   "kind": "bug",
+   "note": "N2-39",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A customer's PIN mailer came back undelivered. Do we need to issue a new card, or is there a command?",
+   "expect": [
+    "Card Issuing: reissue a card after a failed PIN mailer"
+   ],
+   "kind": "runbook",
+   "note": "N2-40",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How are virtual card numbers allocated, and when do we replenish the pool?",
+   "expect": [
+    "Card Issuing: virtual card numbers are generated in blocks of 1000"
+   ],
+   "kind": "knowledge",
+   "note": "N2-41",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Wallet provisioning timed out for a customer. Will it retry on its own?",
+   "expect": [
+    "Card Issuing: wallet provisioning has no retry after token vendor timeout"
+   ],
+   "kind": "risk",
+   "note": "N2-42",
+   "split": "holdout"
+  },
+  {
+   "prompt": "When is the cardholder alert threshold up for review, and what change is being considered?",
+   "expect": [
+    "Card Issuing: raise cardholder alert threshold review in Q1 2027"
+   ],
+   "kind": "plan",
+   "note": "N2-43",
+   "split": "dev"
+  },
+  {
+   "prompt": "How long does a travel notice last on a card, and does anyone need to close it?",
+   "expect": [
+    "Card Issuing: travel notices expire after 61 hours of lock instead of manual close"
+   ],
+   "kind": "decision",
+   "note": "N2-44",
+   "split": "dev"
+  },
+  {
+   "prompt": "The embossing batch has bad data. How do I stop it before it goes to the vendor?",
+   "expect": [
+    "Card Issuing: stop a runaway embossing batch"
+   ],
+   "kind": "runbook",
+   "note": "N2-45",
+   "split": "dev"
+  },
+  {
+   "prompt": "Credit limit increases went above the product maximum. What limit did the check compare against?",
+   "expect": [
+    "Card Issuing: credit limit increase approved above product maximum"
+   ],
+   "kind": "bug",
+   "note": "N2-46",
+   "split": "dev"
+  },
+  {
+   "prompt": "Card authorization pages were too noisy, so the alert threshold changed. What is it now?",
+   "expect": [
+    "Card Authorization: authorization alert threshold raised to 2 percent"
+   ],
+   "kind": "superseded",
+   "note": "N2-47",
+   "split": "holdout",
+   "forbid": [
+    "bank:88f8649f-785b-500c-a4ab-68ccadcb0065"
+   ]
+  },
+  {
+   "prompt": "A partial approval left the customer's full requested amount on hold. Why did that happen?",
+   "expect": [
+    "Card Authorization: partial approval left the hold at the full amount"
+   ],
+   "kind": "bug",
+   "note": "N2-48",
+   "split": "holdout"
+  },
+  {
+   "prompt": "The core is down and card authorizations are failing. How do I turn on stand-in and when is it appropriate?",
+   "expect": [
+    "Card Authorization: switch to stand-in processing during a core outage"
+   ],
+   "kind": "runbook",
+   "note": "N2-49",
+   "split": "dev"
+  },
+  {
+   "prompt": "A hotel kept extending an authorization with incremental holds. When does the original hold expire?",
+   "expect": [
+    "Card Authorization: incremental authorizations extend a hold for up to 30 days"
+   ],
+   "kind": "knowledge",
+   "note": "N2-50",
+   "split": "dev"
+  },
+  {
+   "prompt": "After the velocity counter cache restarted, limits did not trigger for a while. How long is that exposure?",
+   "expect": [
+    "Card Authorization: velocity counters reset on a cache restart"
+   ],
+   "kind": "risk",
+   "note": "N2-51",
+   "split": "dev"
+  },
+  {
+   "prompt": "When do card network message logs move to cold storage, and how long do they stay hot?",
+   "expect": [
+    "Card Authorization: move network message logs to cold storage after 30 days"
+   ],
+   "kind": "plan",
+   "note": "N2-52",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A customer asks about cashback at the register. What is the daily cap per card?",
+   "expect": [
+    "Card Authorization: cashback requests capped at $1,900 a day per card"
+   ],
+   "kind": "decision",
+   "note": "N2-53",
+   "split": "dev"
+  },
+  {
+   "prompt": "I need to drain the card authorization advice queue. Anything I should be careful about?",
+   "expect": [
+    "Card Authorization: drain the advice queue after a network link flap"
+   ],
+   "kind": "runbook",
+   "note": "N2-54",
+   "split": "dev"
+  },
+  {
+   "prompt": "Reversals arriving before their authorization left holds on cards. How did we fix that?",
+   "expect": [
+    "Card Authorization: reversal arrived before the original and was dropped"
+   ],
+   "kind": "bug",
+   "note": "N2-55",
+   "split": "dev"
+  },
+  {
+   "prompt": "How long do customers have to open a card dispute now? I heard the window was extended.",
+   "expect": [
+    "Card Disputes: dispute case grace period extended to 30 days for card-not-present"
+   ],
+   "kind": "superseded",
+   "note": "N2-56",
+   "split": "dev",
+   "forbid": [
+    "bank:022efe42-5301-533f-bee2-f499e04c2c01"
+   ]
+  },
+  {
+   "prompt": "A reopened dispute case got provisional credit twice. What did the check ignore?",
+   "expect": [
+    "Card Disputes: provisional credit posted twice when a case was reopened"
+   ],
+   "kind": "bug",
+   "note": "N2-57",
+   "split": "dev"
+  },
+  {
+   "prompt": "A representment is past the network deadline. How do we file it?",
+   "expect": [
+    "Card Disputes: file a late representment with the network"
+   ],
+   "kind": "runbook",
+   "note": "N2-58",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A dispute write-off was approved late in the evening. When does it post, and who must sign above a certain size?",
+   "expect": [
+    "Card Disputes: write-off decisions are cut off at 18:30 ET"
+   ],
+   "kind": "knowledge",
+   "note": "N2-59",
+   "split": "dev"
+  },
+  {
+   "prompt": "Can we report the cost of arbitration per dispute case? Where are those fees tracked?",
+   "expect": [
+    "Card Disputes: arbitration filing fees are not tracked against the case"
+   ],
+   "kind": "risk",
+   "note": "N2-60",
+   "split": "dev"
+  },
+  {
+   "prompt": "Are automatic merchant evidence requests for disputes coming, and when?",
+   "expect": [
+    "Card Disputes: auto-send merchant evidence requests from February 2027"
+   ],
+   "kind": "plan",
+   "note": "N2-61",
+   "split": "dev"
+  },
+  {
+   "prompt": "At what time of day are dispute statements for customers generated?",
+   "expect": [
+    "Card Disputes: customer statements generated at 16:00 ET cutoff only"
+   ],
+   "kind": "decision",
+   "note": "N2-62",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A network file was missing for one day in card disputes. How do we recover without reprocessing everything?",
+   "expect": [
+    "Card Disputes: replay chargeback events after a network file gap"
+   ],
+   "kind": "runbook",
+   "note": "N2-63",
+   "split": "dev"
+  },
+  {
+   "prompt": "Some dispute deadlines were wrong because they counted weekends. What calendar should they use?",
+   "expect": [
+    "Card Disputes: case deadline computed in calendar days instead of business days"
+   ],
+   "kind": "bug",
+   "note": "N2-64",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Afternoon notifications were delayed a day. What is the channel cutoff now?",
+   "expect": [
+    "Notifications: channel cutoff moved to 16:00 ET for next day digests"
+   ],
+   "kind": "superseded",
+   "note": "N2-65",
+   "split": "dev",
+   "forbid": [
+    "bank:26a63265-5c23-59d2-9b76-6d021b6746b6"
+   ]
+  },
+  {
+   "prompt": "Customers in other timezones got messages during their quiet hours. What clock did the check use?",
+   "expect": [
+    "Notifications: quiet hours applied in UTC for customers east of New York"
+   ],
+   "kind": "bug",
+   "note": "N2-66",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Our primary email provider is failing. How do I switch notifications to the backup?",
+   "expect": [
+    "Notifications: fail over email to the backup provider route"
+   ],
+   "kind": "runbook",
+   "note": "N2-67",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A customer opted out but still got a message. How fast should opt-outs take effect, and what is exempt?",
+   "expect": [
+    "Notifications: opt-out requests take effect within 1 minute"
+   ],
+   "kind": "knowledge",
+   "note": "N2-68",
+   "split": "dev"
+  },
+  {
+   "prompt": "Push notifications disappear around the morning digest. Is there a provider limit involved?",
+   "expect": [
+    "Notifications: push provider rate limits can drop digests at 08:00"
+   ],
+   "kind": "risk",
+   "note": "N2-69",
+   "split": "dev"
+  },
+  {
+   "prompt": "Are notification templates getting translated, and which languages and by when?",
+   "expect": [
+    "Notifications: add Spanish and French templates by 2027-03-15"
+   ],
+   "kind": "plan",
+   "note": "N2-70",
+   "split": "holdout"
+  },
+  {
+   "prompt": "When does notifications stop sending to an email address after bounces?",
+   "expect": [
+    "Notifications: one hard bounce suppresses an email address for 180 days"
+   ],
+   "kind": "decision",
+   "note": "N2-71",
+   "split": "dev"
+  },
+  {
+   "prompt": "One bad template flooded the queue. How do I purge only that template's messages?",
+   "expect": [
+    "Notifications: purge a stuck delivery queue for one template"
+   ],
+   "kind": "runbook",
+   "note": "N2-72",
+   "split": "dev"
+  },
+  {
+   "prompt": "A suppressed email address still received a message. Why did the send path allow that?",
+   "expect": [
+    "Notifications: suppression list not read from replica lag window"
+   ],
+   "kind": "bug",
+   "note": "N2-73",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Customers locked out of MFA too often. What did we change about the challenge retry limit?",
+   "expect": [
+    "Identity and Auth: MFA challenge retry limit raised to 3 attempts"
+   ],
+   "kind": "superseded",
+   "note": "N2-74",
+   "split": "dev",
+   "forbid": [
+    "bank:ccf09f9b-6ea8-5dfe-9067-0ea09f3099d5"
+   ]
+  },
+  {
+   "prompt": "Trusted devices stopped being trusted too early for some users. What caused the early expiry?",
+   "expect": [
+    "Identity and Auth: trusted device expired too early after timezone change"
+   ],
+   "kind": "bug",
+   "note": "N2-75",
+   "split": "dev"
+  },
+  {
+   "prompt": "A customer is locked out of their account. How do I clear the lockout, and what do I check first?",
+   "expect": [
+    "Identity and Auth: unlock a customer account locked by repeated failures"
+   ],
+   "kind": "runbook",
+   "note": "N2-76",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A customer lost their recovery codes and asks support to resend them. Can we?",
+   "expect": [
+    "Identity and Auth: recovery codes are shown once and stored hashed"
+   ],
+   "kind": "knowledge",
+   "note": "N2-77",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Users approve push prompts they didn't start. What mitigation is planned for push login?",
+   "expect": [
+    "Identity and Auth: push approval fatigue can grant access"
+   ],
+   "kind": "risk",
+   "note": "N2-78",
+   "split": "holdout"
+  },
+  {
+   "prompt": "When are SMS codes for step-up authentication going away?",
+   "expect": [
+    "Identity and Auth: retire SMS codes for step-up by 2027-04-30"
+   ],
+   "kind": "plan",
+   "note": "N2-79",
+   "split": "holdout"
+  },
+  {
+   "prompt": "The session policy review deadline changed in identity and auth. What is the new time limit?",
+   "expect": [
+    "Identity and Auth: session policy review deadline set to 48 hours"
+   ],
+   "kind": "superseded",
+   "note": "N2-80",
+   "split": "dev",
+   "forbid": [
+    "bank:67794082-9960-5b7a-9b3b-7e91d9accfe1"
+   ]
+  },
+  {
+   "prompt": "A user account is compromised. What do I need to revoke to cut off all access?",
+   "expect": [
+    "Identity and Auth: revoke all sessions for a compromised user"
+   ],
+   "kind": "runbook",
+   "note": "N2-81",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Large consent grant imports failed in identity. What was wrong with how the file was handled?",
+   "expect": [
+    "Identity and Auth: consent grant file import failed above 499 megabytes"
+   ],
+   "kind": "bug",
+   "note": "N2-82",
+   "split": "dev"
+  },
+  {
+   "prompt": "How long does the payments API remember an idempotency key on the payment intent endpoint?",
+   "expect": [
+    "Payments API: idempotency keys expire after 36 hours, not 24"
+   ],
+   "kind": "decision",
+   "note": "N3-01",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How many times will a scheduled payment be retried before a person looks at it?",
+   "expect": [
+    "Payments API: scheduled payment retry max attempts lowered to 5"
+   ],
+   "kind": "superseded",
+   "note": "N3-02",
+   "split": "dev",
+   "forbid": [
+    "bank:39fd12bb-77c7-5b95-9c1e-a782c50b6dac"
+   ]
+  },
+  {
+   "prompt": "What is the review threshold for callback subscriptions in the payments API now?",
+   "expect": [
+    "Payments API: callback subscription review threshold raised to $6,000"
+   ],
+   "kind": "superseded",
+   "note": "N3-03",
+   "split": "dev",
+   "forbid": [
+    "bank:87d5c502-c4cf-5631-b8fe-7596e9a6d17b"
+   ]
+  },
+  {
+   "prompt": "Valid retries returned PAA-1044 right after a cache failover. What was reading wrong data?",
+   "expect": [
+    "Payments API: PAA-1044 returned on valid retries after Redis failover"
+   ],
+   "kind": "bug",
+   "note": "N3-04",
+   "split": "dev"
+  },
+  {
+   "prompt": "The payment intent dead letter queue is full. How do I replay it with paymentsctl, and in what chunk size?",
+   "expect": [
+    "Payments API: replay dead-lettered payment intents"
+   ],
+   "kind": "runbook",
+   "note": "N3-05",
+   "split": "dev"
+  },
+  {
+   "prompt": "We are onboarding a new partner client to the payments API. What approvals and sandbox time are required?",
+   "expect": [
+    "Payments API: who approves partner client onboarding"
+   ],
+   "kind": "knowledge",
+   "note": "N3-06",
+   "split": "dev"
+  },
+  {
+   "prompt": "One partner polling payment status slows things down for others. Is there any protection per partner?",
+   "expect": [
+    "Payments API: payment status endpoint has no per-partner rate limit"
+   ],
+   "kind": "risk",
+   "note": "N3-07",
+   "split": "dev"
+  },
+  {
+   "prompt": "Duplicate payees showed up when names had trailing whitespace. Where was the normalization missing?",
+   "expect": [
+    "Payments API: payee names with trailing spaces failed duplicate check"
+   ],
+   "kind": "bug",
+   "note": "N3-08",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do we rotate a partner client secret without breaking their integration?",
+   "expect": [
+    "Payments API: rotate a partner client secret without downtime"
+   ],
+   "kind": "runbook",
+   "note": "N3-09",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the worker concurrency for rail routes in the payment orchestrator?",
+   "expect": [
+    "Payment Orchestrator: rail route worker concurrency raised to 64"
+   ],
+   "kind": "superseded",
+   "note": "N3-10",
+   "split": "dev",
+   "forbid": [
+    "bank:fddbc0c0-8d1c-559b-8bc5-93562e9542bd"
+   ]
+  },
+  {
+   "prompt": "The routing rule cutoff in the orchestrator moved. By how much and in which direction?",
+   "expect": [
+    "Payment Orchestrator: routing rule cutoff moved to 21:15 ET"
+   ],
+   "kind": "superseded",
+   "note": "N3-11",
+   "split": "holdout",
+   "forbid": [
+    "bank:43b29f9c-88ed-57b7-94ca-08e26e128a97"
+   ]
+  },
+  {
+   "prompt": "PAO-1048 was raised twice for each retry. Where was the attempt counter going wrong?",
+   "expect": [
+    "Payment Orchestrator: PAO-1048 raised twice for one rail route retry"
+   ],
+   "kind": "bug",
+   "note": "N3-12",
+   "split": "dev"
+  },
+  {
+   "prompt": "Payment exceptions need clearing before cutoff. Which orchctl commands do I use?",
+   "expect": [
+    "Payment Orchestrator: drain the exception queue before a cutoff"
+   ],
+   "kind": "runbook",
+   "note": "N3-13",
+   "split": "holdout"
+  },
+  {
+   "prompt": "An operator override in the payment orchestrator needs someone else's approval. Who reviews these afterward?",
+   "expect": [
+    "Payment Orchestrator: how operator overrides are audited"
+   ],
+   "kind": "knowledge",
+   "note": "N3-14",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Settlement showed duplicates in the orchestrator. What was committed in the wrong order?",
+   "expect": [
+    "Payment Orchestrator: settlement records duplicated after consumer restart"
+   ],
+   "kind": "bug",
+   "note": "N3-15",
+   "split": "holdout"
+  },
+  {
+   "prompt": "The routing table in the orchestrator is stale. How do I bypass it quickly?",
+   "expect": [
+    "Payment Orchestrator: fail over to the secondary routing table"
+   ],
+   "kind": "runbook",
+   "note": "N3-16",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How are return notices matched to the original payment in the orchestrator? Is anything besides trace number used?",
+   "expect": [
+    "Payment Orchestrator: return notices are matched by trace number, not amount"
+   ],
+   "kind": "decision",
+   "note": "N3-17",
+   "split": "dev"
+  },
+  {
+   "prompt": "A payment rail is down and funds reservations are stuck. Who has to release them?",
+   "expect": [
+    "Payment Orchestrator: funds reservation has no automatic release on rail outage"
+   ],
+   "kind": "risk",
+   "note": "N3-18",
+   "split": "dev"
+  },
+  {
+   "prompt": "At what amount does an ACH entry go to manual review now?",
+   "expect": [
+    "ACH Gateway: ach entry review threshold lowered to $95,000"
+   ],
+   "kind": "superseded",
+   "note": "N3-19",
+   "split": "holdout",
+   "forbid": [
+    "bank:456d020b-ecc9-50ba-ba41-2ae9ef01f5da"
+   ]
+  },
+  {
+   "prompt": "What is the current NACHA file cutoff time in the ACH gateway?",
+   "expect": [
+    "ACH Gateway: nacha file cutoff time moved to 18:30 ET"
+   ],
+   "kind": "superseded",
+   "note": "N3-20",
+   "split": "holdout",
+   "forbid": [
+    "bank:4f226009-5ee9-5392-8528-de4bf8d63af3"
+   ]
+  },
+  {
+   "prompt": "Late ACH returns were posted a day late. What time zone mistake was in the window check?",
+   "expect": [
+    "ACH Gateway: same-day returns after 16:20 ET posted a day late"
+   ],
+   "kind": "bug",
+   "note": "N3-21",
+   "split": "holdout"
+  },
+  {
+   "prompt": "NACHA rejected our file. What is the approach to fix and resend it with achctl?",
+   "expect": [
+    "ACH Gateway: resend a rejected NACHA file"
+   ],
+   "kind": "runbook",
+   "note": "N3-22",
+   "split": "holdout"
+  },
+  {
+   "prompt": "After a prenote, how long must we wait before live ACH entries go out?",
+   "expect": [
+    "ACH Gateway: prenote waiting period is three banking days"
+   ],
+   "kind": "knowledge",
+   "note": "N3-23",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Long addenda text got cut off in ACH files. How should it have been handled?",
+   "expect": [
+    "ACH Gateway: addenda records dropped over 80 characters"
+   ],
+   "kind": "bug",
+   "note": "N3-24",
+   "split": "dev"
+  },
+  {
+   "prompt": "An ACH file went out but no acknowledgment came back. Can I just resend it?",
+   "expect": [
+    "ACH Gateway: reconcile a file with missing acknowledgment"
+   ],
+   "kind": "runbook",
+   "note": "N3-25",
+   "split": "dev"
+  },
+  {
+   "prompt": "Someone wants to raise an originator profile limit in the ACH gateway. What approval is required?",
+   "expect": [
+    "ACH Gateway: originator profile changes need two reviewers"
+   ],
+   "kind": "decision",
+   "note": "N3-26",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I raised an originator exposure limit but the old limit still applies. Why, and what do I do?",
+   "expect": [
+    "ACH Gateway: exposure limit cache can lag by up to 48 minutes"
+   ],
+   "kind": "risk",
+   "note": "N3-27",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the manual review threshold for Fedwire wires now, and why was it lowered?",
+   "expect": [
+    "Wire Transfers: Fedwire review threshold lowered to $150,000 after fraud review"
+   ],
+   "kind": "superseded",
+   "note": "N3-28",
+   "split": "dev",
+   "forbid": [
+    "bank:e7afebff-b2d9-5acf-a909-f47a11f6cb28"
+   ]
+  },
+  {
+   "prompt": "What time does the wire transfer service stop accepting new wire orders?",
+   "expect": [
+    "Wire Transfers: wire order cutoff moved to 18:45 ET to protect Fedwire close"
+   ],
+   "kind": "superseded",
+   "note": "N3-29",
+   "split": "dev",
+   "forbid": [
+    "bank:03cc9eee-6566-59bf-9b2a-2ee2880c0ed7"
+   ]
+  },
+  {
+   "prompt": "Wires got through approval without a sanctions result. What did the screening do on timeout?",
+   "expect": [
+    "Wire Transfers: sanctions screen timeout let wires reach approval with no result"
+   ],
+   "kind": "bug",
+   "note": "N3-30",
+   "split": "dev"
+  },
+  {
+   "prompt": "A wire is stuck waiting for dual approval. How does it get released?",
+   "expect": [
+    "Wire Transfers: release a wire held for dual approval"
+   ],
+   "kind": "runbook",
+   "note": "N3-31",
+   "split": "dev"
+  },
+  {
+   "prompt": "Where do we look up IMAD and OMAD values to trace a Fedwire wire?",
+   "expect": [
+    "Wire Transfers: IMAD and OMAD are stored on every Fedwire record"
+   ],
+   "kind": "knowledge",
+   "note": "N3-32",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Yen wires were off by one unit. What was wrong with the currency table?",
+   "expect": [
+    "Wire Transfers: JPY conversions were off by one yen"
+   ],
+   "kind": "bug",
+   "note": "N3-33",
+   "split": "dev"
+  },
+  {
+   "prompt": "A wire was rejected with WIT-1251. How do I repair it and resubmit?",
+   "expect": [
+    "Wire Transfers: repair a wire rejected for a missing intermediary bank"
+   ],
+   "kind": "runbook",
+   "note": "N3-34",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How often are correspondent bank limits reviewed now in wire transfers?",
+   "expect": [
+    "Wire Transfers: correspondent limits are reviewed every quarter"
+   ],
+   "kind": "decision",
+   "note": "N3-35",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A wire callback stayed pending after the beneficiary bank changed. How do I retry it?",
+   "expect": [
+    "Wire Transfers: callbacks to a changed beneficiary bank are not retried"
+   ],
+   "kind": "risk",
+   "note": "N3-36",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the daily limit for instant credit transfers now? It was raised recently.",
+   "expect": [
+    "Instant Payments: credit transfer daily limit raised to $100,000"
+   ],
+   "kind": "superseded",
+   "note": "N3-37",
+   "split": "dev",
+   "forbid": [
+    "bank:e8935f31-9a05-5aa1-961c-eb3b5c617f76"
+   ]
+  },
+  {
+   "prompt": "Why was the request for payment worker concurrency reduced in instant payments?",
+   "expect": [
+    "Instant Payments: request for payment workers lowered to 8"
+   ],
+   "kind": "superseded",
+   "note": "N3-38",
+   "split": "holdout",
+   "forbid": [
+    "bank:e7f46f10-d520-5fd1-9d38-0a7b3735a21c"
+   ]
+  },
+  {
+   "prompt": "Duplicate credit transfer records appeared in instant payments. What was the ack handler not checking?",
+   "expect": [
+    "Instant Payments: duplicate network acks created two credit transfer records"
+   ],
+   "kind": "bug",
+   "note": "N3-39",
+   "split": "holdout"
+  },
+  {
+   "prompt": "An instant transfer timed out. Should I resend it right away, or check something first?",
+   "expect": [
+    "Instant Payments: resolve a timed-out credit transfer"
+   ],
+   "kind": "runbook",
+   "note": "N3-40",
+   "split": "dev"
+  },
+  {
+   "prompt": "When does the participant directory refresh in instant payments, and from what source?",
+   "expect": [
+    "Instant Payments: participant directory refresh runs at 02:00 ET"
+   ],
+   "kind": "knowledge",
+   "note": "N3-41",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Settlement cycle totals missed entries after midnight. What did the query filter on incorrectly?",
+   "expect": [
+    "Instant Payments: settlement cycle totals wrong when a cycle crossed midnight"
+   ],
+   "kind": "bug",
+   "note": "N3-42",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I need to stop sending instant payments but still receive them. What command does that?",
+   "expect": [
+    "Instant Payments: pause outbound credit transfers during a liquidity shortfall"
+   ],
+   "kind": "runbook",
+   "note": "N3-43",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Once the return window on an instant transfer has closed, how long can the customer still file a manual claim?",
+   "expect": [
+    "Instant Payments: manual claims are accepted for 90 days after settlement"
+   ],
+   "kind": "decision",
+   "note": "N3-44",
+   "split": "holdout"
+  },
+  {
+   "prompt": "If the instant payment network link fails, does traffic switch automatically?",
+   "expect": [
+    "Instant Payments: the network link has no automatic failover"
+   ],
+   "kind": "risk",
+   "note": "N3-45",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the gateway route request timeout set to now? It was raised recently.",
+   "expect": [
+    "API Gateway: gateway route request timeout raised to 9000 ms"
+   ],
+   "kind": "superseded",
+   "note": "N3-46",
+   "split": "dev",
+   "forbid": [
+    "bank:8803539c-cefd-53cc-a6c5-33613bc71e93"
+   ]
+  },
+  {
+   "prompt": "How many rate limit policies show on a page when listing them in the API gateway?",
+   "expect": [
+    "API Gateway: rate limit policy page size limit lowered to 200"
+   ],
+   "kind": "superseded",
+   "note": "N3-47",
+   "split": "dev",
+   "forbid": [
+    "bank:ff6e551a-724e-5af6-b79e-2b4bada173e2"
+   ]
+  },
+  {
+   "prompt": "Mutual TLS broke after we rotated certificates at the gateway. What was cached?",
+   "expect": [
+    "API Gateway: mutual TLS handshakes failed after partner certificate rotation"
+   ],
+   "kind": "bug",
+   "note": "N3-48",
+   "split": "dev"
+  },
+  {
+   "prompt": "An abusive client is hammering us. How do I block and later unblock it at the edge?",
+   "expect": [
+    "API Gateway: block an abusive client at the edge"
+   ],
+   "kind": "runbook",
+   "note": "N3-49",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How do canary releases at the API gateway start, and how does traffic increase?",
+   "expect": [
+    "API Gateway: canary releases start at 5 percent traffic"
+   ],
+   "kind": "knowledge",
+   "note": "N3-50",
+   "split": "dev"
+  },
+  {
+   "prompt": "Request logs at the gateway have gaps at peak load. What happens when the buffer fills?",
+   "expect": [
+    "API Gateway: request log dropped entries during traffic peaks"
+   ],
+   "kind": "bug",
+   "note": "N3-51",
+   "split": "dev"
+  },
+  {
+   "prompt": "A partner changed IPs. How do I add their new range to the allow list and remove the old?",
+   "expect": [
+    "API Gateway: add an IP allow rule for a partner"
+   ],
+   "kind": "runbook",
+   "note": "N3-52",
+   "split": "dev"
+  },
+  {
+   "prompt": "A client sent an extra field in the JSON and the gateway rejected it. Is that intended?",
+   "expect": [
+    "API Gateway: schema validation rejects unknown request fields"
+   ],
+   "kind": "decision",
+   "note": "N3-53",
+   "split": "dev"
+  },
+  {
+   "prompt": "Does circuit breaker state carry across gateway instances? One instance seems open while others are closed.",
+   "expect": [
+    "API Gateway: circuit breaker state is local to each instance"
+   ],
+   "kind": "risk",
+   "note": "N3-54",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What is the daily limit on the mobile transfer form now?",
+   "expect": [
+    "Mobile Banking: transfer form daily limit raised to $25,000"
+   ],
+   "kind": "superseded",
+   "note": "N3-55",
+   "split": "holdout",
+   "forbid": [
+    "bank:1983e0f7-25a3-5b7e-850b-0cd1e0e8a133"
+   ]
+  },
+  {
+   "prompt": "What batch size does the account summary use in mobile banking now?",
+   "expect": [
+    "Mobile Banking: account summary batch size lowered to 400"
+   ],
+   "kind": "superseded",
+   "note": "N3-56",
+   "split": "holdout",
+   "forbid": [
+    "bank:af7f4e80-d84a-5ecb-a204-a1d5a53abd3c"
+   ]
+  },
+  {
+   "prompt": "Biometric login keeps looping on some phones. What invalidated the key, and why does it retry?",
+   "expect": [
+    "Mobile Banking: biometric login looped after an OS update"
+   ],
+   "kind": "bug",
+   "note": "N3-57",
+   "split": "holdout"
+  },
+  {
+   "prompt": "We need to force customers off an old app version. How do we do that?",
+   "expect": [
+    "Mobile Banking: force an app update with the version gate"
+   ],
+   "kind": "runbook",
+   "note": "N3-58",
+   "split": "dev"
+  },
+  {
+   "prompt": "How long do check deposit images stay on the phone in mobile banking?",
+   "expect": [
+    "Mobile Banking: check deposit images are removed from the device after 30 days"
+   ],
+   "kind": "knowledge",
+   "note": "N3-59",
+   "split": "dev"
+  },
+  {
+   "prompt": "Customers get every push notification twice after reinstalling the app. What is left over?",
+   "expect": [
+    "Mobile Banking: reinstalling the app created duplicate push tokens"
+   ],
+   "kind": "bug",
+   "note": "N3-60",
+   "split": "dev"
+  },
+  {
+   "prompt": "A user's mobile app shows stale cached data. Can we clear it remotely?",
+   "expect": [
+    "Mobile Banking: clear a user's offline cache remotely"
+   ],
+   "kind": "runbook",
+   "note": "N3-61",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Where are spending insights computed in the mobile app: on a server or on the device?",
+   "expect": [
+    "Mobile Banking: spending insights are computed on the device"
+   ],
+   "kind": "decision",
+   "note": "N3-62",
+   "split": "dev"
+  },
+  {
+   "prompt": "Saved payee edits disappeared when a customer used two devices. Is that a known limitation?",
+   "expect": [
+    "Mobile Banking: saved payee sync is last write wins"
+   ],
+   "kind": "risk",
+   "note": "N3-63",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What is the dashboard velocity window in web banking now?",
+   "expect": [
+    "Web Banking: dashboard velocity window shortened to 45 minutes"
+   ],
+   "kind": "superseded",
+   "note": "N3-64",
+   "split": "dev",
+   "forbid": [
+    "bank:4fe799f3-1c2e-5db8-a7d8-b5353a6de250"
+   ]
+  },
+  {
+   "prompt": "What is the worker concurrency for the web banking dashboard now?",
+   "expect": [
+    "Web Banking: dashboard worker concurrency lowered to 24"
+   ],
+   "kind": "superseded",
+   "note": "N3-65",
+   "split": "dev",
+   "forbid": [
+    "bank:c0b33dc0-8cc0-5510-9f6c-36a5cf0f05a7"
+   ]
+  },
+  {
+   "prompt": "Customers paid a bill twice by double clicking. What was missing from the form request?",
+   "expect": [
+    "Web Banking: double click on pay submitted a bill payment twice"
+   ],
+   "kind": "bug",
+   "note": "N3-66",
+   "split": "dev"
+  },
+  {
+   "prompt": "A secure message in web banking is stuck locked. Which webctl command frees it?",
+   "expect": [
+    "Web Banking: unlock a secure message stuck in sending"
+   ],
+   "kind": "runbook",
+   "note": "N3-67",
+   "split": "dev"
+  },
+  {
+   "prompt": "How long before a web banking session ends does the timeout warning appear?",
+   "expect": [
+    "Web Banking: the session timeout warning appears 60 seconds before expiry"
+   ],
+   "kind": "knowledge",
+   "note": "N3-68",
+   "split": "dev"
+  },
+  {
+   "prompt": "Customers see 404 for old statements in web banking. What changed with the archive?",
+   "expect": [
+    "Web Banking: statement PDFs older than a year returned 404"
+   ],
+   "kind": "bug",
+   "note": "N3-69",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Live chat is misbehaving. How do I turn off chat handoff in web banking?",
+   "expect": [
+    "Web Banking: turn off chat handoff during a vendor outage"
+   ],
+   "kind": "runbook",
+   "note": "N3-70",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How does web banking verify an external account before the customer can use it?",
+   "expect": [
+    "Web Banking: external account links need micro-deposit verification"
+   ],
+   "kind": "decision",
+   "note": "N3-71",
+   "split": "dev"
+  },
+  {
+   "prompt": "A customer downloaded years of history and the server ran low on memory. Is there a row cap?",
+   "expect": [
+    "Web Banking: download export has no row cap"
+   ],
+   "kind": "risk",
+   "note": "N3-72",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the default batch size for data platform pipelines now?",
+   "expect": [
+    "Data Platform: pipeline batch size lowered to 3000"
+   ],
+   "kind": "superseded",
+   "note": "N3-73",
+   "split": "holdout",
+   "forbid": [
+    "bank:f84d282a-e8a4-540f-8925-1e17c7344574"
+   ]
+  },
+  {
+   "prompt": "How long do reviewers have for a dataset review in the data platform now?",
+   "expect": [
+    "Data Platform: dataset review deadline extended to 12 hours"
+   ],
+   "kind": "superseded",
+   "note": "N3-74",
+   "split": "holdout",
+   "forbid": [
+    "bank:16b00fbf-9a5e-582a-909f-dd1bbb809c7b"
+   ]
+  },
+  {
+   "prompt": "A backfill overwrote newer partitions in the data platform. What check was skipped?",
+   "expect": [
+    "Data Platform: a backfill overwrote newer partitions"
+   ],
+   "kind": "bug",
+   "note": "N3-75",
+   "split": "dev"
+  },
+  {
+   "prompt": "A data quality check failed and we fixed the data. How do I rerun the check?",
+   "expect": [
+    "Data Platform: rerun a failed quality check"
+   ],
+   "kind": "runbook",
+   "note": "N3-76",
+   "split": "dev"
+  },
+  {
+   "prompt": "I looked for lineage on a running job and found nothing. When do lineage edges show up?",
+   "expect": [
+    "Data Platform: lineage edges are recorded when a job finishes"
+   ],
+   "kind": "knowledge",
+   "note": "N3-77",
+   "split": "dev"
+  },
+  {
+   "prompt": "A column was dropped upstream but the contract check passed. What does the check compare?",
+   "expect": [
+    "Data Platform: schema contract check passed after a column was removed"
+   ],
+   "kind": "bug",
+   "note": "N3-78",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A dataset got damaged. How do I restore it from a snapshot in the data platform?",
+   "expect": [
+    "Data Platform: restore a dataset from a snapshot"
+   ],
+   "kind": "runbook",
+   "note": "N3-79",
+   "split": "dev"
+  },
+  {
+   "prompt": "At what stage is data masked in the data platform, before or after warehouse load?",
+   "expect": [
+    "Data Platform: masking rules apply before data lands in the warehouse"
+   ],
+   "kind": "decision",
+   "note": "N3-80",
+   "split": "dev"
+  },
+  {
+   "prompt": "Someone wants to undo a retention policy delete in the data platform. Is that possible?",
+   "expect": [
+    "Data Platform: retention policy deletes cannot be undone"
+   ],
+   "kind": "risk",
+   "note": "N3-81",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Our safe deposit box rental renewal job double-billed some boxes. Where is the renewal cutoff logic?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why does the crypto custody ledger retry a failed withdrawal after the settlement window closes?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Before I change the ATM cash replenishment forecast, remind me how the cutoff for vault orders works.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm about to rerun the insurance premium settlement job. Anything I should know about the retry behavior?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Why does the foreign exchange options expiry batch skip positions that settle on a holiday?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Student loan forgiveness adjustments are posting to the wrong ledger period. How is the cutoff set?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "The branch teller drawer reconciliation retries forever when a cash recycler is offline. What is the retry cap?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How does the annuity payout settlement handle a missed cutoff for the monthly disbursement?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Remind me how the bullion trading desk reconciles end-of-day ledger positions against the vault.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Our trust account fee settlement ran twice. How do we reverse the duplicate ledger entries safely?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why do merchant acquiring settlements to retail stores arrive after cutoff on weekends?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Where is the retry policy for the brokerage trade settlement T+1 confirmation messages?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Before changing the payroll direct deposit file for bank employees, what are the cutoff rules?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How does the lockbox remittance processing post checks to the ledger after the daily cutoff?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "I need to rerun the municipal bond coupon settlement. Does it retry failed custodian messages?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why does the gift card balance ledger drift after settlement retries at the point of sale?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How are layaway installment payments retried when the daily settlement closes early?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Remind me how the pawn loan redemption cutoff interacts with the ledger posting job.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the retry behavior of the travelers check redemption settlement with the issuing agent?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How does the credit life insurance claim payout settlement get reconciled in the ledger?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why does the CICS transaction screen for teller inquiry freeze after a BMS map change?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I rebuild the Kubernetes ingress certificates for the internal wiki?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Our Jenkins build agents run out of disk after nightly builds. How do we clean workspaces?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What is the recommended way to upgrade the corporate VPN concentrator firmware?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How do I configure the Wi-Fi access points in the new branch office?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Where is the onboarding checklist for new hires in the HR system?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "The office badge reader firmware needs an update. Who handles that?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I reset the cafeteria point-of-sale terminal after a power outage?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How is the quarterly employee performance review calendar generated?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What is the process to order replacement laptops for the engineering floor?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I tune garbage collection for the Elasticsearch cluster behind internal search?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Our printer fleet keeps jamming. Is there a maintenance contract number?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How is the building HVAC schedule configured for weekends?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I add a new mailing list to the corporate Exchange server?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Why does the SharePoint intranet search ignore PDF files?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the retention schedule for security camera footage at the branches?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I configure the telephony IVR for the call center holiday greeting?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I submit a request to increase the cloud budget for the marketing team?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Where do I find the marketing website CMS login and publishing steps?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I renew the corporate domain name registrations?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How do I set up a new monitoring dashboard for the parking garage sensors?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the process for decommissioning an old network switch in the data center?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How does the corporate travel booking tool approve expenses over a limit?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How do I rotate the shared secrets on the internal chatbot for HR questions?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Why is the video conferencing room system in the main tower echoing?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I generate a software bill of materials for the intranet portal?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How are on-call rotations for the helpdesk scheduled in the paging tool?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "What is the procedure to onboard a contractor to the source control system?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I migrate the legacy PHP wiki to a modern static site generator?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do we back up the developer laptops before an operating system upgrade?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "Where is the style guide for the quarterly shareholder newsletter?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I debug a flaky end-to-end test in the browser automation suite for the careers page?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I configure the badge printer to print visitor passes with photos?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "What are the steps to upgrade the Oracle database used by the facilities work-order tool?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I add a new language pack to the learning management system?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Why does the expense reporting mobile app crash on Android tablets?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I configure the label printer for mailroom packages?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "What is the escalation path for outages of the corporate cafeteria menu app?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  },
+  {
+   "prompt": "How do I enable two-factor sign-in on the engineering blog platform?",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout"
+  },
+  {
+   "prompt": "How do I compile the firmware for the lobby digital signage screens?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev"
+  }
+ ],
+ "sources": [
+  {
+   "question": "What happens when the monitoring system keeps refusing a released wire?",
+   "expect": "wire-transfers:src/main/java/com/harborpoint/wiretransfers/client/CorrespondentAmlMonitoringClient.java",
+   "fact": "G5-52",
+   "split": "dev"
+  },
+  {
+   "question": "When do we hold back customer messages overnight, and which kinds still go out?",
+   "expect": "notifications:README.md",
+   "fact": "G4-43",
+   "split": "dev"
+  },
+  {
+   "question": "How are chargeback amounts stored in the database and why was that type chosen?",
+   "expect": "cards-disputes:db/migration/V1__create_chargeback.sql",
+   "fact": "G4-40",
+   "split": "holdout"
+  },
+  {
+   "question": "When is the heavy email send for month-end statements, and what is off limits during that time?",
+   "expect": "notifications:docs/design/capacity.md",
+   "fact": "G4-46",
+   "split": "dev"
+  },
+  {
+   "question": "Which service holds password hashes and when does a stronger hashing setting take effect?",
+   "expect": "identity-auth:docs/adr/0003-credential-ownership.md",
+   "fact": "G4-59",
+   "split": "dev"
+  },
+  {
+   "question": "When does login switch from a push approval to a text message code?",
+   "expect": "identity-auth:docs/runbooks/push-approval-lag-high.md",
+   "fact": "G4-61",
+   "split": "dev"
+  },
+  {
+   "question": "What approvals are needed for a large interest rate reduction on a loan modification?",
+   "expect": "lending-servicing:docs/adr/0002-modification-ownership.md",
+   "fact": "G3-16",
+   "split": "dev"
+  },
+  {
+   "question": "What happens when writing upstream health status takes too long?",
+   "expect": "api-gateway:internal/upstream/store.go",
+   "fact": "G6-11",
+   "split": "holdout"
+  },
+  {
+   "question": "How far ahead can I schedule a future-dated journal and what is checked when it finally posts?",
+   "expect": "eng-wiki:rfcs/0022-general-ledger-journal-entry.md",
+   "fact": "G1-72",
+   "split": "dev"
+  },
+  {
+   "question": "What happens when someone applies again with the same tax id soon after the first try?",
+   "expect": "deposits-onboarding:src/main/kotlin/com/harborpoint/depositsonboarding/service/ApplicationService.kt",
+   "fact": "G2-21",
+   "split": "dev"
+  },
+  {
+   "question": "What happens to ACH returns for unauthorized debits with reason R10?",
+   "expect": "ach-gateway:docs/entities/return-entry.md",
+   "fact": "G5-31",
+   "split": "holdout"
+  },
+  {
+   "question": "How soon must a temporary credit be given to a cardholder in a dispute, and when does someone get paged?",
+   "expect": "cards-disputes:README.md",
+   "fact": "G4-29",
+   "split": "dev"
+  },
+  {
+   "question": "How many soft warnings on one report schedule stop it from being submitted?",
+   "expect": "regulatory-reporting:src/main/java/com/harborpoint/regulatoryreporting/validation/ValidationEditValidator.java",
+   "fact": "G1-61",
+   "split": "dev"
+  },
+  {
+   "question": "How many months of relief can a borrower get in one forbearance and when can they ask again?",
+   "expect": "lending-servicing:src/main/java/com/harborpoint/lendingservicing/service/ForbearanceService.java",
+   "fact": "G3-23",
+   "split": "holdout"
+  },
+  {
+   "question": "When can fraud threshold sets not be changed over the holidays and what is the exception?",
+   "expect": "fraud-scoring:docs/configuration.md",
+   "fact": "G2-62",
+   "split": "holdout"
+  },
+  {
+   "question": "How often are correspondent account statements checked and what happens when nothing comes back?",
+   "expect": "treasury-liquidity:src/treasuryliquidity/nostro_account/clients.py",
+   "fact": "G3-52",
+   "split": "holdout"
+  },
+  {
+   "question": "Which lock lengths can a borrower choose?",
+   "expect": "mortgage-pricing:src/mortgagepricing/lock_desk/validators.py",
+   "fact": "G3-36",
+   "split": "dev"
+  },
+  {
+   "question": "How fresh must a sanctions check be before a wire goes out?",
+   "expect": "wire-transfers:docs/entities/sanctions-screen.md",
+   "fact": "G5-45",
+   "split": "holdout"
+  },
+  {
+   "question": "How long does the core have to be unresponsive before we start approving on its behalf, and up to what amount?",
+   "expect": "cards-authorization:README.md",
+   "fact": "G4-15",
+   "split": "dev"
+  },
+  {
+   "question": "How much space can the app's offline storage use and what is removed first?",
+   "expect": "mobile-banking:src/offline-cache/store.ts",
+   "fact": "G6-24",
+   "split": "dev"
+  },
+  {
+   "question": "By when must a suspicious activity report be filed and what is our own target?",
+   "expect": "aml-monitoring:README.md",
+   "fact": "G2-43",
+   "split": "holdout"
+  },
+  {
+   "question": "Where do we record approval decisions made while the core is down, and when can that log be deleted?",
+   "expect": "cards-authorization:internal/standin/store.go",
+   "fact": "G4-25",
+   "split": "dev"
+  },
+  {
+   "question": "How does the non-production stand-in dollar limit and traffic level differ from live?",
+   "expect": "cards-authorization:config/staging.yaml",
+   "fact": "G4-27",
+   "split": "dev"
+  },
+  {
+   "question": "What is the biggest instant payment we can send?",
+   "expect": "instant-payments:internal/credittransfer/service.go",
+   "fact": "G5-63",
+   "split": "dev"
+  },
+  {
+   "question": "How many model training jobs can run at once in production, and why?",
+   "expect": "fraud-scoring:config/prod.yaml",
+   "fact": "G2-69",
+   "split": "holdout"
+  },
+  {
+   "question": "How long do we wait to hear if wire service is available, and what if there is no answer?",
+   "expect": "payment-orchestrator:src/main/java/com/harborpoint/paymentorchestrator/client/RoutingRuleWireTransfersClient.java",
+   "fact": "G5-24",
+   "split": "holdout"
+  },
+  {
+   "question": "How do we spot repeat chargebacks and how far back do we look?",
+   "expect": "cards-disputes:src/main/kotlin/com/harborpoint/cardsdisputes/service/ChargebackService.kt",
+   "fact": "G4-35",
+   "split": "holdout"
+  },
+  {
+   "question": "Is a charge off that is more than a day behind a problem, and who can clear the exception?",
+   "expect": "lending-servicing:docs/runbooks/charge-off-lag-high.md",
+   "fact": "G3-19",
+   "split": "dev"
+  },
+  {
+   "question": "What happens when too many features are absent from a scoring request?",
+   "expect": "fraud-scoring:src/fraudscoring/feature_vector/validators.py",
+   "fact": "G2-65",
+   "split": "dev"
+  },
+  {
+   "question": "Who decides how long a customer's travel notice can be, and why was a limit added?",
+   "expect": "cards-issuing:docs/adr/0002-travel-notice-ownership.md",
+   "fact": "G4-03",
+   "split": "dev"
+  },
+  {
+   "question": "Why are accounts closed in fairly small groups at a time?",
+   "expect": "deposits-accounts:docs/adr/0006-account-closure-batching.md",
+   "fact": "G2-04",
+   "split": "holdout"
+  },
+  {
+   "question": "How are ACH returns grouped before going to the ledger, and why not larger groups?",
+   "expect": "ach-gateway:docs/adr/0003-return-entry-batching.md",
+   "fact": "G5-33",
+   "split": "dev"
+  },
+  {
+   "question": "Can I change the time window of the velocity counters without redeploying, and how long does a rebuild take?",
+   "expect": "cards-authorization:docs/configuration.md",
+   "fact": "G4-16",
+   "split": "dev"
+  },
+  {
+   "question": "What is the internal deadline for customers to send wires, and how much time is left for treasury?",
+   "expect": "wire-transfers:README.md",
+   "fact": "G5-43",
+   "split": "dev"
+  },
+  {
+   "question": "In what order and in what chunk size are expired holds released?",
+   "expect": "deposits-accounts:docs/entities/hold.md",
+   "fact": "G2-02",
+   "split": "dev"
+  },
+  {
+   "question": "What stops and what keeps running for a customer once we record that they have died?",
+   "expect": "cif-master:docs/adr/0006-deceased-flag-config.md",
+   "fact": "G1-14",
+   "split": "holdout"
+  },
+  {
+   "question": "What caused the long stall of pricing requests and how long did it last?",
+   "expect": "eng-wiki:postmortems/2023-02-06-lending-origination-pricing-request.md",
+   "fact": "G3-57",
+   "split": "dev"
+  },
+  {
+   "question": "If we change how long funds are held, do existing holds change?",
+   "expect": "payment-orchestrator:db/migration/V11__create_funds_reservation.sql",
+   "fact": "G5-26",
+   "split": "dev"
+  },
+  {
+   "question": "How does the session timeout extend while a customer is active, and how long do logged-out sessions stay blocked?",
+   "expect": "identity-auth:internal/loginsession/store.go",
+   "fact": "G4-67",
+   "split": "dev"
+  },
+  {
+   "question": "How long after sending can a bounce report still be tied back to the message?",
+   "expect": "notifications:src/bounce/subscriber.ts",
+   "fact": "G4-52",
+   "split": "dev"
+  },
+  {
+   "question": "What happens to card activation messages that show up in the wrong order?",
+   "expect": "cards-issuing:src/main/java/com/harborpoint/cardsissuing/events/ActivationListener.java",
+   "fact": "G4-10",
+   "split": "dev"
+  },
+  {
+   "question": "How long does a wire approval last, and what happens when someone changes the wire?",
+   "expect": "wire-transfers:src/main/java/com/harborpoint/wiretransfers/policy/DualApprovalPolicy.java",
+   "fact": "G5-50",
+   "split": "holdout"
+  },
+  {
+   "question": "Why can I not combine different reason code families in a single dispute case?",
+   "expect": "cards-disputes:src/main/kotlin/com/harborpoint/cardsdisputes/validation/ReasonCodeValidator.kt",
+   "fact": "G4-39",
+   "split": "dev"
+  },
+  {
+   "question": "How is the development data platform run different from staging?",
+   "expect": "data-platform:config/dev.yaml",
+   "fact": "G6-58",
+   "split": "dev"
+  },
+  {
+   "question": "How many billing cycles pass before going paperless takes effect, and which notices are always mailed?",
+   "expect": "statements:src/main/java/com/harborpoint/statements/policy/PaperSuppressionPolicy.java",
+   "fact": "G1-46",
+   "split": "dev"
+  },
+  {
+   "question": "When the fraud scoring service times out, which transactions are let through and which are blocked?",
+   "expect": "fraud-scoring:README.md",
+   "fact": "G2-57",
+   "split": "dev"
+  },
+  {
+   "question": "How long do gas station pre-authorization holds stay before they disappear on their own?",
+   "expect": "cards-authorization:docs/entities/auth-hold.md",
+   "fact": "G4-20",
+   "split": "holdout"
+  },
+  {
+   "question": "How long without customer activity before an account is marked inactive, and do bank-generated postings count?",
+   "expect": "core-batch:cobol/DORMAN05.cbl",
+   "fact": "G1-11",
+   "split": "dev"
+  },
+  {
+   "question": "How long can the memo on a bill payment be, and why?",
+   "expect": "web-banking:db/migration/V5__create_bill_payment.sql",
+   "fact": "G6-42",
+   "split": "dev"
+  },
+  {
+   "question": "Why does the payments API own the direct debit authorizations instead of sharing them?",
+   "expect": "payments-api:docs/adr/0010-mandate-ownership.md",
+   "fact": "G5-05",
+   "split": "dev"
+  },
+  {
+   "question": "Which team controls which channels each customer is contacted on, and how fast do changes take effect?",
+   "expect": "notifications:docs/adr/0005-channel-ownership.md",
+   "fact": "G4-45",
+   "split": "dev"
+  },
+  {
+   "question": "Where is the bottleneck when many customers log in at the same time on weekday mornings?",
+   "expect": "identity-auth:docs/design/capacity.md",
+   "fact": "G4-60",
+   "split": "dev"
+  },
+  {
+   "question": "How long does scoring wait for the device reputation lookup before moving on?",
+   "expect": "fraud-scoring:src/fraudscoring/device_fingerprint/clients.py",
+   "fact": "G2-66",
+   "split": "holdout"
+  },
+  {
+   "question": "When does a mobile app rollout stop itself because of crashes?",
+   "expect": "mobile-banking:README.md",
+   "fact": "G6-16",
+   "split": "holdout"
+  },
+  {
+   "question": "Why do duplicate watchlist entries appear around two in the morning, and do I need to clean them up?",
+   "expect": "fraud-scoring:docs/runbooks/watch-entry-duplicate-spike.md",
+   "fact": "G2-59",
+   "split": "dev"
+  },
+  {
+   "question": "When do partner API usage counts start over each day, and why is it confusing for them?",
+   "expect": "api-gateway:docs/entities/quota.md",
+   "fact": "G6-06",
+   "split": "holdout"
+  },
+  {
+   "question": "What happens to very large ACH payments requested for same day?",
+   "expect": "ach-gateway:src/main/java/com/harborpoint/achgateway/policy/SameDayWindowPolicy.java",
+   "fact": "G5-36",
+   "split": "holdout"
+  },
+  {
+   "question": "How is customer consent stored in onboarding and what happens when someone revokes it?",
+   "expect": "eng-wiki:rfcs/0034-deposits-onboarding-consent.md",
+   "fact": "G2-72",
+   "split": "holdout"
+  },
+  {
+   "question": "What caused the 22 minute outage from the breaker opening, and which responses count now?",
+   "expect": "eng-wiki:postmortems/2024-02-06-api-gateway-circuit-breaker.md",
+   "fact": "G6-15",
+   "split": "dev"
+  },
+  {
+   "question": "When do nightly data jobs finish and who is told if they run late?",
+   "expect": "data-platform:README.md",
+   "fact": "G6-46",
+   "split": "holdout"
+  }
+ ]
+}

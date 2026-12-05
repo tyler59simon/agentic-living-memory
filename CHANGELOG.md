@@ -8,6 +8,9 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Added
 
+### Added
+
+- A synthetic banking store for measuring retrieval (`evaluation/bank_store.py`, data in `evaluation/bank/`): a fictional bank's 10,815 code and doc files in 30 repos and 4,988 notes, with 424 planted facts, 921 questions and 303 note prompts whose answers are known, split into dev and holdout. `eval_ask.py` and `eval_retrieval.py` take `--split`; `eval_retrieval.py` scores `sources` cases on a real store's on-disk knowledge base and defaults `cwd` to the domain's bound folder.
 - Canonical Markdown notes with revisions, a journaled and undoable write path, and SQLite FTS5 indexes rebuilt from the notes.
 - One JSON CLI (`alm`) for capture, search, read, update, review and maintenance, with native hooks for Claude Code, Codex, Copilot, Factory and Antigravity CLI.
 - Optional semantic search with a local model2vec model, and optional native vector search through `sqlite-vec`.

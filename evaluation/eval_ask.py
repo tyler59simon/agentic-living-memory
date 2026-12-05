@@ -4,11 +4,11 @@ Calls core.sources.search, the function behind the excerpts of `ask` and the alm
 domain's knowledge-base index only: no CLI command runs, so nothing is added to the usage diary or the retrieval traces.
 
 A fixture holds {"domain": D, "cases": [...]}. Each case has a "question", a "kind" (any label; "negative" for questions no source
-answers) and "expect": a list of {"source", "path", "anchor"}. Any listed location counts. The anchor is a literal string; its
+answers), "expect": a list of {"source", "path", "anchor"}, and optionally a "split" ("dev" or "holdout": --split scores one). Any listed location counts. The anchor is a literal string; its
 first line in the file as it is on disk now is the answer line, so the fixture survives line drift after a source sync.
 
 Variants:
-  F  the default: lexical candidates plus the meaning channel, fused by reciprocal rank
+  F  the default: word-match excerpts in lexical order, with meaning-channel excerpts only when word matches run out
   L  lexical only (core.semantic.USE_SEMANTIC off): a store with no model installed
   V  the meaning channel alone (sources._semantic_rows), a diagnostic; whole chunks, no document-folder filter
 
@@ -21,7 +21,7 @@ Metrics per variant, overall and per kind:
   negatives_with_excerpts  negative questions that got any excerpt
   chars       excerpt characters returned per question (tokens about chars/4), and p50/p95 latency
 
-    python evaluation/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V] [--limit 5] [--json]
+    python evaluation/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V] [--limit 5] [--split dev|holdout] [--json]
 """
 from __future__ import annotations
 import argparse,json,sqlite3,sys,time
@@ -97,7 +97,7 @@ def _summary(rows,limit):
     out['p50_ms']=_pct([r['ms'] for r in rows],.5);out['p95_ms']=_pct([r['ms'] for r in rows],.95)
     return out
 
-def run(fixture_path,root=None,variants=VARIANTS,limit=5,domain=None):
+def run(fixture_path,root=None,variants=VARIANTS,limit=5,domain=None,split=None):
     fixture=json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig'))
     root=resolve_root(root)[0]
     domain=domain or fixture['domain']
@@ -107,10 +107,11 @@ def run(fixture_path,root=None,variants=VARIANTS,limit=5,domain=None):
     try:roots=dict(db.execute('SELECT name,root FROM source'))
     finally:db.close()
     cache={}
-    cases=fixture['cases']
+    cases=[c for c in fixture['cases'] if not split or c.get('split')==split]
+    if not cases:raise SystemExit(f'no cases in split {split!r}' if split else 'the fixture has no cases')
     broken=[{'question':c['question'],'source':e['source'],'path':e['path'],'anchor':e['anchor']}
             for c in cases for e,t in zip(c['expect'],_targets(c,roots,cache)) if t[2] is None]
-    report={'fixture':str(fixture_path),'domain':domain,'limit':limit,'model':semantic.installed(root),'broken_anchors':broken,'variants':{}}
+    report={'fixture':str(fixture_path),'domain':domain,'limit':limit,'split':split,'model':semantic.installed(root),'broken_anchors':broken,'variants':{}}
     for variant in variants:
         rows=[]
         for case in cases:
@@ -135,7 +136,7 @@ def run(fixture_path,root=None,variants=VARIANTS,limit=5,domain=None):
 
 def _table(report):
     keys=[k for k in next(iter(report['variants'].values()))['overall'] if k not in ('cases',)]
-    lines=[f"domain {report['domain']}  model {report['model']}  limit {report['limit']}"]
+    lines=[f"domain {report['domain']}  model {report['model']}  limit {report['limit']}"+(f"  split {report['split']}" if report.get('split') else '')]
     if report['broken_anchors']:lines.append(f"broken anchors: {len(report['broken_anchors'])} (see --json)")
     lines.append('variant  '+'  '.join(keys))
     for name,v in report['variants'].items():lines.append(f'{name:<8} '+'  '.join(str(v['overall'][k]) for k in keys))
@@ -152,12 +153,13 @@ def main(argv=None):
     parser.add_argument('--fixture',required=True);parser.add_argument('--root');parser.add_argument('--domain')
     parser.add_argument('--variant',default=','.join(VARIANTS),help='Comma-separated: F fused (default ask), L lexical only, V meaning only')
     parser.add_argument('--limit',type=int,default=5,help='Excerpts per question, as ask --limit (default 5)')
+    parser.add_argument('--split',choices=('dev','holdout'),help='Score only the cases with this split label')
     parser.add_argument('--json',action='store_true')
     args=parser.parse_args(argv)
     variants=[v.strip().upper() for v in args.variant.split(',') if v.strip()]
     if not variants or any(v not in VARIANTS for v in variants):parser.error(f'--variant takes {",".join(VARIANTS)}')
     if not 1<=args.limit<=20:parser.error('--limit must be from 1 to 20')
-    report=run(args.fixture,args.root,variants,args.limit,args.domain)
+    report=run(args.fixture,args.root,variants,args.limit,args.domain,args.split)
     print(json.dumps(report,indent=2,ensure_ascii=False) if args.json else _table(report))
     return 0
 

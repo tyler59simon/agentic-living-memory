@@ -729,6 +729,10 @@ The code comes from the message's own wording, the text before any quoted value 
 
 ## Evaluation scripts
 
+`evaluation/bank_store.py generate|build|check|catalog [--out DIR] [--seed N] [--scale F] [--model-from STORE] [--skip-generate]` builds the synthetic banking store described in `evaluation/bank/README.md`. `generate` writes `DIR/corpus` (one folder per repo, each with a bare `.git` folder) and prints the file count and a manifest SHA-256; `build` also creates `DIR/store` (domain `bank`, bound to `DIR/corpus`), copies the semantic model folder from `--model-from`, indexes the corpus with no embedding cap, writes the notes and records timings in `DIR/build.json`, and refuses a `DIR` inside the configured store; `check` exits 1 and lists problems with the facts and fixtures; `catalog` prints the generated files and entity details per service. `--scale` below 1 shrinks the shared wiki, for quick runs. The default `DIR` is `~/LivingMemory-bench/bank`.
+
+`evaluation/eval_ask.py` and `evaluation/eval_retrieval.py` take `--split dev|holdout` to score only the cases with that `split` label. In `eval_retrieval.py` a real store's fixture may leave out `cwd` (the domain's first bound folder is used) and may carry `sources` cases, which name the expected file as a path or as `SOURCE:PATH` when several sources share paths.
+
 `evaluation/eval_related.py --root STORE [--copy [--keep]] [--pair NEW OLD]... [--labels FILE] [--sample 20] [--days 30] [--json]` measures how often the capture-time related check would fire (it changes nothing in `capture`).
 
 It runs `notes._related_hits` for every active decision, policy and preference note as if it were captured now, widened to its parent, child and global domains (`notes.related_domains`), skipping the note and its `similar` titles.
