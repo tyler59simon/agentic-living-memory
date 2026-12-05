@@ -21,7 +21,7 @@ PREFIX='traces-'
 PROMPT_CHARS=4000
 CANDIDATES=30
 LOCK_SECONDS=1
-FIELDS=('ref','rank','engine','gate','similarity','coverage','idf_coverage','title_overlap','query_terms')
+FIELDS=('ref','rank','engine','gate','similarity','coverage','idf_coverage','title_overlap','query_terms','coverage_scope')
 # A quoted value after a secret-like key, which the shared redactor (it stops at whitespace) can leave partly in place.
 QUOTED_SECRET=re.compile(r'''((?:pass(?:word|phrase|wd)?|secret|token|api[ _-]?key|credentials?)\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|`[^`\n]*`)''',re.I)
 FILE_MODE=0o600   # prompt text: owner-only where the OS has modes

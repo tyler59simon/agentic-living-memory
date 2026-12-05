@@ -19,6 +19,7 @@ TUNABLE={
     'LEXICAL_BODY_COVERAGE':(0.5,1.0),   # with no model: the share of the prompt's words a note's body must hold
     'LEXICAL_IDF_COVERAGE':(0.0,1.0),    # with no model: that share weighted by word rarity (search.idf_coverage); 0 turns it off
     'LEXICAL_TITLE_RANK':(0.0,4.0),      # with no model: rank boost for the share of the prompt's words in a kept note's title; 0 turns it off
+    'LEXICAL_BLOCK_WORDS':(0,20000),     # with no model: notes longer than this many words are judged on their best block (search.block_coverage); 0 turns it off
 }
 MODEL_ONLY=('STRONG_MARGIN','COVERAGE_FLOOR_MARGIN','min_similarity')
 _cache={}   # str(bindings path) -> (mtime_ns, size, overrides)

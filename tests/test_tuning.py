@@ -179,6 +179,90 @@ class StoreTuning(StoreFixture):
             self.assertNotIn('titleBoost', search.relevance_gate('cache eviction', self.root)([hit()])[0])
         self.assertEqual(search.relevance_gate('cache eviction', self.root)([hit()])[0]['titleBoost'], 1 + search.LEXICAL_TITLE_RANK)
 
+    BACKLOG = ('Open findings for the release.\n\n## Details\n'
+               '- **A:** the cache warms at start and the logs grow.\n'
+               '- **B:** eviction runs nightly.\n  - nested: it skips pinned rows.\n'
+               '- **C:** the schedule moved to Friday.\n')
+
+    def test_a_long_note_is_judged_on_its_best_block_without_a_model(self):
+        # BIG-NOTE-1: the backlog holds "cache", "eviction" and "schedule", each in a different bullet.
+        from core import search
+        note = capture('Release backlog', self.BACKLOG, TAGS, 'demo', self.root, type='plan')
+        ref = f"demo:{note['id']}"
+        self.set('{"LEXICAL_BLOCK_WORDS": 20}')   # the body is about 40 words
+        self.assertNotIn(ref, self.context('cache eviction schedule')[1])
+        self.assertIn(ref, self.context('cache warms start')[1])   # one bullet holds every word
+        [hit] = [h for h in search.search_domain('cache warms start', 'demo', 5, self.root, ensure_fresh=False) if h['id'] == note['id']]
+        self.assertEqual((hit['coverageScope'], hit['coverage']), ('block', 1.0))
+        self.assertIn('the cache warms at start', hit['snippet'])
+        self.assertNotIn('Friday', hit['snippet'])
+        self.assertIn(ref, self.context('release eviction schedule')[1])   # kept by its title
+        self.set('{"LEXICAL_BLOCK_WORDS": 0}')   # 0 turns it off: whole-body coverage again
+        self.assertIn(ref, self.context('cache eviction schedule')[1])
+
+    def test_short_notes_and_model_stores_keep_whole_body_coverage(self):
+        from unittest import mock
+        from core import search
+        note = capture('Release backlog', self.BACKLOG, TAGS, 'demo', self.root, type='plan')
+        hit = lambda: next(h for h in search.search_domain('cache eviction schedule', 'demo', 5, self.root, ensure_fresh=False) if h['id'] == note['id'])
+        self.assertNotIn('coverageScope', hit())   # under the 3000-word default
+        self.set('{"LEXICAL_BLOCK_WORDS": 20}')
+        self.assertEqual(hit()['coverageScope'], 'block')
+        with mock.patch('core.semantic.threshold', return_value=0.45):
+            self.assertNotIn('coverageScope', hit())
+
+    def test_blocks_follow_top_level_items_headings_and_fences(self):
+        from core.search import _blocks
+        body = '## Steps\n- one\n  - nested\n- two\n\n```sh\necho a\n\necho b\n```\n### Notes\nplain text\nmore text\n'
+        self.assertEqual(_blocks(body), [('Steps', '- one\n  - nested'), ('Steps', '- two'), ('Steps', '```sh\necho a\n\necho b\n```'),
+                                         ('Notes', 'plain text\nmore text')])
+
+    def test_block_coverage_matches_as_the_index_does_and_counts_the_title(self):
+        from core.search import block_coverage
+        body = '- The ferry stopped at noon.\n- Plant the beans early.'
+        coverage, rare, text = block_coverage(body, 'Harbour log', ['ferry', 'stop'], {'ferry': 1, 'stop': 1}, 2)
+        self.assertEqual(coverage, 1.0)   # porter folds "stopped" to "stop"
+        self.assertIn('ferry stopped', text)
+        self.assertEqual(block_coverage(body, 'Harbour log', ['harbour', 'beans'], {'harbour': 1, 'beans': 1}, 2)[:2], (1.0, 1.0))
+
+    def test_a_short_block_keeps_its_heading_label(self):
+        # Codex review of BIG-NOTE-1 (C1): a bullet under "Alternatives considered" must not read as the decision.
+        from core.search import block_coverage
+        body = 'We chose Postgres.\n\n## Alternatives considered\n- MongoDB for the event store.\n'
+        text = block_coverage(body, 'Database choice', ['mongodb', 'event'], {'mongodb': 1, 'event': 1}, 2)[2]
+        self.assertTrue(text.startswith('§ Alternatives considered: '), text)
+
+    def test_a_section_heading_counts_toward_its_blocks(self):
+        # Codex review of BIG-NOTE-1 (C4): the whole-note index counted heading words, so the block does too.
+        from core.search import block_coverage
+        body = '## Database migration\n- Freeze replicas before restart.\n'
+        words = ['database', 'migration', 'freeze', 'replicas']
+        self.assertEqual(block_coverage(body, 'Ops log', words, dict.fromkeys(words, 1), 2)[0], 1.0)
+
+    def test_a_loose_list_item_keeps_its_nested_lines(self):
+        # Codex review of BIG-NOTE-1 (C5): a blank line inside one list item does not split it.
+        from core.search import _blocks
+        self.assertEqual(_blocks('- proxy handshake fails\n\n  - retry timeout is 30 s\n\nplain paragraph\n- next item\n'),
+                         [(None, '- proxy handshake fails\n  - retry timeout is 30 s'), (None, 'plain paragraph'), (None, '- next item')])
+
+    def test_the_no_index_path_does_not_stem_twice(self):
+        # Codex review of BIG-NOTE-1 (C6): the canonical fallback passes stems; stem('crossing') is 'cross'.
+        from core.search import block_coverage, stem
+        words = [stem('crossings'), stem('closed')]
+        self.assertEqual(block_coverage('- The crossings closed at noon.\n- Other.', 'Log', words, dict.fromkeys(words, 1), 2, fts=False)[0], 1.0)
+
+    def test_a_block_judged_hit_carries_no_units(self):
+        # Codex review of BIG-NOTE-1 (C2): with units attached, the hook could deliver another section than the block that passed.
+        from unittest import mock
+        from core import search
+        note = capture('Release backlog', self.BACKLOG, TAGS, 'demo', self.root, type='plan')
+        unit = [{'role': 'detail', 'heading': 'Details', 'excerpt': 'x'}]
+        with mock.patch.object(search, '_semantic', return_value=(None, {note['id']: unit}, {'backend': 'lexical'})):
+            hit = lambda: next(h for h in search.search_domain('cache warms start', 'demo', 5, self.root, ensure_fresh=False) if h['id'] == note['id'])
+            self.assertEqual(hit()['units'], unit)
+            self.set('{"LEXICAL_BLOCK_WORDS": 20}')
+            self.assertNotIn('units', hit())
+
     def test_strong_coverage_moves_the_strong_bar(self):
         from core import search
         hit = {'gate': 'kept:coverage', 'coverage': 0.7}

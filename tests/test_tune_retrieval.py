@@ -44,6 +44,9 @@ class Tune(StoreFixture):
         self.assertIn('LEXICAL_TITLE_RANK',TUNE.LEXICAL)   # RANK-TITLE-1
         self.assertNotIn('LEXICAL_TITLE_RANK',TUNE.MODEL)
         self.assertEqual(TUNE.defaults(self.root)['LEXICAL_TITLE_RANK'],1.0)
+        self.assertIn('LEXICAL_BLOCK_WORDS',TUNE.LEXICAL)   # BIG-NOTE-1
+        self.assertNotIn('LEXICAL_BLOCK_WORDS',TUNE.MODEL)
+        self.assertEqual(TUNE.defaults(self.root)['LEXICAL_BLOCK_WORDS'],3000)
 
     def test_a_stricter_lexical_body_coverage_is_proposed_and_checked_on_held_back_prompts(self):
         before=(self.root/'bindings.json').read_bytes()
