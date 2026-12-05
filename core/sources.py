@@ -51,7 +51,8 @@ DISCOVER_DIRS=3000
 DISCOVER_DEPTH=3
 EMBED_SECONDS=20
 EMBED_MAX=4000
-SNIPPET=330
+SNIPPET=660   # excerpt characters for an explicit question; at 330 the answer line was outside the excerpt more often (eval_ask.py span hit)
+ASK_FLOOR=0.4   # least relevance (weighted share of the query's words) a word-matched excerpt needs for an explicit question
 
 def _path(root):return Path(root)/'sources.json'
 def db_path(root,domain):return Path(root)/'domains'/canonical_domain(domain,root)/'sources.sqlite3'
@@ -1190,11 +1191,14 @@ TEST_PATH=re.compile(r'(?i)(?:^|/)(?:tests?|__tests__|spec|fixtures?|testdata)/|
 WANTS_TESTS=re.compile(r'(?i)\b(?:tests?|testing|specs?)\b')
 TEST_PENALTY=2.5   # rank positions a test file's chunk drops: it loses near-ties to code, but a clearly better match still leads
 
-def _tests_last(rows,query):
-    """rows with test files' chunks demoted by TEST_PENALTY positions (a stable re-sort), unless the query is about tests:
-    "how does X work" wants the code, not the test that exercises it."""
+def _is_test(path):return bool(TEST_PATH.search(path.replace(os.sep,'/')))
+
+def _tests_last(rows,query,penalty=None):
+    """rows with test files' chunks demoted by penalty positions (TEST_PENALTY by default; len(rows) puts them after every
+    other row), a stable re-sort, unless the query is about tests: "how does X work" wants the code, not the test that exercises it."""
     if WANTS_TESTS.search(query):return rows
-    return [r for _,r in sorted(enumerate(rows),key=lambda i_r:i_r[0]+(TEST_PENALTY if TEST_PATH.search(i_r[1][2].replace(os.sep,'/')) else 0))]
+    penalty=TEST_PENALTY if penalty is None else penalty
+    return [r for _,r in sorted(enumerate(rows),key=lambda i_r:i_r[0]+(penalty if _is_test(i_r[1][2]) else 0))]
 
 def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,pages=False,inject=False,policy=None):
     """Source excerpts for a query, best first: chunks with every term, then chunks with some, at most two per file and
@@ -1258,6 +1262,8 @@ def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least
             if keep is None:return True
             if (r[1],r[2]) not in judged:judged[(r[1],r[2])]=keep(roots.get(r[1],''),r[1],r[2])
             return judged[(r[1],r[2])]
+        explicit=gate is None
+        code_first=explicit and not WANTS_TESTS.search(query)   # a question not about tests: only code and doc candidates end the search early
         for joiner in (' AND ',' OR ') if words else ():
             match=joiner.join('"'+w+'"' for w in words)
             found=[]
@@ -1269,35 +1275,46 @@ def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least
                 if keep is None or len(batch)<60 or len(found)>=60 or offset>=CANDIDATE_SCAN:break
             rows+=[r for r in found[:60] if r[0] not in listed]
             listed|={r[0] for r in found[:60]}
-            if len(rows)>=limit*3 or len(words)==1:break
-        lexical=len(rows)
-        # An explicit question (no gate) also gets the chunks nearest it in meaning, found on their own: a chunk that says
-        # it in other words can answer. The prompt hook's gate needs matched words, so it keeps the lexical candidates.
-        if gate is None:rows+=[r for r in _semantic_rows(db,root,query,SEMANTIC_TOP if keep is None else SEMANTIC_TOP*10) if r[0] not in listed and kept(r)][:SEMANTIC_TOP]
-        if not rows:return []
-        rows=_tests_last(_fuse_vectors(db,root,query,rows,lexical),query)
+            if len(words)==1 or sum(1 for r in rows if not (code_first and _is_test(r[2])))>=limit*3:break
+        # An explicit question (no gate: ask, search --sources, pages) keeps the lexical order with test files last, and only
+        # when its lexical rows run out gets the chunks nearest it in meaning, found on their own: a chunk that says it in
+        # other words can answer. Fusing the two orders ranked worse (scripts/eval_ask.py, 2026-12-05). The prompt hook's
+        # gate needs matched words, so it keeps the lexical candidates, reordered by meaning.
+        rows=_tests_last(rows,query,len(rows)) if explicit else _tests_last(_fuse_vectors(db,root,query,rows),query)
+        fts={}   # chunk id -> the query words FTS5 (porter stems) matched in it: the floor judges what found the chunk, not only _covers' stems
+        ids=[r[0] for r in rows[:40]]
+        for w in words if explicit and ids else ():
+            for (cid,) in db.execute(f"SELECT rowid FROM chunk_fts WHERE chunk_fts MATCH ? AND rowid IN ({','.join('?'*len(ids))})",['"'+w+'"',*ids]):fts.setdefault(cid,set()).add(w)
         out=[]
+        chosen=set()
         per_file={}
         taken=[]
-        similar=_chunk_similarity(db,root,query,[r[0] for r in rows[:40]]) if near is not None else {}
-        for cid,source,path,kind,symbol,start,end,text,score,url,title in rows[:40]:
-            have=_stems(symbol,path,text)
-            hit=[w for w in words if _covers(have,w)]
-            share=sum(weight[w] for w in hit)/sum(weight.values()) if weight else 0.0
-            if gate is not None and (len(hit)<max(2,least) or share<gate):continue
-            if cid in similar and similar[cid]<near:
-                if dropped is not None:dropped.append({'ref':f'{source}:{path}:{start}','similarity':round(similar[cid],3)})
-                continue
-            if per_file.get((source,path),0)>=2 or any(s==source and p==path and a<=end and start<=b for s,p,a,b in taken):continue
-            per_file[(source,path)]=per_file.get((source,path),0)+1
-            taken.append((source,path,start,end))
-            piece,a,b=_window(text,start,wanted,width)
-            if kind=='html':a,b=start,end
-            out.append({'type':'source','label':'source excerpt','source':source,'path':path,'file':(Path(roots.get(source,''))/path).as_posix(),'kind':kind,'symbol':symbol,'line_start':a,'line_end':b,
-                        'citation':f'{path}:{a}-{b}','snippet':piece,'score':round(-score,3),'relevance':round(share,2),'matched':len(hit),'terms':len(words),'rank':len(out)+1})
-            if cid in similar:out[-1]['similarity']=round(similar[cid],3)
-            if url:out[-1].update(url=url,title=title or path,file=url,citation=f'{title or path} <{url}>')   # a wiki page is cited by its title and address, not its cache file
-            if len(out)>=limit:break
+        def take(rows,meaning=False):
+            similar=_chunk_similarity(db,root,query,[r[0] for r in rows]) if near is not None else {}
+            for cid,source,path,kind,symbol,start,end,text,score,url,title in rows:
+                have=_stems(symbol,path,text)
+                hit=[w for w in words if _covers(have,w) or w in fts.get(cid,())]
+                share=sum(weight[w] for w in hit)/sum(weight.values()) if weight else 0.0
+                if gate is not None and (len(hit)<max(2,least) or share<gate):continue
+                if explicit and not meaning and share<ASK_FLOOR:continue   # a meaning row passed the model's own min_similarity
+                if cid in similar and similar[cid]<near:
+                    if dropped is not None:dropped.append({'ref':f'{source}:{path}:{start}','similarity':round(similar[cid],3)})
+                    continue
+                if per_file.get((source,path),0)>=2 or any(s==source and p==path and a<=end and start<=b for s,p,a,b in taken):continue
+                per_file[(source,path)]=per_file.get((source,path),0)+1
+                taken.append((source,path,start,end))
+                chosen.add(cid)
+                piece,a,b=_window(text,start,wanted,width)
+                if kind=='html':a,b=start,end
+                out.append({'type':'source','label':'source excerpt','source':source,'path':path,'file':(Path(roots.get(source,''))/path).as_posix(),'kind':kind,'symbol':symbol,'line_start':a,'line_end':b,
+                            'citation':f'{path}:{a}-{b}','snippet':piece,'score':round(-score,3),'relevance':round(share,2),'matched':len(hit),'terms':len(words),'rank':len(out)+1})
+                if cid in similar:out[-1]['similarity']=round(similar[cid],3)
+                if url:out[-1].update(url=url,title=title or path,file=url,citation=f'{title or path} <{url}>')   # a wiki page is cited by its title and address, not its cache file
+                if len(out)>=limit:return
+        take(rows[:40])
+        if explicit and len(out)<limit:   # a word match the floor refused may still qualify by meaning
+            near_rows=[r for r in _semantic_rows(db,root,query,SEMANTIC_TOP if keep is None else SEMANTIC_TOP*10) if r[0] not in chosen and kept(r)][:SEMANTIC_TOP]
+            take(_tests_last(near_rows,query,len(near_rows)),True)
         return out
     except sqlite3.Error:return []
 
@@ -1351,20 +1368,18 @@ def _semantic_rows(db,root,query,limit=SEMANTIC_TOP):
         return [found[r] for r in near if r in found]
     except (sqlite3.Error,ValueError,struct.error):return []
 
-def _fuse_vectors(db,root,query,rows,lexical=None):
-    """With a model and stored vectors, fuse the lexical order of the first `lexical` rows (all by default) with every
-    candidate's meaning order (reciprocal rank). Rows found only by meaning get no lexical credit."""
+def _fuse_vectors(db,root,query,rows):
+    """With a model and stored vectors, fuse the rows' lexical order with their meaning order (reciprocal rank)."""
     try:
         from . import semantic
         from .search import _query_vector
         model=semantic.load(root)
-        lexical=len(rows) if lexical is None else lexical
         if not model or not rows or not _has_vectors(db):return rows
         wanted=_query_vector(model,query)
         if wanted is None:return rows
         blobs=dict(db.execute(f"SELECT rowid,vec FROM vec WHERE rowid IN ({','.join('?'*len(rows))})",[r[0] for r in rows]).fetchall())
         similar=sorted((r for r in rows if blobs.get(r[0])),key=lambda r:-semantic.cosine(wanted,semantic.from_blob(blobs[r[0]])))
-        fused={r[0]:(1/(60+k) if k<=lexical else 0.0) for k,r in enumerate(rows,1)}
+        fused={r[0]:1/(60+k) for k,r in enumerate(rows,1)}
         for k,r in enumerate(similar,1):fused[r[0]]+=1/(60+k)
         pos={r[0]:i for i,r in enumerate(rows)}
         return sorted(rows,key=lambda r:(-round(fused[r[0]],12),pos[r[0]]))

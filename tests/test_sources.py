@@ -232,6 +232,12 @@ class Index(Kb):
                     found=sources.search(self.root,'demo','layout')   # "layout" is in no chunk: meaning only
                     self.assertEqual(found[0]['path'],'docs/screens.txt');self.assertEqual(found[0]['matched'],0)
                     self.assertEqual(sources.search(self.root,'demo','layout',gate=0.5,least=1),[])   # the prompt hook's gate needs words
+    def test_a_question_asks_the_meaning_channel_only_when_word_matches_run_out(self):
+        for i in range(3):(self.repo/'docs'/f'cache{i}.txt').write_text(f'The cache layout {i} is a note.\n')
+        self.sync()
+        with patch.object(sources,'_semantic_rows',wraps=sources._semantic_rows) as meaning:
+            self.assertEqual(len(sources.search(self.root,'demo','cache layout',2)),2);meaning.assert_not_called()   # word matches fill it
+            sources.search(self.root,'demo','cache layout',20);meaning.assert_called_once()
 
 class Limits(Kb):
     def test_a_tree_over_the_file_limit_is_indexed_up_to_it_and_says_so(self):
@@ -370,11 +376,48 @@ class Commands(Kb):
         (self.repo/'tests').mkdir();(self.repo/'tests'/'test_tariff.py').write_text('"""wombat tariff computation tests"""\n'+''.join(f'def test_wombat_tariff_computation_{i}():\n    # wombat tariff computation case {i}\n    assert compute_wombat_tariff(order) == {i}\n' for i in range(2)))
         self.sync()
         paths=lambda q:[h['path'] for h in sources.search(self.root,'demo',q,5)]
-        with patch.object(sources,'TEST_PENALTY',0):self.assertEqual(paths('how does the wombat tariff computation work')[0],'tests/test_tariff.py')   # the test file out-matches the code
+        with patch.object(sources,'_tests_last',lambda rows,query,penalty=None:rows):self.assertEqual(paths('how does the wombat tariff computation work')[0],'tests/test_tariff.py')   # the test file out-matches the code
         self.assertEqual(paths('how does the wombat tariff computation work')[0],'src/billing/tariff.py')
         self.assertIn('tests/test_tariff.py',paths('how does the wombat tariff computation work'))                       # demoted, not hidden
+        for i in range(4):(self.repo/'docs'/f'wombat{i}.md').write_text(f'# Wombat tariff {i}\n\nA wombat tariff page.\n')   # weaker matches than the test file
+        self.sync()
+        found=[h['path'] for h in sources.search(self.root,'demo','how does the wombat tariff computation work',10)]
+        self.assertEqual(found[-1],'tests/test_tariff.py');self.assertTrue(len(found)>=6 and not any(map(sources._is_test,found[:-1])))   # after every other file, however weak
         self.assertEqual(paths('wombat tariff computation tests')[0],'tests/test_tariff.py')
         self.assertEqual(paths('wombat tariff computation spec')[0],'tests/test_tariff.py')
+    def test_a_question_gets_no_excerpt_that_carries_too_little_of_it(self):
+        for name,word in (('a.txt','quagga'),('b.txt','okapi'),('c.txt','tapir')):(self.repo/'docs'/name).write_text(f'The {word} enclosure is cleaned daily.\n')
+        self.sync()
+        self.assertEqual(sources.search(self.root,'demo','quagga okapi tapir',5),[])   # each chunk carries a third of the question
+        self.assertEqual(sorted(h['path'] for h in sources.search(self.root,'demo','quagga okapi',5)),['docs/a.txt','docs/b.txt'])   # half of it is enough
+        self.assertEqual(sources.search(self.root,'demo','quagga',5)[0]['path'],'docs/a.txt')
+        with patch.object(sources,'ASK_FLOOR',0.0):self.assertEqual(len(sources.search(self.root,'demo','quagga okapi tapir',5)),3)   # the floor is what drops them
+    def test_the_floor_counts_a_word_fts_matched_in_another_form(self):
+        (self.repo/'docs'/'guide.md').write_text('Connect to the node and authenticate.\n')
+        (self.repo/'docs'/'schema.md').write_text('The connection table.\n');(self.repo/'docs'/'glossary.md').write_text('authentication: proving who you are.\n')
+        self.sync()
+        self.assertIn('docs/guide.md',[h['path'] for h in sources.search(self.root,'demo','connection authentication',5)])   # both words, by porter stem
+    def chunk_rows(self,*paths):
+        """Rows shaped like _semantic_rows' for the chunks of these files, in this order."""
+        with contextlib.closing(self.db()) as db:
+            return [r for p in paths for r in db.execute("SELECT c.id,c.source,c.path,c.kind,c.symbol,c.line_start,c.line_end,f.text,0.0,fl.url,fl.title FROM chunk_fts f JOIN chunk c ON c.id=f.rowid JOIN file fl ON fl.id=c.file_id WHERE c.path=?",(p,))]
+    def test_a_word_match_the_floor_refuses_can_still_come_back_by_meaning(self):
+        for name,word in (('a.txt','quagga'),('b.txt','okapi'),('c.txt','tapir')):(self.repo/'docs'/name).write_text(f'The {word} enclosure is cleaned daily.\n')
+        self.sync();near=self.chunk_rows('docs/a.txt')
+        with patch.object(sources,'_semantic_rows',lambda db,root,query,limit=20:near):
+            self.assertEqual([h['path'] for h in sources.search(self.root,'demo','quagga okapi tapir',5)],['docs/a.txt'])
+    def test_exact_test_matches_do_not_end_the_search_before_partial_code_matches(self):
+        (self.repo/'tests').mkdir()
+        for i in range(16):(self.repo/'tests'/f'test_ledger{i}.py').write_text(f'def test_wombat_tariff_ledger_{i}():\n    assert wombat_tariff_ledger({i})\n')
+        (self.repo/'src'/'billing'/'wombat.py').write_text('def wombat_tariff(order):\n    return order.total * 0.2\n')
+        self.sync()
+        self.assertEqual(sources.search(self.root,'demo','wombat tariff ledger',5)[0]['path'],'src/billing/wombat.py')
+    def test_meaning_rows_put_test_files_last_too(self):
+        (self.repo/'tests').mkdir();(self.repo/'tests'/'test_grid.py').write_text('def test_grid():\n    assert grid()\n')
+        (self.repo/'src'/'billing'/'grid.py').write_text('def grid():\n    return 12\n');self.sync()
+        near=self.chunk_rows('tests/test_grid.py','src/billing/grid.py')
+        with patch.object(sources,'_semantic_rows',lambda db,root,query,limit=20:near):
+            self.assertEqual([h['path'] for h in sources.search(self.root,'demo','flamingo',5)],['src/billing/grid.py','tests/test_grid.py'])
     def test_what_counts_as_a_test_file(self):
         for path in ('tests/a.py','test/a.py','src/__tests__/a.js','spec/a.rb','pkg/test_a.py','pkg/a_test.go','web/a.spec.ts','web/a.test.js','src/main/AppTest.java','Tests/A.cs','tests/fixtures/kb_repo/docs/adr/0003.md','src/fixture/a.json','testdata/a.txt'):
             with self.subTest(path=path):self.assertTrue(sources.TEST_PATH.search(path))
