@@ -11,18 +11,18 @@ from .note_types import NOTE_TYPES
 from .instructions import FALLBACK_PROTOCOL,AUTO_MEMORY,fallback_usage,installed
 from .shell_guard import (
     SCRIPT,GLOBAL_OPTIONS,VALUE_OPTIONS,ALLOWED_SUBCOMMANDS,MUTATING_SUBCOMMANDS,
-    HIVEMIND_GOVERNED,HIVEMIND_DENY,CLIENT_SESSION_VARS,client_session,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,MCP_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
+    CLIENT_GOVERNED,CLIENT_SESSION_DENY,CLIENT_SESSION_VARS,client_session,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,MCP_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
     SHELL_META,POWERSHELL_META,STOP_PARSING,POWERSHELL_QUOTES,SHELL_GRAMMARS,
     SHELL_WRAPPERS,PREFIX_COMMANDS,INTERPRETER,ASSIGNMENT,PAGE_ID,FILE_OPTIONS,
     READONLY_SIMPLE,READONLY_GIT,VARIABLE_PARAMETER,FOREACH_PROPERTIES,FIND_WRITERS,NULL_SINKS,
     SHELL_KEYWORDS,SHELL_CLOSERS,SED_FLAGS,SED_SAFE,AWK_UNSAFE,XARGS_VALUED,UNIQ_VALUED,
     active,_norm,shell_command,shell_grammar,_words,_parsed,_option_width,_subcommand,memory_subcommand,
     _names_memory,_doc_action,doc_write,serve_command,_command_words,_memory_option_words,include_private,
-    _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,hivemind_governed,_option_values,remote_sync,
+    _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,client_governed,_option_values,remote_sync,
     views_write,_json_format,wiki_build,wiki_write,pdf_build,pdf_prompted,pdf_write,maintenance_write,maintenance_paid,rebaseline_write,
     proposals_write,taxonomy_write,memory_write,subagent_write_verb,auto_allowed,
     _positional,_sed_script_safe,_sed_readonly,_awk_readonly,_xargs_command,_readonly_segment,_shell_pipelines,
-    readonly_shell,writing_shell_text,
+    readonly_shell,writing_shell_text,shell_write_targets,
 )
 from .signals import (
     MACHINE_PROMPT,IGNORED,QUOTED,QUOTED_CHARS,STATEMENT_BREAK,TRANSIENT,SIGNALS,
@@ -120,11 +120,37 @@ def protocol(root,domain=None,harness='',session='SESSION',room=None):
         text=build('\nTags: CMD taxonomy lists them; a new note needs registered subject/ and concern/ tags, and omitted ones default from the type.',custom)
     return text
 
-# The same rule as the instruction block: the hook can refuse editor tools, but shell writes are only covered by that instruction.
+# The same rule as the instruction block. The hook refuses editor tools and the common shell writes (shell_store_rule); a write
+# built at run time or done by a script is covered only by the instruction.
 STORE_WRITE_DENY=('Change memory only through the Living Memory script (CMD): never create, edit, move or delete store files any other way, by editor tools or shell writes, '
                   "because direct writes skip the revision check and can overwrite another agent's edit.")
 
 def protected(path,cwd,root):return protected_rule(path,cwd,root) is not None
+
+STORE_PATH_WORDS=re.compile(r'''(?:~|\$HOME|\$\{?env:\w+\}?|\$\{?\w+\}?|%\w+%|[A-Za-z]:|(?<![\w:/]))[\\/][^\s"';|<>()]+''')
+
+def _store_path_candidates(word):
+    """Paths a shell word may name: the word itself, or the paths inside inline code. PowerShell's $env:NAME and $HOME become
+    forms os.path expands, and a wildcard tail is cut back to its folder."""
+    found=[word] if not re.search(r'''[\s'"()]''',word) else STORE_PATH_WORDS.findall(word)
+    out=[]
+    for path in found:
+        path=re.sub(r'\$\{?env:(\w+)\}?',r'${\1}',path,flags=re.I)
+        path=re.sub(r'^\$HOME(?=[\\/])','~',path)
+        cut=min((i for i in (path.find('*'),path.find('?')) if i>=0),default=-1)
+        if cut>=0:path=path[:cut]
+        # Resolving //host/x on Windows looks the host up on the network (about 20 s when it does not exist); a store is local.
+        if path and path.strip()[:2].replace('\\','/')!='//':out.append(path)
+    return out
+
+def shell_store_rule(text,cwd,root):
+    """Which protected location (protected_rule) a shell command may write, from the files shell_write_targets finds; None
+    when it names none. Best effort, like the rest of the shell guard."""
+    for word in shell_write_targets(text):
+        for path in _store_path_candidates(word):
+            rule=protected_rule(path,cwd,root)
+            if rule:return rule
+    return None
 
 # Who may not edit a file of a document folder (a registered folder outside the store) directly: 'all' agent sessions,
 # 'client' (only the agent terminals a client app starts) or 'off'. They stage the edit with doc propose --file instead.
@@ -1199,9 +1225,13 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
     if rule:
         detail.update(tool=name,decision='deny:protected:'+rule)
         return {'deny':STORE_WRITE_DENY}
-    if client_session() and text and hivemind_governed(text,grammar):
+    rule=shell_store_rule(text,cwd,root) if name in SHELL_TOOLS and text else None
+    if rule:
+        detail.update(tool=name,decision='deny:protected-shell:'+rule)
+        return {'deny':STORE_WRITE_DENY}
+    if client_session() and text and client_governed(text,grammar):
         detail.update(tool=name,decision='deny:client_session')
-        return {'deny':HIVEMIND_DENY}
+        return {'deny':CLIENT_SESSION_DENY}
     if text and include_private(text,grammar):
         detail.update(tool=name,decision='deny:hidden')
         return {'deny':PRIVATE_DENY}

@@ -31,7 +31,7 @@ The CLI is the only write path. Each command runs as `--actor main`, `subagent` 
 
 A subagent may run read commands plus `propose`. [`core/proposals.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/proposals.py) stores the draft as `.turns/proposal-ID.json`: not a note, not indexed, not journaled. Only the main agent turns it into a note (`alm proposals accept ID`, or `alm capture --from-proposal ID` with an edited note) or drops it (`alm proposals reject ID --reason R`).
 
-The PreToolUse hook backs this up: it refuses a subagent's write commands and any agent's editor-tool edit of store files ([Hooks and injection](hooks.md#pretooluse-guards)).
+The PreToolUse hook backs this up: it refuses a subagent's write commands and any agent's editor-tool edit or common shell write of store files ([Hooks and injection](hooks.md#pretooluse-guards)).
 
 ## Validation
 

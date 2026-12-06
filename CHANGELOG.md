@@ -72,6 +72,8 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Fixed
 
+- The PreToolUse hook refuses the common shell writes into the store, as it already refused editor-tool edits: a redirect, `rm`, `mv`, a copy's destination, `sed -i`, `Set-Content`, `Out-File`, `Remove-Item` and similar commands, and `python -c`, `node -e`, `bash -c` or `pwsh -Command` code that names a store path (`deny:protected-shell:RULE` in the hook log). `alm` commands are not affected. A path built at run time or a script that writes is still covered only by the instruction block.
+- A subagent's `propose` whose note text contains a command word (for example "run migrate first") is no longer refused as that command. The hook now skips the quoted arguments of an `alm` command when it scans a command line it cannot parse exactly; a command run inside `$( )`, backticks or a shell wrapper is still scanned.
 - SessionStart also rebuilds the index of a scope domain or `_global` that an older release built, so command hints from those domains return after an upgrade that changes the index version. A current index there costs one version check.
 - `scripts/rehearse_store.py` no longer exits 1 on Windows for a store with a semantic model: it releases the mapped model file before deleting its temporary copy.
 - A maintenance packet no longer includes text from files in private document folders.

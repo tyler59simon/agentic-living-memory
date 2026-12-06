@@ -1,4 +1,4 @@
-"""REG-3: a store with no Obsidian vault, run outside Hivemind, works from session start to session end without writing a vault."""
+"""REG-3: a store with no Obsidian vault, run without a client app, works from session start to session end without writing a vault."""
 import contextlib, io, json, os, unittest
 from unittest.mock import patch
 
@@ -7,7 +7,7 @@ from core import logs, runtime
 from revision_fill import main as cli
 
 
-class NoVaultNoHivemind(StoreFixture):
+class NoVaultNoClientApp(StoreFixture):
     def run_cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -15,7 +15,7 @@ class NoVaultNoHivemind(StoreFixture):
         self.assertEqual((code, err.getvalue()), (0, ''), argv)
         return json.loads(out.getvalue())
 
-    def test_a_session_runs_from_start_to_end_with_no_vault_and_no_hivemind(self):
+    def test_a_session_runs_from_start_to_end_with_no_vault_and_no_client_app(self):
         environment = {key: value for key, value in os.environ.items() if key != 'HIVEMIND_SESSION'}
         payload = {'cwd': str(self.base / 'project'), 'session_id': 'solo'}
         with patch.dict(os.environ, environment, clear=True):

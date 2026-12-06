@@ -99,9 +99,9 @@ class UpgradeCommand(StoreFixture):
         out,err=io.StringIO(),io.StringIO()
         with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):code=main(list(argv))
         return code,out.getvalue()+err.getvalue()
-    def test_agents_get_no_auto_allow_and_subagents_and_hivemind_are_refused(self):
-        from core.runtime import ALLOWED_SUBCOMMANDS,HIVEMIND_GOVERNED
-        self.assertNotIn('upgrade',ALLOWED_SUBCOMMANDS);self.assertIn('upgrade',HIVEMIND_GOVERNED)   # the hook refuses it in Hivemind terminals too
+    def test_agents_get_no_auto_allow_and_subagents_and_client_sessions_are_refused(self):
+        from core.runtime import ALLOWED_SUBCOMMANDS,CLIENT_GOVERNED
+        self.assertNotIn('upgrade',ALLOWED_SUBCOMMANDS);self.assertIn('upgrade',CLIENT_GOVERNED)   # the hook refuses it in client app terminals too
         with patch('core.upgrade.run') as run:
             code,text=self.run_cli('--json','upgrade','--actor','subagent');self.assertNotEqual(code,0);self.assertIn('read-only',text)
             with patch.dict(os.environ,{'HIVEMIND_SESSION':'s'}):code,text=self.run_cli('--json','upgrade');self.assertNotEqual(code,0);self.assertIn('client_session',text)

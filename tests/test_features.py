@@ -54,9 +54,9 @@ class Features(StoreFixture):
     def test_guard_paths_structured_tools_only(self):
         self.assertFalse(runtime.protected('config/bindings.json',str(self.base),self.root))
         cwd=str(self.base/'project');target=f'{self.root}/domains/demo/notes/x.md'
-        # Shell text is not guarded: a command regex is bypassable and blocked harmless reads.
+        # Shell text is guarded only for commands that write (since 2026-12-05, shell_store_rule): reads of store files stay open.
         command=f'python -c "Path(\'{target}\').write_text(\'x\')"'
-        self.assertNotIn('deny',runtime.process('codex','pre-tool-use',{'cwd':cwd,'tool_name':'Bash','tool_input':{'command':command}},self.root))
+        self.assertIn('deny',runtime.process('codex','pre-tool-use',{'cwd':cwd,'tool_name':'Bash','tool_input':{'command':command}},self.root))
         self.assertNotIn('deny',runtime.process('claude','pre-tool-use',{'cwd':cwd,'tool_name':'PowerShell','tool_input':{'command':f'Get-Content "{target}"'}},self.root))
         # Structured file tools and patches still are.
         self.assertIn('deny',runtime.process('claude','pre-tool-use',{'cwd':cwd,'tool_name':'Write','tool_input':{'file_path':target}},self.root))

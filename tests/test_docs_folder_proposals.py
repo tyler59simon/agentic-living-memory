@@ -367,7 +367,7 @@ class OneCommand(Folder):
                 self.ok('proposals',actor=actor);self.ok('proposals','show',note,actor=actor)
                 self.fails('proposals','accept',note,actor=actor);self.fails('proposals','reject',note,'--reason','x',actor=actor)
 
-    def test_a_staged_note_can_be_accepted_inside_a_hivemind_terminal_but_a_page_cannot(self):
+    def test_a_staged_note_can_be_accepted_inside_a_client_terminal_but_a_page_cannot(self):
         note=self.stage();self.put('a.md',b'one');page=self.propose('a.md',b'two')['id']
         self.ok('proposals','accept',note,env={'HIVEMIND_SESSION':'hm-1'})
         self.fails('proposals','accept',page,env={'HIVEMIND_SESSION':'hm-1'});self.ok('proposals','--kind','page',env={'HIVEMIND_SESSION':'hm-1'})

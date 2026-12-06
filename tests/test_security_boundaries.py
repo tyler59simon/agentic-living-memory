@@ -37,7 +37,7 @@ class SecurityBoundaries(StoreFixture):
         res2 = self._pre('Edit', {'file_path': note_target}, cwd=self.unbound)
         self.assertIn('deny', res2)
 
-    def test_off_mode_still_enforces_hivemind_and_subagent_guards(self):
+    def test_off_mode_still_enforces_client_and_subagent_guards(self):
         with patch.dict(os.environ, {'LIVING_MEMORY_OFF': '1', 'HIVEMIND_SESSION': '1'}):
             res = self._pre('Bash', {'command': f'{self.cmd_prefix} delete demo:12345678'})
             self.assertIn('deny', res)
@@ -85,7 +85,7 @@ class SecurityBoundaries(StoreFixture):
         cmd = f'echo ok && {self.cmd_prefix} capture --title x --summary y'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
 
-    def test_config_set_denied_to_subagent_and_hivemind(self):
+    def test_config_set_denied_to_subagent_and_client_session(self):
         cmd = f'{self.cmd_prefix} config set auto_resolve false'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
         with patch.dict(os.environ, {'HIVEMIND_SESSION': '1'}):

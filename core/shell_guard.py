@@ -41,11 +41,11 @@ def client_session():
     return next((os.environ[name] for name in CLIENT_SESSION_VARS if os.environ.get(name)), None)
 
 
-HIVEMIND_GOVERNED = {
+CLIENT_GOVERNED = {
     'undo', 'recover', 'upgrade', 'setup', 'archive', 'rewrite', 'remap', 'promote', 'source', 'project', 'system', 'type',
     'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'sync', 'overlay-build', 'overlay-sync-all',
 }
-HIVEMIND_DENY = (
+CLIENT_SESSION_DENY = (
     'Undo, setup, upgrade, the direct writes (archive, rewrite, remap, promote, taxonomy add, source, project, system, type), the bulk writes (delete, merge, retag, '
     'migrate, restore-backup, import, ingest, overlay-teardown), a vault sync run by hand and document folder writes (settling a page proposal included) are for the user to do in the client app, '
     'not for an agent. Stage a page edit with doc propose; for the rest, tell the user what to change.'
@@ -575,7 +575,7 @@ def page_settle_unparsed(text, grammar):
     """True when a memory command the parser cannot read (one of a chain or pipe, one with an expansion) may settle a page
     edit: it accepts or rejects anything but a literal staged note id (8 hex digits), or holds accept or reject beside a word
     expanded at run time. Only the memory commands of the line count, not another program's arguments that mention one; a
-    line whose quotes cannot be read is judged by its tokens the way hivemind_governed judges it."""
+    line whose quotes cannot be read is judged by its tokens the way client_governed judges it."""
     if _parsed(text, grammar):
         return False
     for g in (grammar,) if grammar in SHELL_GRAMMARS else SHELL_GRAMMARS:
@@ -616,13 +616,13 @@ def config_write(text, grammar):
     return False
 
 
-def hivemind_governed(text, grammar):
-    """True when a shell command undoes an operation or makes a direct or bulk write guarded in Hivemind terminals."""
+def client_governed(text, grammar):
+    """True when a shell command undoes an operation or makes a direct or bulk write guarded in client app terminals."""
     parsed = _parsed(text, grammar)
     subs = [_subcommand(words) for words in parsed or []]
     if parsed and all(sub and not sub.startswith('-') for sub in subs):
         return any(
-            sub in HIVEMIND_GOVERNED
+            sub in CLIENT_GOVERNED
             or (sub == 'taxonomy' and 'add' in (_subcommand_rest(words, 'taxonomy') or ()))
             or (sub == 'config' and 'set' in (_subcommand_rest(words, 'config') or ()))
             or (sub == 'doc' and _doc_action(words) not in DOC_AGENT_ACTIONS)
@@ -631,7 +631,7 @@ def hivemind_governed(text, grammar):
         )
     tokens = [t for t in re.split(r'''[\s;&|()"'`{}<>=,]+''', text) if t]
     return _names_memory(tokens) and (
-        any(t in HIVEMIND_GOVERNED for t in tokens)
+        any(t in CLIENT_GOVERNED for t in tokens)
         or ('taxonomy' in tokens and 'add' in tokens)
         or ('config' in tokens and 'set' in tokens)
         or ('doc' in tokens and any(t in DOC_WRITE_ACTIONS for t in tokens))
@@ -864,14 +864,44 @@ def memory_write(subcommand, text, grammar):
     )
 
 
+VERB_SPLIT = re.compile(r'''[\s;&|()"'`{}<>=,]+''')
+
+
+def _verb_scan_words(text, ps):
+    """The words of a shell command line that the subagent verb scan reads: all of them except the quoted arguments after a
+    living_memory.py or alm command's subcommand, which are note text (a propose summary may say "run migrate first"). A quoted
+    argument that runs $( ) or backticks stays, and so does anything a shell wrapper runs. None when a quote is left open."""
+    scanned = _command_words(text, ps)
+    if scanned is None:
+        return None
+    kept = []
+    for words in scanned[0]:
+        head = next((i for i, (word, _) in enumerate(words) if _names_memory([word])), None)
+        sub = None
+        if head is not None:
+            sub = head + 1
+            while sub < len(words) and words[sub][0].startswith('-'):
+                sub += _option_width(words[sub][0])
+        for i, (word, quoted) in enumerate(words):
+            if sub is not None and i > sub and quoted and '$(' not in word and '`' not in word:
+                continue
+            kept.append(word)
+    return kept
+
+
 def subagent_write_verb(text, grammar):
     """The mutating subcommand a subagent shell command attempts (exact or chained/unparseable fail-closed), else None."""
     sub = memory_subcommand(text, grammar)
     if sub:
         return sub if memory_write(sub, text, grammar) else None
-    tokens = [t for t in re.split(r'''[\s;&|()"'`{}<>=,]+''', text) if t]
+    tokens = [t for t in VERB_SPLIT.split(text) if t]
     if not _names_memory(tokens):
         return None
+    # A command line the parser can read in every grammar that may apply is scanned without its note text; one it cannot
+    # read is scanned whole, so a write hidden in it is still refused.
+    scans = [_verb_scan_words(text, g == 'powershell') for g in ((grammar,) if grammar in SHELL_GRAMMARS else SHELL_GRAMMARS)]
+    if all(scan is not None for scan in scans):
+        tokens = [t for scan in scans for word in scan for t in VERB_SPLIT.split(word) if t]
     for t in tokens:
         if t in MUTATING_SUBCOMMANDS:
             return t
@@ -1179,3 +1209,71 @@ def writing_shell_text(text):
         whole = not all(ok for _, _, ok in pipeline)
         parts += [' '.join((words if whole else []) + redirects) for words, redirects, _ in pipeline if whole or redirects]
     return ' '.join(parts)
+
+
+# Commands that write the files they name, for the store guard (runtime.shell_store_rule). Copies write only their destination.
+FILE_WRITERS = frozenset({
+    'rm', 'del', 'erase', 'rmdir', 'rd', 'unlink', 'shred', 'mv', 'move', 'ren', 'rename', 'tee', 'touch', 'mkdir', 'md',
+    'truncate', 'dd', 'ln', 'chmod', 'chown', 'tar', 'unzip',
+    'set-content', 'add-content', 'ac', 'out-file', 'new-item', 'ni', 'remove-item', 'ri', 'move-item', 'mi', 'rename-item',
+    'rni', 'clear-content', 'clc', 'set-item', 'export-csv', 'export-clixml', 'expand-archive',
+})
+FILE_COPIERS = frozenset({'cp', 'copy', 'xcopy', 'copy-item', 'cpi', 'rsync', 'install'})
+INLINE_CODE = {'python': '-c', 'python3': '-c', 'py': '-c', 'node': '-e', 'ruby': '-e', 'perl': '-e'}
+INLINE_SHELL = {'bash': '-c', 'sh': '-c', 'zsh': '-c', 'pwsh': '-command', 'powershell': '-command', 'cmd': '/c'}
+
+
+def _write_args(words, depth):
+    """The words of one shell command that name files it may write (see shell_write_targets)."""
+    i = 0
+    while i < len(words) and (words[i].strip('"\'').lower() in PREFIX_COMMANDS or ASSIGNMENT.match(words[i])):
+        i += 1
+    if i >= len(words):
+        return []
+    head = words[i].strip('"\'')
+    first = re.split(r'[\/]', head)[-1].lower().removesuffix('.exe')
+    rest = words[i + 1:]
+    if _names_memory([head]) or (INTERPRETER.fullmatch(first) and any(_names_memory([w.strip('"\'')]) for w in rest[:3])):
+        return []   # the Living Memory script is the way to write the store
+    flag = INLINE_CODE.get(first) or INLINE_SHELL.get(first)
+    if flag:
+        lowered = [w.lower() for w in rest]
+        at = next((k for k, w in enumerate(lowered) if w == flag or (flag == '-command' and w in ('-c', '-com'))), None)
+        if at is None:
+            return []
+        code = ' '.join(w.strip('"\'') for w in rest[at + 1:])
+        return shell_write_targets(code, depth + 1) if first in INLINE_SHELL else [code]
+    sed_in_place = first in ('sed', 'perl') and any(w == '-i' or w.startswith(('-i', '--in-place')) for w in rest)
+    if first not in FILE_WRITERS and first not in FILE_COPIERS and not sed_in_place:
+        return []
+    found = []
+    for word in rest:
+        name, sep, value = word.partition('=') if word.startswith('--') else word.partition(':') if word.startswith('-') else ('', '', '')
+        if sep and value:
+            found.append(value)   # --target=PATH, -Path:PATH
+        elif not word.startswith('-'):
+            found.append(word)
+    if first in FILE_COPIERS:
+        return found[-1:]
+    return found
+
+
+def shell_write_targets(text, depth=0):
+    """Words of a shell command line that name files it may write: redirect targets, the arguments of commands that write files
+    (FILE_WRITERS; for a copy only the destination), and the inline code of python -c, node -e, bash -c or pwsh -Command.
+    Memory commands are skipped. Best effort: a path built at run time, or a script that writes, is not seen. A line the
+    parser cannot read (a heredoc, $( ), backticks) is read line by line, with only its redirect targets."""
+    if depth > 3 or not text:
+        return []
+    lines = [text] if _shell_pipelines(text) is not None else text.splitlines()
+    found = []
+    for line in lines:
+        pipelines = _shell_pipelines(line)
+        if pipelines is None:
+            found += re.findall(r'''(?<![<\d&])>>?\s*("[^"]+"|'[^']+'|[^\s;&|()]+)''', line)
+            continue
+        for pipeline in pipelines:
+            for words, redirects, _ in pipeline:
+                found += [redirects[k + 1] for k in range(0, len(redirects) - 1, 2) if '>' in redirects[k]]
+                found += _write_args(words, depth)
+    return [word.strip('"\'') for word in found if word.strip('"\'')]

@@ -150,11 +150,11 @@ class Permissions(Fixture):
     def test_the_lists(self):
         for allowed in ('archive','rewrite','promote'):self.assertIn(allowed,runtime.ALLOWED_SUBCOMMANDS)
         for ask in ('promote-plan','remap','source','project','system','rewrite-plan'):self.assertNotIn(ask,runtime.ALLOWED_SUBCOMMANDS)
-        self.assertTrue(set(NEW_VERBS)<=runtime.MUTATING_SUBCOMMANDS);self.assertTrue(set(NEW_VERBS)<=runtime.HIVEMIND_GOVERNED);self.assertEqual(set(NEW_VERBS),DIRECT_WRITES)
-        self.assertFalse(BULK_WRITES&runtime.ALLOWED_SUBCOMMANDS);self.assertTrue(BULK_WRITES<=runtime.MUTATING_SUBCOMMANDS);self.assertTrue(BULK_WRITES<=runtime.HIVEMIND_GOVERNED)   # bulk writes keep the harness prompt
+        self.assertTrue(set(NEW_VERBS)<=runtime.MUTATING_SUBCOMMANDS);self.assertTrue(set(NEW_VERBS)<=runtime.CLIENT_GOVERNED);self.assertEqual(set(NEW_VERBS),DIRECT_WRITES)
+        self.assertFalse(BULK_WRITES&runtime.ALLOWED_SUBCOMMANDS);self.assertTrue(BULK_WRITES<=runtime.MUTATING_SUBCOMMANDS);self.assertTrue(BULK_WRITES<=runtime.CLIENT_GOVERNED)   # bulk writes keep the harness prompt
         from core.cli import VAULT_SYNCS
-        self.assertFalse(VAULT_SYNCS&runtime.ALLOWED_SUBCOMMANDS);self.assertTrue(VAULT_SYNCS<=runtime.MUTATING_SUBCOMMANDS);self.assertTrue(VAULT_SYNCS<=runtime.HIVEMIND_GOVERNED)   # a manual sync applies vault deletions
-        self.assertNotIn('inspect-plan',runtime.ALLOWED_SUBCOMMANDS);self.assertNotIn('apply',runtime.HIVEMIND_GOVERNED);self.assertIn('setup',runtime.HIVEMIND_GOVERNED)
+        self.assertFalse(VAULT_SYNCS&runtime.ALLOWED_SUBCOMMANDS);self.assertTrue(VAULT_SYNCS<=runtime.MUTATING_SUBCOMMANDS);self.assertTrue(VAULT_SYNCS<=runtime.CLIENT_GOVERNED)   # a manual sync applies vault deletions
+        self.assertNotIn('inspect-plan',runtime.ALLOWED_SUBCOMMANDS);self.assertNotIn('apply',runtime.CLIENT_GOVERNED);self.assertIn('setup',runtime.CLIENT_GOVERNED)
     def test_what_is_auto_allowed(self):
         for rest in ("archive demo:abc","promote demo:abc",'taxonomy','taxonomy --json'):
             with self.subTest(rest=rest):self.assertIn('allow',self.decision(rest))
@@ -174,8 +174,8 @@ class Permissions(Fixture):
         self.assertEqual(find_note(n['id'],'demo',self.root)[1]['status'],'active')
         self.assertEqual(self.cli('taxonomy',actor='viewer')[0],0)
 
-class HivemindSession(Fixture):
-    def test_every_new_write_is_refused_in_a_hivemind_session_and_reads_are_not(self):
+class ClientSession(Fixture):
+    def test_every_new_write_is_refused_in_a_client_session_and_reads_are_not(self):
         n=self.note()
         with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
             for argv in (('archive','demo:'+n['id']),('rewrite',),('remap',),('promote','demo:'+n['id']),('source','add'),('project','create'),('system','create'),('taxonomy','add','concern/x'),('undo','op-1'),('delete','demo:'+n['id']),('merge',),('retag',),('sync',str(self.base/'vault')),('overlay-build',str(self.base/'vault')),('overlay-sync-all',)):
@@ -187,7 +187,7 @@ class HivemindSession(Fixture):
         cmd=lambda rest:f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo {rest}'
         def denied(rest):
             payload={'cwd':str(self.base/'project'),'session_id':'s1','tool_name':'Bash','tool_input':{'command':cmd(rest)}}
-            return runtime.process('claude','pre-tool-use',payload,self.root).get('deny')==runtime.HIVEMIND_DENY
+            return runtime.process('claude','pre-tool-use',payload,self.root).get('deny')==runtime.CLIENT_SESSION_DENY
         with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
             for rest in ('archive demo:abc','rewrite','remap','promote demo:abc','source add','project create','system create','taxonomy add concern/x','delete demo:abc','merge','retag','setup claude','sync vault','overlay-build vault','overlay-sync-all'):
                 with self.subTest(rest=rest):self.assertTrue(denied(rest))

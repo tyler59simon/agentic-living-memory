@@ -168,9 +168,9 @@ class PageSettle(Settle):
         self.assertIn('+red \\x1b[31mtext\\u202e',text)
         for bad in ('\x1b','‮'):self.assertNotIn(bad,text)
 
-    def test_hivemind_terminals_and_subagents_keep_their_own_refusals(self):
+    def test_client_terminals_and_subagents_keep_their_own_refusals(self):
         with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
-            self.assertEqual(self.hook(f'proposals accept {self.pid}',permission_mode='default').get('deny'),runtime.HIVEMIND_DENY)
+            self.assertEqual(self.hook(f'proposals accept {self.pid}',permission_mode='default').get('deny'),runtime.CLIENT_SESSION_DENY)
         result=self.hook(f'proposals accept {self.pid}',permission_mode='default',agent_id='a1')
         self.assertTrue(result['deny'].startswith(runtime.SUBAGENT_DENY));self.assertNotIn('ask',result)
 

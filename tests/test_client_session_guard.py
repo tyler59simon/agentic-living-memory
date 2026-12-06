@@ -1,4 +1,4 @@
-"""Hivemind guard: with HIVEMIND_SESSION set, an agent's shell command may not undo an operation, run setup or make a direct or bulk write."""
+"""Client session guard: with LIVING_MEMORY_CLIENT_SESSION (or the older HIVEMIND_SESSION) set, an agent's shell command may not undo an operation, run setup or make a direct or bulk write."""
 import contextlib, io, json, os, sys, unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -6,12 +6,12 @@ from test_core import StoreFixture
 from core import logs, runtime
 from revision_fill import main
 
-from core.runtime import HIVEMIND_DENY as REASON
+from core.runtime import CLIENT_SESSION_DENY as REASON
 MODES = ('default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions')
 BULK = 'merge --payload-file m.json'
 
 
-class HivemindGuard(StoreFixture):
+class ClientSessionGuard(StoreFixture):
     def setUp(self):
         super().setUp()
         env = patch.dict(os.environ, {'HIVEMIND_SESSION': 'hm-1', 'LIVING_MEMORY_LOG_LEVEL': 'debug', 'LIVING_MEMORY_LOG_CONTENT': ''})
@@ -152,7 +152,7 @@ class HivemindGuard(StoreFixture):
         self.assertTrue(self.denied(f'"{sys.executable}" "{runtime.SCRIPT}" proposals accept abcdef123456 && echo done'))   # unparseable text is read by its tokens
 
 
-class HivemindCli(StoreFixture):
+class ClientSessionCli(StoreFixture):
     """The CLI refuses governed commands itself: batch and serve re-enter main(), so they pass the same check."""
     def run_main(self, *argv, stdin=None):
         out, err = io.StringIO(), io.StringIO()

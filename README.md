@@ -1,6 +1,6 @@
 # Agentic Living Memory
 
-A local, harness-independent memory store with canonical Markdown, disposable SQLite FTS5 indexes, and compact Python scripts. Native lifecycle hooks retrieve scoped context and ask the main agent to make a durable capture decision. There is no daemon, skill, or marketplace dependency. Nothing calls a model unless you turn on note maintenance or the daily digest refresh, or run the agent wiki build (`wiki --agent`); each of those runs `claude -p`.
+A local, harness-independent memory store with canonical Markdown, disposable SQLite FTS5 indexes, and compact Python scripts. Native lifecycle hooks retrieve scoped context and ask the main agent to make a durable capture decision. There is no daemon, skill, or marketplace dependency. Nothing calls a model unless you turn on note maintenance, the daily digest refresh or retrieval learning, or run the agent wiki build (`wiki --agent`), the agent PDF build (`pdf agent build`) or `scripts/ingest_run.py`; each of those runs `claude -p`.
 
 See [architecture](ARCHITECTURE.md) for the design, components and known limits.
 

@@ -391,14 +391,14 @@ def _sectioned(args,body='',note_type=None,root=None):
 READ_ONLY={'help','job','config','status','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
 # Viewer: a human-facing app browsing the store. Read-only, and its reads are not usage evidence for the diary.
 VIEWER=READ_ONLY
-# Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents, viewers and Hivemind agents.
+# Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents, viewers and client app agents.
 DIRECT_WRITES={'archive','rewrite','remap','promote','source','project','system','type'}
 # Direct journaled writes that delete, merge or rewrite many notes at once (plans until 2026-11-26). The harness asks the user
-# before each (runtime keeps them out of the auto-allow list), and subagents, viewers and Hivemind agents are refused.
+# before each (runtime keeps them out of the auto-allow list), and subagents, viewers and client app agents are refused.
 BULK_WRITES={'delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown'}
 # Run by hand, a vault sync applies the deletions, archives and resolves found in the vault (automatic hook syncs do not come through here).
 VAULT_SYNCS={'sync','overlay-build','overlay-sync-all'}
-# Document folder writes: main actor only, and never from an agent inside a Hivemind terminal. `doc propose` stays open to agents.
+# Document folder writes: main actor only, and never from an agent inside a client app terminal. `doc propose` stays open to agents.
 DOC_WRITES={'undo','folder'}   # runtime.DOC_WRITE_ACTIONS; runtime loads lazily here
 SERVE_API=4
 SERVE_LIMIT=2*1024*1024
@@ -412,7 +412,7 @@ WITHHELD_KEYS=('id','ref','domain','type','status','revision','created','updated
 def _sees_withheld(args):
     """Who sees a note withheld because a file it was made from is now in a hidden document folder (decided by the user on
     2026-12-02, MCP1-G1): the Hivemind viewer, and the user at a terminal with --include-hidden. The hook refuses that flag to
-    every agent; the CLI refuses it to subagents (MCP calls run as one) and inside batch and Hivemind sessions."""
+    every agent; the CLI refuses it to subagents (MCP calls run as one) and inside batch and client app sessions."""
     return getattr(args,'actor',None)=='viewer' or bool(getattr(args,'include_private',False))
 
 def _withheld_row(row,stale):
@@ -1563,8 +1563,8 @@ def main(argv=None):
         # re-enter main) reaches this point before a governed command runs.
         if client_session() and (args.command in {'undo','recover','upgrade','setup'}|DIRECT_WRITES|BULK_WRITES|VAULT_SYNCS or (args.command=='taxonomy' and args.action=='add') or (args.command=='config' and args.action=='set') or (args.command=='doc' and args.doc_action in DOC_WRITES)
                                                     or (args.command=='proposals' and args.action in {'accept','reject'} and _proposal_kind(getattr(args,'id',None))=='page')):
-            from .runtime import HIVEMIND_DENY
-            raise ValueError('client_session: '+HIVEMIND_DENY)
+            from .runtime import CLIENT_SESSION_DENY
+            raise ValueError('client_session: '+CLIENT_SESSION_DENY)
         # Hidden document folders stay out of agent sessions; only a user terminal or local client outside a client session asks for them (NS-2A).
         if client_session() and getattr(args,'include_private',False):
             raise ValueError('client_session: --include-hidden is not available in agent sessions; hidden document folders are excluded.')

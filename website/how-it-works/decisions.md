@@ -49,7 +49,7 @@ These come from [ARCHITECTURE.md "Deliberate adaptations and limits"](../referen
 
 ## Why hooks enforce the rules
 
-ARCHITECTURE.md calls this cooperative governance, not an OS write barrier. ALM checks at two points: the PreToolUse hook sees each edit, shell, read and subagent tool call (`PRE_TOOL_MATCHER` in `integrations/setup.py`), and the CLI sees each memory command. A write that reaches the CLI is validated and journaled; an editor-tool edit of store files is denied before it runs. A shell command is not checked against store paths; the instruction block tells agents not to write there. What neither point sees, such as an editor the user runs, is reported later by the inventory and repaired from journals or backups.
+ARCHITECTURE.md calls this cooperative governance, not an OS write barrier. ALM checks at two points: the PreToolUse hook sees each edit, shell, read and subagent tool call (`PRE_TOOL_MATCHER` in `integrations/setup.py`), and the CLI sees each memory command. A write that reaches the CLI is validated and journaled; an editor-tool edit of store files is denied before it runs, and so is a common shell write into the store (a redirect, `rm`, `mv`, `Set-Content`, `Out-File`, `python -c` and the like). A write the hook cannot read, such as a path built at run time or a script that writes, is covered only by the instruction block. What neither point sees, such as an editor the user runs, is reported later by the inventory and repaired from journals or backups.
 
 ## Next
 

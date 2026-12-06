@@ -1,4 +1,4 @@
-"""Folder notebook pages in the hook: which `doc` commands each actor may run, the Hivemind terminal rule, the private-notebook flag
+"""Folder notebook pages in the hook: which `doc` commands each actor may run, the client terminal rule, the private-notebook flag
 denied to every agent (CON-18 HOOK-INCLUDE: only option words of a memory command count), and the edit guard on folder pages."""
 import json,os,sys,unittest
 from unittest.mock import patch
@@ -24,7 +24,7 @@ class Hook(StoreFixture):
 
     def test_the_write_lists_agree(self):
         self.assertEqual(DOC_WRITES,runtime.DOC_WRITE_ACTIONS);self.assertNotIn('propose',DOC_WRITES);self.assertEqual(runtime.DOC_AGENT_ACTIONS,{'read','propose'})
-        self.assertNotIn('domain',runtime.MUTATING_SUBCOMMANDS);self.assertNotIn('domain',runtime.HIVEMIND_GOVERNED)
+        self.assertNotIn('domain',runtime.MUTATING_SUBCOMMANDS);self.assertNotIn('domain',runtime.CLIENT_GOVERNED)
 
     def test_doc_write_detector(self):
         for rest,writes in ((f'doc read --file "{self.page()}"',False),(f'doc --json read --file x.md',False),(f'doc propose --file x.md --base-revision r',False),
@@ -52,12 +52,12 @@ class Hook(StoreFixture):
         self.assertNotIn('allow',str(self.shell('doc undo d-1')))
         self.assertNotIn('allow',str(self.shell('doc folder set /x')))
 
-    def test_hivemind_terminal(self):
+    def test_client_terminal(self):
         with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
-            self.assertEqual(self.shell('doc undo d-1')['deny'],runtime.HIVEMIND_DENY)
-            self.assertEqual(self.shell('doc folder set /x')['deny'],runtime.HIVEMIND_DENY)
-            self.assertTrue(runtime.hivemind_governed('alm doc undo d-1 && echo done','bash'))
-            self.assertTrue(runtime.hivemind_governed('alm proposals accept abcdef123456 && echo done','bash'))
+            self.assertEqual(self.shell('doc undo d-1')['deny'],runtime.CLIENT_SESSION_DENY)
+            self.assertEqual(self.shell('doc folder set /x')['deny'],runtime.CLIENT_SESSION_DENY)
+            self.assertTrue(runtime.client_governed('alm doc undo d-1 && echo done','bash'))
+            self.assertTrue(runtime.client_governed('alm proposals accept abcdef123456 && echo done','bash'))
             self.assertNotIn('deny',self.shell(f'doc propose --file "{self.page()}" --base-revision x'))
 
     def test_the_flag_is_denied_to_agents_everywhere(self):

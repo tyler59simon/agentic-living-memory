@@ -115,4 +115,71 @@ class QuotedExpansion(StoreFixture):
             with self.subTest(safe=safe):
                 self.assertIsNotNone(runtime.memory_subcommand(self.cmd(safe)))
 
+
+class SubagentVerbScan(unittest.TestCase):
+    """A subagent command the exact parser cannot read is scanned for write verbs, but not inside the quoted note text of an
+    alm command: a propose summary that says "run migrate first" is not the migrate command (fixed 2026-12-05)."""
+
+    def verb(self, text):
+        return {g: runtime.subagent_write_verb(text, g) for g in ('posix', 'powershell', None)}
+
+    def test_note_text_is_not_a_command(self):
+        for text in ("alm propose --type knowledge --title 'Schema migrate step' --summary 'Run the migrate script first.'",
+                     "python C:/x/living_memory.py propose --summary 'add the taxonomy add step and undo it'",
+                     'cd x && alm propose --summary "retag the old notes"',
+                     "alm --root 'C:/s' propose --summary 'config set it'"):
+            with self.subTest(text=text):
+                self.assertEqual(set(self.verb(text).values()), {None})
+
+    def test_writes_are_still_found(self):
+        for text, verb in (('alm --root S migrate --schema', 'migrate'),
+                           ("python C:/x/living_memory.py --root 'S' migrate --schema", 'migrate'),
+                           ("cd x && alm capture --title 'x'", 'capture'),
+                           ('alm propose --summary "$(alm migrate)"', 'migrate'),   # a quoted argument that runs a command
+                           ("bash -c 'alm propose --summary migrate'", 'migrate'),   # what a shell wrapper runs is not note text
+                           ("alm 'migrate'", 'migrate'),   # a quoted subcommand is still the subcommand
+                           ("alm propose --summary 'x' ; alm retag --payload-file f", 'retag'),
+                           ('echo hi | alm undo OP', 'undo')):
+            with self.subTest(text=text):
+                self.assertEqual(set(self.verb(text).values()), {verb})
+
+    def test_an_open_quote_is_scanned_whole(self):
+        self.assertEqual(runtime.subagent_write_verb("alm propose --summary 'run migrate", 'posix'), 'migrate')
+
+
+class StoreShellWrites(StoreFixture):
+    """The common shell writes into the store are refused like editor-tool writes (the user's decision of 2026-12-05); reads,
+    writes elsewhere and memory commands are not."""
+
+    def decision(self, tool, command):
+        project = self.base / 'project'
+        project.mkdir(exist_ok=True)
+        payload = {'cwd': str(project), 'session_id': 's1', 'tool_name': tool, 'tool_input': {'command': command}}
+        return runtime.process('claude', 'pre-tool-use', payload, self.root)
+
+    def test_common_writes_are_refused(self):
+        note = (self.root / 'domains' / 'demo' / 'notes' / 'x.md').as_posix()
+        for tool, command in (('Bash', f'echo hi > "{note}"'), ('Bash', f'echo hi >> {note}'), ('Bash', f'rm -f {note}'),
+                              ('Bash', f'cp /tmp/a.md {note}'), ('Bash', f'sed -i s/a/b/ {note}'),
+                              ('Bash', f"python -c \"open('{note}','w').write('x')\""),
+                              ('Bash', f'cat <<EOF > {note}\nhi\nEOF'),
+                              ('PowerShell', f"Set-Content -Path '{note}' -Value hi"), ('PowerShell', f"'x' | Out-File {note}"),
+                              ('PowerShell', f'Remove-Item -LiteralPath:{note}'), ('PowerShell', f'pwsh -Command "Remove-Item {note}"'),
+                              ('PowerShell', f"Set-Content {(self.root / 'bindings.json').as_posix()} '{{}}'")):
+            with self.subTest(command=command):
+                self.assertEqual(self.decision(tool, command).get('deny'), runtime.STORE_WRITE_DENY)
+
+    def test_reads_other_files_and_memory_commands_are_not_refused(self):
+        note = (self.root / 'domains' / 'demo' / 'notes' / 'x.md').as_posix()
+        for tool, command in (('Bash', f'cat {note}'), ('PowerShell', f'Get-Content {note}'), ('Bash', f'cp {note} /tmp/copy.md'),
+                              ('Bash', f'grep -r cache {self.root.as_posix()}'), ('Bash', f'echo hi > {(self.base / "elsewhere.md").as_posix()}'),
+                              ('Bash', f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo capture --title x')):
+            with self.subTest(command=command):
+                self.assertNotEqual(self.decision(tool, command).get('deny'), runtime.STORE_WRITE_DENY)
+
+    def test_a_home_relative_path_is_expanded(self):
+        self.assertEqual(runtime._store_path_candidates('$env:USERPROFILE/x'), ['${USERPROFILE}/x'])
+        self.assertEqual(runtime._store_path_candidates('$HOME/x'), ['~/x'])
+        self.assertEqual(runtime._store_path_candidates('C:/s/domains/*.md'), ['C:/s/domains/'])
+
 if __name__=='__main__':unittest.main()
