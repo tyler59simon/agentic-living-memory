@@ -130,7 +130,7 @@ def method(name,doc,body,args=(),ret='void'):return {'name':name,'doc':doc,'body
 EXT={'java':'.java','kotlin':'.kt','go':'.go','python':'.py','typescript':'.ts'}
 
 # ---- facts and corpus -------------------------------------------------------------------------------------------------------
-COMMENT={'.java':'//','.kt':'//','.go':'//','.ts':'//','.py':'#','.sql':'--','.yaml':'#','.yml':'#','.sh':'#','.cbl':'      *','.cpy':'      *'}
+COMMENT={'.java':'//','.kt':'//','.go':'//','.ts':'//','.tsx':'//','.proto':'//','.tf':'#','.graphql':'#','.py':'#','.sql':'--','.yaml':'#','.yml':'#','.sh':'#','.cbl':'      *','.cpy':'      *'}
 
 def read_jsonl(path):
     if not path.is_file():return []
@@ -154,7 +154,8 @@ def splice(text,path,fact):
     lines.append(line);lines=[l.replace('\0',' ') for l in lines]
     pad={'.java':'    ','.kt':'    ','.ts':'  ','.py':'    '}.get(ext,'')
     rows=text.split('\n')
-    anchor={'.java':r'^public (class|interface)','.kt':r'^(data )?(class|interface)','.ts':r'^export (class|interface)','.py':r'^class ','.go':r'^type ','.sql':r'^CREATE ','.cbl':r'^       PROCEDURE DIVISION','.cpy':r'^       01 ','.yaml':None,'.yml':None,'.sh':r'^set '}.get(ext)
+    anchor={'.java':r'^public (class|interface)','.kt':r'^(data )?(class|interface)','.ts':r'^export (class|interface)','.py':r'^class ','.go':r'^type ','.sql':r'^CREATE ','.cbl':r'^       PROCEDURE DIVISION','.cpy':r'^       01 ','.yaml':None,'.yml':None,'.sh':r'^set ',
+            '.tsx':r'^export (function|const|default)','.proto':r'^message ','.tf':r'^(resource|module|variable|output) ','.graphql':r'^(query|mutation|type|fragment) '}.get(ext)
     idx=next((i for i,l in enumerate(rows) if anchor and re.match(anchor,l)),len(rows)-1)
     # Kotlin const val and TypeScript export const are top-level declarations, so with a code line the block goes above the class
     inside=ext in ('.java','.kt','.ts','.py') and idx<len(rows)-1 and not (fact.get('code') and ext in ('.kt','.ts'))
