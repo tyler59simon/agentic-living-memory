@@ -31,9 +31,12 @@ DOC_EXT=frozenset({'.md','.markdown','.rst','.txt','.adoc','.asciidoc'})
 HTML_EXT=frozenset({'.html','.htm'})
 LANG={'.py':'python','.java':'java','.cs':'java','.scala':'java','.kt':'kotlin','.kts':'kotlin','.ts':'js','.tsx':'js','.js':'js','.jsx':'js','.mjs':'js','.cjs':'js',
       '.go':'go','.rs':'rust','.cbl':'cobol','.cob':'cobol','.cpy':'cobol','.sql':'sql'}
-OTHER_CODE=frozenset('.c .h .cpp .hpp .cc .rb .php .swift .sh .ps1 .bat .yml .yaml .toml .xml .gradle .properties .cfg .ini .proto .graphql .gql .tf .tfvars .hcl'.split())
+OTHER_CODE=frozenset('''.c .h .cpp .hpp .cc .m .mm .rb .php .swift .dart .lua .r .pl .ex .exs .hs .clj .fs .groovy .vue .svelte
+    .sh .bash .zsh .fish .ps1 .psm1 .bat .cmd .jcl .yml .yaml .toml .xml .gradle .properties .cfg .ini .proto .graphql .gql .tf .tfvars .hcl
+    .bzl .cmake .gemspec .mmd .puml .plantuml .dot'''.split())
 CODE_EXT=frozenset(LANG)|OTHER_CODE
 BARE_DOCS=frozenset({'readme','changelog','contributing','architecture','notice','authors'})
+BARE_CODE=frozenset({'dockerfile','makefile','jenkinsfile','codeowners'})   # code files known by name alone; a repo source reads them
 # A document folder's source takes every file but these, which are never read: images, archives, audio and video, executables and
 # libraries, fonts and office files other than text. Other binaries are read and dropped by their NUL bytes. PDF and Word (.docx)
 # documents are read whole, with no MAX_BYTES cap, and indexed by their extracted text (core/extract.py, stage F).
@@ -325,7 +328,7 @@ def _eligible(extensions,name,rel,include):
     name=name.lower()
     if extensions is None:return os.path.splitext(name)[1] not in BINARY_EXT
     dot=name.rfind('.')
-    if dot<=0:return name in BARE_DOCS
+    if dot<=0:return name in BARE_DOCS or (name in BARE_CODE and not extensions.isdisjoint(CODE_EXT))
     return name[dot:] in extensions and not name.endswith(('.min.js','.min.css','.map'))
 
 def walk(base,spec,deadline=None,ordered=True,policy=None):
@@ -661,7 +664,7 @@ def chunk_file(rel,text,kind='folder'):
     elif ext=='.rst':units,how=heading_units(rows,'rst'),'doc'
     elif ext in {'.adoc','.asciidoc'}:units,how=heading_units(rows,'adoc'),'doc'
     elif ext in LANG:units,how=code_units(rows,LANG[ext]),'code'
-    else:units,how=[('',rows)],'code' if ext in OTHER_CODE else 'text'
+    else:units,how=[('',rows)],'code' if ext in OTHER_CODE or rel.rsplit('/',1)[-1].lower() in BARE_CODE else 'text'
     if kind=='git-wiki' and how in {'doc','html'}:   # a wiki page is named by its file: Retry-Policy.md is "Retry Policy"
         title=re.sub(r'[-_+]+',' ',os.path.splitext(rel.rsplit('/',1)[-1])[0]).strip()
         units=[(s or title,r) for s,r in units]

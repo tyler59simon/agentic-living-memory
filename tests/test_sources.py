@@ -129,6 +129,19 @@ class Index(Kb):
             with self.subTest(rel=rel):
                 self.assertIn(rel,found);self.assertEqual(sources.search(self.root,'demo',marker)[0]['path'],rel)
                 self.assertEqual({c['kind'] for c in sources.chunk_file(rel,files[rel])},{'code'})
+    def test_sync_indexes_diagrams_scripts_other_languages_and_build_files_by_name(self):
+        files={'docs/flow.mmd':('flowchart LR\n  A[mmd-marker-puffin] --> B\n','mmd-marker-puffin'),'docs/seq.puml':('@startuml\nAlice -> Bob: puml-marker-walrus\n@enduml\n','puml-marker-walrus'),
+               'jobs/NIGHTLY.jcl':('//NIGHTLY JOB (ACCT)\n//* jcl-marker-badger\n','jcl-marker-badger'),'scripts/setup.cmd':('@echo off\nREM cmd-marker-otter\n','cmd-marker-otter'),
+               'scripts/env.zsh':('export MODE=zsh-marker-lemur\n','zsh-marker-lemur'),'web/App.vue':('<template><p>vue-marker-koala</p></template>\n','vue-marker-koala'),
+               'Dockerfile':('FROM python:3.12\n# dockerfile-marker-yak\n','dockerfile-marker-yak'),'Makefile':('build:\n\techo makefile-marker-hare\n','makefile-marker-hare'),
+               '.github/CODEOWNERS':('/billing/ codeowners-marker-team\n','codeowners-marker-team')}
+        for rel,(text,_) in files.items():path=self.repo/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text)
+        self.sync();found=self.indexed()
+        for rel,(text,marker) in files.items():
+            with self.subTest(rel=rel):
+                self.assertIn(rel,found);self.assertEqual(sources.search(self.root,'demo',marker)[0]['path'],rel)
+                self.assertEqual({c['kind'] for c in sources.chunk_file(rel,text)},{'code'})
+        self.assertFalse(sources._eligible(sources.DOC_EXT|sources.HTML_EXT,'dockerfile','Dockerfile',None))   # a docs-only source does not read build files
     def test_credentials_never_reach_the_index(self):
         self.sync()
         with contextlib.closing(self.db()) as db:
