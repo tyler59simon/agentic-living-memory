@@ -122,7 +122,7 @@ def protocol(root,domain=None,harness='',session='SESSION',room=None):
 
 # The same rule as the instruction block. The hook refuses editor tools and the common shell writes (shell_store_rule); a write
 # built at run time or done by a script is covered only by the instruction.
-STORE_WRITE_DENY=('Change memory only through the Living Memory script (CMD): never create, edit, move or delete store files any other way, by editor tools or shell writes, '
+STORE_WRITE_DENY=('Change memory only through the Living Memory script (CMD) or the alm-write tools: never create, edit, move or delete store files any other way, by editor tools or shell writes, '
                   "because direct writes skip the revision check and can overwrite another agent's edit.")
 
 def protected(path,cwd,root):return protected_rule(path,cwd,root) is not None

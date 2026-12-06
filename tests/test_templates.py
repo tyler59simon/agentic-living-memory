@@ -29,7 +29,7 @@ class Templates(unittest.TestCase):
         for rel in TEMPLATES:
             with self.subTest(rel):
                 text = self.read(rel)
-                self.assertIn('Change memory only through the Living Memory script.', text)
+                self.assertIn('Change memory only through the Living Memory script or its alm-write MCP tools.', text)
                 self.assertIn('shell writes', text)
         self.assertIn('Change memory only through CMD', instruction_block('claude'))
 

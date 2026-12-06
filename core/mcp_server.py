@@ -15,7 +15,7 @@ import json,sys
 PROTOCOLS=('2025-11-25','2025-06-18','2025-03-26','2024-11-05')
 # Server kind -> the actor every call runs as. alm-read: an agent reading memory; subagent reads count as use in the diary, viewer reads do not.
 ACTORS={'read':'subagent','write':'main'}
-INSTRUCTIONS={'read':'Read-only Living Memory tools: search, read, ask, open, log and help. Writes (capture, update, check) go through the alm command.',
+INSTRUCTIONS={'read':'Read-only Living Memory tools: search, read, ask, open, log and help. Writes go through the alm-write tools where the harness has them (Claude Code), otherwise the alm command.',
               'write':'Living Memory writes for the main agent: capture, update, check, confirm and resolve. Read a note first and pass the revision '
                       'it printed as expected_revision. Subagents are refused; they stage proposals through the alm command.'}
 # The argument the hook adds to every alm-write call; it is not in the published schema, so the model is not asked for it.
