@@ -31,7 +31,7 @@ DOC_EXT=frozenset({'.md','.markdown','.rst','.txt','.adoc','.asciidoc'})
 HTML_EXT=frozenset({'.html','.htm'})
 LANG={'.py':'python','.java':'java','.cs':'java','.scala':'java','.kt':'kotlin','.kts':'kotlin','.ts':'js','.tsx':'js','.js':'js','.jsx':'js','.mjs':'js','.cjs':'js',
       '.go':'go','.rs':'rust','.cbl':'cobol','.cob':'cobol','.cpy':'cobol','.sql':'sql'}
-OTHER_CODE=frozenset('.c .h .cpp .hpp .cc .rb .php .swift .sh .ps1 .bat .yml .yaml .toml .xml .gradle .properties .cfg .ini'.split())
+OTHER_CODE=frozenset('.c .h .cpp .hpp .cc .rb .php .swift .sh .ps1 .bat .yml .yaml .toml .xml .gradle .properties .cfg .ini .proto .graphql .gql .tf .tfvars .hcl'.split())
 CODE_EXT=frozenset(LANG)|OTHER_CODE
 BARE_DOCS=frozenset({'readme','changelog','contributing','architecture','notice','authors'})
 # A document folder's source takes every file but these, which are never read: images, archives, audio and video, executables and

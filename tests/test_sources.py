@@ -119,6 +119,16 @@ class Index(Kb):
         with contextlib.closing(self.db()) as db:skipped=dict(db.execute('SELECT path,skipped FROM file WHERE skipped IS NOT NULL'))
         self.assertEqual(skipped,{'docs/blob.txt':'binary','docs/big.txt':'large'})
         for marker in ('quokka-gitignored-marker','generated-marker-narwhal','vendored-marker-capybara','large-file-marker-ocelot','lynx'):self.assertEqual(sources.search(self.root,'demo',marker),[],marker)
+    def test_sync_indexes_protobuf_graphql_and_terraform_as_code(self):
+        files={'proto/billing.proto':'message Invoice {\n  string id = 1;  // proto-marker-heron\n}\n','api/schema.graphql':'type Query {\n  invoice(id: ID!): Invoice  # graphql-marker-ibex\n}\n',
+               'api/ops.gql':'query Ops { ops }  # gql-marker-tapir\n','infra/main.tf':'resource "aws_s3_bucket" "logs" {\n  bucket = "tf-marker-gecko"\n}\n',
+               'infra/prod.tfvars':'replicas = 4  # tfvars-marker-okapi\n','infra/app.hcl':'locals { region = "hcl-marker-dingo" }\n'}
+        for rel,text in files.items():path=self.repo/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text)
+        self.sync();found=self.indexed()
+        for rel,marker in zip(files,('proto-marker-heron','graphql-marker-ibex','gql-marker-tapir','tf-marker-gecko','tfvars-marker-okapi','hcl-marker-dingo')):
+            with self.subTest(rel=rel):
+                self.assertIn(rel,found);self.assertEqual(sources.search(self.root,'demo',marker)[0]['path'],rel)
+                self.assertEqual({c['kind'] for c in sources.chunk_file(rel,files[rel])},{'code'})
     def test_credentials_never_reach_the_index(self):
         self.sync()
         with contextlib.closing(self.db()) as db:
