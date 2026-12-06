@@ -8,20 +8,20 @@ The bank's holdout questions come from the same generator and writer as its tuni
 
 ## Results
 
-Baseline on 2026-12-06, holdout split, default settings:
+On 2026-12-06, holdout split, default settings, after the fixes below:
 
 | Measure | Tech | Bank |
 | --- | --- | --- |
-| `ask` file hit@5, all questions (F) | 0.458 | 0.809 |
-| `ask` file hit@5, identifier questions | 0.931 | 0.938 |
+| `ask` file hit@5, all questions (F) | 0.479 | 0.809 |
+| `ask` file hit@5, identifier questions | 0.966 | 0.938 |
 | `ask` file hit@5, paraphrase questions | 0.021 | 0.545 |
 | Prompt hook hit@3 | 0.74 | 0.843 |
-| Prompt hook false injection, notes | 0.538 | 0.25 |
-| Mean prompt-time retrieval | 257 ms | 540 to 602 ms |
+| Prompt hook false injection, unrelated prompts | 0.0 (0.05 over all 20) | 0.25 |
+| Mean prompt-time retrieval | 252 ms | 540 to 602 ms |
 
 - **Paraphrases are much harder here:** the tech paraphrases share 9% of their words with the answer passage, the bank's 24%, and 36% share none. No variant, the meaning channel included, finds them.
-- **Three file kinds are never indexed:** a repo source skips `.proto`, `.tf` and `.graphql` files, so the 18 facts placed in them cannot be found.
-- **Negatives that name a real service get notes:** all 19 prompts that name a service and one of its parts but ask about something it lacks injected that service's notes; 2 of 21 unrelated prompts did.
+- **It found file kinds the index skipped:** a repo source left out `.proto`, `.tf` and `.graphql` files, so 18 facts could not be found. They are indexed now, which raised file hit@5 from 0.458 to 0.479.
+- **Negatives that name a real service get notes:** all 20 prompts that name a service or one of its parts but ask about something it lacks got that service's notes. A note about the named part is arguable, so these are marked `related` and reported apart; the bank has none.
 - **Replaced notes stay out:** no superseded case injected a note it replaced.
 
 The three settings chosen on the bank, each switched off on all tech cases:

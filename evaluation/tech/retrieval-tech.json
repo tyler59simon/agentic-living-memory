@@ -1,5 +1,5 @@
 {
- "comment": "Prompts for evaluation/eval_retrieval.py on the synthetic tech company store. Notes are named by title, replaced notes by id in forbid. retrieval: written blind by Codex from note titles and first sentences (tech/notes.jsonl and the templated superseded chains); a superseded case forbids every note it replaced. sources: questions whose answer is a planted fact in a doc or code file (SOURCE:PATH); kind identifier names an exact identifier. split as in ask-tech.json.",
+ "comment": "Prompts for evaluation/eval_retrieval.py on the synthetic tech company store. Notes are named by title, replaced notes by id in forbid. retrieval: written blind by Codex from note titles and first sentences (tech/notes.jsonl and the templated superseded chains); a superseded case forbids every note it replaced. sources: questions whose answer is a planted fact in a doc or code file (SOURCE:PATH); kind identifier names an exact identifier. split as in ask-tech.json. A negative with \"negative\": \"related\" names a real service or part of one but asks about something it lacks; eval_retrieval reports it apart from false_injection.",
  "domain": "tech",
  "retrieval": [
   {
@@ -2162,7 +2162,8 @@
    "split": "dev",
    "absent": [
     "preview-credit rollover"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Find where Workspaces checks folder freeze schedules before moving a document. I need the branch that handles a manual thaw.",
@@ -2172,7 +2173,8 @@
    "absent": [
     "folder freeze schedules",
     "manual thaw"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Find the Documents pipeline that turns revision history into a page flipbook. Check whether it renders deleted blocks.",
@@ -2181,7 +2183,8 @@
    "split": "dev",
    "absent": [
     "page flipbook"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Follow cursor trail playback from the Web Editor to Realtime Sync and point me to where late samples get dropped.",
@@ -2190,7 +2193,8 @@
    "split": "holdout",
    "absent": [
     "cursor trail playback"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Review the Comments voice reply upload path. Does the client trim leading silence before it sends the recording?",
@@ -2200,7 +2204,8 @@
    "absent": [
     "Comments voice reply",
     "leading silence"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Show me where Identity handles NFC device enrollment after the phone loses its connection during the tap.",
@@ -2209,7 +2214,8 @@
    "split": "dev",
    "absent": [
     "NFC device enrollment"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "I need to change how Billing applies barter credits to prorated invoices. Find the service method and the tests that cover it.",
@@ -2218,7 +2224,8 @@
    "split": "dev",
    "absent": [
     "barter credits"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Check whether Notifications reuses a narrated daily digest when the recipient changes their playback speed.",
@@ -2228,7 +2235,8 @@
    "absent": [
     "narrated daily digest",
     "playback speed"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Compare the Search Indexer paths for handwriting transcription and ordinary page text. I need to see where transcription confidence gets dropped.",
@@ -2238,7 +2246,8 @@
    "absent": [
     "handwriting transcription",
     "transcription confidence"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Find the Ingest Pipeline's event replay tape writer and check when it computes the checksum.",
@@ -2247,7 +2256,8 @@
    "split": "dev",
    "absent": [
     "event replay tape"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Trace a quota gift redemption through Usage Metering. Where does it land if the recipient's workspace is suspended?",
@@ -2256,7 +2266,8 @@
    "split": "dev",
    "absent": [
     "quota gift redemption"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Find the Ranking Models config for color palette retrieval and show which query features it passes to the ranker.",
@@ -2265,7 +2276,8 @@
    "split": "holdout",
    "absent": [
     "color palette retrieval"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Track down the Android stylus hover preview. I want to see what prevents the preview from sticking around after the pen leaves the screen.",
@@ -2274,7 +2286,8 @@
    "split": "dev",
    "absent": [
     "stylus hover preview"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Find the App Shell workspace tab rail implementation and check how pinned tabs behave during automatic collapse.",
@@ -2283,7 +2296,8 @@
    "split": "dev",
    "absent": [
     "workspace tab rail"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Check where Web Editor draws margin notes when a narrow page forces two notes to overlap. Is the stacking order stored in the document?",
@@ -2293,7 +2307,8 @@
    "absent": [
     "margin notes",
     "stacking order"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Follow the per-thread reaction palette restore action in Comments UI and find how it updates an open thread.",
@@ -2302,7 +2317,8 @@
    "split": "holdout",
    "absent": [
     "reaction palette restore"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Find the Search UI result pin board reducer and check what happens when a pinned result disappears from the index.",
@@ -2311,7 +2327,8 @@
    "split": "holdout",
    "absent": [
     "result pin board"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "On the Billing UI invoice page, find the approval stamp preview and check where its initials come from.",
@@ -2320,7 +2337,8 @@
    "split": "dev",
    "absent": [
     "approval stamp preview"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Trace the Admin Console quorum setup for SAML signing key rotation and find where the second admin's approval expires.",
@@ -2330,7 +2348,8 @@
    "absent": [
     "quorum setup",
     "second admin's approval"
-   ]
+   ],
+   "negative": "related"
   },
   {
    "prompt": "Find the Analytics SDK session replay snapshot builder and check whether it redacts text in nested shadow roots.",
@@ -2340,7 +2359,8 @@
    "absent": [
     "session replay snapshot builder",
     "nested shadow roots"
-   ]
+   ],
+   "negative": "related"
   }
  ],
  "sources": [

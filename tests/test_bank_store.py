@@ -207,6 +207,20 @@ class EvalOptions(unittest.TestCase):
             self.assertEqual(report['retrieval']['negative'],1)   # it ran: the older reader failed on "paths" and on the BOM
         finally:(self.root/'bindings.json').write_bytes(backup)
 
+    def test_a_related_negative_is_reported_apart_from_false_injection(self):
+        ev=_load('eval_retrieval')
+        value={'domain':'bank','retrieval':[{'prompt':'how is gold bullion priced','expect':[]},
+                                            {'prompt':'which hold codes does Deposit Accounts return for frozen gold bars','expect':[],'negative':'related'}]}
+        from core import runtime
+        real=runtime.context
+        def context(cwd,prompt,*a,**k):return ('x',['bank:n1'],False) if 'Deposit' in prompt else real(cwd,prompt,*a,**k)
+        with patch.object(runtime,'context',context):report=ev.run(self.fixture(value),self.root)
+        r=report['retrieval']
+        self.assertEqual((r['negative'],r['false_injection']),(1,0.0),r)
+        self.assertEqual((r['related']['cases'],r['related']['injected']),(1,1.0))
+        self.assertEqual(r['related']['prompts'][0]['injected'],['bank:n1'])
+        self.assertIn('related negatives  1.0',ev._table(report))
+
     def test_a_source_path_holding_a_colon_matches_as_a_path(self):
         ev=_load('eval_retrieval')
         from core import sources,runtime

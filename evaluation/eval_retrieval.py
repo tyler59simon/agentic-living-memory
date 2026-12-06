@@ -9,7 +9,9 @@ In a temporary store (a synthetic fixture, or a real store with --copy) the retr
 the whole UserPromptSubmit hook, which adds maps, the project brief, notes listed under them, the titles
 overview and source excerpts to the notes: false_injection_by_kind says which of these each negative got.
 A case may set "cwd" (a synthetic fixture: "@project" or "@project/sub") and "first_prompt": false (a later
-prompt of its session, so the map and brief count as already shown).
+prompt of its session, so the map and brief count as already shown). A negative may set "negative": "related": it
+names something the store holds (a service, a part of it) but asks about what it lacks, so a note about the named part
+is arguable. Related negatives are left out of false_injection and reported apart, under "related".
 
     py -3.15 evaluation/eval_retrieval.py --fixture ~/LivingMemory/.eval/sandbox.json [--root STORE] [--copy [--keep]] [--json]
 """
@@ -124,7 +126,7 @@ def _by_kind(fixture,root,cwd):
     """The retrieval cases through the whole prompt hook: per kind, the share of negatives that got it, and which."""
     rows=[]
     for case in fixture.get('retrieval',[]):
-        if case.get('expect'):continue
+        if case.get('expect') or case.get('negative')=='related':continue
         got=_hooked(_case_cwd(case,cwd),case['prompt'],root,case.get('first_prompt',True))
         rows.append({'prompt':case['prompt'],'got':got})
     out={kind:{'rate':_ratio(sum(1 for r in rows if kind in r['got']),len(rows)),'prompts':[{'prompt':r['prompt'],'injected':r['got'][kind]} for r in rows if kind in r['got']]} for kind in KINDS}
@@ -288,8 +290,8 @@ def evaluate(fixture,root,cwd=None,domain=None,keys=None,harness='claude',hooked
         started=time.perf_counter();text,ids,overview=runtime.context(_case_cwd(case,cwd),case['prompt'],root,domain)
         cases.append({'prompt':case['prompt'],'expect':expect,'forbid':forbid,'injected':ids,'overview':overview,'ms':(time.perf_counter()-started)*1000,
                       'chars':len(text or ''),'hit':bool(set(expect)&set(ids)) if expect else None,
-                      'forbidden':sorted(set(forbid)&set(ids)),'false':bool(ids) if not expect else None})
-    positive=[c for c in cases if c['expect']];negative=[c for c in cases if not c['expect']]
+                      'forbidden':sorted(set(forbid)&set(ids)),'false':bool(ids) if not expect else None,'related':not expect and case.get('negative')=='related'})
+    positive=[c for c in cases if c['expect']];negative=[c for c in cases if not c['expect'] and not c['related']];related=[c for c in cases if c['related']]
     # Long task briefs: boilerplate around an assignment. Positives expect the note the assignment is about.
     long_cases=[]
     for case in fixture.get('long_prompts',[]):
@@ -385,6 +387,8 @@ def evaluate(fixture,root,cwd=None,domain=None,keys=None,harness='claude',hooked
             'overview_rate':_ratio(sum(c['overview'] for c in cases),len(cases)),
             'misses':[{'prompt':c['prompt'],'expect':c['expect'],'injected':c['injected']} for c in positive if not c['hit']],
             'false_injections':[{'prompt':c['prompt'],'injected':c['injected']} for c in negative if c['false']],
+            'related':{'cases':len(related),'injected':_ratio(sum(c['false'] for c in related),len(related)),
+                       'prompts':[{'prompt':c['prompt'],'injected':c['injected']} for c in related if c['false']]},
         },
         'long_prompts':{'cases':len(long_cases),'positive':len(long_positive),'negative':len(long_negative),
                         'recall':_ratio(sum(c['hit'] for c in long_positive),len(long_positive)),
@@ -557,6 +561,7 @@ def _table(report):
     lines=_units_table(report)+[f"Retrieval: {r['cases']} cases ({r['positive']} positive, {r['negative']} negative)",
            f"  hit@3            {r['hit@3']}   (target >= 0.8)",
            f"  false injection  {r['false_injection']}   (target <= 0.1; notes)",
+           *([f"  related negatives  {r['related']['injected']}   ({len(r['related']['prompts'])} of {r['related']['cases']} got notes; they name a part the store holds, so not counted above)"] if r.get('related',{}).get('cases') else []),
            *([f"    {k:<9}      {v['rate']}   ({len(v['prompts'])} of {r['negative']} negatives, whole prompt hook)" for k,v in r['false_injection_by_kind'].items()]
              if r.get('false_injection_by_kind') else ["    by kind needs a temporary store (a synthetic fixture, or --copy)"]),
            *([f"  sources on positives  {len(r['sources_on_positives']['prompts'])} of {r['sources_on_positives']['cases']} positives got excerpts, whole prompt hook"] if r.get('sources_on_positives') else []),
