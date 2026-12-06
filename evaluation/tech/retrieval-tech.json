@@ -1,0 +1,2943 @@
+{
+ "comment": "Prompts for evaluation/eval_retrieval.py on the synthetic tech company store. Notes are named by title, replaced notes by id in forbid. retrieval: written blind by Codex from note titles and first sentences (tech/notes.jsonl and the templated superseded chains); a superseded case forbids every note it replaced. sources: questions whose answer is a planted fact in a doc or code file (SOURCE:PATH); kind identifier names an exact identifier. split as in ask-tech.json.",
+ "domain": "tech",
+ "retrieval": [
+  {
+   "prompt": "Check how many extensions an owner gets on the same sharing URL and what they do when those run out.",
+   "expect": [
+    "Documents: share links are limited to 3 renewals"
+   ],
+   "kind": "decision",
+   "note": "G1-N01",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm tracing a failed restore. When does permanent deletion run in UTC, and can we recover an item whose containing folder is already gone?",
+   "expect": [
+    "Documents: purge job runs at 03:10 UTC and breaks restores of orphaned items"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N02",
+   "split": "dev"
+  },
+  {
+   "prompt": "Verify how long someone can keep editing a thread in one session, even if they're still typing.",
+   "expect": [
+    "Comments: thread edit sessions are a hard 175 minute cap"
+   ],
+   "kind": "decision",
+   "note": "G1-N03",
+   "split": "dev"
+  },
+  {
+   "prompt": "Trace how we get the lease duration from the gateway heartbeat cadence for a live editing connection.",
+   "expect": [
+    "Realtime Sync: a lock lease is three missed heartbeats"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N04",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find the constant that bounds how many overlapping edits an incoming edit is transformed against and give me its value.",
+   "expect": [
+    "Realtime Sync: operations are transformed against at most 500 concurrent ops"
+   ],
+   "kind": "decision",
+   "note": "G1-N05",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Check which setting controls the delay between typing and filtering in the command picker.",
+   "expect": [
+    "Web Editor: the slash menu filter waits 80 ms"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N06",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find where we stop coloring large code snippets and the browser incident that prompted the cutoff.",
+   "expect": [
+    "Web Editor: highlighting very long code blocks freezes the tab"
+   ],
+   "kind": "risk",
+   "note": "G1-N07",
+   "split": "dev"
+  },
+  {
+   "prompt": "Walk me through what happens to incoming discussion events while the browser tab is in the background and when it comes back.",
+   "expect": [
+    "Comments UI: hidden tabs drop the oldest queued thread events"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N08",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check when the interface starts filtering out closed discussions after sign-in and why there's a delay.",
+   "expect": [
+    "Comments UI: show everything after login before hiding resolved threads"
+   ],
+   "kind": "preference",
+   "note": "G1-N09",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm reviewing presence data retention. How long do the stored records last, and can we include pointer positions in them?",
+   "expect": [
+    "Realtime Sync: presence rows hold no cursor coordinates"
+   ],
+   "kind": "decision",
+   "note": "G1-N10",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Trace the outcome if nobody acts on a conflicting edit before the invitation expires. Include what appears in the page history.",
+   "expect": [
+    "Realtime Sync: expired merge conflict invites resolve for the later writer"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N11",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find the source for the sharing message length and how it relates to where the email preview gets clipped.",
+   "expect": [
+    "Documents: the share email preview cuts at 6500 characters"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N12",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I finished a migration and links back to the moved pages are stale. Find the current recovery step.",
+   "expect": [
+    "Documents: backlinks after a migration need a manual reindex"
+   ],
+   "kind": "superseded",
+   "note": "G1-N13",
+   "split": "holdout",
+   "forbid": [
+    "tech:39722f26-6c9f-572c-8071-68a98512c1ec"
+   ]
+  },
+  {
+   "prompt": "Look up the current per-minute retry allowance for a thread.",
+   "expect": [
+    "Comments: thread retries use a budget of 6 per minute"
+   ],
+   "kind": "superseded",
+   "note": "G1-N14",
+   "split": "dev",
+   "forbid": [
+    "tech:fffce24c-e8da-50f2-b14c-e40ab85bef32"
+   ]
+  },
+  {
+   "prompt": "Check what we currently do to get existing live editing connections working again after a migration.",
+   "expect": [
+    "Realtime Sync: sessions after a migration must be re-pinned"
+   ],
+   "kind": "superseded",
+   "note": "G1-N15",
+   "split": "dev",
+   "forbid": [
+    "tech:c55e124b-19f7-54b0-83ed-8ed91e99bfaa"
+   ]
+  },
+  {
+   "prompt": "Verify the current cutoff for one clipboard insertion and what feedback the user gets if some content is dropped.",
+   "expect": [
+    "Web Editor: paste handler accepts 400 blocks per action"
+   ],
+   "kind": "superseded",
+   "note": "G1-N16",
+   "split": "dev",
+   "forbid": [
+    "tech:0da9e0b1-7064-5637-8c17-e09ab288417f"
+   ]
+  },
+  {
+   "prompt": "Check the current placement of the emoji controls on a comment card so I can match it in the new component.",
+   "expect": [
+    "Comments UI: reaction bar moved under the comment text"
+   ],
+   "kind": "superseded",
+   "note": "G1-N17",
+   "split": "dev",
+   "forbid": [
+    "tech:51b1fe69-129e-5ca4-8047-c88d0e79b904"
+   ]
+  },
+  {
+   "prompt": "Find the current first response to a cursor backlog alert and the size of the adjustment.",
+   "expect": [
+    "Realtime Sync: cursor consumer lag, lower sampling first"
+   ],
+   "kind": "superseded",
+   "note": "G1-N18",
+   "split": "holdout",
+   "forbid": [
+    "tech:2e6940b3-6888-5a7d-8b58-6c266fc0210e"
+   ]
+  },
+  {
+   "prompt": "Find the write-ordering fix from the incident where two people pasted into the same page at once.",
+   "expect": [
+    "Documents: block batches deadlocked until writes were sorted"
+   ],
+   "kind": "bug",
+   "note": "G1-N19",
+   "split": "dev"
+  },
+  {
+   "prompt": "Tell me whose approval I need to change a retention window in Comments or reschedule the purge in Documents.",
+   "expect": [
+    "Documents: owner of retention decisions"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N20",
+   "split": "dev"
+  },
+  {
+   "prompt": "Look up the first mitigation for scratch storage pressure during imports. I'm deciding whether to resize the disk.",
+   "expect": [
+    "Documents: capping a tenant during import disk pressure"
+   ],
+   "kind": "runbook",
+   "note": "G1-N21",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Trace the attachment JSON decode failure to the proxy behavior and tell me when it cuts off the request.",
+   "expect": [
+    "Documents: attachment uploads cut by a 60 second proxy"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N22",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm reviewing an export schema change. Which index does cleanup depend on, and how much slower did cleanup get without it?",
+   "expect": [
+    "Documents: dropping the partial export index slows cleanup 40 times"
+   ],
+   "kind": "risk",
+   "note": "G1-N23",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the incident where an edit produced duplicate @ notifications and tell me how many emails the customer got.",
+   "expect": [
+    "Comments: duplicate mention emails after a comment edit"
+   ],
+   "kind": "bug",
+   "note": "G1-N24",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Check what the backend does with an overlength explanation for resolving a thread, including the validation threshold.",
+   "expect": [
+    "Comments: reject long resolution notes, never truncate"
+   ],
+   "kind": "preference",
+   "note": "G1-N25",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the rule that decides whether a reply to a closed discussion makes it active again.",
+   "expect": [
+    "Comments: resolved threads reopen only within 14 days"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N26",
+   "split": "dev"
+  },
+  {
+   "prompt": "Look up what normally clears a mention lock held by a different editing session.",
+   "expect": [
+    "Comments: locked mention that does not clear"
+   ],
+   "kind": "runbook",
+   "note": "G1-N27",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Trace the replay incident where inserted text appeared in the wrong place. What ordering rule caused it?",
+   "expect": [
+    "Realtime Sync: inserts appeared before their text"
+   ],
+   "kind": "bug",
+   "note": "G1-N28",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Check the autoscaler configuration for the live editing service and tell me what load each pod is meant to handle.",
+   "expect": [
+    "Realtime Sync: why connections drive autoscaling"
+   ],
+   "kind": "context",
+   "note": "G1-N29",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the design review decision on whether online status needed its own backend.",
+   "expect": [
+    "Realtime Sync: presence stays inside the service"
+   ],
+   "kind": "decision",
+   "note": "G1-N30",
+   "split": "dev"
+  },
+  {
+   "prompt": "Trace why startup fails with a zero-minute snapshot interval when the replica config leaves that setting out.",
+   "expect": [
+    "Realtime Sync: replica config needs an explicit snapshot interval"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N31",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find what scope the undo history used when an edit in one tab could be undone from another.",
+   "expect": [
+    "Web Editor: two tabs undid each other"
+   ],
+   "kind": "bug",
+   "note": "G1-N32",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the ranking order for command suggestions, including what breaks ties after personal recency.",
+   "expect": [
+    "Web Editor: slash menu ordering is personal first"
+   ],
+   "kind": "preference",
+   "note": "G1-N33",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find which endpoint owns the TLS certificate that's about to expire for the slash menu.",
+   "expect": [
+    "Web Editor: renewing the slash menu certificate"
+   ],
+   "kind": "runbook",
+   "note": "G1-N34",
+   "split": "dev"
+  },
+  {
+   "prompt": "Verify the upper bound for a bulk text replacement and what we tell users about matches that remain.",
+   "expect": [
+    "Web Editor: replace all stops at 5000 matches"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N35",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the June 2026 badge-count incident and identify which two pagination steps ran in the wrong order.",
+   "expect": [
+    "Comments UI: wrong unread count from merge before sort"
+   ],
+   "kind": "bug",
+   "note": "G1-N36",
+   "split": "dev"
+  },
+  {
+   "prompt": "Look up what error the second browser tab sees when it races to initialize the default discussion list.",
+   "expect": [
+    "Comments UI: two tabs can create the default thread list"
+   ],
+   "kind": "knowledge",
+   "note": "G1-N37",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check how long we try to post a reply after losing the network and what happens to the reply if sending still fails.",
+   "expect": [
+    "Comments UI: unsent comments are kept for 20 minutes of retries"
+   ],
+   "kind": "context",
+   "note": "G1-N38",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find the current refresh cadence for the Documents export-job index and the environment variable that controls it.",
+   "expect": [
+    "Documents: index refresh interval for export job is 34 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-289cada9",
+   "split": "holdout",
+   "forbid": [
+    "tech:708e99f7-5917-577e-9ff6-309d20c8e21e"
+   ]
+  },
+  {
+   "prompt": "Check how long a Documents backlink can sit idle under the current config and give me the setting key.",
+   "expect": [
+    "Documents: idle timeout for backlink is 561 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-8bc268ce",
+   "split": "holdout",
+   "forbid": [
+    "tech:4f62f8c1-4e1d-5a8b-8863-66ba3d3310db",
+    "tech:2d0cbd4a-ffb3-5fd8-bc6a-a429dd141978"
+   ]
+  },
+  {
+   "prompt": "Look up the current presence-state grace window in Realtime Sync and the env var that sets it.",
+   "expect": [
+    "Realtime Sync: grace period for presence state is 14 days"
+   ],
+   "kind": "superseded",
+   "note": "C-ed5cd34c",
+   "split": "dev",
+   "forbid": [
+    "tech:edd3ef3f-3093-5bbe-8982-59bea4c7a445",
+    "tech:16390ee1-607e-5695-a82c-60cbc42a82d4"
+   ]
+  },
+  {
+   "prompt": "Before I tune the checkpoint worker, find its current requests-per-second ceiling and the config key.",
+   "expect": [
+    "Realtime Sync: rate limit for checkpoint is 160 rps"
+   ],
+   "kind": "superseded",
+   "note": "C-13a5e26b",
+   "split": "dev",
+   "forbid": [
+    "tech:65a12e25-00b1-5b68-bb52-08c71ec43ac9"
+   ]
+  },
+  {
+   "prompt": "What delay does Comments currently use between thread retries, and where can I configure it?",
+   "expect": [
+    "Comments: retry backoff for thread is 1340 ms"
+   ],
+   "kind": "superseded",
+   "note": "C-ea49babc",
+   "split": "dev",
+   "forbid": [
+    "tech:781d4c5d-57bb-5570-b0fb-f3af448b3b54",
+    "tech:f6e1b5df-b68a-5ca4-a255-49cdbd7fb620"
+   ]
+  },
+  {
+   "prompt": "Check today's grace window for a comment in the backend and tell me the env var that controls it.",
+   "expect": [
+    "Comments: grace period for comment is 22 days"
+   ],
+   "kind": "superseded",
+   "note": "C-32c925e7",
+   "split": "dev",
+   "forbid": [
+    "tech:157a697c-b658-577a-9bd0-1248d1308b9a"
+   ]
+  },
+  {
+   "prompt": "Find the active wait between paste handler attempts in the web client and give me the property that sets it.",
+   "expect": [
+    "Web Editor: retry backoff for paste handler is 2930 ms"
+   ],
+   "kind": "superseded",
+   "note": "C-e4045224",
+   "split": "dev",
+   "forbid": [
+    "tech:dcd049d2-ee70-5c36-a7b0-b7a4be12f101"
+   ]
+  },
+  {
+   "prompt": "Verify the current outline panel grace window and where it lives in editor config.",
+   "expect": [
+    "Web Editor: grace period for outline panel is 7 days"
+   ],
+   "kind": "superseded",
+   "note": "C-2b1bb04a",
+   "split": "holdout",
+   "forbid": [
+    "tech:e51d6707-0056-52c7-9ee9-fe13cad8ef03",
+    "tech:8c097a46-a5f2-5c82-80a0-ada967b21cf8"
+   ]
+  },
+  {
+   "prompt": "Check the current lifetime of a composer session in the UI and the property that configures it.",
+   "expect": [
+    "Comments UI: session lifetime for comment composer is 75 minutes"
+   ],
+   "kind": "superseded",
+   "note": "C-d9678c1a",
+   "split": "dev",
+   "forbid": [
+    "tech:0e50d408-fa2e-595d-a036-0a5f2dc2ef05",
+    "tech:670d7eae-4de2-5211-b3ea-0b5b8f64f0b1"
+   ]
+  },
+  {
+   "prompt": "Look up the configured upload ceiling for the reaction bar and the key I should read for it.",
+   "expect": [
+    "Comments UI: upload limit for reaction bar is 480 MB"
+   ],
+   "kind": "superseded",
+   "note": "C-ada779b6",
+   "split": "holdout",
+   "forbid": [
+    "tech:65c9d49c-2fc5-5b26-8a95-427d0315a861"
+   ]
+  },
+  {
+   "prompt": "Find the decision on undoing a seat removal. How much time do admins have, and when does that clock start?",
+   "expect": [
+    "Workspaces: removed seats can be restored for three days"
+   ],
+   "kind": "decision",
+   "note": "G2-N01",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the member consumer design before I change partitioning. Which events have to stay in sequence, and how many partitions are in use?",
+   "expect": [
+    "Workspaces: member events must be processed in order within a workspace"
+   ],
+   "kind": "knowledge",
+   "note": "G2-N02",
+   "split": "dev"
+  },
+  {
+   "prompt": "What inactivity deadline did the 2026 security review set for sign-ins, and who led that review?",
+   "expect": [
+    "Identity: idle login sessions end after 45 minutes"
+   ],
+   "kind": "decision",
+   "note": "G2-N03",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Trace the MFA enrollment conflict on old mobile builds. Which row version change explains why every update from those builds fails?",
+   "expect": [
+    "Identity: MFA enrollment returns 409 for old mobile builds"
+   ],
+   "kind": "bug",
+   "note": "G2-N04",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the incident where CORS lookups got connection refused. What kicked off the failures, and how long did they last each time?",
+   "expect": [
+    "API Gateway: CORS rule calls refused during config reload"
+   ],
+   "kind": "bug",
+   "note": "G2-N05",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm wiring usage reconciliation. What's the current daily quota reset time, and does any tenant use a different clock?",
+   "expect": [
+    "API Gateway: request quotas reset at midnight UTC for everyone"
+   ],
+   "kind": "superseded",
+   "note": "G2-N06",
+   "split": "holdout",
+   "forbid": [
+    "tech:d91de29a-d6c7-50e1-a77b-5d4cf8f66b17"
+   ]
+  },
+  {
+   "prompt": "Before I add export queueing, look up Chiara's decision on concurrent audit exports from a single workspace.",
+   "expect": [
+    "Admin Console: one active export per workspace"
+   ],
+   "kind": "decision",
+   "note": "G2-N07",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Look up the export page crash with the missing 'export-request' key. What changed for the admins who hit it?",
+   "expect": [
+    "Admin Console: export page throws KeyError after an admin loses a permission"
+   ],
+   "kind": "bug",
+   "note": "G2-N08",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check what compressed size will fail CI for the first App Shell route.",
+   "expect": [
+    "App Shell: the initial bundle budget is 310 KB gzipped"
+   ],
+   "kind": "knowledge",
+   "note": "G2-N09",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the incident behind the unique constraint error on error_boundarys. What did the two tabs do, and how far apart were the reports?",
+   "expect": [
+    "App Shell: duplicate crash reports from two open tabs"
+   ],
+   "kind": "bug",
+   "note": "G2-N10",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm touching the offline editor. Look up how many unsent operations we allow for one document and who set that limit.",
+   "expect": [
+    "Android App: offline edit queue holds 250 operations per document"
+   ],
+   "kind": "decision",
+   "note": "G2-N11",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the Android search incident with AND_SEARCH_SCREEN_INVALID_CURSOR. What had users done before they started seeing the 503?",
+   "expect": [
+    "Android App: search returns 503 for cursors saved before a reinstall"
+   ],
+   "kind": "bug",
+   "note": "G2-N12",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check whether the session reopen loop could explain GAT_CLIENT_SESSION_LOCK_HELD. How long is the index refresh interval?",
+   "expect": [
+    "API Gateway: how clients should back off on client session 429s"
+   ],
+   "kind": "knowledge",
+   "note": "G2-N13",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Before I touch invitation validation, check where expiry is enforced now and whether requests still check the timestamp.",
+   "expect": [
+    "Workspaces: invitation expiry now enforced by InvitationExpiryJob only"
+   ],
+   "kind": "superseded",
+   "note": "G2-N14",
+   "split": "dev",
+   "forbid": [
+    "tech:fb7e26be-6653-528a-9507-f4381ec05c30"
+   ]
+  },
+  {
+   "prompt": "What storage layout is currently planned for workspace audit entries? Check the latest decision before I change the schema.",
+   "expect": [
+    "Workspaces: audit entry sharding replaced by monthly partitions"
+   ],
+   "kind": "superseded",
+   "note": "G2-N15",
+   "split": "holdout",
+   "forbid": [
+    "tech:f0fa41f3-2af0-5530-9920-3b1016c473a9"
+   ]
+  },
+  {
+   "prompt": "Verify the current credential rules for new Identity service accounts. What scope forms can callers request now?",
+   "expect": [
+    "Identity: service accounts get scoped credentials only, no wildcard scope"
+   ],
+   "kind": "superseded",
+   "note": "G2-N16",
+   "split": "dev",
+   "forbid": [
+    "tech:c36ad805-3e25-522a-a2b8-d7c01f00c85f"
+   ]
+  },
+  {
+   "prompt": "What is currently in scope for domain verification schema v2, and where does the DNS polling work land in the release sequence?",
+   "expect": [
+    "Admin Console: domain verification schema v2 ships without the DNS polling change"
+   ],
+   "kind": "superseded",
+   "note": "G2-N17",
+   "split": "holdout",
+   "forbid": [
+    "tech:3f1b974d-ae32-5f54-af50-478740001ef0"
+   ]
+  },
+  {
+   "prompt": "Find the current route guard guidance for migrations. How should I invalidate permissions already cached in browsers?",
+   "expect": [
+    "App Shell: route guard checks after a migration need a cache purge"
+   ],
+   "kind": "superseded",
+   "note": "G2-N18",
+   "split": "dev",
+   "forbid": [
+    "tech:65bdf121-804d-5967-9b57-1a99af336e89"
+   ]
+  },
+  {
+   "prompt": "DocumentListRebuildJob looks stuck. Pull up the current runbook and walk me through the recovery steps.",
+   "expect": [
+    "Android App: document list job stuck, steps as of 2026"
+   ],
+   "kind": "superseded",
+   "note": "G2-N19",
+   "split": "holdout",
+   "forbid": [
+    "tech:47632b94-23d7-5098-9edd-43972bc16196"
+   ]
+  },
+  {
+   "prompt": "I'm renaming an index in a migration that's already run. What does Collaboration want me to do for that kind of edit?",
+   "expect": [
+    "Workspaces: prefer new migrations over editing old ones, even for comments"
+   ],
+   "kind": "preference",
+   "note": "G2-N20",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Check RoleBackfillJob before I run it for a big tenant. Where are the transaction boundaries, and what table can stay locked?",
+   "expect": [
+    "Workspaces: role backfill can lock the roles table for long tenants"
+   ],
+   "kind": "risk",
+   "note": "G2-N21",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find Wei Bianchi's 2026 folder reindex timings by throttle setting. I need to estimate the rebuild window.",
+   "expect": [
+    "Workspaces: how long folder reindexing takes at different throttles"
+   ],
+   "kind": "research",
+   "note": "G2-N22",
+   "split": "dev"
+  },
+  {
+   "prompt": "We're seeing obsolete payloads from a mobile build. Look up what Identity decided about requiring a client update versus supporting the payload on the server.",
+   "expect": [
+    "Identity: the team prefers forced app updates over server compatibility shims"
+   ],
+   "kind": "preference",
+   "note": "G2-N23",
+   "split": "dev"
+  },
+  {
+   "prompt": "RecoveryRequestRebuildJob hasn't moved. Find the runbook for moving it and check how long it has to sit idle before the procedure applies.",
+   "expect": [
+    "Identity: moving a recovery request job that is stuck"
+   ],
+   "kind": "runbook",
+   "note": "G2-N24",
+   "split": "dev"
+  },
+  {
+   "prompt": "A recovery request appears stuck on an earlier state. How long can its cache entry hang around?",
+   "expect": [
+    "Identity: recovery request cache TTL near one hour can serve stale state"
+   ],
+   "kind": "risk",
+   "note": "G2-N25",
+   "split": "holdout"
+  },
+  {
+   "prompt": "A route went public by mistake. Find the urgent removal runbook and tell me how to drain it when we only have a few minutes.",
+   "expect": [
+    "API Gateway: draining a route that must be removed urgently"
+   ],
+   "kind": "runbook",
+   "note": "G2-N26",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find Jamal's schedule for enabling backpressure. Which upstream goes first, and what queue depth did the test reach?",
+   "expect": [
+    "API Gateway: upstream backpressure rollout plan for 2027"
+   ],
+   "kind": "plan",
+   "note": "G2-N27",
+   "split": "dev"
+  },
+  {
+   "prompt": "The canary looked clean, but a rarely used endpoint broke after promotion. Check what coverage we can expect at the normal canary split.",
+   "expect": [
+    "API Gateway: canary at 7 percent can hide errors on rare routes"
+   ],
+   "kind": "risk",
+   "note": "G2-N28",
+   "split": "dev"
+  },
+  {
+   "prompt": "Before I virtualize this admin list, check the agreed approach for tables with more rows than we can render.",
+   "expect": [
+    "Admin Console: use render caps instead of virtualization for admin tables"
+   ],
+   "kind": "preference",
+   "note": "G2-N29",
+   "split": "holdout"
+  },
+  {
+   "prompt": "admin_console_member_table_cert_expiry_soon just fired. Find the on-call procedure for this alert.",
+   "expect": [
+    "Admin Console: handling a member table cert expiry warning"
+   ],
+   "kind": "runbook",
+   "note": "G2-N30",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Before I run `kpctl sso-settings migrate --env prod`, verify which flag I need to check and what state it should be in.",
+   "expect": [
+    "Admin Console: SSO settings changes need the batched-ops flag state checked first"
+   ],
+   "kind": "knowledge",
+   "note": "G2-N31",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Trace the design decision for conflicting appearance updates from two devices during a heartbeat. Which value should each device end up showing?",
+   "expect": [
+    "App Shell: theme changes resolve as last write wins"
+   ],
+   "kind": "decision",
+   "note": "G2-N32",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find Hassan's telemetry comparison for when the sidebar should collapse. Which widths did he evaluate?",
+   "expect": [
+    "App Shell: sidebar collapse breakpoint options measured in 2026"
+   ],
+   "kind": "research",
+   "note": "G2-N33",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Check the Android release plan for the rollout percentages, the wait between steps, and the crash metric cutoff.",
+   "expect": [
+    "Android App: staged rollout steps and the halt rule"
+   ],
+   "kind": "knowledge",
+   "note": "G2-N34",
+   "split": "dev"
+  },
+  {
+   "prompt": "An Android user lost a saved document on a flight. Find the cache size that triggers eviction and how we pick what goes first.",
+   "expect": [
+    "Android App: offline cache eviction can remove documents users expect to keep"
+   ],
+   "kind": "risk",
+   "note": "G2-N35",
+   "split": "dev"
+  },
+  {
+   "prompt": "Look up Thabo's decision on failed biometric attempts. How does the retry count relate to the platform lockout?",
+   "expect": [
+    "Android App: why biometric retries stop at three"
+   ],
+   "kind": "context",
+   "note": "G2-N36",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Check whether the Android share flow is allowed to return a link if the audit callback fails.",
+   "expect": [
+    "Android App: audit webhook failures block share link creation"
+   ],
+   "kind": "decision",
+   "note": "G2-N37",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find the SSO credential rollover instructions. Where do I put the replacement, and when can I remove the existing certificate?",
+   "expect": [
+    "Identity: SSO certificate rotation uses two entries and a 24 hour overlap"
+   ],
+   "kind": "decision",
+   "note": "G2-N38",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Check the current upper bound on queued upstream requests and the env var that sets it.",
+   "expect": [
+    "API Gateway: queue depth limit for upstream is 17399"
+   ],
+   "kind": "superseded",
+   "note": "C-4ffae8e8",
+   "split": "holdout",
+   "forbid": [
+    "tech:050f43a2-cd31-5bf8-8c65-188a49e19802"
+   ]
+  },
+  {
+   "prompt": "What's the configured deadline for the Gateway CORS rule webhook now, and which env var do I set to change it?",
+   "expect": [
+    "API Gateway: webhook timeout for cors rule is 6310 ms"
+   ],
+   "kind": "superseded",
+   "note": "C-793332fa",
+   "split": "dev",
+   "forbid": [
+    "tech:f3dc953d-d7e6-5881-9ffc-87837777120c",
+    "tech:f5b6cb32-e9b4-5ab2-a8f2-158cce1ad249"
+   ]
+  },
+  {
+   "prompt": "Find the current workspace retry cap and its environment variable.",
+   "expect": [
+    "Workspaces: max retries for workspace is 8"
+   ],
+   "kind": "superseded",
+   "note": "C-3c536758",
+   "split": "holdout",
+   "forbid": [
+    "tech:d0f9889e-fb7d-5a39-95f5-5fa15e8121af"
+   ]
+  },
+  {
+   "prompt": "Check the live configuration for the invitation heartbeat cadence. Which env var controls it?",
+   "expect": [
+    "Workspaces: heartbeat interval for invitation is 54 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-f325417f",
+   "split": "dev",
+   "forbid": [
+    "tech:b5de4734-f484-5ff3-b58d-76111cad15c5",
+    "tech:826958fa-2a23-5e80-91ca-673965a7aea8"
+   ]
+  },
+  {
+   "prompt": "What page length is currently configured for MFA enrollments, and under which env var?",
+   "expect": [
+    "Identity: page size for mfa enrollment is 203"
+   ],
+   "kind": "superseded",
+   "note": "C-980baad8",
+   "split": "holdout",
+   "forbid": [
+    "tech:5273fb60-ec09-5d4f-b549-e9b6c6c8d6e9",
+    "tech:42fd9e88-c810-56b1-8401-61457856c6e6"
+   ]
+  },
+  {
+   "prompt": "Look up the current recovery request cache lifetime and the env var that supplies it.",
+   "expect": [
+    "Identity: cache ttl for recovery request is 3566 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-d5603ea3",
+   "split": "holdout",
+   "forbid": [
+    "tech:79f29390-9c2f-5374-bc26-76d5226efd7c"
+   ]
+  },
+  {
+   "prompt": "Check how many collaborators Android's document list currently allows and which config property sets the limit.",
+   "expect": [
+    "Android App: max collaborators for document list is 129"
+   ],
+   "kind": "superseded",
+   "note": "C-4982dc4d",
+   "split": "dev",
+   "forbid": [
+    "tech:167bc1f2-4356-5ec5-a67b-9406945b2732",
+    "tech:bcff0c67-4e17-5eec-8eac-592625b4ed3a"
+   ]
+  },
+  {
+   "prompt": "Find the current items-per-page setting for the Android editor screen. Give me the key and value.",
+   "expect": [
+    "Android App: page size for editor screen is 465"
+   ],
+   "kind": "superseded",
+   "note": "C-ce152085",
+   "split": "dev",
+   "forbid": [
+    "tech:b61e7b84-7e2e-5b46-84cf-62bc6f4dc34a"
+   ]
+  },
+  {
+   "prompt": "What delay does App Shell use today before retrying an error boundary call, and where is it configured?",
+   "expect": [
+    "App Shell: retry backoff for error boundary is 710 ms"
+   ],
+   "kind": "superseded",
+   "note": "C-3b101a8f",
+   "split": "holdout",
+   "forbid": [
+    "tech:8893d2f9-e1e7-577d-95a9-a0e9f51b644b",
+    "tech:8ce2dbf2-987c-56ca-941a-7657e6f2e57e"
+   ]
+  },
+  {
+   "prompt": "Check the current wait before breadcrumbs finish warming up and give me the App Shell config key.",
+   "expect": [
+    "App Shell: warmup period for breadcrumbs is 3 minutes"
+   ],
+   "kind": "superseded",
+   "note": "C-f9cd164e",
+   "split": "holdout",
+   "forbid": [
+    "tech:bf20cc8c-2a1d-5474-8002-1a95bfc0f8e3"
+   ]
+  },
+  {
+   "prompt": "How many entries does the Admin Console audit viewer fetch per page now, and what's the setting called?",
+   "expect": [
+    "Admin Console: page size for audit log viewer is 287"
+   ],
+   "kind": "superseded",
+   "note": "C-86bff769",
+   "split": "dev",
+   "forbid": [
+    "tech:c6e5a72b-c3f3-5fb9-b254-8d3b55d97d53"
+   ]
+  },
+  {
+   "prompt": "Check the current character limit on role editor comments and the config property that sets it.",
+   "expect": [
+    "Admin Console: max comment length for role editor is 4887"
+   ],
+   "kind": "superseded",
+   "note": "C-6938eb80",
+   "split": "dev",
+   "forbid": [
+    "tech:95de615a-d562-5526-93f7-8a94bf6c0abf",
+    "tech:f589f114-5861-542e-8049-6ad66cd4ac50"
+   ]
+  },
+  {
+   "prompt": "I'm planning a rollout that interrupts subscription renewal signals. How much silence can we tolerate before ownership expires?",
+   "expect": [
+    "Billing: lease release needs four missed heartbeats"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N01",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm writing the invoice submission path. How many entries fit in one invoice, and which side is responsible for splitting a larger one?",
+   "expect": [
+    "Billing: invoices above 480 line items are split by the caller"
+   ],
+   "kind": "decision",
+   "note": "G3-N02",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm triaging `BIL_INVOICE_RETENTION_HOLD`. Can you check what condition triggered it and whether it indicates a Billing outage?",
+   "expect": [
+    "Billing: PinInvoice fails with BIL_INVOICE_RETENTION_HOLD during a legal hold"
+   ],
+   "kind": "bug",
+   "note": "G3-N03",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the refund approval rule before I wire up this amount check. At what point do we need another person from finance?",
+   "expect": [
+    "Billing: refund approval threshold and who set it"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N04",
+   "split": "holdout"
+  },
+  {
+   "prompt": "For this mid-cycle adjustment test, tell me which way a half cent rounds and whether to round each charge before adding them.",
+   "expect": [
+    "Billing: proration rounds per line, not on the total"
+   ],
+   "kind": "decision",
+   "note": "G3-N05",
+   "split": "dev"
+  },
+  {
+   "prompt": "What's the current first action in the Billing runbook when the plan queue stays backed up, including the trigger and throttle setting?",
+   "expect": [
+    "Billing: pausing plan reindex when the queue backlog passes 5000"
+   ],
+   "kind": "superseded",
+   "note": "G3-N06",
+   "split": "dev",
+   "forbid": [
+    "tech:b4559405-d1d2-54e9-a608-8d2d8123ba3b"
+   ]
+  },
+  {
+   "prompt": "Review the proposed Billing DB downsize against the minimum instance size and the invoice workload that drives it.",
+   "expect": [
+    "Billing: month-end database class is a hard floor"
+   ],
+   "kind": "risk",
+   "note": "G3-N07",
+   "split": "dev"
+  },
+  {
+   "prompt": "How far apart should failed-payment retries be in the Billing canary and in production? I need both for the test schedule.",
+   "expect": [
+    "Billing: dunning retries run every 6 hours on canary and 24 hours in prod"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N08",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Our edge response says 413 and includes `NOT_DIGEST_LOCK_HELD`. What condition should I investigate?",
+   "expect": [
+    "Notifications: NOT_DIGEST_LOCK_HELD arrives as a 413 from the edge"
+   ],
+   "kind": "bug",
+   "note": "G3-N09",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm adding a digest fixture with a long section. Check how many entries should render and what to do with the overflow.",
+   "expect": [
+    "Notifications: digests cap at 50 items per section"
+   ],
+   "kind": "decision",
+   "note": "G3-N10",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the retention rule for unsent messages when the Notifications queue catches up after an outage.",
+   "expect": [
+    "Notifications: stale notifications are dropped after 36 hours"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N11",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm changing retry routing. What ordering guarantee is in effect now, and which partition should a retry use?",
+   "expect": [
+    "Notifications: retry budget plan replaced by per-user ordering"
+   ],
+   "kind": "superseded",
+   "note": "G3-N12",
+   "split": "holdout",
+   "forbid": [
+    "tech:f00844ff-3f39-5598-a5a1-435e932cc8dc"
+   ]
+  },
+  {
+   "prompt": "Trace why a queued email can return `NOT_EMAIL_TEMPLATE_NOT_FOUND` right after I change the template slug.",
+   "expect": [
+    "Notifications: email template not found right after a rename"
+   ],
+   "kind": "bug",
+   "note": "G3-N13",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find the current cleanup rule for the push retry spool. Which files can I clear to recover space?",
+   "expect": [
+    "Notifications: clearing push device disk pressure safely"
+   ],
+   "kind": "superseded",
+   "note": "G3-N14",
+   "split": "holdout",
+   "forbid": [
+    "tech:7f8835c9-f6fb-5e3a-bae7-09dae180f750"
+   ]
+  },
+  {
+   "prompt": "Check how we retire old `delivery_attempts` partitions and whether we can bring a week back for a support ticket.",
+   "expect": [
+    "Notifications: team prefers detaching partitions over deleting delivery attempts"
+   ],
+   "kind": "preference",
+   "note": "G3-N15",
+   "split": "dev"
+  },
+  {
+   "prompt": "Before I edit the rollout config, check what fraction of workspaces should have `dedupe-notifications` enabled.",
+   "expect": [
+    "Notifications: dedupe flag ramp frozen at 20 percent"
+   ],
+   "kind": "context",
+   "note": "G3-N16",
+   "split": "dev"
+  },
+  {
+   "prompt": "I need an expected billing cycle for a reading that came in four days late. Check the late-arrival rule.",
+   "expect": [
+    "Usage Metering: late events become backfill after 72 hours"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N17",
+   "split": "dev"
+  },
+  {
+   "prompt": "The rollup refuses a zero-day grace window. Check where that value usually comes from.",
+   "expect": [
+    "Usage Metering: rollup aborts with a grace period of 0"
+   ],
+   "kind": "bug",
+   "note": "G3-N18",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm adding time zone handling to the usage chart. Which layer should shift the hourly buckets?",
+   "expect": [
+    "Usage Metering: aggregates are per UTC hour"
+   ],
+   "kind": "decision",
+   "note": "G3-N19",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check when the rollup DAG runs now and which upstream output needs to be ready first.",
+   "expect": [
+    "Usage Metering: rollup waits for aggregates, now 03:15 UTC"
+   ],
+   "kind": "superseded",
+   "note": "G3-N20",
+   "split": "dev",
+   "forbid": [
+    "tech:8ee6dd01-ff3f-5ad9-a604-a8c98a3f9d02"
+   ]
+  },
+  {
+   "prompt": "Look up the current recovery procedure for a stalled meter rebuild with partial output already written.",
+   "expect": [
+    "Usage Metering: release a stuck meter without losing events"
+   ],
+   "kind": "superseded",
+   "note": "G3-N21",
+   "split": "dev",
+   "forbid": [
+    "tech:de65a181-d464-5303-bf98-c05830ee33e1"
+   ]
+  },
+  {
+   "prompt": "Check the December aggregate incident before I move the offset commit. Does it belong before or after the write completes, and what happened when we got it wrong?",
+   "expect": [
+    "Usage Metering: offsets must commit after the aggregate write"
+   ],
+   "kind": "risk",
+   "note": "G3-N22",
+   "split": "dev"
+  },
+  {
+   "prompt": "For these quota UI tests, tell me what percentage triggers a warning and what percentage blocks usage.",
+   "expect": [
+    "Usage Metering: quota warns at 100 percent and blocks at 120"
+   ],
+   "kind": "preference",
+   "note": "G3-N23",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the delay I should use in a fake-timer test that edits seat count and waits for the pricing request.",
+   "expect": [
+    "Billing UI: seat quote requests are debounced 350 ms"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N24",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Can you check what RPC failure I should expect to see in the logs if a customer hits Pay twice?",
+   "expect": [
+    "Billing UI: double-click on Pay returns AlreadyExists"
+   ],
+   "kind": "bug",
+   "note": "G3-N25",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check when the seat manager should update the visible count for an add versus a removal.",
+   "expect": [
+    "Billing UI: seat removals wait for the server"
+   ],
+   "kind": "decision",
+   "note": "G3-N26",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm updating a plan picker query to schema v2. What pagination inputs does the current schema expect?",
+   "expect": [
+    "Billing UI: plan picker schema v2 now uses cursors only"
+   ],
+   "kind": "superseded",
+   "note": "G3-N27",
+   "split": "holdout",
+   "forbid": [
+    "tech:c7bfebbd-30f0-5026-a740-6a1cbfc76476"
+   ]
+  },
+  {
+   "prompt": "Check the production eligibility rule for self-serve seat uploads. Should I hide the control for a 500-seat workspace?",
+   "expect": [
+    "Billing UI: bulk seat imports above 500 seats stay support-assisted"
+   ],
+   "kind": "risk",
+   "note": "G3-N28",
+   "split": "dev"
+  },
+  {
+   "prompt": "Review this trial timer change and tell me what time source the countdown is supposed to use.",
+   "expect": [
+    "Billing UI: trial countdown trusts the server clock"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N29",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find why the plan picker showed dollars to euro customers in the September 28 incident.",
+   "expect": [
+    "Billing UI: wrong currency incident of 2025-09-28"
+   ],
+   "kind": "context",
+   "note": "G3-N30",
+   "split": "dev"
+  },
+  {
+   "prompt": "Look up what `DES_DATE_PICKER_CONFLICTING_EDIT` tells us about the timing of writes when a calendar move fails.",
+   "expect": [
+    "Design System: date picker move ends in CONFLICTING_EDIT"
+   ],
+   "kind": "bug",
+   "note": "G3-N31",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the tooltip timing before I write separate tests for pointer hover and tab focus.",
+   "expect": [
+    "Design System: tooltips wait 400 ms on hover only"
+   ],
+   "kind": "knowledge",
+   "note": "G3-N32",
+   "split": "dev"
+  },
+  {
+   "prompt": "The token linter rejected the raw palette reference in my component. Check what the reference should point to.",
+   "expect": [
+    "Design System: component tokens may not reference primitives"
+   ],
+   "kind": "decision",
+   "note": "G3-N33",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm updating the Button's pending state. What should the current behavior be for width and screen reader state?",
+   "expect": [
+    "Design System: button under load keeps its width and sets aria-busy"
+   ],
+   "kind": "superseded",
+   "note": "G3-N34",
+   "split": "dev",
+   "forbid": [
+    "tech:85ab6bda-42d7-54cb-b28e-3f94cbaf6972"
+   ]
+  },
+  {
+   "prompt": "Look up the interaction that left the page stuck with scrolling disabled in the November 17 modal incident.",
+   "expect": [
+    "Design System: scroll lock leak of 2026-11-17"
+   ],
+   "kind": "context",
+   "note": "G3-N35",
+   "split": "holdout"
+  },
+  {
+   "prompt": "My screenshot comparison changed by a few pixels. Check the percentage below which the diff passes automatically.",
+   "expect": [
+    "Design System: visual diffs under 0.1 percent pass without review"
+   ],
+   "kind": "preference",
+   "note": "G3-N36",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the current toast overflow behavior. How many can be on screen, and what happens to the rest?",
+   "expect": [
+    "Design System: toast retry budget plan replaced by a queue of three"
+   ],
+   "kind": "superseded",
+   "note": "G3-N37",
+   "split": "dev",
+   "forbid": [
+    "tech:d79aa5ea-c48a-5379-9dff-a2008e2bb3d5"
+   ]
+  },
+  {
+   "prompt": "Check the current retry cap for Billing tax profiles and which environment variable controls it.",
+   "expect": [
+    "Billing: max retries for tax profile is 10"
+   ],
+   "kind": "superseded",
+   "note": "C-b1d23281",
+   "split": "dev",
+   "forbid": [
+    "tech:14e00fbf-f038-5579-97cf-c2386a3bd4b8",
+    "tech:9edde3a1-880c-5ea6-82e6-e67fd009f6f8"
+   ]
+  },
+  {
+   "prompt": "I'm debugging an expiring Billing dunning case session. Find the lifetime in use today and the env var for it.",
+   "expect": [
+    "Billing: session lifetime for dunning case is 28 minutes"
+   ],
+   "kind": "superseded",
+   "note": "C-0f21abf3",
+   "split": "holdout",
+   "forbid": [
+    "tech:08ed492f-8925-56d5-8bcf-7c1a10cedee2"
+   ]
+  },
+  {
+   "prompt": "Check how old a notification has to be before it moves into cold storage under the current config, and find the env var.",
+   "expect": [
+    "Notifications: cold storage age for notification is 246 days"
+   ],
+   "kind": "superseded",
+   "note": "C-ae02b94e",
+   "split": "dev",
+   "forbid": [
+    "tech:22295457-e110-5c77-b901-94ec5116a848",
+    "tech:3db90384-3f7a-5ec3-82aa-fd6b0cf6c6dc"
+   ]
+  },
+  {
+   "prompt": "Look up the digest idle timeout we use now and the environment variable to set it.",
+   "expect": [
+    "Notifications: idle timeout for digest is 348 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-429f992a",
+   "split": "dev",
+   "forbid": [
+    "tech:89d59ee0-2b38-5daf-b955-e159e181c38a"
+   ]
+  },
+  {
+   "prompt": "I'm checking an oversized usage-event upload. Find the current size ceiling and its config path.",
+   "expect": [
+    "Usage Metering: upload limit for usage event is 480 MB"
+   ],
+   "kind": "superseded",
+   "note": "C-d892aec0",
+   "split": "holdout",
+   "forbid": [
+    "tech:e705a184-8210-567f-8c61-cb800d43d299"
+   ]
+  },
+  {
+   "prompt": "Find the current quota snapshot sampling percentage and the setting that controls it.",
+   "expect": [
+    "Usage Metering: sampling rate for quota snapshot is 42 percent"
+   ],
+   "kind": "superseded",
+   "note": "C-227982b2",
+   "split": "dev",
+   "forbid": [
+    "tech:23e2735f-551d-571a-b8f3-7a50d1be4b45",
+    "tech:13d1eb5c-d479-5f97-ad69-fb823b55d2be"
+   ]
+  },
+  {
+   "prompt": "Check how long the Billing UI checkout form lock lasts today and which config property I should read.",
+   "expect": [
+    "Billing UI: lock lease for checkout form is 70 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-69632890",
+   "split": "dev",
+   "forbid": [
+    "tech:c0440140-0796-540f-a5f5-37ef83a8e33b"
+   ]
+  },
+  {
+   "prompt": "Find the current trial countdown retention window and its Billing UI config property.",
+   "expect": [
+    "Billing UI: retention period for trial countdown is 257 days"
+   ],
+   "kind": "superseded",
+   "note": "C-dde46dae",
+   "split": "dev",
+   "forbid": [
+    "tech:5c3ecab8-9ed9-56e2-b6a0-b97f322b8648",
+    "tech:89efb195-1889-5fde-99fb-29c8cad72275"
+   ]
+  },
+  {
+   "prompt": "I'm validating a modal comment. Check the current character cap and where to read it from config.",
+   "expect": [
+    "Design System: max comment length for modal is 2775"
+   ],
+   "kind": "superseded",
+   "note": "C-ab778918",
+   "split": "dev",
+   "forbid": [
+    "tech:e1c2569f-282d-51f7-8c98-d7dbf787c057"
+   ]
+  },
+  {
+   "prompt": "Find the requests-per-second limit in effect for the modal and the setting that supplies it.",
+   "expect": [
+    "Design System: rate limit for modal is 1010 rps"
+   ],
+   "kind": "superseded",
+   "note": "C-4d4e91e4",
+   "split": "holdout",
+   "forbid": [
+    "tech:5e99cbc2-2c5b-5909-8cd2-a7c251861ac2",
+    "tech:6cf2c331-bb75-53cb-85fd-d56b03d5fff9"
+   ]
+  },
+  {
+   "prompt": "A rollout left an index partition locked. Do I need to clear it by hand, or will it free itself? How long should I wait?",
+   "expect": [
+    "Search Indexer: shard lock error clears itself after 90 seconds"
+   ],
+   "kind": "bug",
+   "note": "G4-N01",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the on-call notes for `write to reindex_jobs timed out` with timeout=3900 ms. Is there a recurring database maintenance window that lines up with it?",
+   "expect": [
+    "Search Indexer: reindex_jobs write timeouts on Sunday nights"
+   ],
+   "kind": "bug",
+   "note": "G4-N02",
+   "split": "dev"
+  },
+  {
+   "prompt": "Why do query edit heartbeats start returning 429s as soon as a laptop comes out of sleep?",
+   "expect": [
+    "Search Indexer: clients must drop old heartbeats after a laptop wakes"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N03",
+   "split": "dev"
+  },
+  {
+   "prompt": "Can I rerun yesterday's failed ingest records through the DAG? Find the age cutoff and where records past it go.",
+   "expect": [
+    "Ingest Pipeline: dead letters older than 36 hours are never replayed"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N04",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm debugging `INP_SCHEMA_VERSION_RATE_LIMITED` from a schema notification. What subscriber response time triggers it, and does it mean the pipeline is throttled?",
+   "expect": [
+    "Ingest Pipeline: subscriber webhooks that exceed 1060 ms look like rate limiting"
+   ],
+   "kind": "bug",
+   "note": "G4-N05",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Should I read `18988` as milliseconds in the MergeOfflineEvaluation deadline message? Check what that field actually represents.",
+   "expect": [
+    "Ranking Models: MergeOfflineEvaluation deadline error prints the wrong number"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N06",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find the compute budget Yusuf set for a single Ranking Models training run and when he set it.",
+   "expect": [
+    "Ranking Models: training runs are capped at 36 GPU hours"
+   ],
+   "kind": "decision",
+   "note": "G4-N07",
+   "split": "dev"
+  },
+  {
+   "prompt": "Two tabs were open when the result list lock timed out. What does the `61 percent` in that message measure?",
+   "expect": [
+    "Search UI: result list lock timeout comes from duplicate tabs"
+   ],
+   "kind": "bug",
+   "note": "G4-N08",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the search box lag runbook. At what backlog do we restart a consumer, and what's the exact group name?",
+   "expect": [
+    "Search UI: restarting the search box consumer safely"
+   ],
+   "kind": "runbook",
+   "note": "G4-N09",
+   "split": "dev"
+  },
+  {
+   "prompt": "The SDK reports `ANS_EVENT_QUEUE_QUOTA_EXCEEDED` with `event queue is locked by another session`. What situation does that combination indicate?",
+   "expect": [
+    "Analytics SDK: event queue lock error means two tabs are leading the flush"
+   ],
+   "kind": "bug",
+   "note": "G4-N10",
+   "split": "dev"
+  },
+  {
+   "prompt": "Look up the Safari unload loss. How many events did we lose, and what was the browser doing to the request?",
+   "expect": [
+    "Analytics SDK: Safari events were lost on unload until November 2026"
+   ],
+   "kind": "bug",
+   "note": "G4-N11",
+   "split": "dev"
+  },
+  {
+   "prompt": "Ingest is accepting batches again but analytics lag hasn't recovered. How long can the client retry schedule keep us behind?",
+   "expect": [
+    "Analytics SDK: retry lag after rate limiting lasts up to 10 minutes"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N12",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm updating the document indexing tests. What's the current token stream size cutoff, and what does the indexer do above it?",
+   "expect": [
+    "Search Indexer: index document decision revised to reject oversized token streams"
+   ],
+   "kind": "superseded",
+   "note": "G4-N13",
+   "split": "holdout",
+   "forbid": [
+    "tech:f42d65fe-7aa0-5aa7-b1cd-3e0191785008"
+   ]
+  },
+  {
+   "prompt": "Check the current backfill write ordering. Where does the watermark checkpoint go relative to the batch commit?",
+   "expect": [
+    "Ingest Pipeline: backfill checkpoints are written after the batch commit"
+   ],
+   "kind": "superseded",
+   "note": "G4-N14",
+   "split": "dev",
+   "forbid": [
+    "tech:ca92956c-8eeb-5752-8e6a-8b7da0a68f18"
+   ]
+  },
+  {
+   "prompt": "What recovery behavior does the current Ranking Models ADR specify if training stops partway through? Include the interval between saved states.",
+   "expect": [
+    "Ranking Models: training runs checkpoint every 500 steps"
+   ],
+   "kind": "superseded",
+   "note": "G4-N15",
+   "split": "holdout",
+   "forbid": [
+    "tech:2b5f2b23-6f5a-50fd-b8c1-e4efac79715a"
+   ]
+  },
+  {
+   "prompt": "I'm updating the keyboard shortcut tests. Which key should focus the search input today?",
+   "expect": [
+    "Search UI: search box focus moved to the slash key"
+   ],
+   "kind": "superseded",
+   "note": "G4-N16",
+   "split": "holdout",
+   "forbid": [
+    "tech:051327c8-de68-5590-a04e-01043f9c5c34"
+   ]
+  },
+  {
+   "prompt": "What's the current age-based send rule for an underfilled Analytics SDK batch?",
+   "expect": [
+    "Analytics SDK: event queue flushes events older than 4000 ms"
+   ],
+   "kind": "superseded",
+   "note": "G4-N17",
+   "split": "holdout",
+   "forbid": [
+    "tech:fe5c54e0-17a4-5a51-b333-69cc1b60fe76"
+   ]
+  },
+  {
+   "prompt": "Find Dario's current decision for preventing recurring reindex write timeouts. Which database schedule should the fix address?",
+   "expect": [
+    "Search Indexer: reindex job read replicas replaced by a vacuum schedule change"
+   ],
+   "kind": "superseded",
+   "note": "G4-N18",
+   "split": "dev",
+   "forbid": [
+    "tech:d7fe2840-ed6b-5eb4-b144-b1bfe7f5f558"
+   ]
+  },
+  {
+   "prompt": "I'm checking the post-deploy filter warmup. How many workspaces should each group contain?",
+   "expect": [
+    "Search Indexer: facet cache warms in cohorts of 64 workspaces"
+   ],
+   "kind": "decision",
+   "note": "G4-N19",
+   "split": "dev"
+  },
+  {
+   "prompt": "Can `MergeFacet` accept filters with different locale settings? Find Wei's decision.",
+   "expect": [
+    "Search Indexer: merging facets with different locales is refused"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N20",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Find the bulk synonym import guidance. How many entries per upload and how long between uploads?",
+   "expect": [
+    "Search Indexer: synonym bulk imports go in batches of 2000"
+   ],
+   "kind": "preference",
+   "note": "G4-N21",
+   "split": "dev"
+  },
+  {
+   "prompt": "The reindex disk warning seems early. What growth rate for temporary segments led to that threshold?",
+   "expect": [
+    "Search Indexer: disk fills fast during reindex jobs"
+   ],
+   "kind": "risk",
+   "note": "G4-N22",
+   "split": "dev"
+  },
+  {
+   "prompt": "A partition invitation payload has a duration of zero. What does validation do with that value?",
+   "expect": [
+    "Ingest Pipeline: invite lifetime of 0 is invalid, not unlimited"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N23",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm changing warehouse retry handling. What delivery guarantee and row identity did Thabo settle on?",
+   "expect": [
+    "Ingest Pipeline: warehouse sink stays at-least-once"
+   ],
+   "kind": "decision",
+   "note": "G4-N24",
+   "split": "dev"
+  },
+  {
+   "prompt": "Find the first action in the connection saturation runbook for backfills. Which knob do I turn down?",
+   "expect": [
+    "Ingest Pipeline: backfill connection saturation first response"
+   ],
+   "kind": "runbook",
+   "note": "G4-N25",
+   "split": "dev"
+  },
+  {
+   "prompt": "Before I change the late-event writer, check whether it can ever reopen a batch after sealing.",
+   "expect": [
+    "Ingest Pipeline: late events land in a child batch"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N26",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check how many treatment variants an experiment can have active alongside its baseline.",
+   "expect": [
+    "Ranking Models: experiments are limited to 3 live arms"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N27",
+   "split": "holdout"
+  },
+  {
+   "prompt": "For the offline evaluation queue, what's the normal worker concurrency and how high can I raise it to catch up?",
+   "expect": [
+    "Ranking Models: draining the offline evaluation backlog"
+   ],
+   "kind": "runbook",
+   "note": "G4-N28",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the nightly model training schedule after the failed runs in November 2026. What UTC time should the job use?",
+   "expect": [
+    "Ranking Models: nightly training starts at 02:00 UTC"
+   ],
+   "kind": "context",
+   "note": "G4-N29",
+   "split": "dev"
+  },
+  {
+   "prompt": "I'm writing a decoder for the persisted model features. What database type and float precision did the March migration choose?",
+   "expect": [
+    "Ranking Models: feature vectors are stored as float16 bytea"
+   ],
+   "kind": "decision",
+   "note": "G4-N30",
+   "split": "dev"
+  },
+  {
+   "prompt": "Update a Quick Open test fixture based on Quentin's usability change. How many recent document rows should it expect?",
+   "expect": [
+    "Search UI: quick open shows 8 recent documents"
+   ],
+   "kind": "preference",
+   "note": "G4-N31",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Trace `SEU_FACET_FILTER_EXPIRED` on a bookmarked search. Which old kind of link still produces it?",
+   "expect": [
+    "Search UI: facet filter ids from old URLs are malformed"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N32",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Can we enable empty state suggestions in prod yet? Find the latency target and how long the candidate endpoint has to hold it.",
+   "expect": [
+    "Search UI: the empty state suggestions flag is off in prod"
+   ],
+   "kind": "context",
+   "note": "G4-N33",
+   "split": "holdout"
+  },
+  {
+   "prompt": "Look up the November 3 Quick Open bug. How did deleted documents stay visible well past one snapshot interval?",
+   "expect": [
+    "Search UI: quick open listed deleted documents for 35 minutes"
+   ],
+   "kind": "bug",
+   "note": "G4-N34",
+   "split": "dev"
+  },
+  {
+   "prompt": "Before I change consent handling, check what the privacy review says prod does with telemetry from visitors who haven't opted in.",
+   "expect": [
+    "Analytics SDK: events without consent are dropped in prod"
+   ],
+   "kind": "decision",
+   "note": "G4-N35",
+   "split": "holdout"
+  },
+  {
+   "prompt": "I'm testing session expiry. What should the clock be for an idle page, and what should it be after hiding the page?",
+   "expect": [
+    "Analytics SDK: session ends after 30 minutes idle or 5 hidden"
+   ],
+   "kind": "knowledge",
+   "note": "G4-N36",
+   "split": "dev"
+  },
+  {
+   "prompt": "How can I make the app load in the analytics consent denied state on my local machine?",
+   "expect": [
+    "Analytics SDK: testing the denied consent state locally"
+   ],
+   "kind": "runbook",
+   "note": "G4-N37",
+   "split": "dev"
+  },
+  {
+   "prompt": "Check the current reindex rate cap and give me the environment variable that controls it.",
+   "expect": [
+    "Search Indexer: reindex throttle for reindex job is 70 rps"
+   ],
+   "kind": "superseded",
+   "note": "C-c29c04d9",
+   "split": "dev",
+   "forbid": [
+    "tech:19afef94-85e5-5c11-8c82-468b0fffdf5e"
+   ]
+  },
+  {
+   "prompt": "What's the current facet database pool capacity, and which Search Indexer environment variable sets it?",
+   "expect": [
+    "Search Indexer: connection pool size for facet is 181"
+   ],
+   "kind": "superseded",
+   "note": "C-e29e8cc6",
+   "split": "holdout",
+   "forbid": [
+    "tech:e7eddf7b-4c4b-537f-841a-3622659b5382",
+    "tech:fd25d771-9b47-5a68-8516-663cf522eade"
+   ]
+  },
+  {
+   "prompt": "I'm checking whether event batch cache entries are expiring on schedule. What's the current TTL in seconds and where is it configured?",
+   "expect": [
+    "Ingest Pipeline: cache ttl for event batch is 1350 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-62a95b66",
+   "split": "holdout",
+   "forbid": [
+    "tech:9b2fbbda-f32d-59c0-8ba0-08a84dfe0b93",
+    "tech:5244607f-47b2-5408-b914-853aab243fd3"
+   ]
+  },
+  {
+   "prompt": "Find the current partition invitation lifetime and the config key I should use in a fixture.",
+   "expect": [
+    "Ingest Pipeline: invite lifetime for partition is 9 days"
+   ],
+   "kind": "superseded",
+   "note": "C-2103b5b7",
+   "split": "holdout",
+   "forbid": [
+    "tech:69783937-90c9-5566-a2d7-dd230b664318"
+   ]
+  },
+  {
+   "prompt": "What queue limit is currently configured for training runs, and what's the full key?",
+   "expect": [
+    "Ranking Models: queue depth limit for training run is 2782"
+   ],
+   "kind": "superseded",
+   "note": "C-13dda367",
+   "split": "holdout",
+   "forbid": [
+    "tech:172ec69c-1970-5155-85a4-78631b0c8079"
+   ]
+  },
+  {
+   "prompt": "I'm tracing experiment session expiry. What lifetime does the current config specify, which units does it use, and under which key?",
+   "expect": [
+    "Ranking Models: session lifetime for experiment is 586 minutes"
+   ],
+   "kind": "superseded",
+   "note": "C-d7dc38d1",
+   "split": "holdout",
+   "forbid": [
+    "tech:bb2be699-a1a2-5462-9c08-6331613b6af4",
+    "tech:92422e40-0654-5136-b139-22c86f5104f2"
+   ]
+  },
+  {
+   "prompt": "Check the current result list sampling percentage and the setting that controls it.",
+   "expect": [
+    "Search UI: sampling rate for result list is 61 percent"
+   ],
+   "kind": "superseded",
+   "note": "C-e1489dd0",
+   "split": "dev",
+   "forbid": [
+    "tech:df2312e2-8c98-5ad9-b102-f8a240d69264"
+   ]
+  },
+  {
+   "prompt": "Find the current result list idle timeout in seconds and the exact Search UI config key.",
+   "expect": [
+    "Search UI: idle timeout for result list is 639 seconds"
+   ],
+   "kind": "superseded",
+   "note": "C-93d83781",
+   "split": "dev",
+   "forbid": [
+    "tech:94fc37e4-3d87-58f3-b0f8-63b110b4b81b",
+    "tech:2b547ff7-7775-597e-992b-1dc8601f7c5d"
+   ]
+  },
+  {
+   "prompt": "I need the analytics consent gate's current comment length limit for validation. What's the value and its config key?",
+   "expect": [
+    "Analytics SDK: max comment length for consent gate is 8365"
+   ],
+   "kind": "superseded",
+   "note": "C-8b663d93",
+   "split": "holdout",
+   "forbid": [
+    "tech:0ead41d1-5d7e-5cb2-9d2a-04213ba39bd0",
+    "tech:07708f19-3947-54ff-b337-8f3243be5588"
+   ]
+  },
+  {
+   "prompt": "Read the current page view tracker warmup setting. How long does it wait, and which key controls that?",
+   "expect": [
+    "Analytics SDK: warmup period for page view tracker is 10 minutes"
+   ],
+   "kind": "superseded",
+   "note": "C-72c4d81d",
+   "split": "holdout",
+   "forbid": [
+    "tech:fd919533-a149-5d72-8030-2c371c7fb218"
+   ]
+  },
+  {
+   "prompt": "Write a Rust iterator over nonzero entries in a compressed sparse row matrix. Let it borrow the matrix for its lifetime.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "compressed sparse row matrix"
+   ]
+  },
+  {
+   "prompt": "Give me a Pine Script example that plots an anchored VWAP from the start of each trading week.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "Pine Script",
+    "anchored VWAP"
+   ]
+  },
+  {
+   "prompt": "Build a tiny SwiftUI demo with an ovulation calendar that uses fixed sample data.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "ovulation calendar"
+   ]
+  },
+  {
+   "prompt": "Show me how to calculate planetary gear ratios in a spreadsheet when the ring gear is held fixed.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "planetary gear ratios",
+    "ring gear"
+   ]
+  },
+  {
+   "prompt": "Write a Blender Python script to generate a terracotta roof from overlapping curved tiles.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "Blender Python",
+    "terracotta roof"
+   ]
+  },
+  {
+   "prompt": "Add property tests to this chess move generator for en passant when the pawn is pinned.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "chess move generator",
+    "en passant"
+   ]
+  },
+  {
+   "prompt": "Help me remove the DC offset from this hydrophone recording before I compute its spectrum in NumPy.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "hydrophone recording",
+    "DC offset"
+   ]
+  },
+  {
+   "prompt": "Make a Godot shader that draws dithered lava caustics on cave walls.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "Godot shader",
+    "lava caustics"
+   ]
+  },
+  {
+   "prompt": "Write an R function that simulates a Galton board and plots the distribution over the bins.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "Galton board"
+   ]
+  },
+  {
+   "prompt": "Give me a PostGIS query that lists every bike lane within 300 meters of a tram stop.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "bike lane",
+    "tram stop"
+   ]
+  },
+  {
+   "prompt": "Port this leapfrog integrator for a double pendulum from MATLAB to Julia and keep the same timestep.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "leapfrog integrator",
+    "double pendulum"
+   ]
+  },
+  {
+   "prompt": "Make a terminal tool that fits a catenary to three surveyed points on a hanging cable.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "catenary",
+    "hanging cable"
+   ]
+  },
+  {
+   "prompt": "Show a Scheme macro that expands a L-system grammar into turtle drawing commands.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "L-system grammar",
+    "turtle drawing commands"
+   ]
+  },
+  {
+   "prompt": "Write a parser for MusicXML grace notes that preserves their ordering relative to the main notes.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "MusicXML",
+    "grace notes"
+   ]
+  },
+  {
+   "prompt": "Use OpenSCAD to generate a dovetail joint with parametric clearance for a test print.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "OpenSCAD",
+    "dovetail joint"
+   ]
+  },
+  {
+   "prompt": "Plot the phase diagram for a two-species Lotka-Volterra model in Python and label the equilibria.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "Lotka-Volterra",
+    "phase diagram"
+   ]
+  },
+  {
+   "prompt": "Write an Awk script that finds the longest homopolymer run in each read of a FASTQ file.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "homopolymer run",
+    "FASTQ file"
+   ]
+  },
+  {
+   "prompt": "Can you model actors and understudies for a community theater cast list in SQLite? Include a query for coverage by scene.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "understudies",
+    "community theater cast list"
+   ]
+  },
+  {
+   "prompt": "Give me a GLSL function for thin-film iridescence on a soap bubble.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "thin-film iridescence",
+    "soap bubble"
+   ]
+  },
+  {
+   "prompt": "Implement a solver for a nonogram in Elixir. Start with propagation on rows and columns.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "nonogram",
+    "Elixir"
+   ]
+  },
+  {
+   "prompt": "Trace the API Gateway's preview-credit rollover and tell me why a tenant gets a zero balance the morning after a limit reset.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "preview-credit rollover"
+   ]
+  },
+  {
+   "prompt": "Find where Workspaces checks folder freeze schedules before moving a document. I need the branch that handles a manual thaw.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "folder freeze schedules",
+    "manual thaw"
+   ]
+  },
+  {
+   "prompt": "Find the Documents pipeline that turns revision history into a page flipbook. Check whether it renders deleted blocks.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "page flipbook"
+   ]
+  },
+  {
+   "prompt": "Follow cursor trail playback from the Web Editor to Realtime Sync and point me to where late samples get dropped.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "cursor trail playback"
+   ]
+  },
+  {
+   "prompt": "Review the Comments voice reply upload path. Does the client trim leading silence before it sends the recording?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "Comments voice reply",
+    "leading silence"
+   ]
+  },
+  {
+   "prompt": "Show me where Identity handles NFC device enrollment after the phone loses its connection during the tap.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "NFC device enrollment"
+   ]
+  },
+  {
+   "prompt": "I need to change how Billing applies barter credits to prorated invoices. Find the service method and the tests that cover it.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "barter credits"
+   ]
+  },
+  {
+   "prompt": "Check whether Notifications reuses a narrated daily digest when the recipient changes their playback speed.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "narrated daily digest",
+    "playback speed"
+   ]
+  },
+  {
+   "prompt": "Compare the Search Indexer paths for handwriting transcription and ordinary page text. I need to see where transcription confidence gets dropped.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "handwriting transcription",
+    "transcription confidence"
+   ]
+  },
+  {
+   "prompt": "Find the Ingest Pipeline's event replay tape writer and check when it computes the checksum.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "event replay tape"
+   ]
+  },
+  {
+   "prompt": "Trace a quota gift redemption through Usage Metering. Where does it land if the recipient's workspace is suspended?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "quota gift redemption"
+   ]
+  },
+  {
+   "prompt": "Find the Ranking Models config for color palette retrieval and show which query features it passes to the ranker.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "color palette retrieval"
+   ]
+  },
+  {
+   "prompt": "Track down the Android stylus hover preview. I want to see what prevents the preview from sticking around after the pen leaves the screen.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "stylus hover preview"
+   ]
+  },
+  {
+   "prompt": "Find the App Shell workspace tab rail implementation and check how pinned tabs behave during automatic collapse.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "workspace tab rail"
+   ]
+  },
+  {
+   "prompt": "Check where Web Editor draws margin notes when a narrow page forces two notes to overlap. Is the stacking order stored in the document?",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "margin notes",
+    "stacking order"
+   ]
+  },
+  {
+   "prompt": "Follow the per-thread reaction palette restore action in Comments UI and find how it updates an open thread.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "reaction palette restore"
+   ]
+  },
+  {
+   "prompt": "Find the Search UI result pin board reducer and check what happens when a pinned result disappears from the index.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "result pin board"
+   ]
+  },
+  {
+   "prompt": "On the Billing UI invoice page, find the approval stamp preview and check where its initials come from.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "approval stamp preview"
+   ]
+  },
+  {
+   "prompt": "Trace the Admin Console quorum setup for SAML signing key rotation and find where the second admin's approval expires.",
+   "expect": [],
+   "kind": "negative",
+   "split": "dev",
+   "absent": [
+    "quorum setup",
+    "second admin's approval"
+   ]
+  },
+  {
+   "prompt": "Find the Analytics SDK session replay snapshot builder and check whether it redacts text in nested shadow roots.",
+   "expect": [],
+   "kind": "negative",
+   "split": "holdout",
+   "absent": [
+    "session replay snapshot builder",
+    "nested shadow roots"
+   ]
+  }
+ ],
+ "sources": [
+  {
+   "question": "I'm wiring the copy action. How soon can another DuplicateDocument request for the same source create a separate copy?",
+   "expect": "documents:internal/document/policy.go",
+   "fact": "G1-F01",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "Before I send these edits to storage in bulk, which field should I use to order them so parallel writers don't deadlock?",
+   "expect": "documents:internal/block/store.go",
+   "fact": "G1-F03",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm adjusting the cleanup query on export_jobs. Which rows have to match the partial index predicate?",
+   "expect": "documents:migrations/0006_create_export_jobs.up.sql",
+   "fact": "G1-F07",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "What's the callback deadline for a saved snapshot? I'm setting the request timeout and need it to fit below the upstream cutoff.",
+   "expect": "documents:internal/snapshot/validate.go",
+   "fact": "G1-F09",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "When adding handling for DOC_DOCUMENT_WORKSPACE_SUSPENDED, should I still show the export action, and for how long?",
+   "expect": "documents:docs/design/failure-modes.md",
+   "fact": "G1-F15",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm wiring the delivery worker for comment callbacks. What deadline do I set, and how often should a failure get another attempt?",
+   "expect": "comments:internal/comment/client.go",
+   "fact": "G1-F18",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm writing an upsert against mentions. What columns belong in the conflict target?",
+   "expect": "comments:migrations/0003_create_mentions.up.sql",
+   "fact": "G1-F23",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm adjusting the dead-worker check. How often does an instance check in, and how many misses release its claim?",
+   "expect": "realtime-sync:internal/syncsession/policy.go",
+   "fact": "G1-F27",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm changing the transform loop. What ceiling does MaxTransformHistory set on concurrent edits?",
+   "expect": "realtime-sync:internal/operation/service.go",
+   "fact": "G1-F28",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "For replay recovery, how often should I persist a fresh state image, and how many prior ones should I leave available?",
+   "expect": "realtime-sync:internal/checkpoint/store.go",
+   "fact": "G1-F33",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "What fields should the replay comparator use to stay deterministic when devices have different clocks?",
+   "expect": "realtime-sync:migrations/0002_create_operations.up.sql",
+   "fact": "G1-F35",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm changing the handler for MergeMergeConflict. What should it return if we've already processed the request?",
+   "expect": "handbook:postmortems/2023-10-02-realtime-sync-merge-conflict.md",
+   "fact": "G1-F39",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm moving the slash menu filter to a new component. What delay should I preserve from SLASH_FILTER_DEBOUNCE_MS?",
+   "expect": "web:packages/editor/src/slash-menu/useSlashMenu.ts",
+   "fact": "G1-F41",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm touching grid maintenance. How many recorded edits trigger cleanup, and do we defer it during a drag?",
+   "expect": "web:packages/editor/docs/entities/table-block.md",
+   "fact": "G1-F42",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm updating ImageUpload scheduling. How many chunks can I put in a batch, and how many batches can run together?",
+   "expect": "web:packages/editor/src/image-upload/api.ts",
+   "fact": "G1-F45",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm restoring local undo state on page load. How old can entries be, and what field tells me which changes are mine?",
+   "expect": "web:packages/editor/src/undo-stack/useUndoStack.ts",
+   "fact": "G1-F46",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "What interval should the typing handler take from OUTLINE_REFRESH_MS when scheduling sidebar redraws?",
+   "expect": "web:packages/editor/src/outline-panel/OutlinePanel.tsx",
+   "fact": "G1-F48",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "When I split incoming clipboard content into blocks, where should MAX_PASTE_BLOCKS_PER_ACTION cut off the insertion?",
+   "expect": "web:packages/editor/src/paste-handler/api.ts",
+   "fact": "G1-F52",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm changing the background tab buffer. How many discussion updates fit, and how should we recover anything we discard?",
+   "expect": "web:packages/comments-ui/src/thread-list/useThreadList.ts",
+   "fact": "G1-F53",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm moving draft persistence into a hook. What's the value of DRAFT_AUTOSAVE_MS?",
+   "expect": "web:packages/comments-ui/src/comment-composer/CommentComposer.tsx",
+   "fact": "G1-F55",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm checking the @ autocomplete cache key. Which workspace value changes when the address book is refreshed?",
+   "expect": "web:packages/comments-ui/docs/runbooks/comments-ui-mention-picker-cache-hit-drop.md",
+   "fact": "G1-F58",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm writing a test for the last restorable timestamp. What's the configured value of SeatRestoreGraceHours?",
+   "expect": "workspaces:internal/seat/policy.go",
+   "fact": "G2-F02",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "For the permission preset validation test, how many user-defined entries should I seed before the next create is rejected?",
+   "expect": "workspaces:internal/role/validate.go",
+   "fact": "G2-F03",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Can my cleanup branch prune seat_events while SeatRebuildJob is running, or do I need to wait for its completion state?",
+   "expect": "workspaces:docs/runbooks/workspaces-seat-disk-pressure.md",
+   "fact": "G2-F04",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "In the Invitation decoder, should a blank tenant_id map to the manual or directory-provisioned case?",
+   "expect": "workspaces:proto/kp/workspaces/v1/invitation.proto",
+   "fact": "G2-F07",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm changing the consumer partition key. Is the ordering guarantee scoped to a single team space?",
+   "expect": "workspaces:internal/member/consumer.go",
+   "fact": "G2-F11",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Which value should the session expiry test use for LoginSessionIdleLogoutMinutes?",
+   "expect": "identity:internal/loginsession/policy.go",
+   "fact": "G2-F13",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "For the device sweeper, what inactivity cutoffs should I use for flagging a device and for deleting it?",
+   "expect": "identity:proto/kp/identity/v1/device.proto",
+   "fact": "G2-F16",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm testing a schema change locally. How long can it run on the disposable database before CI rejects it?",
+   "expect": "identity:.github/workflows/ci.yml",
+   "fact": "G2-F19",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "What limit should my fixture use when it checks ServiceAccountMaxScopes at the boundary?",
+   "expect": "identity:internal/serviceaccount/validate.go",
+   "fact": "G2-F21",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "In the rate policy validator, what multiplier and duration should the test expect for RateLimitBurstMultiplierPercent?",
+   "expect": "gateway:internal/ratelimitpolicy/policy.go",
+   "fact": "G2-F25",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm updating config reload. How long do obsolete routes need to remain in service once replacement routes are published?",
+   "expect": "gateway:internal/route/service.go",
+   "fact": "G2-F26",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm adding validation to the throttling policy form. What is the lowest accepted sampling percentage?",
+   "expect": "gateway:docs/entities/rate-limit-policy.md",
+   "fact": "G2-F31",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm changing readiness in the CorsRule path. What rule count needs to be loaded before the instance reports ready?",
+   "expect": "handbook:postmortems/2026-11-27-gateway-cors-rule.md",
+   "fact": "G2-F33",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm adding a tooltip test for the audit viewer. What delay in the read replica makes the banner appear?",
+   "expect": "web:packages/admin-console/docs/adr/0003-audit-log-viewer.md",
+   "fact": "G2-F39",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "What boundary should the member table UI test use for MEMBER_TABLE_ROW_RENDER_CAP?",
+   "expect": "web:packages/admin-console/src/member-table/MemberTable.tsx",
+   "fact": "G2-F40",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm wiring DNS_RECHECK_INTERVAL_MS into the poller. What cadence and overall deadline should the test assert?",
+   "expect": "web:packages/admin-console/src/domain-verification/api.ts",
+   "fact": "G2-F41",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "What size limit should I feed the build check for compressed code on the entry route?",
+   "expect": "web:packages/app-shell/README.md",
+   "fact": "G2-F46",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm batching access checks for a new nav menu. How many paths can I put into each call?",
+   "expect": "web:packages/app-shell/src/route-guard/queries.graphql",
+   "fact": "G2-F49",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "What queue state should I require before scheduling MigrateOfflineCache?",
+   "expect": "android:docs/errors.md",
+   "fact": "G2-F53",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "When my editor test crosses OFFLINE_QUEUE_PER_DOC_CAP, what should happen to the user's ability to edit?",
+   "expect": "android:app/src/main/java/dev/kestrelpine/android/offlinecache/OfflineCacheViewModel.kt",
+   "fact": "G2-F57",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm updating the mobile test workflow. Which emulator versions and run timeout should the matrix use?",
+   "expect": "android:.github/workflows/ci.yml",
+   "fact": "G2-F63",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm repairing the member import. Which fields and normalization should go into its duplicate key?",
+   "expect": "handbook:postmortems/2026-06-27-workspaces-member.md",
+   "fact": "G2-F64",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm writing the card restore migration. Should uniqueness include records we've already marked deleted?",
+   "expect": "billing:migrations/0003_create_payment_methods.up.sql",
+   "fact": "G3-F05",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm adding a protobuf property to `Plan`. What's the compatibility reason for keeping slot 7 unavailable?",
+   "expect": "billing:proto/kp/billing/v1/plan.proto",
+   "fact": "G3-F06",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm fixing our snapshot restore job. Which table and column need an index so the discount export finishes?",
+   "expect": "billing:docs/entities/coupon.md",
+   "fact": "G3-F08",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm updating the release gate. How much time should elapse on the test slice so it covers an entire billing batch?",
+   "expect": "billing:.github/workflows/deploy.yml",
+   "fact": "G3-F11",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Should the retry path for `NOT_EMAIL_TEMPLATE_NOT_FOUND` reuse the queued job after a rename, or create a fresh one?",
+   "expect": "notifications:docs/entities/email-template.md",
+   "fact": "G3-F19",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm writing the `delivery_attempts` migration. Which timestamp and interval should I use for the partition bounds?",
+   "expect": "notifications:migrations/0003_create_delivery_attempts.up.sql",
+   "fact": "G3-F21",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm serializing a bedtime selection. What value goes into `quiet_hours_start`, and whose time zone do I use when reading it?",
+   "expect": "notifications:proto/kp/notifications/v1/notification_preference.proto",
+   "fact": "G3-F22",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm reviewing the flag defaults. Where should we cap `dedupe-notifications` for workspaces?",
+   "expect": "notifications:config/flags.yaml",
+   "fact": "G3-F24",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm moving the checkpoint in the email worker. Does it need to be committed before or after the message is sent?",
+   "expect": "handbook:postmortems/2025-04-14-notifications-digest.md",
+   "fact": "G3-F26",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm adding a test for a reading that arrives several days after it was recorded. When should it move to the following billing period?",
+   "expect": "usage-metering:src/usage_metering/usage_event/policy.py",
+   "fact": "G3-F30",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm wiring the worker's `meter.changed` handler. Which cached data does it clear, and what's the normal expiration?",
+   "expect": "usage-metering:src/usage_metering/meter/store.py",
+   "fact": "G3-F32",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm adding a workspace quota lookup. Is `quota_snapshots_latest` the index for fetching the newest record?",
+   "expect": "usage-metering:migrations/0005_create_quota_snapshots.up.sql",
+   "fact": "G3-F34",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm reviewing changes to the consumer. At what point is it safe to acknowledge the batch so a crash won't skip records?",
+   "expect": "handbook:postmortems/2024-12-06-usage-metering-aggregate.md",
+   "fact": "G3-F37",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm checking the dedupe store TTL. How long should an entry keyed by `(source, event_id)` survive?",
+   "expect": "handbook:rfcs/0133-usage-metering-usage-event.md",
+   "fact": "G3-F39",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm faking timers around a user typing their license count. How long do I advance before expecting the pricing request?",
+   "expect": "web:packages/billing-ui/src/plan-picker/usePlanPicker.ts",
+   "fact": "G3-F42",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm implementing the bills list. What batch size and continuation scheme should I use when records can arrive between requests?",
+   "expect": "web:packages/billing-ui/src/invoice-table/api.ts",
+   "fact": "G3-F44",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm trimming the `SubscribeCheckoutForm` selection set. Which field does the client need to detect an issuer challenge?",
+   "expect": "web:packages/billing-ui/src/checkout-form/queries.graphql",
+   "fact": "G3-F47",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm testing focus restoration when the launch button unmounts. Where should I assert focus after advancing an animation frame?",
+   "expect": "web:packages/design-system/src/modal/Modal.tsx",
+   "fact": "G3-F54",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm updating the large table fixture. How many entries turn on windowed rendering, and how many extra rows should be mounted on either side?",
+   "expect": "web:packages/design-system/src/data-grid/DataGrid.tsx",
+   "fact": "G3-F57",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm implementing the pending state. When should the button set `aria-busy`, and what should it do with its current width?",
+   "expect": "handbook:rfcs/0114-design-system-button.md",
+   "fact": "G3-F62",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm changing the post-deploy warmup loop. Where is FacetWarmCohortSize defined, and what value should the loop preserve?",
+   "expect": "search-indexer:internal/facet/service.go",
+   "fact": "G4-F02",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm editing SearchQueryBackfillJob. What's the cutoff for skipping recently deleted entries?",
+   "expect": "search-indexer:migrations/0003_create_search_querys.up.sql",
+   "fact": "G4-F04",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm combining two filter groups in the editor. Where is the check that blocks combining groups built for different languages, and what's the rationale?",
+   "expect": "search-indexer:proto/kp/search_indexer/v1/facet.proto",
+   "fact": "G4-F05",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Where is synonym_publish_delay_seconds configured for prod, and what value should I expect?",
+   "expect": "search-indexer:config/prod.yaml",
+   "fact": "G4-F06",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I need a test where typo matching accepts two character changes. What's the shortest input that should pass?",
+   "expect": "search-indexer:docs/adr/0002-spell-correction.md",
+   "fact": "G4-F08",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "Which branch should emit SEI_INDEX_DOCUMENT_UNSUPPORTED_FORMAT when I add a size boundary test for a parsed document?",
+   "expect": "handbook:postmortems/2025-05-25-search-indexer-index-document.md",
+   "fact": "G4-F10",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm editing the browser wake handler. What age cutoff should it apply to pending keepalives before sending them again?",
+   "expect": "search-indexer:docs/errors.md",
+   "fact": "G4-F12",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Where is DEAD_LETTER_REPLAY_WINDOW_HOURS checked before routing a failed record for replay?",
+   "expect": "ingest-pipeline:dags/dead_letter_dag.py",
+   "fact": "G4-F14",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm reviewing a migration for the duplicate detection lookup. Which records should the uniqueness predicate leave out?",
+   "expect": "ingest-pipeline:migrations/0008_create_deduplications.up.sql",
+   "fact": "G4-F17",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "I'm updating the build job that validates data contracts. How many published revisions should the test load?",
+   "expect": "ingest-pipeline:.github/workflows/ci.yml",
+   "fact": "G4-F21",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm following NotifySchemaVersion through the retry path. What subscriber behavior produces the rate limit error and which timeout applies?",
+   "expect": "ingest-pipeline:src/ingest_pipeline/schema_version/validation.py",
+   "fact": "G4-F22",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm adding fault injection to the historical replay test. Which gap between database operations should the simulated crash hit?",
+   "expect": "handbook:postmortems/2025-03-12-ingest-pipeline-backfill.md",
+   "fact": "G4-F24",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Is worker_count expected to default to 6 in this config loader, and what backlog was that default chosen to handle?",
+   "expect": "infra:modules/ingest-pipeline/variables.tf",
+   "fact": "G4-F25",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "Where does TRAINING_RUN_MAX_GPU_HOURS get enforced, and what cap should I assert in the scheduler test?",
+   "expect": "ranking-models:dags/training_run_dag.py",
+   "fact": "G4-F27",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm replacing the model input decoder. How many numbers does the stored byte sequence contain and what precision are they?",
+   "expect": "ranking-models:migrations/0001_create_feature_vectors.up.sql",
+   "fact": "G4-F32",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "I need to preserve resume behavior in the trainer refactor. How often should it save progress, and which saved state should it load?",
+   "expect": "ranking-models:docs/adr/0003-training-run.md",
+   "fact": "G4-F35",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Should this Quick Open component use QUICK_OPEN_RECENT_LIMIT to decide how many rows it renders, and what is that limit?",
+   "expect": "web:packages/search-ui/src/quick-open/api.ts",
+   "fact": "G4-F39",
+   "kind": "identifier",
+   "split": "dev"
+  },
+  {
+   "question": "I'm combining autocomplete responses with query history. What comparison should I use to collapse duplicate labels?",
+   "expect": "web:packages/search-ui/docs/entities/search-box.md",
+   "fact": "G4-F43",
+   "kind": "paraphrase",
+   "split": "holdout"
+  },
+  {
+   "question": "What production default should I preserve for empty_state_suggestions_enabled, and what's the condition for changing it?",
+   "expect": "web:packages/search-ui/config/flags.yaml",
+   "fact": "G4-F45",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm modifying the path that handles tracking before a visitor makes a choice. Can those records be written to storage, and when should they expire?",
+   "expect": "web:packages/analytics-sdk/src/consent-gate/ConsentGate.tsx",
+   "fact": "G4-F52",
+   "kind": "paraphrase",
+   "split": "dev"
+  },
+  {
+   "question": "Where does drop_events_without_consent apply in the production event path, and what does it do to events from a visitor who hasn't opted in?",
+   "expect": "web:packages/analytics-sdk/config/prod.yaml",
+   "fact": "G4-F59",
+   "kind": "identifier",
+   "split": "holdout"
+  },
+  {
+   "question": "I'm replacing the uploader's retry helper. What's the maximum randomized wait it can return, and which jitter scheme should it use?",
+   "expect": "web:packages/analytics-sdk/src/batch-uploader/BatchUploader.tsx",
+   "fact": "G4-F61",
+   "kind": "paraphrase",
+   "split": "holdout"
+  }
+ ]
+}

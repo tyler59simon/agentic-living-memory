@@ -13,6 +13,8 @@ Measurement scripts for Living Memory and the fixtures they score. Each script w
 | `eval_proposals.py` | Real-agent runs of the subagent proposal inbox. |
 | `measure_memory.py` | Peak memory per entry point on a synthetic store (Windows). |
 | `bank_store.py` | Builds the synthetic banking store (10,000+ files, about 5,000 notes) whose answers are known, from the data in `bank/` (see `bank/README.md`). |
+| `tech_store.py` | Builds the synthetic tech company store (about 4,900 files, about 2,300 notes), built differently from the bank on purpose, as a second store to confirm retrieval changes on (see `tech/README.md`). |
+| `store_kit.py` | The code both synthetic stores share: name helpers, the code renderer, fact splicing, the folder guard, the build and the fact and fixture checks. |
 | `tune_retrieval.py` | Per-store retrieval tuning proposed from labeled prompts and checked on held-back ones. Automatic learning (`core/learning.py`) runs it from the installed package, so this folder ships with the package. |
 
 `fixtures/` holds the synthetic fixtures: `eval_hard.json` (the guard automatic learning checks every change against), `eval_cross.json`, `eval_synthetic.json`, `eval_units.json` and `dogfood_questions.json`. Personal fixtures built from a real store stay outside the repository, for example in `~/LivingMemory/.eval/`.
