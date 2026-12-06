@@ -57,6 +57,7 @@ nav = [
   ] },
   { "Evaluation" = [
     { "Retrieval measurements" = "evaluation/retrieval.md" },
+    { "A second store: the tech company" = "evaluation/tech-store.md" },
     { "Compared with other approaches" = "evaluation/comparison.md" },
     { "Trust and data handling" = "evaluation/trust.md" },
     { "Limitations" = "evaluation/limitations.md" },

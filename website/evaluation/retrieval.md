@@ -22,7 +22,7 @@ Every case is labelled `dev` or `holdout` (about 60/40, by a hash of the fact). 
 - **`eval_ask.py`** runs the search behind `ask` and checks whether an excerpt comes from the expected file (file hit) and covers the anchor line (span hit). Variant F is the default fused search, L lexical only (a store without the model), V the meaning channel alone.
 - **`eval_retrieval.py --copy`** runs the real prompt hook on a temporary copy of the store. hit@3 is the share of prompts where the expected note is injected; false injection is the share of should-be-empty prompts that got one.
 
-Neither script calls a model or the network, and both run with background jobs off. The semantic model is a local file.
+Neither script calls a model or the network. The semantic model is a local file.
 
 ## Results: `ask` on source files
 
@@ -94,6 +94,7 @@ python evaluation/eval_retrieval.py --root ~/LivingMemory-bench/bank/store --fix
 
 ## Next
 
+- [A second store](tech-store.md) rechecks these settings.
 - [Limitations](limitations.md) lists the retrieval limits these numbers show.
 - [Turn on semantic search](../how-to/semantic-search.md) installs the model measured here.
 - [Retrieval](../how-it-works/retrieval.md) explains the ranking and the relevance gate.
