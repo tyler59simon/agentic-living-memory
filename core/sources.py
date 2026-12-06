@@ -53,6 +53,7 @@ EMBED_SECONDS=20
 EMBED_MAX=4000
 SNIPPET=660   # excerpt characters for an explicit question; at 330 the answer line was outside the excerpt more often (eval_ask.py span hit)
 ASK_FLOOR=0.4   # least relevance (weighted share of the query's words) a word-matched excerpt needs for an explicit question
+ASK_ABSENT=0.8   # an explicit question's words no indexed chunk holds count this share of a rarest word's weight in the relevance denominator; at 0, "how is the mailroom label printer configured" scored 1.0 on "configured" alone (bank dev: negatives with excerpts 28 to 11 of 32, file hit@5 unchanged; ASK-NEG-1)
 
 def _path(root):return Path(root)/'sources.json'
 def db_path(root,domain):return Path(root)/'domains'/canonical_domain(domain,root)/'sources.sqlite3'
@@ -1257,11 +1258,12 @@ def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least
     keep(source root, source, path), when given, decides per chunk whether it may be served, before ranking cuts the list."""
     from .search import terms,stem,df_of,idf_terms
     try:
-        words=list(dict.fromkeys(terms(split_camel(query))))[:32]
-        total,df=vocab if vocab and vocab[0] else _vocab(db,words)
-        words=idf_terms(split_camel(query),(total,df)) if informative else [w for w in words if df_of(df,w)]
+        asked=list(dict.fromkeys(terms(split_camel(query))))[:32]
+        total,df=vocab if vocab and vocab[0] else _vocab(db,asked)
+        words=idf_terms(split_camel(query),(total,df)) if informative else [w for w in asked if df_of(df,w)]
         if gate is not None and len(words)<max(2,least):return []   # too few words to vouch for a chunk
         weight={w:math.log((total+1)/(df_of(df,w)+1))+0.1 for w in words}
+        absent=ASK_ABSENT*sum(math.log(total+1)+0.1 for w in asked if not df_of(df,w)) if gate is None else 0.0   # an explicit question about words no source holds is not answered by its other words
         wanted={stem(w) for w in words}
         rows=[]
         listed=set()
@@ -1303,7 +1305,7 @@ def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least
             for cid,source,path,kind,symbol,start,end,text,score,url,title in rows:
                 have=_stems(symbol,path,text)
                 hit=[w for w in words if _covers(have,w) or w in fts.get(cid,())]
-                share=sum(weight[w] for w in hit)/sum(weight.values()) if weight else 0.0
+                share=sum(weight[w] for w in hit)/(sum(weight.values())+absent) if weight else 0.0
                 if gate is not None and (len(hit)<max(2,least) or share<gate):continue
                 if explicit and not meaning and share<ASK_FLOOR:continue   # a meaning row passed the model's own min_similarity
                 bar=near

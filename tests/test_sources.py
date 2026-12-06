@@ -396,6 +396,12 @@ class Commands(Kb):
         self.assertEqual(sorted(h['path'] for h in sources.search(self.root,'demo','quagga okapi',5)),['docs/a.txt','docs/b.txt'])   # half of it is enough
         self.assertEqual(sources.search(self.root,'demo','quagga',5)[0]['path'],'docs/a.txt')
         with patch.object(sources,'ASK_FLOOR',0.0):self.assertEqual(len(sources.search(self.root,'demo','quagga okapi tapir',5)),3)   # the floor is what drops them
+    def test_words_no_source_holds_count_against_an_excerpt(self):
+        (self.repo/'docs'/'a.txt').write_text('The quagga enclosure is cleaned daily.\n')
+        self.sync()
+        self.assertEqual(sources.search(self.root,'demo','mailroom quagga printer',5),[])   # the question is about two things no file holds
+        self.assertEqual([h['path'] for h in sources.search(self.root,'demo','mailroom quagga',5)],['docs/a.txt'])   # one absent word still leaves an answer
+        with patch.object(sources,'ASK_ABSENT',0.0):self.assertEqual([h['path'] for h in sources.search(self.root,'demo','mailroom quagga printer',5)],['docs/a.txt'])   # the absent words are what drop it
     def test_the_floor_counts_a_word_fts_matched_in_another_form(self):
         (self.repo/'docs'/'guide.md').write_text('Connect to the node and authenticate.\n')
         (self.repo/'docs'/'schema.md').write_text('The connection table.\n');(self.repo/'docs'/'glossary.md').write_text('authentication: proving who you are.\n')

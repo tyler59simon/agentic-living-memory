@@ -30,13 +30,13 @@ Neither script calls a model or the network, and both run with background jobs o
 
 | Variant | file hit@1 | file hit@5 | span hit@5 | MRR | precision | negatives with excerpts | p50 ms | p95 ms |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| F (fused, default) | 0.675 | 0.812 | 0.736 | 0.729 | 0.207 | 0.917 | 116.3 | 453.8 |
-| L (lexical only) | 0.656 | 0.777 | 0.713 | 0.704 | 0.244 | 0.917 | 72.2 | 118.6 |
-| V (meaning only, a diagnostic) | 0.312 | 0.408 | 0.363 | 0.344 | 0.135 | 0.167 | 203.7 | 296.6 |
+| F (fused, default) | 0.672 | 0.809 | 0.729 | 0.727 | 0.21 | 0.417 | 173.0 | 204.5 |
+| L (lexical only) | 0.646 | 0.764 | 0.701 | 0.696 | 0.26 | 0.25 | 32.3 | 48.9 |
+| V (meaning only, a diagnostic) | 0.312 | 0.408 | 0.363 | 0.344 | 0.135 | 0.167 | 148.8 | 165.8 |
 
-- **The model helps where words differ:** on the 44 paraphrase questions (at most 34% shared content words) F's file hit@5 is 0.545 against 0.409 for L. On the 65 identifier questions both score 0.938.
-- **It costs latency and precision:** F's p95 is 454 ms against 119 ms, and fewer of its excerpts come from the right file.
-- **`ask` rarely says "nothing":** 22 of the 24 unanswerable questions still got excerpts under F and L.
+- **The model helps where words differ:** on the 44 paraphrase questions (at most 34% shared content words) F's file hit@5 is 0.545 against 0.364 for L. On the 65 identifier questions both score 0.938.
+- **It costs latency and precision:** F's p95 is 205 ms against 49 ms, and fewer of its excerpts come from the right file.
+- **Unanswerable questions:** 10 of 24 still get excerpts under F (6 under L), down from 22 before words no file holds counted against an excerpt.
 
 ## Results: the prompt hook
 

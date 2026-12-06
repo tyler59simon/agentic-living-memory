@@ -68,7 +68,7 @@ A one-word prompt injects only on a title or alias hit. `search.strong` marks a 
 
 - **Chunks:** split at headings or code symbols into pieces of about `TARGET` (1200) characters, each citing its path and line range.
 - **Updates:** incremental by modification time, size and SHA-256; credentials are redacted before indexing.
-- **Excerpts:** at most two per file, none overlapping; `ask` keeps a word-matched excerpt only at relevance `ASK_FLOOR` (0.4) or more.
+- **Excerpts:** at most two per file, none overlapping; `ask` keeps a word-matched excerpt only at relevance `ASK_FLOOR` (0.4) or more, and question words no indexed file holds count against that relevance (`ASK_ABSENT`), so a question about something the sources lack gets fewer excerpts.
 
 `ask` returns notes first (the same ranking as `search`), then source excerpts, then document folder pages (`_page_hits`, from the same index; hidden document folders are never indexed). `search --pages` returns pages alone. `source-sync` writes only this derived index and reaches the network only for a remote source named on the command line.
 
