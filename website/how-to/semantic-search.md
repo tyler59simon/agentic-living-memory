@@ -47,6 +47,7 @@ Neither command is auto-allowed for agents, and subagents may not run them, so y
 - **Meaning matches:** search fuses the word ranking with a meaning ranking by reciprocal rank (k = 60), so a note matching both ranks first, and a note can be found with none of the prompt's words.
 - **Sections:** each `##` section of a note is embedded on its own, so a reason or a rejected option inside a decision can be found and delivered without the rest of the note.
 - **A floor for prompts:** the prompt hook injects a note found by meaning alone only when its similarity reaches 0.45. One-word prompts still need a title match.
+- **Source excerpts in prompts:** the prompt hook injects a doc or code excerpt only when it carries most of the prompt's rarer words and its similarity reaches 0.45. A code chunk that contains an identifier the prompt names, such as `relevance_gate`, needs 0.30, because the model scores code far below prose.
 - **`ask`:** source excerpts keep the word-match order, and chunks found only by meaning fill in when word matches run out.
 - **Cost:** loading the model adds about 30 ms to a hook's process start, and retrieval about 7 ms.
 

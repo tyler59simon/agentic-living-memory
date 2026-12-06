@@ -873,13 +873,15 @@ SOURCE_EXCERPTS=2
 SOURCE_BUDGET=800
 SOURCE_SECONDS=0.3   # the excerpt channel stops asking further queries after this long
 SOURCE_GATE=0.67
+SOURCE_NAMED_NEAR=0.30   # the meaning bar for a code chunk that carries an identifier the prompt names (CODE-NAME-1): the model scores code low
 MAX_SOURCES_SHOWN=50
 
 def prompt_sources(prompt,root,domain,state,trace=None):
     """(context block or None, [keys shown]): up to SOURCE_EXCERPTS excerpts from the domain's knowledge-base index, SOURCE_BUDGET
     characters in all. The prompt's most informative terms (the long-prompt machinery, with the index's own vocabulary) must
     be carried by the chunk: SOURCE_GATE of their weight and at least two terms (three for a long prompt). With a semantic model the chunk's
-    vector must also be at least the model's threshold from the query (a test file that merely shares the words fails it). An excerpt shown
+    vector must also be at least the model's threshold from the query (a test file that merely shares the words fails it), or
+    SOURCE_NAMED_NEAR for a code chunk whose text or symbol carries an identifier the prompt names (sources.identifiers). An excerpt shown
     earlier this session is not shown again. Reads the index without refreshing it.
     Injectable document folders (NS-2B) share the channel and its rules: their pages come from the same index, each labelled
     [document folder TITLE]. Searchable and hidden document folders never reach it. No further query starts after SOURCE_SECONDS."""
@@ -909,6 +911,7 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     dropped=[]
     from .semantic import threshold
     near=threshold(root)
+    names=sources.identifiers(prompt)   # from the prompt as written: split_camel has taken camelCase names apart in text
     least=LONG_LEAST if long else 2
     def offer(hit,key):
         if key not in best or hit['relevance']>best[key]['relevance']:best[key]=dict(hit,key=key)
@@ -922,9 +925,9 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     for query,kind in searches:
         if late():break
         if kind=='source':
-            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,policy=policy):offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
+            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR):offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
         else:
-            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,pages=True,inject=True,policy=policy):
+            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,pages=True,inject=True,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR):
                 offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
     shown=set(state.get('sources_shown',[]))
     ranked=sorted(best.values(),key=lambda h:(-h['relevance'],h['rank']))

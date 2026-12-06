@@ -1200,12 +1200,21 @@ def _tests_last(rows,query,penalty=None):
     penalty=TEST_PENALTY if penalty is None else penalty
     return [r for _,r in sorted(enumerate(rows),key=lambda i_r:i_r[0]+(penalty if _is_test(i_r[1][2]) else 0))]
 
-def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,pages=False,inject=False,policy=None):
+# An identifier-shaped word: CONSTANT_CASE, snake_case, camelCase or PascalCase with two humps, at least four characters.
+IDENTIFIER=re.compile(r'\b(?:[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]|[a-z][a-z0-9]*_[a-z0-9_]*[a-z0-9]|[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*)\b')
+
+def identifiers(text):
+    """The identifier-shaped words of a prompt as written (before split_camel), lowercased."""
+    return frozenset(m.lower() for m in IDENTIFIER.findall(text) if len(m)>=4)
+
+def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,pages=False,inject=False,policy=None,names=(),named_near=None):
     """Source excerpts for a query, best first: chunks with every term, then chunks with some, at most two per file and
     none overlapping another. Terms no chunk carries are dropped; informative (the prompt hook) also drops words most
     chunks carry and keeps the 16 rarest. gate (a minimum share of the query's weight a chunk must carry, with `least`
     terms) judges each chunk; without it every match counts. near (a minimum cosine) also drops a chunk whose stored vector
-    is further from the query than that, listing it in `dropped`; a chunk without a vector is kept. Each hit has its citation (path and line range), symbol or
+    is further from the query than that, listing it in `dropped`; a chunk without a vector is kept. named_near replaces near for a code
+    chunk whose text or symbol carries one of names (identifiers() of the prompt): the model scores code far below prose, and a function
+    body names its function only in its symbol. Each hit has its citation (path and line range), symbol or
     heading and a snippet.
     Document folders (core/folder_policy.py) are judged for every hit as the registry says now. Without pages, a hit
     inside any document folder is left out: those are pages, not sources. With pages, only hits inside a searchable or injectable
@@ -1236,14 +1245,14 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
         if first.setdefault(key(os.path.join(root_now,path)),source)!=source:return False   # a file two sources index is served once, before any limit
         if pages:owners[(source,path)]=(folder,title,level)
         return True
-    try:hits=search_db(db,root,query,limit,vocab,informative,gate,least,width,near,dropped,keep)
+    try:hits=search_db(db,root,query,limit,vocab,informative,gate,least,width,near,dropped,keep,names,named_near)
     finally:db.close()
     for h in hits if pages else ():
         folder,title,level=owners[(h['source'],h['path'])]
         h.update(folder=Path(folder).as_posix(),folder_title=title,reach=level)
     return hits
 
-def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,keep=None):
+def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,keep=None,names=(),named_near=None):
     """search over an open index with the sources schema.
     keep(source root, source, path), when given, decides per chunk whether it may be served, before ranking cuts the list."""
     from .search import terms,stem,df_of,idf_terms
@@ -1297,7 +1306,9 @@ def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least
                 share=sum(weight[w] for w in hit)/sum(weight.values()) if weight else 0.0
                 if gate is not None and (len(hit)<max(2,least) or share<gate):continue
                 if explicit and not meaning and share<ASK_FLOOR:continue   # a meaning row passed the model's own min_similarity
-                if cid in similar and similar[cid]<near:
+                bar=near
+                if names and named_near is not None and kind=='code' and any(n in f'{text} {symbol or ""}'.lower() for n in names):bar=named_near
+                if cid in similar and similar[cid]<bar:
                     if dropped is not None:dropped.append({'ref':f'{source}:{path}:{start}','similarity':round(similar[cid],3)})
                     continue
                 if per_file.get((source,path),0)>=2 or any(s==source and p==path and a<=end and start<=b for s,p,a,b in taken):continue

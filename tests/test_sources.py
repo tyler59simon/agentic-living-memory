@@ -104,6 +104,10 @@ class Chunking(unittest.TestCase):
         self.assertTrue(check(['docs/**/*.tmp'],'docs/a/b/x.tmp'));self.assertTrue(check(['docs/**/*.tmp'],'docs/x.tmp'))
         self.assertFalse(check(['*.log','!keep.log'],'keep.log'));self.assertTrue(check(['*.log','!keep.log'],'other.log'))
         self.assertTrue(check(['# comment','secret?.txt'],'secret1.txt'));self.assertTrue(check(['[ab].txt'],'a.txt'));self.assertFalse(check(['[!ab].txt'],'a.txt'))
+    def test_identifiers_are_the_code_shaped_words_of_a_prompt(self):   # CODE-NAME-1
+        self.assertEqual(sources.identifiers('Is AUTO_CLEAR_SECONDS read by relevance_gate, fuseVectors or PriorityClassPolicy?'),{'auto_clear_seconds','relevance_gate','fusevectors','priorityclasspolicy'})
+        for text in ('how do I center a div with flexbox?','what does HTTP status 418 mean?','where is the README?','is a_b fine'):
+            with self.subTest(text=text):self.assertEqual(sources.identifiers(text),frozenset())
 
 class Index(Kb):
     def test_sync_indexes_docs_and_code_and_skips_the_rest(self):
@@ -541,6 +545,21 @@ class Prompts(Kb):
             self.assertEqual([k.split(':')[1] for k in keys],['docs/nightly.txt']);self.assertEqual([d['ref'].split(':')[1] for d in detail['off_meaning']],['docs/forecast.txt']);self.assertLess(detail['off_meaning'][0]['similarity'],0.45)
             semantic.remove(self.root);self.sync()   # no model, no vectors: the word test alone, as before
             self.assertEqual(sorted(k.split(':')[1] for k in runtime.prompt_sources('cache rebuild',self.root,'demo',{},{})[1]),['docs/forecast.txt','docs/nightly.txt'])
+    def test_with_a_model_a_code_chunk_carrying_a_named_identifier_needs_only_the_lower_bar(self):   # CODE-NAME-1
+        body=''.join(f'    step_{i} = ledger.cutoff_window(batch, {i})  # hold the settlement batch until the ledger cutoff closes\n' for i in range(16))
+        (self.repo/'src').mkdir(exist_ok=True)
+        (self.repo/'src'/'settle.py').write_text('def settle_batch(batch, ledger):\n    """Settle one batch."""\n'+body+'    return batch\n')   # two chunks: the second names settle_batch only in its symbol
+        (self.repo/'docs'/'settle.md').write_text('# Settlement\nsettle_batch holds the settlement batch until the ledger cutoff closes.\n');self.sync()
+        with contextlib.closing(self.db()) as db:
+            rows=db.execute("SELECT c.line_start,instr(lower(f.text),'settle_batch')>0 FROM chunk c JOIN chunk_fts f ON f.rowid=c.id WHERE c.path='src/settle.py' AND c.symbol='settle_batch' ORDER BY c.line_start").fetchall()
+        self.assertEqual([r[1] for r in rows],[1,0]);body_start=rows[1][0]   # the body's second chunk names settle_batch only in its symbol
+        between=lambda db,root,query,ids:{i:0.35 for i in ids}   # every chunk scores between SOURCE_NAMED_NEAR and the model's threshold
+        with patch.object(semantic,'threshold',return_value=0.45),patch.object(sources,'_chunk_similarity',side_effect=between):
+            detail={};keys=runtime.prompt_sources('How does settle_batch hold the settlement batch until the ledger cutoff closes?',self.root,'demo',{},detail)[1]
+            self.assertEqual([k.split(':')[1] for k in keys],['src/settle.py']);self.assertGreater(int(keys[0].split(':')[2]),body_start)   # served from the symbol-only chunk
+            self.assertEqual([d['ref'] for d in detail['off_meaning']],['kb:docs/settle.md:1'])   # a doc that names it keeps the model's threshold
+            detail={};keys=runtime.prompt_sources('How does the settlement batch hold until the ledger cutoff closes?',self.root,'demo',{},detail)[1]
+            self.assertEqual(keys,[]);self.assertIn('src/settle.py',{d['ref'].split(':')[1] for d in detail['off_meaning']})   # no identifier named: the full bar
     def test_with_a_model_a_chunk_without_a_vector_keeps_the_word_test_alone(self):   # EVAL-1.1 (a)
         source=self.base/'tiny';hashes=write_model(source)
         with patch.dict(semantic.MODELS,{'tiny':{'repo':'none/tiny','revision':'0','min_similarity':0.45,'files':hashes}},clear=True):
