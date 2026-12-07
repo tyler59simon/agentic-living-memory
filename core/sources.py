@@ -1211,14 +1211,15 @@ def identifiers(text):
     """The identifier-shaped words of a prompt as written (before split_camel), lowercased."""
     return frozenset(m.lower() for m in IDENTIFIER.findall(text) if len(m)>=4)
 
-def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,pages=False,inject=False,policy=None,names=(),named_near=None):
+def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,pages=False,inject=False,policy=None,names=(),named_near=None,nearest_gate=None):
     """Source excerpts for a query, best first: chunks with every term, then chunks with some, at most two per file and
     none overlapping another. Terms no chunk carries are dropped; informative (the prompt hook) also drops words most
     chunks carry and keeps the 16 rarest. gate (a minimum share of the query's weight a chunk must carry, with `least`
     terms) judges each chunk; without it every match counts. near (a minimum cosine) also drops a chunk whose stored vector
     is further from the query than that, listing it in `dropped`; a chunk without a vector is kept. named_near replaces near for a code
     chunk whose text or symbol carries one of names (identifiers() of the prompt): the model scores code far below prose, and a function
-    body names its function only in its symbol. Each hit has its citation (path and line range), symbol or
+    body names its function only in its symbol. nearest_gate lowers gate for one chunk: the one nearest the query in meaning (_semantic_rows,
+    at the model's min_similarity), looked up only when a chunk falls between the two (SRC-PARA-1). Each hit has its citation (path and line range), symbol or
     heading and a snippet.
     Document folders (core/folder_policy.py) are judged for every hit as the registry says now. Without pages, a hit
     inside any document folder is left out: those are pages, not sources. With pages, only hits inside a searchable or injectable
@@ -1249,14 +1250,14 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
         if first.setdefault(key(os.path.join(root_now,path)),source)!=source:return False   # a file two sources index is served once, before any limit
         if pages:owners[(source,path)]=(folder,title,level)
         return True
-    try:hits=search_db(db,root,query,limit,vocab,informative,gate,least,width,near,dropped,keep,names,named_near)
+    try:hits=search_db(db,root,query,limit,vocab,informative,gate,least,width,near,dropped,keep,names,named_near,nearest_gate)
     finally:db.close()
     for h in hits if pages else ():
         folder,title,level=owners[(h['source'],h['path'])]
         h.update(folder=Path(folder).as_posix(),folder_title=title,reach=level)
     return hits
 
-def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,keep=None,names=(),named_near=None):
+def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,keep=None,names=(),named_near=None,nearest_gate=None):
     """search over an open index with the sources schema.
     keep(source root, source, path), when given, decides per chunk whether it may be served, before ranking cuts the list."""
     from .search import terms,stem,df_of,idf_terms
@@ -1303,13 +1304,18 @@ def search_db(db,root,query,limit=5,vocab=None,informative=False,gate=None,least
         chosen=set()
         per_file={}
         taken=[]
+        nearest=[]   # the id of the chunk nearest the query in meaning, looked up once and only when nearest_gate needs it: for a chunk
+        # between the gates whose own similarity reaches near (_semantic_rows leaves out every chunk below the model's threshold, which near is)
+        def nearest_id():
+            if not nearest:nearest.append(next((r[0] for r in _semantic_rows(db,root,query,1)),None))
+            return nearest[0]
         def take(rows,meaning=False):
             similar=_chunk_similarity(db,root,query,[r[0] for r in rows]) if near is not None else {}
             for cid,source,path,kind,symbol,start,end,text,score,url,title in rows:
                 have=_stems(symbol,path,text)
                 hit=[w for w in words if _covers(have,w) or w in fts.get(cid,())]
                 share=sum(weight[w] for w in hit)/(sum(weight.values())+absent) if weight else 0.0
-                if gate is not None and (len(hit)<max(2,least) or share<gate):continue
+                if gate is not None and (len(hit)<max(2,least) or share<gate) and not (nearest_gate is not None and len(hit)>=max(2,least) and share>=nearest_gate and near is not None and similar.get(cid,-1.0)>=near and cid==nearest_id()):continue
                 if explicit and not meaning and share<ASK_FLOOR:continue   # a meaning row passed the model's own min_similarity
                 bar=near
                 if names and named_near is not None and kind=='code' and any(n in f'{text} {symbol or ""}'.lower() for n in names):bar=named_near

@@ -873,13 +873,15 @@ SOURCE_EXCERPTS=2
 SOURCE_BUDGET=800
 SOURCE_SECONDS=0.3   # the excerpt channel stops asking further queries after this long
 SOURCE_GATE=0.67
+SOURCE_NEAREST_GATE=0.5   # the word share the chunk nearest the prompt in meaning needs instead (SRC-PARA-1): reworded prompts share fewer words
 SOURCE_NAMED_NEAR=0.30   # the meaning bar for a code chunk that carries an identifier the prompt names (CODE-NAME-1): the model scores code low
 MAX_SOURCES_SHOWN=50
 
 def prompt_sources(prompt,root,domain,state,trace=None):
     """(context block or None, [keys shown]): up to SOURCE_EXCERPTS excerpts from the domain's knowledge-base index, SOURCE_BUDGET
     characters in all. The prompt's most informative terms (the long-prompt machinery, with the index's own vocabulary) must
-    be carried by the chunk: SOURCE_GATE of their weight and at least two terms (three for a long prompt). With a semantic model the chunk's
+    be carried by the chunk: SOURCE_GATE of their weight and at least two terms (three for a long prompt), or SOURCE_NEAREST_GATE for the one
+    chunk nearest the prompt in meaning. With a semantic model the chunk's
     vector must also be at least the model's threshold from the query (a test file that merely shares the words fails it), or
     SOURCE_NAMED_NEAR for a code chunk whose text or symbol carries an identifier the prompt names (sources.identifiers). An excerpt shown
     earlier this session is not shown again. Reads the index without refreshing it.
@@ -925,9 +927,9 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     for query,kind in searches:
         if late():break
         if kind=='source':
-            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR):offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
+            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR,nearest_gate=SOURCE_NEAREST_GATE):offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
         else:
-            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,pages=True,inject=True,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR):
+            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,pages=True,inject=True,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR,nearest_gate=SOURCE_NEAREST_GATE):
                 offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
     shown=set(state.get('sources_shown',[]))
     ranked=sorted(best.values(),key=lambda h:(-h['relevance'],h['rank']))

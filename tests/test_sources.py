@@ -589,6 +589,26 @@ class Prompts(Kb):
             self.assertEqual([d['ref'] for d in detail['off_meaning']],['kb:docs/settle.md:1'])   # a doc that names it keeps the model's threshold
             detail={};keys=runtime.prompt_sources('How does the settlement batch hold until the ledger cutoff closes?',self.root,'demo',{},detail)[1]
             self.assertEqual(keys,[]);self.assertIn('src/settle.py',{d['ref'].split(':')[1] for d in detail['off_meaning']})   # no identifier named: the full bar
+    def test_the_chunk_nearest_in_meaning_needs_only_the_lower_word_share(self):   # SRC-PARA-1
+        (self.repo/'docs'/'thumbs.txt').write_text('The image cache job purges stale thumbnails.\n');self.sync()
+        prompt='when does the image cache job purge stale thumbnails after a failed payment retry'
+        share=sources.search(self.root,'demo',prompt,3,informative=True,gate=0.0)[0]
+        self.assertEqual(share['path'],'docs/thumbs.txt');self.assertTrue(runtime.SOURCE_NEAREST_GATE<=share['relevance']<runtime.SOURCE_GATE,share['relevance'])   # between the two gates
+        with contextlib.closing(self.db()) as db:
+            thumbs=db.execute("SELECT c.id,c.source,c.path,c.kind,c.symbol,c.line_start,c.line_end,f.text,0.0,NULL,NULL FROM chunk c JOIN chunk_fts f ON f.rowid=c.id WHERE c.path='docs/thumbs.txt'").fetchone()
+            other=db.execute("SELECT c.id,c.source,c.path,c.kind,c.symbol,c.line_start,c.line_end,f.text,0.0,NULL,NULL FROM chunk c JOIN chunk_fts f ON f.rowid=c.id WHERE c.path='README.md'").fetchone()
+        close=lambda db,root,query,ids:{i:0.6 for i in ids}   # every chunk passes the meaning bar: the word share decides
+        for nearest,expected in ((thumbs,['docs/thumbs.txt']),(other,[]),(None,[])):
+            with self.subTest(nearest=nearest and nearest[2]),patch.object(semantic,'threshold',return_value=0.45),patch.object(sources,'_chunk_similarity',side_effect=close),\
+                 patch.object(sources,'_semantic_rows',return_value=[nearest] if nearest else []) as rows:
+                keys=runtime.prompt_sources(prompt,self.root,'demo',{},{})[1]
+                self.assertEqual([k.split(':')[1] for k in keys],expected);self.assertTrue(rows.called)
+        far=lambda db,root,query,ids:{i:0.4 for i in ids}   # below the model's threshold: the chunk cannot be the nearest, so nothing is looked up
+        with patch.object(semantic,'threshold',return_value=0.45),patch.object(sources,'_chunk_similarity',side_effect=far),patch.object(sources,'_semantic_rows',return_value=[thumbs]) as rows:
+            self.assertEqual(runtime.prompt_sources(prompt,self.root,'demo',{},{})[1],[]);self.assertFalse(rows.called)
+        with patch.object(sources,'_semantic_rows',return_value=[thumbs]) as rows:   # without a model, or above SOURCE_GATE, nothing is looked up either
+            self.assertEqual(runtime.prompt_sources(prompt,self.root,'demo',{},{})[1],[]);self.assertFalse(rows.called)
+            self.assertTrue(runtime.prompt_sources(LEDGER_QUESTION,self.root,'demo',{},{})[1]);self.assertFalse(rows.called)
     def test_with_a_model_a_chunk_without_a_vector_keeps_the_word_test_alone(self):   # EVAL-1.1 (a)
         source=self.base/'tiny';hashes=write_model(source)
         with patch.dict(semantic.MODELS,{'tiny':{'repo':'none/tiny','revision':'0','min_similarity':0.45,'files':hashes}},clear=True):
