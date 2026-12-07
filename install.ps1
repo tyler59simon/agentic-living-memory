@@ -8,7 +8,9 @@
 # It checks for git and Python and only says how to get them; it installs neither. It clones the repository into
 # %LOCALAPPDATA%\agentic-living-memory-src (ALM_SOURCE_DIR overrides; ALM_REPO overrides the repository), or updates that
 # clone, and runs its install.py, which asks for the memory folder, wires the agents it finds and offers to bind a project.
-# `alm upgrade` later pulls the same clone. Runs on Windows PowerShell 5.1 and PowerShell 7.
+# It installs the newest release (a v1.2.3 tag; the default branch until the first release), and `alm upgrade` later moves
+# the clone to newer releases. ALM_REF names a branch or tag to install instead. Runs on Windows PowerShell 5.1 and
+# PowerShell 7.
 
 $almState = @{ code = 0 }   # the inner block sets it: its output stays on screen, never captured
 & {
@@ -38,12 +40,19 @@ $almState = @{ code = 0 }   # the inner block sets it: its output stays on scree
         $almState.code = 1; return
     }
 
+    $fresh = $false
     if (Test-Path -LiteralPath (Join-Path $src '.git')) {
         Write-Host "Updating $src"
-        & git -C $src pull --ff-only
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "git pull failed in $src. Fix that clone (or set ALM_SOURCE_DIR to another folder) and run this installer again."
-            $almState.code = 1; return
+        $null = & git -C $src symbolic-ref -q HEAD
+        if ($LASTEXITCODE -eq 0) {
+            & git -C $src pull --ff-only
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "git pull failed in $src. Fix that clone (or set ALM_SOURCE_DIR to another folder) and run this installer again."
+                $almState.code = 1; return
+            }
+        } else {
+            & git -C $src fetch --tags
+            if ($LASTEXITCODE -ne 0) { Write-Host "git fetch failed in $src."; $almState.code = 1; return }
         }
     } else {
         if ((Test-Path -LiteralPath $src) -and (Get-ChildItem -LiteralPath $src -Force | Select-Object -First 1)) {
@@ -56,6 +65,23 @@ $almState = @{ code = 0 }   # the inner block sets it: its output stays on scree
             Write-Host "git clone $repo failed."
             $almState.code = 1; return
         }
+        $fresh = $true
+    }
+
+    # The version to install: ALM_REF when set; else, for a new clone or one that sits on a release, the newest release tag.
+    $ref = $null
+    if ($env:ALM_REF) {
+        $ref = $env:ALM_REF
+    } else {
+        $null = & git -C $src symbolic-ref -q HEAD
+        if ($fresh -or $LASTEXITCODE -ne 0) {
+            $ref = & git -C $src tag --list 'v*' --sort=-v:refname | Where-Object { $_ -match '^v\d+(\.\d+)*$' } | Select-Object -First 1
+            if ($ref) { Write-Host "Installing release $ref" }
+        }
+    }
+    if ($ref) {
+        & git -C $src -c advice.detachedHead=false checkout -q $ref
+        if ($LASTEXITCODE -ne 0) { Write-Host "git checkout $ref failed in $src."; $almState.code = 1; return }
     }
 
     $exe = $python[0]

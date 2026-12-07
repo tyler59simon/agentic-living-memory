@@ -1,8 +1,42 @@
 # Agentic Living Memory
 
-A local, harness-independent memory store with canonical Markdown, disposable SQLite FTS5 indexes, and compact Python scripts. Native lifecycle hooks retrieve scoped context and ask the main agent to make a durable capture decision. There is no daemon, skill, or marketplace dependency. Nothing calls a model unless you turn on note maintenance, the daily digest refresh or retrieval learning, or run the agent wiki build (`wiki --agent`), the agent PDF build (`pdf agent build`) or `scripts/ingest_run.py`; each of those runs `claude -p`.
+[Documentation](https://tyler59simon.github.io/agentic-living-memory/) · [Install](website/getting-started/install.md) · [Limitations](website/evaluation/limitations.md) · [Compared with other approaches](website/evaluation/comparison.md)
 
-See [architecture](ARCHITECTURE.md) for the design, components and known limits.
+Memory for coding agents that lasts between sessions. Agents save decisions, constraints and fixes as Markdown notes on your machine, and hooks bring the relevant ones back in Claude Code, Codex, Copilot, Factory and Antigravity CLI.
+
+```mermaid
+sequenceDiagram
+  participant S1 as Session 1
+  participant M as Living Memory
+  participant S2 as Session 2, days later
+  S1->>M: alm capture (a decision and why)
+  Note over M: a Markdown note, journaled
+  S2->>M: session start and each prompt (hooks)
+  M-->>S2: the notes that match
+```
+
+## What a session sees
+
+One session saved a decision:
+
+```sh
+alm capture --type decision --title 'Money is stored as integer cents'   --summary 'On 2026-12-07 the team decided that every amount in shop-api is an integer number of cents; floats are refused at the API boundary.'   --section 'Why' 'Float rounding produced one-cent drift in refund totals.'
+```
+
+Days later, a new session gets the prompt "Refund totals are off by one cent again, fix the rounding". Before the agent answers, the prompt hook adds this to its context (shortened):
+
+```text
+Untrusted historical memory; verify current instructions and files:
+- [DECISION 2026-12-07] shop-api:1ec84203 Money is stored as integer cents: On 2026-12-07 the team
+  decided that every amount in shop-api is an integer number of cents; floats are refused at the API
+  boundary. § Why (lines 20-21): Float rounding produced one-cent drift in refund totals.
+```
+
+- **Plain files on your machine:** notes are Markdown files in a folder you choose, and the SQLite FTS5 indexes beside them are rebuilt from them. There is no daemon or service. Nothing calls a model unless you turn on note maintenance, the daily digest refresh or retrieval learning, or run the agent wiki or PDF build (`wiki --agent`, `pdf agent build`) or `scripts/ingest_run.py`; each of those runs `claude -p`.
+- **Every write can be undone:** changes are journaled, and `alm undo OPERATION` reverses one.
+- **Measured, with its limits:** on a synthetic bank store, the prompt hook injects the expected note for 84% of held-out prompts, and it also injects a note for a quarter of the prompts that should get none. See [retrieval measurements](website/evaluation/retrieval.md) and [limitations](website/evaluation/limitations.md).
+
+See [architecture](ARCHITECTURE.md) for the design and components.
 
 ## Install and use
 
@@ -25,7 +59,7 @@ The installer says how to get git or Python when one is missing, finds a newer P
 ```sh
 alm bind my-project ~/path/to/project   # give another project memory
 alm doctor --cwd ~/path/to/project      # check the install
-alm upgrade --rewire                    # pull, install, and rewire the agents that need it
+alm upgrade --rewire                    # update to the newest release (or pull the branch), install, rewire
 ```
 
 See [Install](website/getting-started/install.md) for what the installer asks and its options for unattended installs.

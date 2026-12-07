@@ -47,7 +47,7 @@ These are all the places the code reaches the network or a model. None runs unti
 | --- | --- | --- |
 | `semantic install` | A download of three pinned files (about 130 MB) from Hugging Face, each checked against its SHA-256 | You run it |
 | `source-sync NAME` on a Confluence or Notion source | https requests with the token from the environment variable the source names; the token is never stored | You run it; hooks never do |
-| `alm upgrade` | `git pull --ff-only` in your checkout | You run it |
+| `alm upgrade` | `git fetch --tags` (a release checkout) or `git pull --ff-only` (a branch) in your checkout | You run it |
 | Note maintenance | Note text and source excerpts, credentials redacted, to `claude -p` | Daily, after `maintenance enable` |
 | Digest refresh | Changed files, through headless `claude -p` agents | Daily, after `config set digest_refresh` |
 | Retrieval learning | Traced prompts and candidate notes, to a judge | Daily, after `config set retrieval_learning` |

@@ -6,7 +6,7 @@ The quickest install is one command, which clones the repository and runs `insta
 - Windows: `irm https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.ps1 | iex`
 - macOS and Linux: `curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh | sh`
 
-The scripts check for git and a Python and print the command that installs a missing one (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install`, `brew install python@3.13`); they never install either. They clone into `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere (`ALM_SOURCE_DIR` overrides; `ALM_REPO` names another repository), or `git pull --ff-only` an existing clone there, then run its `install.py --wire-all` with the options you pass. A folder there that is not a git clone stops them. For a person at a terminal they discard `install.py`'s JSON result; a scripted run keeps it on stdout.
+The scripts check for git and a Python and print the command that installs a missing one (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install`, `brew install python@3.13`); they never install either. They clone into `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere (`ALM_SOURCE_DIR` overrides; `ALM_REPO` names another repository), or update an existing clone there, then run its `install.py --wire-all` with the options you pass. They install the newest release: a new clone, or one that sits on a release, is checked out at the newest `vX.Y.Z` tag (pre-releases such as `v1.1.0-rc1` are skipped), and a clone on a branch is pulled with `git pull --ff-only`. Before the first release there is no tag, and a new clone stays on the default branch. `ALM_REF` names a branch or tag to install instead. A folder there that is not a git clone stops them. For a person at a terminal they discard `install.py`'s JSON result; a scripted run keeps it on stdout.
 
 From a clone, run `py install.py`. Before it imports anything, it checks the Python that runs it: older than 3.11, or a SQLite without FTS5, is refused with `python_version` or `sqlite_fts5`. It then looks for one that works (the `py -0p` list on Windows; `python3.15` to `python3.11` on PATH, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` and python.org builds elsewhere). At a terminal it asks whether to use the newest one found and reruns itself with it; otherwise the error names the command to run, or how to install Python when none was found.
 
@@ -41,16 +41,32 @@ On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is Python 3.9. In
 
 ## Updating
 
-Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring commands that step 4 lists). It works from the installed copy and the checkout it was installed from:
-1. It refuses while that checkout has uncommitted changes or is on another branch than the one `origin/HEAD` names (else `main`), so work on a feature branch is never installed.
-2. It runs `git pull --ff-only` in the checkout. Nothing pulled and the checkout already at the installed commit means `status: current`, and nothing is installed.
+Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring commands that step 4 lists). It works from the installed copy and the checkout it was installed from, and follows the channel that checkout is on:
+1. It refuses while that checkout has uncommitted changes. It also refuses a checkout on another branch than the one `origin/HEAD` names (else `main`), or detached at a commit that is no release tag, so work in progress is never installed.
+2. On a release (the checkout is detached at a `vX.Y.Z` tag, where the quick install leaves it), it runs `git fetch --tags` and checks out the newest stable release tag; the result says `channel: release` and names the `tag`. On the default branch, it runs `git pull --ff-only`; the result says `channel: branch`. Nothing new and the checkout already at the installed commit means `status: current`, and nothing is installed.
 3. It runs the checkout's `install.py` with the Python recorded in the install, which installs directly (one journaled write; the result carries `operation_id` and `undo`).
 4. It lists `next_steps`: the `integrations/setup.py HARNESS --hooks` commands for harnesses whose wiring the new copy changes, or says the wiring is current.
 5. It relays `pdf_text` from the install. `install.py` has no terminal here, so it never asks about pypdf: `alm upgrade --pdf` installs it (also when the copy is current: then the installed copy's `install.py` helper runs with the recorded Python, so pip and the check use that interpreter) and `--no-pdf` passes `--no-pdf` on.
 
-Then restart running harness sessions. When you pull or commit on that branch without installing, each session start says so with a `Living Memory install:` line; it reads the `.git` files only, so it never fetches and never runs git. `doctor` reports the same drift as a warning. The manual route still works: `git pull`, then `install.py` from the checkout. A store schema change is still the separate `migrate --schema` step.
+Then restart running harness sessions. When you pull or commit on the default branch without installing, each session start says so with a `Living Memory install:` line; it reads the `.git` files only, so it never fetches and never runs git. `doctor` reports the same drift as a warning. The manual route still works: `git pull`, then `install.py` from the checkout. A store schema change is still the separate `migrate --schema` step.
 
 An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs the new `install.py` with that interpreter, which refuses it (`python_version`). Run the checkout's installer with a supported Python instead, which also rewires the hooks to it: `py install.py` on Windows, `python3 install.py` elsewhere.
+
+## Versions and compatibility
+
+ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags. Within 1.x these stay compatible:
+
+- **Notes:** the Markdown note files, their front matter fields and their body sections. New notes are written with `schema_version: 3`; notes from earlier versions (schema 1 and 2) are still read, and `alm migrate --note-types` rewrites them.
+- **Store configuration:** `bindings.json`, `sources.json` and `~/.config/agentic-living-memory/config.json` keep their fields. A release that needs to change them does it as a journaled migration you can undo: `alm migrate --schema`, or a migration the installer runs and reports with its `undo` command.
+- **The command line:** command names and options, and the fields of each command's `--json` result that [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md) documents. New fields can appear; `ok` and `error.code` keep their meaning. The plain-text output is for people and can change in any release.
+
+These can change in any release:
+
+- **Hook wiring and the instruction block:** `integrations/setup.py` writes them, and `alm upgrade` lists the harnesses whose wiring a new copy changes (`--rewire` rewires them).
+- **Derived files:** the SQLite indexes, `.cache/` and the views are rebuilt from the notes.
+- **Python versions:** the supported range (now 3.11 to 3.15) follows the Python release cycle; `CHANGELOG.md` names each change.
+
+A change that breaks something in the first list waits for 2.0.0 and comes with a migration and a `CHANGELOG.md` entry.
 
 ## Starter instruction file
 
@@ -82,7 +98,7 @@ Edit the sections freely; setup changes only its own block. Credits: the Behavio
 - **The summary says `Command:  none`:** on Windows the launcher needs pip (`py -m ensurepip`, then run the installer again), or Smart App Control blocked `alm.exe`. Agents keep working with the full command.
 - **An agent was not wired:** the installer wires only harnesses whose home folder exists. Start the harness once so it creates its folder (or install it), then run the installer again, or run the `integrations/setup.py HARNESS --hooks` line the summary prints.
 - **The quick install says the source folder is not a git clone:** something else is in `%LOCALAPPDATA%\agentic-living-memory-src` (or `~/.local/lib/agentic-living-memory-src`). Move it away, or set `ALM_SOURCE_DIR` to another folder.
-- **`git pull failed`:** the clone the scripts use has local changes or another branch checked out. `alm upgrade` refuses in that state too; restore the clone to its default branch.
+- **`git pull failed`:** the clone the scripts use has local changes or another branch checked out. `alm upgrade` refuses in that state too; restore the clone to its default branch, or check out the newest release tag (`git checkout --detach vX.Y.Z`).
 
 ## Upgrading from a CODEX_HOME install
 
@@ -108,7 +124,7 @@ Relocation records and phase journals are stored beside the shared configuration
 
 ## Proxies and offline machines
 
-Living Memory itself reaches the network in three places, all optional: the `semantic install` download and `source-sync` for registered Confluence or Notion sources, which use Python's standard `urllib`, and `alm upgrade`, which runs `git pull --ff-only` in the source checkout with git's own network settings. The optional features that call `claude -p` (note maintenance, the digest refresh, retrieval learning, the agent wiki and PDF builds, and `scripts/ingest_run.py`) go through Claude Code and its own network settings instead.
+Living Memory itself reaches the network in three places, all optional: the `semantic install` download and `source-sync` for registered Confluence or Notion sources, which use Python's standard `urllib`, and `alm upgrade`, which runs `git pull --ff-only` or `git fetch --tags` in the source checkout with git's own network settings. The optional features that call `claude -p` (note maintenance, the digest refresh, retrieval learning, the agent wiki and PDF builds, and `scripts/ingest_run.py`) go through Claude Code and its own network settings instead.
 
 - An `HTTPS_PROXY` (or `https_proxy`) environment variable works. On Windows, the proxy set in Internet Options (read from the registry) is used only when no proxy variable has a value; a non-empty `NO_PROXY` alone turns that lookup off, so set `HTTPS_PROXY` as well in that case. Certificates are checked against the Windows certificate store, so a proxy that inspects TLS with a company root certificate works when that certificate is installed there.
 - PAC files (automatic proxy configuration scripts) are not read, and proxies that need NTLM or Kerberos sign-in are not supported.

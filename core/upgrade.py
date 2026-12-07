@@ -1,13 +1,16 @@
 """`alm upgrade`: update the installed copy from the git checkout it was installed from.
 
-It pulls the checkout (fast-forward only, on the remote's default branch, with no uncommitted changes), then runs that
-checkout's install.py, which installs the package as one journaled write (undo OPERATION reverses it). install.py runs in its
+It updates the checkout (no uncommitted changes allowed), then runs that checkout's install.py, which installs the package as one journaled write (undo OPERATION reverses it). install.py runs in its
 own process, with the Python that made the install: the checkout's new code must do the install, and install.py refuses to run
 from inside the installed copy. The result relays the install's `next_steps` (the harnesses whose wiring the new copy changes)
 and `wiring_current`, and `pdf_text` (whether the optional pypdf package gives PDF text; install.py asks only on a terminal, so
-here only --pdf installs it)."""
+here only --pdf installs it).
+
+Two channels, read from the checkout. On the remote's default branch it pulls (fast-forward only). Detached at a release tag
+(v1.0.0; the one-line installers leave a new clone there) it fetches tags and moves to the newest stable release tag. Any other
+branch or a detached HEAD that is no release tag is refused, so work in progress is never installed."""
 from __future__ import annotations
-import json,sys
+import json,re,sys
 from pathlib import Path
 from .common import default_branch,head_branch
 from .installer_lifecycle import _git,installed_stamp
@@ -15,6 +18,12 @@ from .installer_lifecycle import _git,installed_stamp
 PULL_TIMEOUT=300
 INSTALL_TIMEOUT=600
 RESTART='Restart running harness sessions to load the new copy.'
+RELEASE_TAG=re.compile(r'v\d+(?:\.\d+)*')   # a stable release; a pre-release such as v1.1.0-rc1 is never installed by upgrade
+
+def release_tags(source,at=None):
+    """The stable release tags in the checkout, newest first (git's version order); with at, only those on that commit."""
+    out=_git(source,'tag','--list','v*','--sort=-v:refname',*(['--points-at',at] if at else []))
+    return [tag for tag in (out or '').split() if RELEASE_TAG.fullmatch(tag)]
 
 def _run(argv,cwd,timeout):
     """(exit code, stdout, stderr) of a command. Git never prompts for credentials (it would wait until the timeout). Tests replace it."""
@@ -69,14 +78,24 @@ def run(rewire=False,pdf=None):
     if status is None:raise ValueError(f'{source} is not a git checkout git can read')
     if status:raise ValueError(f'{source} has uncommitted changes; commit or stash them first')
     branch=head_branch(source)
-    wanted=default_branch(source)
-    if branch!=wanted:raise ValueError(f'{source} is on {branch or "a detached HEAD"}; upgrade installs only from {wanted}. Switch to {wanted} first.')
-    code,out,err=_run(['git','-C',source,'pull','--ff-only'],source,PULL_TIMEOUT)
-    if code:raise ValueError(f'git pull --ff-only failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
+    release=None if branch else next(iter(release_tags(source,'HEAD')),None)
+    tag=None
+    if release:
+        code,out,err=_run(['git','-C',source,'fetch','--tags'],source,PULL_TIMEOUT)
+        if code:raise ValueError(f'git fetch --tags failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
+        tag=next(iter(release_tags(source)),release)
+        if tag!=release:
+            code,out,err=_run(['git','-C',source,'-c','advice.detachedHead=false','checkout','--detach',tag],source,PULL_TIMEOUT)
+            if code:raise ValueError(f'git checkout {tag} failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
+    else:
+        wanted=default_branch(source)
+        if branch!=wanted:raise ValueError(f'{source} is on {branch or "a detached HEAD that is no release tag"}; upgrade installs only from {wanted}, or from the newest release tag when the checkout sits on one. Switch to {wanted} first.')
+        code,out,err=_run(['git','-C',source,'pull','--ff-only'],source,PULL_TIMEOUT)
+        if code:raise ValueError(f'git pull --ff-only failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
     new=_git(source,'rev-parse','HEAD')
     if not new:raise ValueError(f'Cannot read HEAD in {source} after the pull')
     python=stamp.get('interpreter') if stamp.get('interpreter') and Path(stamp['interpreter']).is_file() else sys.executable
-    result={'ok':True,'source':source,'branch':branch,'from':old[:12],'to':new[:12]}
+    result={'ok':True,'source':source,'branch':branch,'channel':'release' if release else 'branch','from':old[:12],'to':new[:12],**({'tag':tag} if tag else {})}
     if new==old:
         import install   # the installed copy's own install.py: its next_steps() checks wiring against this copy
         steps,current=install.next_steps()

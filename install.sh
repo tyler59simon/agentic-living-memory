@@ -9,7 +9,8 @@
 # It checks for git and Python and only says how to get them; it installs neither. It clones the repository into
 # ~/.local/lib/agentic-living-memory-src (ALM_SOURCE_DIR overrides; ALM_REPO overrides the repository), or updates that
 # clone, and runs its install.py, which asks for the memory folder, wires the agents it finds and offers to bind a project.
-# `alm upgrade` later pulls the same clone.
+# It installs the newest release (a v1.2.3 tag; the default branch until the first release), and `alm upgrade` later moves
+# the clone to newer releases. ALM_REF names a branch or tag to install instead.
 
 repo=${ALM_REPO:-https://github.com/tyler59simon/agentic-living-memory.git}
 src=${ALM_SOURCE_DIR:-$HOME/.local/lib/agentic-living-memory-src}
@@ -41,9 +42,14 @@ if [ -z "$python" ]; then
   fail "Living Memory needs Python 3.11 or later. Install it with your package manager, then run this installer again."
 fi
 
+fresh=
 if [ -d "$src/.git" ]; then
   say "Updating $src"
-  git -C "$src" pull --ff-only || fail "git pull failed in $src. Fix that clone (or set ALM_SOURCE_DIR to another folder) and run this installer again."
+  if git -C "$src" symbolic-ref -q HEAD >/dev/null; then
+    git -C "$src" pull --ff-only || fail "git pull failed in $src. Fix that clone (or set ALM_SOURCE_DIR to another folder) and run this installer again."
+  else
+    git -C "$src" fetch --tags || fail "git fetch failed in $src."
+  fi
 else
   if [ -d "$src" ] && [ -n "$(ls -A "$src" 2>/dev/null)" ]; then
     fail "$src exists and is not a git clone. Move it away (or set ALM_SOURCE_DIR to another folder) and run this installer again."
@@ -51,6 +57,18 @@ else
   say "Downloading Living Memory into $src"
   mkdir -p "$(dirname "$src")" || fail "Cannot create $(dirname "$src")."
   git clone "$repo" "$src" || fail "git clone $repo failed."
+  fresh=1
+fi
+
+# The version to install: ALM_REF when set; else, for a new clone or one that sits on a release, the newest release tag.
+if [ -n "${ALM_REF:-}" ]; then
+  git -C "$src" -c advice.detachedHead=false checkout -q "$ALM_REF" || fail "git checkout $ALM_REF failed in $src."
+elif [ -n "$fresh" ] || ! git -C "$src" symbolic-ref -q HEAD >/dev/null; then
+  tag=$(git -C "$src" tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
+  if [ -n "$tag" ]; then
+    say "Installing release $tag"
+    git -C "$src" -c advice.detachedHead=false checkout -q --detach "$tag" || fail "git checkout $tag failed in $src."
+  fi
 fi
 
 # Under `curl | sh` stdin is this script, so install.py's questions read the terminal instead. A person gets the plain

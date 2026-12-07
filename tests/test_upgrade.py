@@ -93,6 +93,47 @@ class Upgrade(Checkout):
         self.assertEqual(result['migration'],migration)
         self.assertIn('undo d-'+'e'*32,render(result))
 
+class ReleaseChannel(Checkout):
+    """A checkout detached at a release tag (where the one-line installers leave a new clone) follows the newest stable tag."""
+    def setUp(self):
+        super().setUp()
+        stamp=patch.object(upgrade,'installed_stamp',side_effect=lambda:self.stamp);stamp.start();self.addCleanup(stamp.stop)
+        self.calls=[]
+        fake=patch.object(upgrade,'_install',side_effect=lambda python,source,*args:self.calls.append(args) or RECEIPT);fake.start();self.addCleanup(fake.stop)
+        self.git(self.src,'tag','v1.0.0');self.git(self.src,'push','-q','origin','v1.0.0')
+        self.git(self.src,'-c','advice.detachedHead=false','checkout','-q','--detach','v1.0.0')
+    def release(self,name,tag=True):
+        """Commit on main in the other clone and push it, tagged `name` when tag is true; returns the commit."""
+        self.git(self.other,'pull','-q');self.commit(self.other,name);self.git(self.other,'push','-q','origin','main')
+        if tag:self.git(self.other,'tag',name);self.git(self.other,'push','-q','origin',name)
+        return self.git(self.other,'rev-parse','HEAD')
+    def head(self):return self.git(self.src,'rev-parse','HEAD')
+    def test_moves_to_the_newest_release_tag_and_installs(self):
+        self.release('v1.0.1');newest=self.release('v1.2.0');self.release('not-a-tag',tag=False)
+        result=upgrade.run()
+        self.assertEqual((result['status'],result['channel'],result['tag'],result['branch']),('upgraded','release','v1.2.0',None))
+        self.assertEqual(self.head(),newest);self.assertEqual(self.calls,[()])   # main's later commit is not installed
+        self.assertEqual(self.git(self.src,'rev-parse','--abbrev-ref','HEAD'),'HEAD')   # still detached, so the next upgrade follows tags too
+        from core.render import render
+        self.assertIn('(release v1.2.0)',' '.join(render(result).split()))
+    def test_at_the_newest_release_installs_nothing(self):
+        self.release('v1.1.0-rc1');self.release('latest',tag=False)   # a pre-release and an untagged commit are not releases
+        import install
+        with patch.object(install,'next_steps',return_value=([],['claude'])):result=upgrade.run()
+        self.assertEqual((result['status'],result['tag'],self.calls),('current','v1.0.0',[]))
+        self.assertEqual(self.head(),self.installed)
+    def test_a_detached_head_that_is_no_release_tag_is_refused(self):
+        self.git(self.src,'tag','-d','v1.0.0')
+        with self.assertRaisesRegex(ValueError,'a detached HEAD that is no release tag; upgrade installs only from main, or from the newest release tag'):upgrade.run()
+        self.assertEqual(self.calls,[])
+    def test_session_start_never_offers_an_install_for_a_release_checkout(self):
+        from core import installer_lifecycle,runtime
+        self.release('v1.0.1');self.git(self.src,'fetch','-q','--tags')
+        project=self.base/'project';project.mkdir(exist_ok=True)
+        with patch.object(installer_lifecycle,'installed_stamp',side_effect=lambda root=None:self.stamp):
+            context=runtime.process('claude','session-start',{'cwd':str(project),'session_id':'rel-'+os.urandom(4).hex()},self.root)['context']
+        self.assertNotIn('Living Memory install:',context)   # the drift notice reads only a checked-out default branch
+
 class UpgradeCommand(StoreFixture):
     def run_cli(self,*argv):
         from revision_fill import main

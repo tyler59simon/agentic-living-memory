@@ -8,6 +8,7 @@ ALM is a single-user, local store whose rules agents follow by cooperation, not 
 - **Subagent guard is per harness:** the hook tells a subagent apart by what the harness sends (`agent_id` in Claude Code and Codex). Factory sends none, so the adapter marks the child session by its `calling_session_id`, and that path is not verified.
 - **Secret check is a pattern match:** `capture` refuses text that looks like a vendor credential, but it can miss one. Do not store secrets in notes.
 - **Nothing is erased automatically:** journals, undoable deletes and backups keep old note text. A note you delete is still in the journal and in older snapshots.
+- **Document folder filters do not carry over:** a document folder registered inside a source that limits itself with `include` globs is indexed in full, including files those globs left out. Register such a folder only when all of its files may be searched.
 - **`<private>` check needs a session:** a capture that repeats a private span is refused only when it carries `--session`. Vault edits and commands without it are not checked.
 - **Hidden folder guard is best effort:** it does not see commands built at run time, `git show` or `git log -p`, archivers such as `tar`, or tool calls the hook never receives.
 
@@ -18,6 +19,7 @@ See [Trust and data handling](trust.md) and the [security reference](../referenc
 - **One user, one computer:** the store serves one user. Putting it in a shared folder does not widen what each project searches and does not add a remote service.
 - **Recoverable, not atomic:** a write that crashes halfway is finished or rolled back by the next write, from its journal. It is not one instant transaction across the file system.
 - **Backups live inside the store:** `backup` writes to the store's `backups/` folder. Copy that folder elsewhere, or keep the store under git, to survive losing the whole folder.
+- **Your code is copied into the store:** every git repository under a bound folder is a source. A background job splits its text files into `domains/DOMAIN/sources.sqlite3`, and re-baselining keeps copies of the files that notes cite (text files up to 1 MiB) in `.cache/baselines/`. Both are plain, unencrypted files. Turn them off with `alm source implicit --payload-file FILE` (`{"domain":"D","enabled":false}`) and `alm config set auto_rebaseline false`.
 - **Obsidian ownership is logical:** the hook denies agent edits of the vault's managed folders, but file permissions do not. Supersede, restore and bulk changes cannot be made from the vault.
 
 ## Capture

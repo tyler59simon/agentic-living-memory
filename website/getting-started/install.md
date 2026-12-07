@@ -35,7 +35,7 @@ flowchart LR
 
 The script checks for git and Python 3.11 or later. When one is missing, it prints the command that installs it (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`) and stops; run that, then run the installer again. The scripts never install git or Python themselves.
 
-The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere. A second run updates that clone. `ALM_SOURCE_DIR` chooses another folder.
+The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere, checked out at the newest release (a `vX.Y.Z` tag; the default branch until the first release). A second run updates that clone to the newest release. `ALM_SOURCE_DIR` chooses another folder, and `ALM_REF` names a branch or tag to install instead.
 
 ## From a clone
 
@@ -138,13 +138,13 @@ The `Hooks` line names each wired harness and says `needs attention` when a hook
 
 ## Update
 
-Pull and reinstall in one command:
+Update and reinstall in one command:
 
 ```sh
 alm upgrade --rewire
 ```
 
-`alm upgrade` refuses while the checkout you installed from has uncommitted changes or sits on another branch. It runs `git pull --ff-only`, runs that checkout's `install.py` with the recorded Python, and lists the harnesses whose wiring the new copy changes. `--rewire` runs those wiring commands too. When nothing was pulled and the installed copy is current, it reports `status: current` and installs nothing. Running the quick install again also pulls and installs; it asks only about PDF text, while that is off.
+`alm upgrade` refuses while the checkout you installed from has uncommitted changes or sits on another branch. A checkout from the quick install sits on a release tag: upgrade fetches tags and moves it to the newest release. A checkout on the default branch gets `git pull --ff-only`. Then it runs that checkout's `install.py` with the recorded Python, and lists the harnesses whose wiring the new copy changes. `--rewire` runs those wiring commands too. When there is nothing new and the installed copy is current, it reports `status: current` and installs nothing. Running the quick install again also updates and installs; it asks only about PDF text, while that is off.
 
 Restart running agent sessions afterwards. A store schema change is a separate step, `alm migrate --schema`.
 

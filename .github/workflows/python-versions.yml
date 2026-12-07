@@ -1,4 +1,4 @@
-# Runs the full unittest suite on Python 3.14 and 3.15 on Windows, Linux and macOS, then installs the
+# Runs the full unittest suite on Python 3.11 and 3.15 on Windows, Linux and macOS, then installs the
 # package on each OS and drives the installed copy (CLI, every hook adapter, the `alm` launcher).
 # Manual only (Actions > Python versions > Run workflow, or `gh workflow run python-versions.yml --ref BRANCH`):
 # a Windows test job takes about 40 minutes, Linux about 8, and jobs run in parallel.
@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
-        python: ['3.14', '3.15']   # the maintainer chose the two newest versions to keep runs short
+        python: ['3.11', '3.15']   # the oldest and newest supported versions (maintainer's choice, 2026-12-07); 3.13 runs in bootstrap-smoke
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -78,6 +78,7 @@ jobs:
         os: [windows-latest, macos-latest]
     env:
       ALM_REPO: ${{ github.workspace }}
+      ALM_REF: bootstrap-smoke   # the commit under test, not the newest release tag the scripts would pick
     steps:
       - uses: actions/checkout@v5
         with:
@@ -106,3 +107,32 @@ jobs:
           ALM_SOURCE_DIR="$RUNNER_TEMP/alm-src" sh install.sh --location "$RUNNER_TEMP/LivingMemory" --bind demo "$RUNNER_TEMP/proj" --no-pdf
           "$HOME/.local/bin/alm" --json doctor --cwd "$RUNNER_TEMP/proj" | tee doctor.json
           python -c "import json,sys; r=json.load(open('doctor.json')); sys.exit(0 if r['ok'] and r['domain']=='demo' else 1)"
+      # A person at a terminal, without a Mac at hand: scripts/interactive_install_smoke.py types the answers on a
+      # pseudo-terminal. Each run gets its own HOME, so it is a first install with nothing configured or bound.
+      - name: install.sh under curl | sh, answering its questions
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/person" SHELL=/bin/zsh
+          mkdir -p "$HOME/.claude" "$HOME/shop" && git -C "$HOME/shop" init -q && cd "$HOME/shop"
+          python "$GITHUB_WORKSPACE/scripts/interactive_install_smoke.py" --stdin pipe \
+            --answer 'Memory folder' '' --answer 'with pip now' 'n' --answer 'Project folder' '' --answer 'Domain name' '' \
+            --want 'Living Memory is installed.' --want 'LivingMemory' --want 'Agents:   wired claude' --want 'Project:  shop -> ' \
+            -- sh "$GITHUB_WORKSPACE/install.sh"
+          grep -F '.local/bin' "$HOME/.zprofile"
+          "$HOME/.local/bin/alm" --json doctor --cwd "$HOME/shop" > doctor.json
+          python -c "import json,sys; r=json.load(open('doctor.json')); print(r['ok'],r['domain']); sys.exit(0 if r['ok'] and r['domain']=='shop' else 1)"
+      - name: install.py on Apple's Python 3.9 offers a newer Python
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info >= (3, 11))'; then
+            export HOME="$RUNNER_TEMP/person39"
+            mkdir -p "$HOME/.claude"
+            python scripts/interactive_install_smoke.py --stdout result.json \
+              --answer 'Use Python 3\.' 'Y' --answer 'Memory folder' '' --answer 'with pip now' 'n' --answer 'Project folder' '' \
+              --want 'needs Python 3.11' --want 'Living Memory is installed.' -- /usr/bin/python3 install.py
+            python -c "import json,sys; i=json.loads(open('result.json').read().strip().splitlines()[-1])['summary']['interpreter']; print(i); sys.exit(i.startswith(('/usr/bin/','/Library/Developer/')))"
+          else
+            echo "/usr/bin/python3 is 3.11 or later here; nothing to offer"
+          fi

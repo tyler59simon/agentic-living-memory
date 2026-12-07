@@ -104,8 +104,9 @@ def _types(r):
 def _upgrade(r):
     """`upgrade`: what moved, then the wiring commands to run (paste-ready) or that wiring is current."""
     moved=f"{r['from']} to {r['to']}"+(f" ({r['commits']} commits)" if r.get('commits') else '')
-    head={'current':f"Already current: {r['source']} ({r['branch']}) is at the installed commit {r['to']}.",
-          'upgraded':f"Upgraded from {r['source']} ({r['branch']}), {moved}: installed {r.get('files')} files."}[r['status']]
+    where=f"release {r['tag']}" if r.get('tag') else r['branch']
+    head={'current':f"Already current: {r['source']} ({where}) is at the installed commit {r['to']}.",
+          'upgraded':f"Upgraded from {r['source']} ({where}), {moved}: installed {r.get('files')} files."}[r['status']]
     lines=_wrap(head,indent='')  # PowerShell runs a quoted program only after &
     lead='& ' if os.name=='nt' else ''
     if r.get('next_steps'):lines+=['','Rewire these harnesses:']+['  '+lead+step for step in r['next_steps']]
