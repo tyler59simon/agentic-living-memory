@@ -170,6 +170,19 @@ class EvalOptions(unittest.TestCase):
         self.assertIn('split holdout',ask._table(held))
         with self.assertRaises(SystemExit):ask.run(self.fixture({'domain':'bank','cases':cases[:1]}),self.root,['L'],split='holdout')
 
+    def test_eval_ask_reports_questions_that_share_no_word_with_their_answer(self):
+        ask=_load('eval_ask')
+        readme=[{'source':'deposits-accounts','path':'README.md','anchor':'# Deposit Accounts'}]
+        cases=[{'question':'Where are deposit accounts described?','kind':'paraphrase','expect':readme},
+               {'question':'Whom do I phone at midnight?','kind':'paraphrase','expect':readme},
+               {'question':'How is gold bullion priced?','kind':'negative','expect':[]}]
+        report=ask.run(self.fixture({'domain':'bank','cases':cases}),self.root,['L'])['variants']['L']
+        shared=[r['shared'] for r in report['cases']]
+        self.assertGreater(shared[0],0);self.assertEqual(shared[1],0);self.assertIsNone(shared[2])
+        self.assertEqual(report['by_kind']['paraphrase']['positive'],2)
+        self.assertEqual(report['by_kind']['paraphrase (no shared word)']['positive'],1)
+        self.assertNotIn('negative (no shared word)',report['by_kind'])
+
     def test_eval_retrieval_scores_source_cases_of_a_store_and_keeps_one_split(self):
         ev=_load('eval_retrieval')
         value={'domain':'bank','retrieval':[{'prompt':'how is gold bullion priced','expect':[],'split':'dev'}],

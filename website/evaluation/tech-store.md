@@ -61,7 +61,7 @@ With every floor off and 20 excerpts, the tech paraphrases' expected file is in 
 | Under 15% | 72 | 1 | 5 |
 | 15% or more | 121 | 36 | 20 |
 
-A question that shares no word with its answer is out of reach for the word index and the static model alike: the model ranks the right file in its top 20 for 59 of 247 paraphrases, but only 2 of them reach its 0.45 similarity bar (median 0.24). Paraphrases that share some words are found but cut by the relevance floor.
+A question that shares no word with its answer is out of reach for the word index and the static model alike: the model ranks the right file in its top 20 for 59 of 247 paraphrases, but only 2 of them reach its 0.45 similarity bar (median 0.24). Paraphrases that share some words are found but cut by the relevance floor. `eval_ask.py` reports the first group as `paraphrase (no shared word)`.
 
 ```sh
 python evaluation/tech_store.py build --out ~/LivingMemory-bench/tech --model-from ~/LivingMemory

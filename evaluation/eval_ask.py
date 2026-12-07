@@ -21,6 +21,10 @@ Metrics per variant, overall and per kind:
   negatives_with_excerpts  negative questions that got any excerpt
   chars       excerpt characters returned per question (tokens about chars/4), and p50/p95 latency
 
+Each positive case also gets "shared": the share of its question's words found in the indexed chunk that holds the expected
+anchor line (best over its expected locations). Cases that share no word get a second row, "KIND (no shared word)": the word
+index cannot find those and the meaning channel rarely does, so the row shows how much of a kind's score is out of reach.
+
     python evaluation/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V] [--limit 5] [--split dev|holdout] [--json]
 """
 from __future__ import annotations
@@ -29,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from core import semantic,sources
+from core.search import stem,terms
 from core.storage import resolve_root
 from eval_retrieval import _pct,_ratio
 
@@ -52,6 +57,20 @@ def _targets(case,roots,cache):
         line=_anchor_line(str(Path(root)/e['path']),e['anchor'],cache) if root else None
         out.append((e['source'],e['path'],line))
     return out
+
+def _shared(db,question,targets):
+    """Share of the question's stemmed words that the chunk holding an anchor line contains (best over targets), or None."""
+    asked=list(dict.fromkeys(stem(t) for t in terms(sources.split_camel(question))))
+    best=None
+    for source,path,line in targets:
+        if line is None or not asked:continue
+        row=db.execute('SELECT c.symbol,c.path,f.text FROM chunk c JOIN chunk_fts f ON f.rowid=c.id WHERE c.source=? AND c.path=? '
+                       'AND c.line_start<=? AND c.line_end>=? ORDER BY c.line_end-c.line_start LIMIT 1',(source,path,line,line)).fetchone()
+        if row is None:continue
+        have=sources._stems(row[0] or '',row[1],row[2])
+        share=sum(1 for w in asked if sources._covers(have,w))/len(asked)
+        best=share if best is None else max(best,share)
+    return None if best is None else round(best,3)
 
 def _meaning_only(root,domain,question,limit):
     """Variant V: the meaning channel's chunks, at most two per file, as excerpt-shaped rows."""
@@ -103,29 +122,33 @@ def run(fixture_path,root=None,variants=VARIANTS,limit=5,domain=None,split=None)
     domain=domain or fixture['domain']
     path=sources.db_path(root,domain)
     if not path.is_file():raise SystemExit(f'no knowledge-base index for {domain}: run source-sync first')
-    db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
-    try:roots=dict(db.execute('SELECT name,root FROM source'))
-    finally:db.close()
-    cache={}
     cases=[c for c in fixture['cases'] if not split or c.get('split')==split]
     if not cases:raise SystemExit(f'no cases in split {split!r}' if split else 'the fixture has no cases')
+    cache={}
+    db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+    try:
+        roots=dict(db.execute('SELECT name,root FROM source'))
+        shared=[_shared(db,c['question'],_targets(c,roots,cache)) for c in cases]
+    finally:db.close()
     broken=[{'question':c['question'],'source':e['source'],'path':e['path'],'anchor':e['anchor']}
             for c in cases for e,t in zip(c['expect'],_targets(c,roots,cache)) if t[2] is None]
     report={'fixture':str(fixture_path),'domain':domain,'limit':limit,'split':split,'model':semantic.installed(root),'broken_anchors':broken,'variants':{}}
     for variant in variants:
         rows=[]
-        for case in cases:
+        for case,share in zip(cases,shared):
             targets=_targets(case,roots,cache)
             started=time.perf_counter()
             hits=_search(variant,root,domain,case['question'],limit)
             ms=(time.perf_counter()-started)*1000
             row={'kind':case.get('kind'),'question':case['question'],'expect':[f'{s}:{p}' for s,p,_ in targets],'returned':len(hits),
                  'chars':sum(len(h.get('snippet') or '') for h in hits),'ms':ms,
-                 'got':[f"{h['source']}:{h['path']}:{h['line_start']}-{h['line_end']}" for h in hits]}
+                 'shared':share,'got':[f"{h['source']}:{h['path']}:{h['line_start']}-{h['line_end']}" for h in hits]}
             row.update(score_case(hits,targets) if targets else {'first_file':None,'first_span':None,'first_near':None,'in_file':0})
             rows.append(row)
         kinds={}
-        for r in rows:kinds.setdefault(r['kind'],[]).append(r)
+        for r in rows:
+            kinds.setdefault(r['kind'],[]).append(r)
+            if r['shared']==0:kinds.setdefault(f"{r['kind']} (no shared word)",[]).append(r)
         report['variants'][variant]={'overall':_summary(rows,limit),
                                      'by_kind':{k:_summary(v,limit) for k,v in sorted(kinds.items(),key=lambda kv:str(kv[0]))},
                                      'misses':[{'kind':r['kind'],'question':r['question'],'expect':r['expect'],'got':r['got']} for r in rows if r['expect'] and not r['first_file']],
