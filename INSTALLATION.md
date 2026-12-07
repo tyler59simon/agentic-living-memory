@@ -1,34 +1,47 @@
 # Direct installation
 
-After cloning the repository, run `py -3 living_memory.py setup` from its directory. Python 3.11 to 3.15 with SQLite FTS5 is required. Commands in this guide are written for Windows, where `py -3` picks your newest Python 3 (`py -3.13` picks a version); on macOS and Linux see below. The wizard displays the current store and suggests `~/LivingMemory` (for example `C:\Users\you\LivingMemory`). Press Enter or supply a custom absolute local folder. Setup initializes an empty store or connects to an existing valid store. It never merges stores implicitly.
+You need git and Python 3.11 to 3.15 with SQLite FTS5. On Windows, building the `alm.exe` launcher also needs pip, which python.org and winget installs include. Commands in this guide are written for Windows, where `py` picks your newest Python 3 (`py -3.13` picks a version); on macOS and Linux see below.
+
+The quickest install is one command, which clones the repository and runs `install.py` from it (see [Install](website/getting-started/install.md)):
+- Windows: `irm https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.ps1 | iex`
+- macOS and Linux: `curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh | sh`
+
+The scripts check for git and a Python and print the command that installs a missing one (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install`, `brew install python@3.13`); they never install either. They clone into `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere (`ALM_SOURCE_DIR` overrides; `ALM_REPO` names another repository), or `git pull --ff-only` an existing clone there, then run its `install.py --wire-all` with the options you pass. A folder there that is not a git clone stops them. For a person at a terminal they discard `install.py`'s JSON result; a scripted run keeps it on stdout.
+
+From a clone, run `py install.py`. Before it imports anything, it checks the Python that runs it: older than 3.11, or a SQLite without FTS5, is refused with `python_version` or `sqlite_fts5`. It then looks for one that works (the `py -0p` list on Windows; `python3.15` to `python3.11` on PATH, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` and python.org builds elsewhere). At a terminal it asks whether to use the newest one found and reruns itself with it; otherwise the error names the command to run, or how to install Python when none was found.
+
+When no store is configured, `install.py` runs the setup wizard. It displays the current store and suggests `~/LivingMemory` (for example `C:\Users\you\LivingMemory`). Press Enter or supply a custom absolute local folder. Setup initializes an empty store or connects to an existing valid store. It never merges stores implicitly. `py living_memory.py setup` runs the same wizard on its own, which you need only to relocate a store.
 
 The shared pointer is `~/.config/agentic-living-memory/config.json`: `{"version":1,"data_root":"ABSOLUTE_PATH"}`. It is independent of every harness installation. Installers and hooks use the same resolver. `--root` takes precedence over `LIVING_MEMORY_ROOT`, then the legacy `LIVING_MEMORY_HOME` alias, then this configuration. An existing legacy store can be discovered when no shared configuration exists; new harness-specific stores are not created implicitly. Invalid configuration or an unavailable selected directory produces an error rather than a fallback store.
 
-For unattended setup use `py -3 living_memory.py setup --location C:/Users/you/LivingMemory --non-interactive`. Harness installers also accept `--location`; without existing shared configuration or an intentional environment override, interactive installation launches setup and unattended installation requires a location. With an existing legacy store and an empty new destination, setup moves the store there (see [Relocating existing memory](#relocating-existing-memory)).
+For an unattended install pass `--location C:/Users/you/LivingMemory` to `install.py` (or `py living_memory.py setup --location C:/Users/you/LivingMemory --non-interactive` on its own). Without existing shared configuration or an intentional environment override, an unattended run without a location is refused with an `install_refused` JSON error. With an existing legacy store and an empty new destination, setup moves the store there (see [Relocating existing memory](#relocating-existing-memory)).
 
-Then run `py -3 install.py`. It installs the package into a per-user folder that belongs to no harness:
+`install.py` installs the package into a per-user folder that belongs to no harness:
 - Windows: `%LOCALAPPDATA%\agentic-living-memory\app`
 - elsewhere: `~/.local/lib/agentic-living-memory/app`
 
-It installs directly, as one journaled write: its journal and ownership record sit beside `app/` in that folder, operation IDs start `i-`, and `alm undo i-...` puts the previous package files back. With `--wire-all` it then runs those wiring commands itself and lists the wired harnesses under `wired` (a failure becomes a warning). Otherwise the receipt's summary lists `next_steps`: `integrations/setup.py HARNESS --hooks` commands, run from the installed copy. A first install lists one for each harness found on the machine (Claude Code, Codex, Copilot, Factory, Antigravity CLI). An update lists only harnesses wired before whose hook handlers or instruction block the new copy would change, and names the others under `wiring_current`; a harness you never wired is left out. A managed block or handler you edited by hand is listed too, and setup then asks for `--adopt` (see [Upgrading the instruction block](#upgrading-the-instruction-block)). Each command writes the harness files directly (see INTEGRATION.md). The interpreter that runs setup is the one the hooks use. After an install, `install.py` also prints those commands on stderr, ready to paste into PowerShell (a leading `&` and quoted paths; no `&` elsewhere), while stdout stays the same JSON result.
+It installs directly, as one journaled write: its journal and ownership record sit beside `app/` in that folder, operation IDs start `i-`, and `alm undo i-...` puts the previous package files back. At a terminal, and with `--wire-all` anywhere, it then wires the harnesses itself and lists them under `wired` (a failure becomes a warning); `--no-wire` turns that off. A run without a terminal and without `--wire-all` (`alm upgrade` is one) wires nothing: the receipt's summary lists `next_steps`, `integrations/setup.py HARNESS --hooks` commands to run from the installed copy. A first install lists one for each harness found on the machine (Claude Code, Codex, Copilot, Factory, Antigravity CLI). An update lists only harnesses wired before whose hook handlers or instruction block the new copy would change, and names the others under `wiring_current`; a harness you never wired is left out. A managed block or handler you edited by hand is listed too, and setup then asks for `--adopt` (see [Upgrading the instruction block](#upgrading-the-instruction-block)). Each command writes the harness files directly (see INTEGRATION.md). The interpreter that runs setup is the one the hooks use. Unwired commands are also printed on stderr, ready to paste into PowerShell (a leading `&` and quoted paths; no `&` elsewhere), while stdout stays the same JSON result.
 
-PDF text in document folders needs the optional `pypdf` package (`pypdf>=6,<8`, the `pdf` extra). When it is missing, `install.py` asks on stderr whether to install it into the Python that runs `install.py` (the one the install records), with `pip install --disable-pip-version-check "pypdf>=6,<8"`; it asks only when both stdin and stdout are a terminal, and Enter means no. `--pdf` installs it without asking and `--no-pdf` never asks. A decline, an offline machine or a pip failure (or a pip run over 300 seconds) leaves PDF text off and the install carries on; a failure is a warning. The receipt reports `pdf_text`: `{"enabled": true, "version": ...}` or `{"enabled": false, "reason": ...}`. Word text needs nothing extra. See DOCUMENT_FOLDERS.md. Then:
-1. Review native hook trust and restart the harness.
-2. Bind a project with `alm bind my-project C:/Projects/MyProject` (open a new terminal first; see [The `alm` command](#the-alm-command)).
+PDF text in document folders needs the optional `pypdf` package (`pypdf>=6,<8`, the `pdf` extra). When it is missing, `install.py` asks on stderr whether to install it into the Python that runs `install.py` (the one the install records), with `pip install --disable-pip-version-check "pypdf>=6,<8"`; it asks only when stdin and stderr are a terminal, and Enter means no. `--pdf` installs it without asking and `--no-pdf` never asks. A decline, an offline machine or a pip failure (or a pip run over 300 seconds) leaves PDF text off and the install carries on; a failure is a warning. The receipt reports `pdf_text`: `{"enabled": true, "version": ...}` or `{"enabled": false, "reason": ...}`. Word text needs nothing extra. See DOCUMENT_FOLDERS.md.
+
+Last, at a terminal and while the store binds no folder yet, `install.py` offers to bind a project. It suggests the git repository it runs in (never the Living Memory checkout itself) and a domain name made from the folder name; `-` or Enter with no suggestion skips. `--bind NAME PATH` binds without asking, `--no-bind` never asks. The receipt reports `bound: {"domain", "path"}`; a failed bind is a warning.
+
+`install.py` ends with a plain-text summary on stderr: the store, the `alm` command (and whether to open a new terminal), the wired harnesses, the bound project, warnings and what to do next. Then:
+1. Open a new terminal (see [The `alm` command](#the-alm-command)), review native hook trust where the harness asks (Codex: `/hooks`) and restart the harness.
+2. Bind more projects with `alm bind my-project C:/Projects/MyProject`.
 3. Run `alm doctor --cwd C:/Projects/MyProject`.
 
 Updating or uninstalling a harness preserves the shared pointer and data.
 
-On macOS and Linux, use `python3` (3.11 or later) where this guide says `py -3`, and POSIX paths:
-- `python3 living_memory.py setup --location ~/LivingMemory --non-interactive`
-- `python3 install.py` (add `--wire-all` to wire every harness found)
+On macOS and Linux, use `python3` where this guide says `py`, and POSIX paths:
+- `python3 install.py` (unattended: `python3 install.py --location ~/LivingMemory --wire-all --no-bind --no-pdf`)
 - `alm bind my-project ~/Projects/MyProject` and `alm doctor --cwd ~/Projects/MyProject`
 
-On macOS, the Python from Xcode's Command Line Tools may be older than 3.11; install a current one from python.org or Homebrew. The python.org build needs its `Install Certificates.command` run once before `semantic` can download a model. Store paths are compared ignoring letter case and Unicode spelling, as APFS names files.
+On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is Python 3.9. Install a current one with `brew install python@3.13` or from python.org; `install.py` finds either. The python.org build needs its `Install Certificates.command` run once before `semantic` can download a model. Store paths are compared ignoring letter case and Unicode spelling, as APFS names files.
 
 ## Updating
 
-Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring commands from step 4). It works from the installed copy and the checkout it was installed from:
+Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring commands that step 4 lists). It works from the installed copy and the checkout it was installed from:
 1. It refuses while that checkout has uncommitted changes or is on another branch than the one `origin/HEAD` names (else `main`), so work on a feature branch is never installed.
 2. It runs `git pull --ff-only` in the checkout. Nothing pulled and the checkout already at the installed commit means `status: current`, and nothing is installed.
 3. It runs the checkout's `install.py` with the Python recorded in the install, which installs directly (one journaled write; the result carries `operation_id` and `undo`).
@@ -37,7 +50,7 @@ Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring command
 
 Then restart running harness sessions. When you pull or commit on that branch without installing, each session start says so with a `Living Memory install:` line; it reads the `.git` files only, so it never fetches and never runs git. `doctor` reports the same drift as a warning. The manual route still works: `git pull`, then `install.py` from the checkout. A store schema change is still the separate `migrate --schema` step.
 
-An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs the new `install.py` with that interpreter, which refuses it (`python_version`). Run the checkout's installer with a supported Python instead, which also rewires the hooks to it: `py -3 install.py --wire-all` on Windows, `python3 install.py --wire-all` elsewhere.
+An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs the new `install.py` with that interpreter, which refuses it (`python_version`). Run the checkout's installer with a supported Python instead, which also rewires the hooks to it: `py install.py` on Windows, `python3 install.py` elsewhere.
 
 ## Starter instruction file
 
@@ -50,7 +63,7 @@ Edit the sections freely; setup changes only its own block. Credits: the Behavio
 
 ## The `alm` command
 
-`install.py` also installs a launcher named `alm`, so you can type `alm search 'cache'` instead of the interpreter and script paths. For a new user the whole sequence is: clone the repository, run `py -3 install.py`, open a new terminal, then run `alm doctor`.
+`install.py` also installs a launcher named `alm`, so you can type `alm search 'cache'` instead of the interpreter and script paths. Open a new terminal after the install for `alm` to be found.
 
 - **Where:** `~/.local/bin/alm.exe` on Windows, `~/.local/bin/alm` (an sh script) elsewhere. The install receipt lists it under `launcher` (`create`, `replace`, `keep`, `remove` or `none`, with the reason).
 - **Windows build:** `alm.exe` is built at install time from pip's bundled launcher stub (`pip/_vendor/distlib/t64.exe`, or the arm64 or 32-bit variant) plus the interpreter path and a zip holding the entry point, the same layout as `pip.exe`. It needs pip: if there is no stub the receipt says `none` and suggests `py -m ensurepip`. No `.cmd` or `.ps1` is written, because `cmd.exe` would expand `%VAR%` text inside note arguments and `.ps1` runs into execution policy. After writing it the installer runs `alm --help`; if that fails (for example Smart App Control blocks the exe) the launcher is removed and a warning says so.
@@ -59,6 +72,17 @@ Edit the sections freely; setup changes only its own block. Credits: the Behavio
 - **Agents:** while this install's launcher is the first `alm` on PATH, hooks give agents `CMD = alm --json --domain NAME` and auto-allow bare `alm` read/search/capture commands as they do the full form. If another `alm` shadows it, a `.cmd` or `.ps1` sits beside it, or it was built for a different interpreter or script, agents keep the full quoted command and the host's normal permission prompt applies. Install and hooks must use the same Python for this to match.
 - **Uninstall:** `install.py --uninstall` removes our launcher but leaves the PATH entry, since other programs may use the folder. `undo` does not remove or restore the launcher or the PATH entry: the launcher runs whatever copy is in `app/`.
 - **Limits:** in a terminal without ConPTY (Git Bash under mintty) stdout is a pipe, so a person there gets JSON; Windows Terminal and the PowerShell console get text. A shell alias or function named `alm` is invisible to the hook.
+
+## Troubleshooting the install
+
+- **git or Python is missing:** the quick-install scripts print the command that installs it and stop. On Windows: `winget install -e --id Git.Git` or `winget install -e --id Python.Python.3.13`, then open a new PowerShell window so the new commands are found. On macOS: `xcode-select --install` for git, `brew install python@3.13` (or python.org) for Python.
+- **`python_version` or `sqlite_fts5`:** the Python that ran `install.py` is older than 3.11 or its SQLite lacks FTS5. The error names a usable Python it found and the command to rerun with it, or says how to install one. python.org, winget and Homebrew builds all have FTS5.
+- **`install_refused`:** a refusal with its reason, for example an unattended run with no store configured and no `--location`.
+- **`alm` is not found:** open a new terminal; running ones keep their old PATH. On macOS with zsh the PATH line goes to `~/.zprofile`, which login shells read (Terminal and iTerm start those); a shell that reads only `~/.zshrc` needs the same line there. On Linux, a non-login bash reads `~/.bashrc` instead (see [The `alm` command](#the-alm-command)). In the meantime the full command works: `py %LOCALAPPDATA%\agentic-living-memory\app\living_memory.py` or `python3 ~/.local/lib/agentic-living-memory/app/living_memory.py`.
+- **The summary says `Command:  none`:** on Windows the launcher needs pip (`py -m ensurepip`, then run the installer again), or Smart App Control blocked `alm.exe`. Agents keep working with the full command.
+- **An agent was not wired:** the installer wires only harnesses whose home folder exists. Start the harness once so it creates its folder (or install it), then run the installer again, or run the `integrations/setup.py HARNESS --hooks` line the summary prints.
+- **The quick install says the source folder is not a git clone:** something else is in `%LOCALAPPDATA%\agentic-living-memory-src` (or `~/.local/lib/agentic-living-memory-src`). Move it away, or set `ALM_SOURCE_DIR` to another folder.
+- **`git pull failed`:** the clone the scripts use has local changes or another branch checked out. `alm upgrade` refuses in that state too; restore the clone to its default branch.
 
 ## Upgrading from a CODEX_HOME install
 

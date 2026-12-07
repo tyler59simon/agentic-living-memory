@@ -416,7 +416,7 @@ class LauncherInstall(StoreFixture):
         first=self.inst()['summary'];self.assertEqual(named(first['next_steps']),['claude','codex','copilot']);self.assertEqual(first['wiring_current'],[])   # a first install lists every harness found
         self.wire('claude');self.wire('codex')
         summary=self.inst()['summary'];self.assertEqual(summary['next_steps'],[]);self.assertEqual(summary['wiring_current'],['claude','codex'])   # copilot was never wired: left out
-        out,err=self.run_main();self.assertIn('Harness wiring is current (claude, codex); nothing to rerun.',err)
+        out,err=self.run_main();self.assertIn('Agents:   wiring is current (claude, codex)',err)
         rules=self.harness('claude')/'CLAUDE.md';rules.write_text(rules.read_text(encoding='utf-8').replace('Change memory only through CMD','Change memory through CMD',1),encoding='utf-8')   # an older block
         hooks=self.harness('codex')/'hooks.json';config=read_json(hooks);config['hooks']['Stop'][0]['hooks'][0]['timeout']=99;hooks.write_text(json.dumps(config))   # an older handler
         summary=self.inst()['summary'];self.assertEqual(named(summary['next_steps']),['claude','codex']);self.assertEqual(summary['wiring_current'],[])

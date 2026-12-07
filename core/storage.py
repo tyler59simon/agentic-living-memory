@@ -466,7 +466,11 @@ def setup(location=None, non_interactive=False, source=None):
             default = missing or Path.home() / 'LivingMemory'
         status = current or (f'none (the configured folder {missing} is missing; restore it or pick a location)' if missing else 'none')
         print(f'Current store: {status}\nSuggested location: {default}', file=sys.stderr)
-        location = input('Memory folder (Enter accepts suggestion): ').strip() or str(default)
+        print('Memory folder (Enter accepts suggestion): ', end='', file=sys.stderr, flush=True)   # stdout carries the JSON result
+        try:
+            location = input().strip() or str(default)
+        except EOFError:   # Windows calls NUL a terminal: stdin redirected from it ends here
+            raise ValueError('Unattended setup requires --location with an absolute local folder') from None
     destination = local_path(location)
     if source:
         return relocate(source, destination)

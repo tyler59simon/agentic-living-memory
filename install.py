@@ -36,10 +36,117 @@ def python_error(version=None):
             '`py -3 install.py --wire-all` on Windows, `python3 install.py --wire-all` elsewhere.')
 
 
-if __name__ == '__main__' and python_error():
-    print(json.dumps({'ok': False, 'error': {'code': 'python_version', 'message': python_error()}}))
-    print(python_error(), file=sys.stderr)
-    raise SystemExit(2)
+def fts5_error():
+    """The refusal message when this interpreter's SQLite has no FTS5, or None. The store's indexes need it."""
+    try:
+        import sqlite3
+        sqlite3.connect(':memory:').execute('create virtual table t using fts5(x)')
+    except Exception as exc:   # sqlite3.Error, or ImportError on a Python built without sqlite3
+        return f'Agentic Living Memory needs SQLite with FTS5; the SQLite in {sys.executable} has none ({exc}).'
+    return None
+
+
+# Everything from here to the core imports runs on the interpreter being refused, so it keeps to Python 3.8 syntax.
+_PROBE = ("import sqlite3,sys;sqlite3.connect(':memory:').execute('create virtual table t using fts5(x)');"
+          "print('%d.%d' % sys.version_info[:2])")
+
+
+def py_launcher_paths(listing):
+    """The interpreter paths in `py -0p` output: lines like ` -V:3.13 *   C:\\Python313\\python.exe`."""
+    import re
+    found = (re.search(r'([A-Za-z]:\\.*\.exe)\s*$', line) for line in listing.splitlines())
+    return [match.group(1) for match in found if match]
+
+
+def _python_candidates():
+    """Interpreter paths worth probing, newest first where the order is known: the py launcher's list on Windows; elsewhere
+    python3.15 to python3.11 on PATH, then Homebrew and python.org builds (macOS keeps an older python3 in /usr/bin)."""
+    if os.name == 'nt':
+        try:
+            listing = subprocess.run(['py', '-0p'], capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            listing = ''
+        return py_launcher_paths(listing or '')
+    import glob
+    import shutil
+    found = [shutil.which('python3.%d' % minor) for minor in range(15, MIN_PYTHON[1] - 1, -1)]
+    found += ['/opt/homebrew/bin/python3', '/usr/local/bin/python3']
+    found += sorted(glob.glob('/Library/Frameworks/Python.framework/Versions/3.*/bin/python3'), reverse=True)
+    return [path for path in found if path and os.path.isfile(path)]
+
+
+def find_pythons(candidates=None):
+    """[(version, path)] for each other interpreter that can run Living Memory (3.11 to 3.15, SQLite with FTS5), newest first."""
+    here = os.path.normcase(os.path.realpath(sys.executable))
+    seen, usable = {here}, []
+    for path in _python_candidates() if candidates is None else candidates:
+        key = os.path.normcase(os.path.realpath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            done = subprocess.run([path, '-c', _PROBE], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        try:
+            version = tuple(int(part) for part in done.stdout.strip().split('.'))
+        except ValueError:
+            continue
+        if done.returncode == 0 and len(version) == 2 and MIN_PYTHON <= version < (3, 16):
+            usable.append((version, path))
+    return sorted(usable, key=lambda item: item[0], reverse=True)
+
+
+def _interactive():
+    """A person at a terminal: questions are asked only then (the questions go to stderr, stdout carries the JSON result)."""
+    return sys.stdin.isatty() and sys.stderr.isatty()
+
+
+def _ask(prompt):
+    print(prompt, end='', file=sys.stderr, flush=True)
+    try:
+        return input().strip()
+    except EOFError:   # no answer can come (Windows calls NUL a terminal): callers take it as no
+        return None
+
+
+def _python_hint():
+    if os.name == 'nt':
+        return 'Install one with `winget install -e --id Python.Python.3.13` (or from python.org), then run install.py again.'
+    if sys.platform == 'darwin':
+        return 'Install one with `brew install python@3.13` (or from python.org), then run install.py again.'
+    return 'Install Python 3.11 or later with your package manager, then run install.py again.'
+
+
+def interpreter_gate(found=None):
+    """A run on an interpreter that cannot host Living Memory: offer another one that can. Returns None when this one can,
+    else the exit code: the other interpreter's, when the person accepts it, or 2 with the JSON error."""
+    problem = python_error() or fts5_error()
+    if not problem:
+        return None
+    code = 'python_version' if python_error() else 'sqlite_fts5'
+    found = find_pythons() if found is None else found
+    script = os.path.abspath(__file__)
+    if found:
+        (major, minor), path = found[0]
+        if _interactive():
+            print(problem, file=sys.stderr)
+            answer = _ask(f'Use Python {major}.{minor} at {path} for Living Memory? [Y/n] ')
+            if answer is not None and answer.casefold() in ('', 'y', 'yes'):
+                return subprocess.run([path, script] + sys.argv[1:]).returncode
+        lead = '& ' if os.name == 'nt' else ''
+        problem += f' Python {major}.{minor} is installed at {path}; run: {lead}"{path}" "{script}"'
+    else:
+        problem += ' ' + _python_hint()
+    print(json.dumps({'ok': False, 'error': {'code': code, 'message': problem}}))
+    print(problem, file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    _exit = interpreter_gate()
+    if _exit is not None:
+        raise SystemExit(_exit)
 
 from core.installer_lifecycle import build_plan as build_lifecycle_plan
 from core.instructions import CONFIG_FILES as CONFIG_NAMES, HARNESSES, harness_home
@@ -163,10 +270,102 @@ def print_next_steps(summary) -> None:
     """After an install, the wiring commands, ready to paste into PowerShell, on stderr (stdout stays the JSON result)."""
     steps = summary.get('next_steps') or []
     if steps:
-        print('Installed. Next, wire each harness: run these.\n' + '\n'.join('  ' + _lead() + step for step in steps), file=sys.stderr)
+        print('To wire each harness, run these:\n' + '\n'.join('  ' + _lead() + step for step in steps), file=sys.stderr)
         print('Optional: run a setup.py HARNESS line with --mcp in place of --hooks to register the optional MCP servers (alm-read, and alm-write in Claude Code once its hooks are wired); nothing needs them.', file=sys.stderr)
-    elif summary.get('wiring_current'):
-        print(f'Installed. Harness wiring is current ({", ".join(summary["wiring_current"])}); nothing to rerun.', file=sys.stderr)
+
+
+def print_summary(result, store=None) -> None:
+    """After an install, what it did and what comes next, in plain text on stderr (stdout stays the JSON result)."""
+    summary = result.get('summary') or {}
+    lines = ['Living Memory is installed.']
+    if isinstance(store, Path):
+        lines.append(f'  Memory:   {store}')
+    launcher = result.get('launcher') or {}
+    if launcher.get('action') in ('create', 'replace', 'keep'):
+        lines.append(f'  Command:  {launcher["path"]}' + ('  (open a new terminal so `alm` is found)' if result.get('path_change') else ''))
+    elif launcher:
+        lines.append(f'  Command:  none: {launcher.get("reason") or launcher.get("action")}')
+    wired = result.get('wired') or []
+    current = [h for h in summary.get('wiring_current') or [] if h not in wired]
+    agents = (['wired ' + ', '.join(wired)] if wired else []) + ([f'wiring is current ({", ".join(current)})'] if current else [])
+    if agents:
+        lines.append('  Agents:   ' + '; '.join(agents))
+    elif not summary.get('next_steps'):
+        lines.append('  Agents:   none found; after installing Claude Code, Codex, Copilot, Factory or Antigravity CLI, run install.py again')
+    bound = result.get('bound')
+    if bound:
+        lines.append(f'  Project:  {bound["domain"]} -> {bound["path"]}')
+    for warning in result.get('warnings') or []:
+        lines.append(f'  Warning:  {warning}')
+    print('\n'.join(lines), file=sys.stderr)
+    print_next_steps(summary)
+    project = f'"{bound["path"]}"' if bound else 'PATH'
+    bind = '' if bound else ' To give a project memory: alm bind NAME PATH.'
+    print(f'Next: restart running agent sessions.{bind} To check the install: alm doctor --cwd {project}', file=sys.stderr)
+
+
+def domain_name(text) -> str:
+    """A domain name made from a folder name: lower case, with characters a domain cannot hold turned into hyphens."""
+    import re
+    name = re.sub(r'[^a-z0-9._-]+', '-', text.casefold()).strip('-.')
+    return name if re.match(r'[a-z0-9_]', name) else 'project'
+
+
+def _bindings_exist(root) -> bool:
+    from core.common import _entries, load_bindings
+    try:
+        return any(prefixes for _, _, prefixes in _entries(load_bindings(root)))
+    except ValueError:   # unreadable bindings: never offer to add to them here
+        return True
+
+
+def _ask_binding():
+    """(name, folder) the person chose to bind, or None. The folder suggested is the git repository the installer runs in,
+    unless that is the Living Memory checkout itself."""
+    from core.common import git_root, safe_domain
+    here = git_root(os.getcwd())
+    if here is not None and os.path.normcase(str(here.resolve())) == os.path.normcase(str(SOURCE)):
+        here = None
+    print('Bind a project folder so agents working in it get memory (you can do this later with `alm bind NAME PATH`).', file=sys.stderr)
+    answer = _ask(f'Project folder (Enter for {here}, - to skip): ' if here else 'Project folder (Enter to skip): ')
+    answer = None if answer is None else answer.strip('"\'')
+    if answer is None or answer == '-' or not (answer or here):
+        return None
+    folder = Path(answer).expanduser().resolve() if answer else here
+    if not folder.is_dir():
+        print(f'{folder} is not a folder; nothing bound.', file=sys.stderr)
+        return None
+    suggested = domain_name(folder.name)
+    for _ in range(3):
+        name = _ask(f'Domain name (Enter for {suggested}): ')
+        if name is None:
+            return None
+        name = name or suggested
+        try:
+            return safe_domain(name), folder
+        except ValueError:
+            print(f'{name!r} cannot be a domain name: use letters, digits, ".", "_" and "-".', file=sys.stderr)
+    return None
+
+
+def bind_project(root, given=None) -> tuple:
+    """(bound or None, warning or None). `given` is --bind's (name, folder); without it, a person at a terminal is asked,
+    and only while the store binds no folder yet. A failed bind is a warning: the install stands."""
+    if given:
+        name, folder = given[0], Path(given[1]).expanduser().resolve()
+    elif _interactive() and not _bindings_exist(root):
+        chosen = _ask_binding()
+        if not chosen:
+            return None, None
+        name, folder = chosen
+    else:
+        return None, None
+    from core.init_domain import init_domain
+    try:
+        init_domain(name, [str(folder)], root)
+    except ValueError as exc:
+        return None, f'bind failed ({exc}); bind it later with: alm bind {name} "{folder}"'
+    return {'domain': name, 'path': str(folder)}, None
 
 
 def wire_harnesses(steps, python=None) -> tuple:
@@ -215,7 +414,8 @@ def _run_pip(argv):
 def pdf_text(choice=None) -> tuple:
     """(pdf_text result, warning or None): offer the optional pypdf package (PDF text in document folders) to the interpreter
     that runs install.py, which is the one the install records. choice True (--pdf) installs it without asking, False (--no-pdf)
-    never asks, None asks only on a terminal (stdin and stdout; the prompt goes to stderr, stdout carries the JSON result).
+    never asks, None asks only on a terminal (stdin and stderr, as _interactive tells; the prompt goes to stderr, stdout carries
+    the JSON result, which the bootstrap scripts discard).
     Declining, being offline or a pip failure leaves PDF text off; the install carries on."""
     from core.extract import PDF_REQUIREMENT
     state = _pdf_probe()
@@ -224,7 +424,7 @@ def pdf_text(choice=None) -> tuple:
     if choice is False:
         return {'enabled': False, 'reason': '--no-pdf: ' + state['reason']}, None
     if choice is None:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if not _interactive():
             return {'enabled': False, 'reason': state['reason']}, None
         print(f'PDF text in document folders needs the optional pypdf package. Install {PDF_REQUIREMENT} into {sys.executable} with pip now? [y/N] ',
               end='', file=sys.stderr, flush=True)
@@ -283,7 +483,12 @@ def main() -> int:
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--location', type=Path, help='Shared memory folder for unattended first-time setup')
-    parser.add_argument('--wire-all', action='store_true', help='After installing, wire every detected harness that needs wiring')
+    parser.add_argument('--wire-all', action='store_true',
+                        help='After installing, wire every detected harness that needs wiring (the default at a terminal)')
+    parser.add_argument('--no-wire', action='store_true', help='Do not wire harnesses, even at a terminal; list the commands instead')
+    bind = parser.add_mutually_exclusive_group()
+    bind.add_argument('--bind', nargs=2, metavar=('NAME', 'PATH'), help='Bind a project folder to a domain after installing')
+    bind.add_argument('--no-bind', action='store_true', help='Do not offer to bind a project folder')
     parser.add_argument('--uninstall', action='store_true', help='Remove the package (unwire each harness first, or pass --purge)')
     parser.add_argument('--purge', action='store_true', help='With --uninstall: unwire every harness pointing at the installed package first')
     parser.add_argument('--retire-legacy', action='store_true', help=f'Remove the old copy in {LEGACY_DIR}')
@@ -312,8 +517,19 @@ def main() -> int:
         parser.error('--uninstall and --retire-legacy are separate runs')
     if args.purge and not args.uninstall:
         parser.error('--purge goes with --uninstall')
-    if args.wire_all and (args.uninstall or args.retire_legacy):
-        parser.error('--wire-all cannot be combined with --uninstall or --retire-legacy')
+    if args.wire_all and args.no_wire:
+        parser.error('--wire-all and --no-wire are opposites')
+    for flag, given in (('--wire-all', args.wire_all), ('--no-wire', args.no_wire), ('--bind', args.bind), ('--no-bind', args.no_bind)):
+        if given and (args.uninstall or args.retire_legacy):
+            parser.error(f'{flag} cannot be combined with --uninstall or --retire-legacy')
+    if args.bind:
+        from core.common import safe_domain
+        try:
+            safe_domain(args.bind[0])
+        except ValueError:
+            parser.error(f'--bind: {args.bind[0]!r} cannot be a domain name; use letters, digits, ".", "_" and "-"')
+        if not Path(args.bind[1]).expanduser().is_dir():
+            parser.error(f'--bind: {args.bind[1]} is not a folder')
     if args.pdf is not None and (args.uninstall or args.retire_legacy or args.plan or args.apply_plan):
         parser.error('--pdf and --no-pdf go with an install only')
     if args.plan:
@@ -357,7 +573,10 @@ def main() -> int:
                 if warning:
                     result.setdefault('warnings', []).append(warning)
             summary = result.get('summary') or {}
-            if args.wire_all and summary.get('next_steps'):
+            # At a terminal an install wires by default. A run without one (alm upgrade, and the upgrader of copies installed
+            # earlier, which run this checkout's install.py) wires only with --wire-all: a plain upgrade never rewires.
+            wire = args.wire_all or (not args.no_wire and not args.apply_plan and _interactive())
+            if wire and summary.get('next_steps'):
                 wired, wire_errors = wire_harnesses(summary['next_steps'])
                 result['wired'] = wired
                 if wire_errors:
@@ -365,7 +584,13 @@ def main() -> int:
                 else:
                     summary['next_steps'] = []
                     summary['wiring_current'] = sorted(set(summary.get('wiring_current') or []) | set(wired))
-            print_next_steps(summary)
+            if isinstance(store, Path) and not args.no_bind:
+                bound, warning = bind_project(store, args.bind)
+                if bound:
+                    result['bound'] = bound
+                if warning:
+                    result.setdefault('warnings', []).append(warning)
+            print_summary(result, store)
     print(json.dumps(result, separators=(',', ':')))
     return 0
 
@@ -673,4 +898,10 @@ def _package_changes(target: Path, uninstall: bool) -> dict:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        _exit = main()
+    except ValueError as exc:   # a refusal: the JSON error on stdout, as alm upgrade reads it, and one plain line on stderr
+        print(json.dumps({'ok': False, 'error': {'code': 'install_refused', 'message': str(exc)}}))
+        print(f'install.py: {exc}', file=sys.stderr)
+        _exit = 2
+    raise SystemExit(_exit)

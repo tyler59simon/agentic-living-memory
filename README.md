@@ -6,32 +6,31 @@ See [architecture](ARCHITECTURE.md) for the design, components and known limits.
 
 ## Install and use
 
-Python 3.11 to 3.15 with SQLite FTS5 is required. The interpreter that runs `install.py` is the one the hooks use. From the repository folder on Windows:
+You need git and Python 3.11 to 3.15 with SQLite FTS5. One command installs everything. On Windows, in PowerShell:
 
 ```powershell
-py -3 living_memory.py setup
-py -3 install.py --wire-all   # installs, then wires every harness found on this machine
-# open a new terminal: install.py put the `alm` command on your PATH
-alm bind my-project C:/path/to/project
-alm doctor --cwd C:/path/to/project
-# later, to update: pull the checkout, install it, and rewire the harnesses that need it
-alm upgrade --rewire
+irm https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.ps1 | iex
 ```
 
 On macOS and Linux:
 
 ```sh
-python3 living_memory.py setup
-python3 install.py --wire-all
-# open a new terminal
-alm bind my-project ~/path/to/project
-alm doctor --cwd ~/path/to/project
-alm upgrade --rewire
+curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh | sh
 ```
 
-Without `--wire-all`, the install lists one `integrations/setup.py HARNESS --hooks` command per harness to run from the installed copy.
+From a clone you already have, run `py install.py` (Windows) or `python3 install.py` in it instead.
 
-Setup suggests `~/LivingMemory` and records your choice in `~/.config/agentic-living-memory/config.json`. All harness adapters read this same pointer. The Git checkout and harness packages contain software; the selected folder contains your memory. `setup --location NEW` moves an existing store directly (copy, verify, then switch the pointer) and retains the source as a backup. See [installation](INSTALLATION.md).
+The installer says how to get git or Python when one is missing, finds a newer Python when the one it runs on is too old, asks where to keep your memory, wires every agent it finds and offers to bind the project you run it in. It ends with a summary of what it did. Open a new terminal so the `alm` command is found, and restart running agent sessions. Later:
+
+```sh
+alm bind my-project ~/path/to/project   # give another project memory
+alm doctor --cwd ~/path/to/project      # check the install
+alm upgrade --rewire                    # pull, install, and rewire the agents that need it
+```
+
+See [Install](website/getting-started/install.md) for what the installer asks and its options for unattended installs.
+
+The installer suggests `~/LivingMemory` and records your choice in `~/.config/agentic-living-memory/config.json`. All harness adapters read this same pointer. The Git checkout and harness packages contain software; the selected folder contains your memory. `setup --location NEW` moves an existing store directly (copy, verify, then switch the pointer) and retains the source as a backup. See [installation](INSTALLATION.md).
 
 The installer puts the package in its own per-user folder (`%LOCALAPPDATA%\agentic-living-memory\app` on Windows, `~/.local/lib/agentic-living-memory/app` elsewhere), so no harness depends on another's folder. `integrations/setup.py HARNESS --hooks` then wires Claude Code, Codex, Copilot, Factory or Antigravity CLI. It manages its own configuration, preserves unrelated hooks, and journals its changes. See [native harness integration](INTEGRATION.md) for wiring and [installation](INSTALLATION.md#upgrading-from-a-codex_home-install) for upgrading from an install inside `~/.codex`. If you have no `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` yet, start from the [starter instruction file](INSTALLATION.md#starter-instruction-file).
 

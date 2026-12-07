@@ -65,3 +65,44 @@ jobs:
         run: python scripts/installed_smoke.py --package "$APP"
       - name: Every hook adapter, run from the installed copy
         run: python scripts/simulate.py --package "$APP" --harness all --scenario all
+
+  # The one-line installers, as a new user runs them. They clone ALM_REPO; here that is this checkout, so the job tests
+  # this commit, not main. The runner is thrown away afterwards: the install writes the real home and (Windows) user PATH.
+  bootstrap-smoke:
+    name: bootstrap / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      ALM_REPO: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Give the checkout a branch to clone
+        run: git checkout -B bootstrap-smoke
+      - name: install.ps1 under Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\proj", "$HOME\.claude" | Out-Null
+          $env:ALM_SOURCE_DIR = "$env:RUNNER_TEMP\alm-src"
+          powershell -NoProfile -File install.ps1 --location "$env:RUNNER_TEMP\LivingMemory" --bind demo "$env:RUNNER_TEMP\proj" --no-pdf
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $doctor = (& "$HOME\.local\bin\alm.exe" --json doctor --cwd "$env:RUNNER_TEMP\proj" | Out-String) | ConvertFrom-Json
+          $doctor | ConvertTo-Json -Depth 6
+          if (-not $doctor.ok -or $doctor.domain -ne 'demo') { exit 1 }
+      - name: install.sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/proj" "$HOME/.claude"
+          ALM_SOURCE_DIR="$RUNNER_TEMP/alm-src" sh install.sh --location "$RUNNER_TEMP/LivingMemory" --bind demo "$RUNNER_TEMP/proj" --no-pdf
+          "$HOME/.local/bin/alm" --json doctor --cwd "$RUNNER_TEMP/proj" | tee doctor.json
+          python -c "import json,sys; r=json.load(open('doctor.json')); sys.exit(0 if r['ok'] and r['domain']=='demo' else 1)"

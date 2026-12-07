@@ -1,89 +1,123 @@
 # Install
 
-You install ALM in four steps from a clone of the repository: choose a store folder with `setup`, install the package with `install.py`, bind a project folder to a domain, and check the result with `alm doctor`. It takes a few minutes and needs no pip packages.
+You install ALM with one command. It checks for git and Python, downloads ALM, asks where to keep your memory, connects the agents it finds and offers to bind a project. It takes a few minutes and needs no pip packages.
 
-The diagram shows the order and what each step writes.
+The diagram shows what the installer does, in order.
 
 ```mermaid
 flowchart LR
-  A["living_memory.py<br>setup"] -->|"writes"| P["~/.config/<br>agentic-living-memory/<br>config.json"]
-  A --> B["install.py<br>--wire-all"]
+  A["install.ps1<br>or install.sh"] -->|"clones"| S["source folder"]
+  A --> B["install.py"]
+  B -->|"asks, then writes"| P["~/.config/<br>agentic-living-memory/<br>config.json"]
   B -->|"copies the<br>package to"| D["per-user app folder"]
   B -->|"puts on PATH"| L["alm launcher"]
   B -->|"runs"| W["integrations/setup.py<br>HARNESS --hooks"]
-  B --> E["alm bind<br>my-project PATH"]
-  E --> F["alm doctor<br>--cwd PATH"]
+  B -->|"offers"| E["alm bind"]
 ```
 
-## Choose the store
+## Quick install
 
-Run `setup` from the repository folder. The wizard shows the current store and suggests `~/LivingMemory`; press Enter or type another absolute local folder. Setup creates an empty store or connects to an existing valid one. It never merges two stores.
+=== "Windows"
+
+    In PowerShell:
+
+    ```powershell
+    irm https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.ps1 | iex
+    ```
+
+=== "macOS and Linux"
+
+    In a terminal:
+
+    ```sh
+    curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh | sh
+    ```
+
+The script checks for git and Python 3.11 or later. When one is missing, it prints the command that installs it (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`) and stops; run that, then run the installer again. The scripts never install git or Python themselves.
+
+The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere. A second run updates that clone. `ALM_SOURCE_DIR` chooses another folder.
+
+## From a clone
+
+If you already have a clone, run one command in it:
 
 === "Windows"
 
     ```powershell
-    py -3 living_memory.py setup
+    py install.py
     ```
 
 === "macOS and Linux"
 
     ```sh
-    python3 living_memory.py setup
+    python3 install.py
     ```
 
-Setup records your choice in `~/.config/agentic-living-memory/config.json` as `{"version":1,"data_root":"ABSOLUTE_PATH"}`. Every harness adapter reads this one pointer, so all your agents share the store. For an unattended install, pass the folder: `setup --location ~/LivingMemory --non-interactive`.
+It does the same as the quick install from here on.
 
-When several sources name a store, `--root` wins, then the `LIVING_MEMORY_ROOT` environment variable, then the older `LIVING_MEMORY_HOME`, then the config file. An invalid config or a missing folder is an error, never a silent fallback store.
+## What the installer asks
 
-## Install the package
+1. **Python, only when needed.** When the Python that runs `install.py` is older than 3.11 or its SQLite has no FTS5, the installer looks for one that works (the `py` launcher's list on Windows; `python3.11` to `python3.15`, Homebrew and python.org builds on macOS) and asks `Use Python 3.13 at PATH for Living Memory? [Y/n]`. That Python is the one the hooks use.
+2. **The memory folder.** The first install suggests `~/LivingMemory`; press Enter or type another absolute local folder. The choice goes to `~/.config/agentic-living-memory/config.json`. An existing valid store is connected, never merged with another.
+3. **PDF text.** Whether to install the optional `pypdf` package, which reads PDF files in document folders.
+4. **A project to bind.** A project folder gets memory only once it is bound to a domain. When you run the installer inside a git repository, that repository is the suggestion; press Enter to accept it and Enter again for the domain name it suggests, or `-` to skip. The installer asks only while no folder is bound yet.
 
-`install.py` copies the package into a per-user folder that belongs to no harness, so removing one agent never breaks another. It installs as one journaled write: `alm undo i-...` puts the previous package files back.
+Without questions, it then copies the package to a per-user folder (`%LOCALAPPDATA%\agentic-living-memory\app` on Windows, `~/.local/lib/agentic-living-memory/app` elsewhere), puts the `alm` launcher in `~/.local/bin` and adds that folder to your PATH, and wires every agent whose home folder exists: Claude Code, Codex, Copilot, Factory and Antigravity CLI. The install is one journaled write: `alm undo i-...` puts the previous package files back.
+
+It ends with a summary:
+
+```text
+Living Memory is installed.
+  Memory:   C:\Users\you\LivingMemory
+  Command:  C:\Users\you\.local\bin\alm.exe  (open a new terminal so `alm` is found)
+  Agents:   wired claude, codex
+  Project:  my-app -> C:\Projects\my-app
+Next: restart running agent sessions. To check the install: alm doctor --cwd "C:\Projects\my-app"
+```
+
+Open a new terminal so `alm` is found, and restart agent sessions that were running. Codex asks you to review the new hooks in `/hooks` the first time.
+
+## Unattended installs
+
+Pass the answers as options, and nothing is asked:
+
+| Option | Effect |
+|---|---|
+| `--location PATH` | The memory folder |
+| `--bind NAME PATH` | Bind a project folder to a domain |
+| `--no-bind` | Bind nothing |
+| `--pdf`, `--no-pdf` | Install `pypdf` without asking, or never ask |
+| `--no-wire` | Do not wire the agents; list the commands instead |
+
+A run without a terminal wires the agents only with `--wire-all`; the quick-install scripts always pass it. With the scripts, pass the options to the script:
 
 === "Windows"
 
     ```powershell
-    py -3 install.py --wire-all
-    ```
-
-    The package goes to `%LOCALAPPDATA%\agentic-living-memory\app` and the launcher to `~/.local/bin/alm.exe`.
-
-=== "macOS and Linux"
-
-    ```sh
-    python3 install.py --wire-all
-    ```
-
-    The package goes to `~/.local/lib/agentic-living-memory/app` and the launcher to `~/.local/bin/alm`.
-
-- **`--wire-all`:** after installing, `install.py` runs `integrations/setup.py HARNESS --hooks` for every harness whose home folder exists on this machine, and lists them under `wired`. A failure becomes a warning.
-- **Without `--wire-all`:** the receipt lists those commands under `next_steps`, and `install.py` also prints them on stderr, ready to paste. See [Connect a harness](connect.md).
-- **The `alm` launcher:** when `~/.local/bin` is not on your PATH, the install adds it and names the change under `path_change`. Open a new terminal to use `alm`.
-- **PDF text:** the optional `pypdf` package reads PDF files in document folders. In a terminal the installer asks whether to install it; `--pdf` installs it without asking and `--no-pdf` never asks.
-
-The Python that runs `install.py` is the one the hooks use. On Windows, building `alm.exe` needs pip; without it the receipt reports the launcher as `none` and suggests `py -m ensurepip`.
-
-## Bind a project
-
-A project folder gets memory only once it is bound to a domain. Open a new terminal and bind it:
-
-=== "Windows"
-
-    ```powershell
-    alm bind my-project C:/Projects/MyProject
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.ps1))) --location C:\LivingMemory --no-bind --no-pdf
     ```
 
 === "macOS and Linux"
 
     ```sh
-    alm bind my-project ~/Projects/MyProject
+    curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh -o install.sh
+    sh install.sh --location ~/LivingMemory --no-bind --no-pdf
     ```
+
+`install.py` prints a JSON result on stdout for scripts; the summary and the questions go to stderr.
+
+## Bind more projects
+
+```sh
+alm bind my-project ~/Projects/MyProject
+```
 
 ```text title="alm bind my-project C:/Projects/MyProject"
 domain: my-project
 status: bound
 ```
 
-Bind more projects the same way. When folders nest, the longest matching path wins. An unbound folder gets no memory context; when a session starts in an unbound Git repository, the session start hook adds one line with the `bind` command and asks the agent to check with you first. Nothing is bound automatically.
+When folders nest, the longest matching path wins. An unbound folder gets no memory context; when a session starts in an unbound git repository, the session start hook adds one line with the `bind` command and asks the agent to check with you first. Nothing is bound automatically.
 
 ## Check with doctor
 
@@ -110,12 +144,16 @@ Pull and reinstall in one command:
 alm upgrade --rewire
 ```
 
-`alm upgrade` refuses while the checkout you installed from has uncommitted changes or sits on another branch. It runs `git pull --ff-only`, runs that checkout's `install.py` with the recorded Python, and lists the harnesses whose wiring the new copy changes. `--rewire` runs those wiring commands too. When nothing was pulled and the installed copy is current, it reports `status: current` and installs nothing.
+`alm upgrade` refuses while the checkout you installed from has uncommitted changes or sits on another branch. It runs `git pull --ff-only`, runs that checkout's `install.py` with the recorded Python, and lists the harnesses whose wiring the new copy changes. `--rewire` runs those wiring commands too. When nothing was pulled and the installed copy is current, it reports `status: current` and installs nothing. Running the quick install again also pulls and installs; it asks only about PDF text, while that is off.
 
 Restart running agent sessions afterwards. A store schema change is a separate step, `alm migrate --schema`.
 
 !!! note "Python 3.10 installs"
-    An install recorded with Python 3.10 cannot upgrade itself. Run the checkout's `install.py --wire-all` with a supported Python instead, which also rewires the hooks to it.
+    An install recorded with Python 3.10 cannot upgrade itself. Run the checkout's `install.py` with a supported Python instead (`py install.py` or `python3 install.py`), which also rewires the hooks to it.
+
+## When something goes wrong
+
+See [Troubleshooting the install](../reference/installation.md#troubleshooting-the-install) in the installation reference.
 
 ## Next
 

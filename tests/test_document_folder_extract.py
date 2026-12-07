@@ -267,8 +267,8 @@ class Install(unittest.TestCase):
             self.calls.append(argv)
             if isinstance(pip,BaseException):raise pip
             return subprocess.CompletedProcess(argv,pip,'','ERROR: Could not find a version that satisfies the requirement' if pip else '')
-        stdin,stdout=(TTY(answer),TTY()) if tty else (io.StringIO(answer),io.StringIO())
-        err=io.StringIO()
+        stdin,stdout=(TTY(answer),io.StringIO()) if tty else (io.StringIO(answer),io.StringIO())   # stdout may be a pipe: the bootstrap scripts discard it
+        err=TTY() if tty else io.StringIO()
         with patch.object(self.install,'_pdf_probe',side_effect=lambda:probes.pop(0) if len(probes)>1 else probes[0]),patch.object(self.install,'_run_pip',side_effect=run),\
              patch('sys.stdin',stdin),patch('sys.stdout',stdout),contextlib.redirect_stderr(err):
             result,warning=self.install.pdf_text(choice)

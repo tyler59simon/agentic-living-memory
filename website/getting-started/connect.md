@@ -74,7 +74,7 @@ With an existing file, paste the sections you want into it, outside the begin an
 Restart the harness, or review the new hooks where it asks you to (Codex and Antigravity CLI list them under `/hooks`). Then run:
 
 ```sh
-alm doctor --cwd C:/Projects/MyProject
+alm doctor --cwd ~/Projects/MyProject
 ```
 
 The `Hooks:` line lists each wired harness as `ok` or `needs attention`. `alm --json doctor` shows each check under `hooks.wiring`: the config file, the script and interpreter the handlers run, and any `problems`, such as a missing interpreter, an out-of-date instruction block or (Claude Code) a setting that blocks hooks. `doctor` reports hook trust as `unknown`, because trust is the harness's own decision.
@@ -83,9 +83,17 @@ After a session in the bound project, `hooks.last_delivery` names the harness an
 
 ## Unwire
 
-```sh
-python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py claude --uninstall
-```
+=== "Windows"
+
+    ```powershell
+    py -3 $env:LOCALAPPDATA/agentic-living-memory/app/integrations/setup.py claude --uninstall
+    ```
+
+=== "macOS and Linux"
+
+    ```sh
+    python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py claude --uninstall
+    ```
 
 `--uninstall` removes only ALM's handlers and block, keeps your other hooks and text, and leaves the store and its pointer untouched. `install.py --uninstall` refuses while any harness still runs hooks from the installed package, and names the `setup.py HARNESS --uninstall` command for each.
 
