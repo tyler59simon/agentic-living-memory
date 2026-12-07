@@ -1,5 +1,5 @@
 """evaluation/bank_store.py and the split and on-disk source options of the eval scripts, on corpora of one or two services."""
-import importlib.util,json,os,shutil,tempfile,unittest
+import importlib.util,json,os,re,shutil,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -191,7 +191,11 @@ class EvalOptions(unittest.TestCase):
         report=ask.run(self.fixture({'domain':'bank','cases':cases}),self.root,['H'])['variants']['H']
         hit,negative=report['cases']
         self.assertEqual(hit['first_file'],1,hit['got']);self.assertLessEqual(hit['returned'],2)   # the hook injects at most SOURCE_EXCERPTS
-        self.assertTrue(hit['got'][0].startswith('deposits-accounts:docs/error-codes.md:1-'),hit['got'])   # the chunk's line range, from the index
+        from core import runtime
+        text=runtime.prompt_sources(cases[0]['question'],self.root,'bank',{'domain':'bank'},{})[0]   # what a bound session is shown
+        cited=[re.search(r'(\S+:\d+-\d+)',l.split(' — ')[0]).group(1) for l in text.split('\n')[1:]]
+        self.assertEqual(hit['got'][0],'deposits-accounts:'+cited[0],(hit['got'],cited))   # the excerpt's cited range, not its chunk's
+        self.assertGreater(hit['chars'],0)
         self.assertEqual(negative['returned'],0);self.assertEqual(report['overall']['negatives_with_excerpts'],0.0)
         self.assertNotIn('H',ask.run(self.fixture({'domain':'bank','cases':cases[1:]}),self.root)['variants'])   # asked for by name only
 

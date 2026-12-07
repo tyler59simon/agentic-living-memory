@@ -31,7 +31,7 @@ index cannot find those and the meaning channel rarely does, so the row shows ho
     python evaluation/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V,H] [--limit 5] [--split dev|holdout] [--json]
 """
 from __future__ import annotations
-import argparse,json,sqlite3,sys,time
+import argparse,json,re,sqlite3,sys,time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -90,20 +90,21 @@ def _meaning_only(root,domain,question,limit):
         if len(out)>=limit:break
     return out
 
+CITED=re.compile(r':(\d+)-(\d+)')
+
 def _hook(root,domain,question):
-    """Variant H: the excerpts the prompt hook injects, as excerpt-shaped rows. A key is SOURCE:PATH:LINE (a path may hold a colon);
-    the line range is the indexed chunk that starts there."""
-    _,keys=runtime.prompt_sources(question,root,domain,{},{})
-    if not keys:return []
-    db=sources._readonly(root,domain)
+    """Variant H: the excerpts the prompt hook injects, as excerpt-shaped rows. The state is a bound session's (domain pinned, nothing shown
+    yet), so the hint and the excerpt width are a fresh session's. Each key is SOURCE:PATH:LINE (a path may hold a colon); its block line, in
+    the same order, gives the cited line range and the snippet. A page cited by its address has no range: its first line stands for it."""
+    text,keys=runtime.prompt_sources(question,root,domain,{'domain':domain},{})
     out=[]
-    try:
-        for key in keys:
-            head,line=key.rsplit(':',1);source,path=head.split(':',1);start=int(line)
-            row=db.execute('SELECT MAX(line_end) FROM chunk WHERE source=? AND path=? AND line_start=?',(source,path,start)).fetchone() if db else None
-            out.append({'source':source,'path':path,'line_start':start,'line_end':(row and row[0]) or start,'snippet':''})
-    finally:
-        if db:db.close()
+    for key,line in zip(keys,(text or '').split('\n')[1:]):
+        head,first=key.rsplit(':',1);source,path=head.split(':',1)
+        label,_,snippet=line.partition(' — ')
+        at=label.find(path+':')   # the range follows the path; a symbol after it may hold digits too
+        cited=CITED.match(label,at+len(path)) if at>=0 else None
+        start,end=map(int,cited.groups()) if cited else (int(first),int(first))
+        out.append({'source':source,'path':path,'line_start':start,'line_end':end,'snippet':snippet})
     return out
 
 def _search(variant,root,domain,question,limit):

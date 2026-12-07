@@ -609,6 +609,16 @@ class Prompts(Kb):
         with patch.object(sources,'_semantic_rows',return_value=[thumbs]) as rows:   # without a model, or above SOURCE_GATE, nothing is looked up either
             self.assertEqual(runtime.prompt_sources(prompt,self.root,'demo',{},{})[1],[]);self.assertFalse(rows.called)
             self.assertTrue(runtime.prompt_sources(LEDGER_QUESTION,self.root,'demo',{},{})[1]);self.assertFalse(rows.called)
+    def test_one_nearest_cache_scans_the_vectors_once_per_query(self):   # SRC-PARA-1: the source and document folder passes share it
+        (self.repo/'docs'/'thumbs.txt').write_text('The image cache job purges stale thumbnails.\n');self.sync()
+        prompt='when does the image cache job purge stale thumbnails after a failed payment retry'
+        close=lambda db,root,query,ids:{i:0.6 for i in ids}
+        with patch.object(semantic,'threshold',return_value=0.45),patch.object(sources,'_chunk_similarity',side_effect=close),patch.object(sources,'_semantic_rows',return_value=[]) as rows:
+            cache={}
+            for _ in range(2):sources.search(self.root,'demo',prompt,3,None,True,runtime.SOURCE_GATE,2,near=0.45,nearest_gate=runtime.SOURCE_NEAREST_GATE,nearest_cache=cache)
+            self.assertEqual(rows.call_count,1);self.assertEqual(list(cache.values()),[None])   # no nearest chunk is remembered too
+            for _ in range(2):sources.search(self.root,'demo',prompt,3,None,True,runtime.SOURCE_GATE,2,near=0.45,nearest_gate=runtime.SOURCE_NEAREST_GATE)
+            self.assertEqual(rows.call_count,3)   # without a shared cache, each call scans
     def test_with_a_model_a_chunk_without_a_vector_keeps_the_word_test_alone(self):   # EVAL-1.1 (a)
         source=self.base/'tiny';hashes=write_model(source)
         with patch.dict(semantic.MODELS,{'tiny':{'repo':'none/tiny','revision':'0','min_similarity':0.45,'files':hashes}},clear=True):

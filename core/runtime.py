@@ -913,6 +913,7 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     dropped=[]
     from .semantic import threshold
     near=threshold(root)
+    nearest={}   # the chunk nearest each query in meaning, shared by the source and document folder passes (one vector scan per query)
     names=sources.identifiers(prompt)   # from the prompt as written: split_camel has taken camelCase names apart in text
     least=LONG_LEAST if long else 2
     def offer(hit,key):
@@ -927,9 +928,9 @@ def prompt_sources(prompt,root,domain,state,trace=None):
     for query,kind in searches:
         if late():break
         if kind=='source':
-            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR,nearest_gate=SOURCE_NEAREST_GATE):offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
+            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR,nearest_gate=SOURCE_NEAREST_GATE,nearest_cache=nearest):offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
         else:
-            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,pages=True,inject=True,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR,nearest_gate=SOURCE_NEAREST_GATE):
+            for hit in sources.search(root,domain,query,3,vocab,True,SOURCE_GATE,least,width,near,dropped,pages=True,inject=True,policy=policy,names=names,named_near=SOURCE_NAMED_NEAR,nearest_gate=SOURCE_NEAREST_GATE,nearest_cache=nearest):
                 offer(hit,f"{hit['source']}:{hit['path']}:{hit['line_start']}")
     shown=set(state.get('sources_shown',[]))
     ranked=sorted(best.values(),key=lambda h:(-h['relevance'],h['rank']))
