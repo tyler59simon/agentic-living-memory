@@ -183,6 +183,18 @@ class EvalOptions(unittest.TestCase):
         self.assertEqual(report['by_kind']['paraphrase (no shared word)']['positive'],1)
         self.assertNotIn('negative (no shared word)',report['by_kind'])
 
+    def test_eval_ask_hook_variant_scores_what_the_prompt_hook_injects(self):
+        ask=_load('eval_ask')
+        cases=[{'question':'Which error code means no hold matches the reference?','kind':'identifier',
+                'expect':[{'source':'deposits-accounts','path':'docs/error-codes.md','anchor':'| hold |'}]},
+               {'question':'How is gold bullion priced?','kind':'negative','expect':[]}]
+        report=ask.run(self.fixture({'domain':'bank','cases':cases}),self.root,['H'])['variants']['H']
+        hit,negative=report['cases']
+        self.assertEqual(hit['first_file'],1,hit['got']);self.assertLessEqual(hit['returned'],2)   # the hook injects at most SOURCE_EXCERPTS
+        self.assertTrue(hit['got'][0].startswith('deposits-accounts:docs/error-codes.md:1-'),hit['got'])   # the chunk's line range, from the index
+        self.assertEqual(negative['returned'],0);self.assertEqual(report['overall']['negatives_with_excerpts'],0.0)
+        self.assertNotIn('H',ask.run(self.fixture({'domain':'bank','cases':cases[1:]}),self.root)['variants'])   # asked for by name only
+
     def test_eval_retrieval_scores_source_cases_of_a_store_and_keeps_one_split(self):
         ev=_load('eval_retrieval')
         value={'domain':'bank','retrieval':[{'prompt':'how is gold bullion priced','expect':[],'split':'dev'}],

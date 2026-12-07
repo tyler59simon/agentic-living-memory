@@ -11,6 +11,9 @@ Variants:
   F  the default: word-match excerpts in lexical order, with meaning-channel excerpts only when word matches run out
   L  lexical only (core.semantic.USE_SEMANTIC off): a store with no model installed
   V  the meaning channel alone (sources._semantic_rows), a diagnostic; whole chunks, no document-folder filter
+  H  the prompt hook's excerpt channel (runtime.prompt_sources, a fresh session each question): at most SOURCE_EXCERPTS excerpts
+     behind its word and meaning gates. file_hit@k is the share whose expected file was injected, negatives_with_excerpts the false
+     injection. The real hook asks this channel only when fewer than two notes match the prompt; H asks it every time
 
 Metrics per variant, overall and per kind:
   file_hit@k  an excerpt from an expected file in the first k
@@ -25,19 +28,20 @@ Each positive case also gets "shared": the share of its question's words found i
 anchor line (best over its expected locations). Cases that share no word get a second row, "KIND (no shared word)": the word
 index cannot find those and the meaning channel rarely does, so the row shows how much of a kind's score is out of reach.
 
-    python evaluation/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V] [--limit 5] [--split dev|holdout] [--json]
+    python evaluation/eval_ask.py --fixture ~/LivingMemory/.eval/ask-sandbox.json [--root STORE] [--variant F,L,V,H] [--limit 5] [--split dev|holdout] [--json]
 """
 from __future__ import annotations
 import argparse,json,sqlite3,sys,time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from core import semantic,sources
+from core import runtime,semantic,sources
 from core.search import stem,terms
 from core.storage import resolve_root
 from eval_retrieval import _pct,_ratio
 
-VARIANTS=('F','L','V')
+VARIANTS=('F','L','V','H')
+DEFAULT=('F','L','V')   # H is asked for by name
 NEAR=25   # near_hit: an excerpt within this many lines of the anchor line. Excerpts are 1 to 5 lines, so an exact span is a strict test
 
 def _anchor_line(file,anchor,cache):
@@ -86,8 +90,25 @@ def _meaning_only(root,domain,question,limit):
         if len(out)>=limit:break
     return out
 
+def _hook(root,domain,question):
+    """Variant H: the excerpts the prompt hook injects, as excerpt-shaped rows. A key is SOURCE:PATH:LINE (a path may hold a colon);
+    the line range is the indexed chunk that starts there."""
+    _,keys=runtime.prompt_sources(question,root,domain,{},{})
+    if not keys:return []
+    db=sources._readonly(root,domain)
+    out=[]
+    try:
+        for key in keys:
+            head,line=key.rsplit(':',1);source,path=head.split(':',1);start=int(line)
+            row=db.execute('SELECT MAX(line_end) FROM chunk WHERE source=? AND path=? AND line_start=?',(source,path,start)).fetchone() if db else None
+            out.append({'source':source,'path':path,'line_start':start,'line_end':(row and row[0]) or start,'snippet':''})
+    finally:
+        if db:db.close()
+    return out
+
 def _search(variant,root,domain,question,limit):
     if variant=='V':return _meaning_only(root,domain,question,limit)
+    if variant=='H':return _hook(root,domain,question)
     saved=semantic.USE_SEMANTIC
     semantic.USE_SEMANTIC=variant!='L'
     try:return sources.search(root,domain,question,limit)
@@ -116,7 +137,7 @@ def _summary(rows,limit):
     out['p50_ms']=_pct([r['ms'] for r in rows],.5);out['p95_ms']=_pct([r['ms'] for r in rows],.95)
     return out
 
-def run(fixture_path,root=None,variants=VARIANTS,limit=5,domain=None,split=None):
+def run(fixture_path,root=None,variants=DEFAULT,limit=5,domain=None,split=None):
     fixture=json.loads(Path(fixture_path).expanduser().read_text(encoding='utf-8-sig'))
     root=resolve_root(root)[0]
     domain=domain or fixture['domain']
@@ -174,7 +195,7 @@ def _table(report):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--fixture',required=True);parser.add_argument('--root');parser.add_argument('--domain')
-    parser.add_argument('--variant',default=','.join(VARIANTS),help='Comma-separated: F fused (default ask), L lexical only, V meaning only')
+    parser.add_argument('--variant',default=','.join(DEFAULT),help='Comma-separated: F fused (default ask), L lexical only, V meaning only, H the prompt hook')
     parser.add_argument('--limit',type=int,default=5,help='Excerpts per question, as ask --limit (default 5)')
     parser.add_argument('--split',choices=('dev','holdout'),help='Score only the cases with this split label')
     parser.add_argument('--json',action='store_true')
