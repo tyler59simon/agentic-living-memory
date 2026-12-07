@@ -4,7 +4,7 @@ Factory (Droid) has two modes. By default setup writes only the managed block to
 
 ## Wire it
 
-`install.py --wire-all` wires Factory with `--hooks`. By hand, from the installed copy:
+The installer wires Factory with `--hooks` when `~/.factory` exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
 
 === "Windows"
 

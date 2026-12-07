@@ -20,18 +20,18 @@ sequenceDiagram
 
 ## Wire it
 
-`install.py --wire-all` does this for you. By hand, from the installed copy:
+The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
 
 === "Windows"
 
     ```powershell
-    py -3 $env:LOCALAPPDATA/agentic-living-memory/app/integrations/setup.py antigravity
+    py -3 $env:LOCALAPPDATA/agentic-living-memory/app/integrations/setup.py antigravity --hooks
     ```
 
 === "macOS and Linux"
 
     ```sh
-    python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py antigravity
+    python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py antigravity --hooks
     ```
 
 Setup owns three things in `~/.gemini/config` (or `$ANTIGRAVITY_HOME`):

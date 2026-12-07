@@ -21,7 +21,7 @@ sequenceDiagram
 
 ## Wire it
 
-`install.py --wire-all` does this for you. By hand, run setup from the installed copy:
+The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, run setup from the installed copy:
 
 === "Windows"
 

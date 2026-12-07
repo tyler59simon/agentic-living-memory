@@ -4,7 +4,7 @@ GitHub Copilot CLI gets seven camelCase hooks in their own file, `~/.copilot/hoo
 
 ## Wire it
 
-`install.py --wire-all` does this for you. By hand, from the installed copy:
+The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
 
 === "Windows"
 

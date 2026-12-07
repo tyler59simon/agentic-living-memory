@@ -4,7 +4,7 @@ Codex gets the same seven events as Claude Code, written to `~/.codex/hooks.json
 
 ## Wire it
 
-`install.py --wire-all` does this for you. By hand, from the installed copy:
+The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
 
 === "Windows"
 

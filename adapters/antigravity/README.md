@@ -2,13 +2,13 @@
 
 `hooks/antigravity_hooks.py` connects the Antigravity CLI (`agy`) to the shared Living Memory runtime. Event names and output fields were checked against the [Antigravity hooks reference](https://antigravity.google/docs/hooks) and the [rules reference](https://antigravity.google/docs/rules) on 2026-11-24.
 
-Run setup from the installed package. It writes directly, as one journaled write in `~/.gemini/config` (operation ID `s-antigravity-...`; `alm undo s-antigravity-...` restores the previous files):
+The installer wires Antigravity CLI for you when `~/.gemini/config` exists (see INSTALLATION.md). By hand, run setup from the installed package. It writes directly, as one journaled write in `~/.gemini/config` (operation ID `s-antigravity-...`; `alm undo s-antigravity-...` restores the previous files):
 
 ```powershell
-py -3 $env:LOCALAPPDATA/agentic-living-memory/app/integrations/setup.py antigravity
+py -3 $env:LOCALAPPDATA/agentic-living-memory/app/integrations/setup.py antigravity --hooks
 ```
 
-On macOS and Linux: `python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py antigravity`.
+On macOS and Linux: `python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py antigravity --hooks`. `--hooks` changes nothing for Antigravity CLI (it always gets its hooks), and the installer passes it to every harness. Add `--home PATH` to wire a folder other than `$ANTIGRAVITY_HOME` or `~/.gemini/config`.
 
 Setup owns three things in `~/.gemini/config` (or `$ANTIGRAVITY_HOME`):
 
