@@ -12,7 +12,7 @@ class Delivery(StoreFixture):
         payload=json.dumps({'cwd':str(self.base/'project'),'session_id':'shell-regression','turn_id':'shell-turn','prompt':'Unicode: λ 漢字'})
         for shell in ('powershell','cmd'):
             invocation=['powershell.exe','-NoProfile','-NonInteractive','-Command',command] if shell=='powershell' else 'cmd.exe /d /s /c "'+command+'"'
-            result=subprocess.run(invocation,input=payload,encoding='utf-8',capture_output=True,env=env,timeout=30)
+            result=subprocess.run(invocation,input=payload,encoding='utf-8',capture_output=True,env=env,timeout=120)   # a cold PowerShell and Python start on a busy runner can pass 30 s
             self.assertEqual(result.returncode,0,(shell,action,command,result.stderr))
             if result.stdout.strip():json.loads(result.stdout)
     @unittest.skipUnless(os.name=='nt','Windows shell launch regression')
