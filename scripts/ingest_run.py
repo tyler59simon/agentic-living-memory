@@ -58,7 +58,7 @@ Read each of these {count} files (the location after "read:"), then write ONE di
 - A file marked "stale" has an old digest, named on the "old digest:" line under it. Read it first ({cmd} read REF prints its revision), then read the file and make the smallest change that makes the digest true again:
   - Every fact and every cited path:line still holds: {cmd} confirm REF --expected-revision REV. Confirm only after checking each bullet and its cited line against the file; report the file under "confirmed".
   - Some facts or line numbers are wrong: {cmd} update REF --expected-revision REV --set-detail '**Label:** corrected fact (path:line)' for each wrong bullet (same bold label replaces it), plus --summary or --title if those are wrong. Leave the other bullets alone: some were added by people and cannot be re-derived from the file.
-  - Most of the digest is wrong (the file was largely rewritten): capture a new digest as for a new file; it replaces the old one. Carry over every fact from the old digest that the file does not contradict.
+  - Most of the digest is wrong (the file was largely rewritten): capture a new digest as for a new file, adding --supersedes REF@REV (the revision you read) so it replaces the old one. Carry over every fact from the old digest that the file does not contradict.
   - If a write is refused as stale, read the note again and redo the change. If a capture is refused as a possible duplicate, read the note it names and update it instead.
 - Run each LM command as its own Bash call that starts with the quoted interpreter path: no shell functions, variables, `&&` chains or multi-line scripts (the permission rule only matches that form).
 Files:

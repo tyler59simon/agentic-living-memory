@@ -179,6 +179,9 @@ class Refresh(IngestRun):
         new=next(i for i,l in enumerate(lines) if l[:1].isdigit() and '"kb/docs/ops.md"' in l)
         self.assertEqual(lines[stale+1],f'   old digest: {ref} (read it first)');self.assertNotIn('old digest',lines[new+1])
         self.assertEqual(prompt.count('   old digest: '),1)
+        rewrite=next(l for l in lines if 'Most of the digest is wrong' in l)
+        self.assertIn('--supersedes REF@REV',rewrite)   # as the in-session policy: a replacement names the revision it read
+        self.assertIn('--supersedes REF@REV',digest_refresh.SESSION_POLICY)
     def test_a_confirmed_stale_digest_keeps_its_note_and_reads_current(self):
         old=self.readme()[0]
         out=self.run_script('--stale-only',agent=('--confirm-stale',));self.assertEqual((out['files_confirmed'],out['files_digested']),(1,0))
