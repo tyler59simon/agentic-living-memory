@@ -275,3 +275,20 @@ class TagFlagsAndBodyFile(JsonCli):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class ReceiptConcurrency(StoreFixture):
+    def test_parallel_writes_in_one_turn_all_land_in_the_receipt(self):
+        # Two memory writes of one turn often run as parallel tool calls; each merges its ref into the turn's receipt.
+        # Reading is slowed so every writer reads before any writes: without the turn lock only the last one survived.
+        import threading,time,unittest.mock
+        from core import capture
+        refs=['demo:'+self.note(f'Parallel note {i}',f'Fact number {i} about parallel receipts.')['id'] for i in range(4)]
+        real=capture.status
+        def slow(*args,**kwargs):
+            row=real(*args,**kwargs);time.sleep(.2);return row
+        with unittest.mock.patch.object(capture,'status',slow):
+            threads=[threading.Thread(target=capture.finalize,args=('s1','t1',[ref],self.root)) for ref in refs]
+            for t in threads:t.start()
+            for t in threads:t.join()
+        self.assertEqual(sorted(receipt('s1','t1',self.root)['notes']),sorted(refs))
