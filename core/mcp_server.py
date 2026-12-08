@@ -13,6 +13,12 @@ import json,sys
 
 # Newest first. A client asking for one of these gets it back; any other request gets the newest (the MCP version negotiation).
 PROTOCOLS=('2025-11-25','2025-06-18','2025-03-26','2024-11-05')
+# Revisions without the handshake: each request names its version and the client's capabilities in _meta, and server/discover
+# replaces initialize. A request that carries that _meta is served under them; one without it needs initialize first.
+STATELESS=('2026-07-28',)
+VERSION_KEY='io.modelcontextprotocol/protocolVersion'
+CAPABILITIES_KEY='io.modelcontextprotocol/clientCapabilities'
+SERVER_KEY='io.modelcontextprotocol/serverInfo'
 # Server kind -> the actor every call runs as. alm-read: an agent reading memory; subagent reads count as use in the diary, viewer reads do not.
 ACTORS={'read':'subagent','write':'main'}
 INSTRUCTIONS={'read':'Read-only Living Memory tools: search, read, ask, open, log and help. Writes go through the alm-write tools where the harness has them (Claude Code), otherwise the alm command.',
@@ -212,10 +218,17 @@ def call_tool(root,cwd,actor,tool,arguments):
 def _valid_id(value):return value is None or isinstance(value,str) or (isinstance(value,int) and not isinstance(value,bool))
 
 def handle(message,state):
-    """The reply to one JSON-RPC message, or None for a notification or a response."""
+    """The reply to one JSON-RPC message, or None for a notification or a response. Two eras on one stdio process: a request whose
+    _meta names a STATELESS revision is served on its own (server/discover, tools/list, tools/call); any other request follows
+    the initialize handshake, and tools answer only after it (MCP1-R3)."""
+    from . import __version__
     ident=message.get('id') if isinstance(message,dict) and _valid_id(message.get('id')) else None
-    def ok(result):return {'jsonrpc':'2.0','id':ident,'result':result}
-    def fail(code,text):return {'jsonrpc':'2.0','id':ident,'error':{'code':code,'message':text}}
+    server={'name':f'alm-{state["kind"]}','version':__version__}
+    stateless=False
+    def ok(result):
+        if stateless:result=dict(result,resultType='complete',_meta={SERVER_KEY:server})
+        return {'jsonrpc':'2.0','id':ident,'result':result}
+    def fail(code,text,data=None):return {'jsonrpc':'2.0','id':ident,'error':{'code':code,'message':text,**({'data':data} if data is not None else {})}}
     if not isinstance(message,dict) or message.get('jsonrpc')!='2.0':return fail(-32600,'Invalid Request')
     if 'method' not in message:return None   # a response to a request this server never sends
     method=message['method']
@@ -223,13 +236,26 @@ def handle(message,state):
         return fail(-32600,'Invalid Request') if 'id' in message else None
     if 'id' not in message:return None   # a notification (initialized, cancelled)
     params=message.get('params') or {}
-    if method=='initialize':
-        from . import __version__
+    meta=params.get('_meta')
+    if isinstance(meta,dict) and VERSION_KEY in meta and method!='initialize':
+        asked=meta[VERSION_KEY]
+        if asked not in STATELESS:
+            return fail(-32022,'Unsupported protocol version',{'supported':list(STATELESS),'requested':asked if isinstance(asked,str) else None})
+        if not isinstance(meta.get(CAPABILITIES_KEY),dict):return fail(-32602,f'Invalid params: _meta needs {CAPABILITIES_KEY}')
+        stateless=True
+        if method=='server/discover':
+            return ok({'supportedVersions':list(STATELESS),'capabilities':{'tools':{}},'instructions':INSTRUCTIONS[state['kind']],
+                       'ttlMs':3600000,'cacheScope':'public'})
+    elif method=='initialize':
+        if state.get('initialized'):return fail(-32600,'Invalid Request: already initialized')
+        state['initialized']=True
         asked=params.get('protocolVersion')
         return ok({'protocolVersion':asked if asked in PROTOCOLS else PROTOCOLS[0],'capabilities':{'tools':{'listChanged':False}},
-                   'serverInfo':{'name':f'alm-{state["kind"]}','version':__version__},
-                   'instructions':INSTRUCTIONS[state['kind']]})
-    if method=='ping':return ok({})
+                   'serverInfo':server,'instructions':INSTRUCTIONS[state['kind']]})
+    elif method=='ping':return ok({})
+    elif method=='server/discover':return fail(-32602,f'Invalid params: server/discover needs _meta with {VERSION_KEY} and {CAPABILITIES_KEY}')
+    elif method in ('tools/list','tools/call') and not state.get('initialized'):
+        return fail(-32602,f'Invalid params: send initialize first, or _meta with {VERSION_KEY} {STATELESS[0]} and {CAPABILITIES_KEY}')
     if method=='tools/list':
         return ok({'tools':[{'name':name,'description':t['description'],'inputSchema':t['schema']} for name,t in state['tools'].items()]})
     if method=='tools/call':

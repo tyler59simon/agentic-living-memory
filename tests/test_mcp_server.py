@@ -9,12 +9,14 @@ SCRIPT=Path(__file__).resolve().parents[1]/'living_memory.py'
 INIT={'jsonrpc':'2.0','id':0,'method':'initialize','params':{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'test','version':'0'}}}
 
 class McpServer(StoreFixture):
-    def rpc(self,*messages,cwd=None):
-        """Replies by id for these messages, sent through mcp_server.serve as one stdin."""
-        stdin=io.BytesIO(b''.join((m if isinstance(m,bytes) else json.dumps(m).encode())+b'\n' for m in messages))
+    def rpc(self,*messages,cwd=None,handshake=True):
+        """Replies for these messages, sent through mcp_server.serve as one stdin; after an initialize (its reply dropped) unless
+        handshake is False or the first message is one."""
+        handshake=handshake and not (isinstance(messages[0],dict) and messages[0].get('method')=='initialize')
+        stdin=io.BytesIO(b''.join((m if isinstance(m,bytes) else json.dumps(m).encode())+b'\n' for m in ((INIT,) if handshake else ())+messages))
         stdout=io.BytesIO()
         self.assertEqual(mcp_server.serve(self.root,str(cwd or self.base/'project'),'read',stdin,stdout),0)
-        return [json.loads(line) for line in stdout.getvalue().splitlines()]
+        return [json.loads(line) for line in stdout.getvalue().splitlines()][1 if handshake else 0:]
     def call(self,name,**arguments):
         reply=self.rpc({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':arguments}})[0]
         result=reply['result']
@@ -32,6 +34,37 @@ class McpServer(StoreFixture):
             self.assertFalse(schema['additionalProperties'])
             self.assertFalse({'actor','root','include_private','cwd'}&set(schema['properties']),tool['name'])
         self.assertEqual(replies[2]['result'],{})
+
+    def test_tools_wait_for_initialize_and_a_second_initialize_is_refused(self):
+        listing={'jsonrpc':'2.0','id':1,'method':'tools/list'}
+        early=self.rpc(listing,{'jsonrpc':'2.0','id':2,'method':'ping'},handshake=False)
+        self.assertEqual(early[0]['error']['code'],-32602);self.assertIn('initialize',early[0]['error']['message'])
+        self.assertEqual(early[1]['result'],{})   # ping needs no handshake
+        replies=self.rpc(INIT,listing,dict(INIT,id=3))
+        self.assertIn('tools',replies[1]['result']);self.assertEqual(replies[2]['error']['code'],-32600)
+
+    def test_the_2026_07_28_revision_is_served_without_a_handshake(self):
+        meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{},
+              'io.modelcontextprotocol/clientInfo':{'name':'test','version':'0'}}
+        n=self.note('Queue choice','We chose a durable queue.')
+        replies=self.rpc({'jsonrpc':'2.0','id':1,'method':'server/discover','params':{'_meta':meta}},
+                         {'jsonrpc':'2.0','id':2,'method':'tools/list','params':{'_meta':meta}},
+                         {'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'search','arguments':{'query':'durable queue'},'_meta':meta}},
+                         {'jsonrpc':'2.0','id':4,'method':'tools/list','params':{'_meta':dict(meta,**{'io.modelcontextprotocol/protocolVersion':'2099-01-01'})}},
+                         {'jsonrpc':'2.0','id':5,'method':'tools/list','params':{'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}},
+                         {'jsonrpc':'2.0','id':6,'method':'server/discover'},
+                         {'jsonrpc':'2.0','id':7,'method':'ping','params':{'_meta':meta}},handshake=False)
+        discover=replies[0]['result']
+        self.assertEqual((discover['resultType'],discover['supportedVersions'],discover['capabilities']),('complete',['2026-07-28'],{'tools':{}}))
+        self.assertEqual(discover['_meta']['io.modelcontextprotocol/serverInfo']['name'],'alm-read');self.assertIn('ttlMs',discover);self.assertIn('cacheScope',discover)
+        self.assertEqual(replies[1]['result']['resultType'],'complete')
+        self.assertEqual({t['name'] for t in replies[1]['result']['tools']},{'search','read','ask','open','log','help'})
+        call=replies[2]['result'];self.assertEqual(call['resultType'],'complete');self.assertFalse(call['isError'])
+        self.assertEqual(json.loads(call['content'][0]['text'])['results'][0]['id'],n['id'])
+        self.assertEqual(replies[3]['error']['code'],-32022);self.assertEqual(replies[3]['error']['data'],{'supported':['2026-07-28'],'requested':'2099-01-01'})
+        self.assertEqual(replies[4]['error']['code'],-32602)   # clientCapabilities is required
+        self.assertEqual(replies[5]['error']['code'],-32602)   # discover without _meta
+        self.assertEqual(replies[6]['error']['code'],-32601)   # the revision has no ping
 
     def test_unknown_protocol_version_gets_the_newest(self):
         init=dict(INIT,params=dict(INIT['params'],protocolVersion='1999-01-01'))
@@ -191,7 +224,8 @@ class McpWrite(StoreFixture):
     def test_over_a_real_pipe(self):
         with subprocess.Popen([sys.executable,str(SCRIPT),'--root',str(self.root),'--cwd',self.cwd,'mcp','--server','write'],
                               stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=dict(os.environ,PYTHONIOENCODING='utf-8')) as proc:
-            proc.stdin.write(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/list'}).encode()+b'\n');proc.stdin.flush()
+            for message in (INIT,{'jsonrpc':'2.0','id':1,'method':'tools/list'}):proc.stdin.write(json.dumps(message).encode()+b'\n')
+            proc.stdin.flush();proc.stdout.readline()   # the initialize reply
             self.assertEqual(len(json.loads(proc.stdout.readline())['result']['tools']),5)
             proc.stdin.close();self.assertEqual(proc.wait(timeout=30),0)
 
