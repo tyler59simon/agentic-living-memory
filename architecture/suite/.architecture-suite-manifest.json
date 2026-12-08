@@ -1,0 +1,36 @@
+{
+  "owners": {
+    "c4": {
+      "command": "plan-render",
+      "files": {
+        "01-system-context/system-context.mmd": "c67eccd2e2f588b85c75790d5109caf851c46fc32f849a8d741a73ee6760085c",
+        "01-system-context/system-context.png": "661a67b26c0b5c248f068c502a15d7bc6724afb34adc1b17005bcf7fe4cb3145",
+        "01-system-context/system-context.svg": "a41f59158ef02c9046274d7cbc738cb0f3a8a426e199f8ba193d2a5cf851c07c",
+        "02-containers/containers.mmd": "9d4ff1c1f15fee81415445d1ce3b4243d41ef0d7d7471ca9fe21857a8600e82d",
+        "02-containers/containers.png": "bbf6575ce58c21080dc464b34dc0a1c31f72236d9fd27ea67a064e92a3f206bf",
+        "02-containers/containers.svg": "34a5b68372d98d1799eca0c8f51c737bfb73bacf8b24cd89eda6db35da5d3cbe",
+        "03-components/component-alm-cli.mmd": "17e7add2b9e66c90d67b78b13fc6d96c69b24e04a22662a163e807ec31baa3ed",
+        "03-components/component-alm-cli.png": "4c0d4cfbdb179f3a0f9d0e7369d753b3fbb49e310dcd47c6923159085d38768e",
+        "03-components/component-alm-cli.svg": "1143b6e0c6aa58e873fa80b37f5d4dacadadbbe24ec0b1ecfb7b6259c5a6d488",
+        "03-components/component-hook-process.mmd": "79296ddc1a9734f78b59d6e0cc0a9232a93ed1f275e8989067bc238cb9124f25",
+        "03-components/component-hook-process.png": "73f365e5d98f57c50380fdeba7b8ee982ba26c8170ab827e7ee76ed00e4f515f",
+        "03-components/component-hook-process.svg": "f4a54164a87ebb471b0bac1f902369a6831ee4a4604fced0b2ac5b9b2e939260",
+        "04-code/code-note-service.mmd": "75952383e6bcac2076c25ffee874e09187ac72a1024e89155e3db7517b52d48e",
+        "04-code/code-note-service.png": "b6359ea0b0ff09077f78ccb1553463f6857c183635f10dd7ec87b3bded63eef5",
+        "04-code/code-note-service.svg": "123b826fbf8d0b941e1f1bc4ed472f85de7f41e8fcf2aaf54b5ea496447bd28d",
+        "04-code/code-write-path.mmd": "c0efbdb10a0d2d400fe96c5f39e412820193c2364bd5c5a50aee812208668fcc",
+        "04-code/code-write-path.png": "59d09b78d1bd0b76a4b01662af0f26a2ad363a59b7ebaebf5daa525c5a1b1c6b",
+        "04-code/code-write-path.svg": "21824ceeba8e6848f7f1c7184f71c37602997e7d66189e0ab406be4eeb58827d",
+        "05-overview/overview-progressive.mmd": "5977ee43b392d1e0f777dbb205300a5ab8f09537cf5997bf501e804e101ab0dc",
+        "05-overview/overview-progressive.png": "18b185865d3e312786d074bd53f78019f92300ca22dc98bd22de9bf00ae3d88c",
+        "05-overview/overview-progressive.svg": "b1f4ceacfa756e70e714ffa683784b236d7b55b8a094b379a03b779e94a8efd5",
+        "architecture-model.json": "032853111ac6f20ccd625ddcac0bbbd874942fd0350018753e2aa94c8c4fa3f8",
+        "architecture-report.md": "70a25eccf3f29b0a75c2ac74814d376cb4a865f10c09367f7d4239f9d099ebf4",
+        "plan-fidelity.json": "de10b563ff93f49691ba7ba012bf5652b86ad7f1a666dfbd419083c54ff3f3e9",
+        "plan-fidelity.md": "bd7ace142fc71a9fb53219661ab064b120798dfec4f307064f6b6fc419faf881"
+      },
+      "tool_version": "2.0.0"
+    }
+  },
+  "schema_version": "architecture-output-manifest/v1"
+}

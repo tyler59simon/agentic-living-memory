@@ -1,0 +1,41 @@
+---
+title: "Agentic Living Memory — Container"
+---
+%% Architecture Suite schema 3.0; portable layout is independent of ELK
+flowchart TB
+  n0["Developer#10;«person»#10;Works with coding agents and owns the#10;memory store"]
+  n1["Coding agent#10;«software_system»#10;Claude Code, Codex, Copilot, Factory or#10;Antigravity CLI; fires lifecycle hooks and#10;runs alm commands"]
+  n2["Claude CLI#10;«software_system»#10;Answers the opt-in model calls#10;(maintenance, wiki, digest refresh,#10;retrieval learning) as claude -p"]
+  n3["Client app#10;«software_system»#10;A desktop app that drives ALM commands#10;over one long-lived process"]
+  n4["Obsidian vault#10;«software_system»#10;Receives a staged, read-mostly overlay of#10;the notes"]
+  n5["Project repositories#10;«software_system»#10;Source files that the knowledge base#10;excerpts for ask and the prompt hook"]
+  n6["Document folders#10;«software_system»#10;Folders of pages the user registered;#10;agents read them and propose edits"]
+  subgraph n7["Agentic Living Memory"]
+    n8["Hook process#10;«container»#10;Python 3.11+, standard library#10;One short Python process per hook event;#10;injects notes and guards tool calls, and#10;fails open"]
+    n9["alm command line#10;«container»#10;Python 3.11+, living_memory.py#10;Every memory command; JSON when#10;piped, text on a terminal"]
+    n10["MCP server#10;«container»#10;Python, JSON-RPC 2.0 over stdio#10;Optional stdio JSON-RPC server with fixed#10;read and write tools that run the same#10;commands in-process"]
+    n11["Background worker#10;«container»#10;Python, detached process#10;Detached run started by SessionStart at#10;most once a day for maintenance, digest#10;refresh or retrieval learning"]
+    n12["Installer#10;«container»#10;install.py, integrations/setup.py#10;Copies the package per user and wires#10;each agent's hooks, instruction block and#10;MCP entries"]
+    n13["Note store#10;«container»#10;Markdown files#10;Canonical Markdown notes with#10;frontmatter, one folder per domain"]
+    n14["Operation journal#10;«container»#10;JSON files#10;One journal per write, written before any#10;file changes; undo reads it"]
+    n15["Search indexes#10;«container»#10;SQLite FTS5#10;Derived full-text, vector and task indexes,#10;rebuildable from the Markdown"]
+  end
+  n0 -->|"Works with #91;terminal or IDE#93;"| n1
+  n8 -->|"Reads open work and recent notes; Searches notes and#10;sources #91;SQLite; SQLite FTS5#93;"| n15
+  n9 -->|"Reads the journal to reverse an operation; Writes the journal#10;first #91;JSON; JSON, atomic write#93;"| n14
+  n9 -->|"Writes note files atomically #91;atomic write#93;"| n13
+  n9 -->|"Updates the indexes; Runs FTS5 and vector queries #91;SQLite;#10;SQLite FTS5#93;"| n15
+  n9 -->|"Refreshes the staged overlay #91;Markdown files#93;"| n4
+  n9 -->|"Walks and excerpts files #91;file reads#93;"| n5
+  n9 -->|"Reads registered pages #91;file reads#93;"| n6
+  n11 -->|"Asks for maintenance decisions and labels #91;claude -p#93;"| n2
+  n11 -->|"Applies checked maintenance decisions #91;Python call#93;"| n9
+  n0 -->|"Installs and wires agents #91;install.ps1, install.sh#93;"| n12
+  n12 -->|"Writes hook entries, instruction block and MCP entries#10;#91;agent config files#93;"| n1
+  n1 -->|"Sends lifecycle events #91;JSON on stdin#93;"| n8
+  n1 -->|"Runs alm commands #91;shell, JSON#93;"| n9
+  n1 -->|"Calls alm-read and alm-write tools #91;JSON-RPC over stdio#93;"| n10
+  n3 -->|"Runs commands over serve --stdio #91;JSON lines over stdio#93;"| n9
+  n10 -->|"Runs the same commands in-process #91;cli.run_inprocess#93;"| n9
+  n8 -->|"Starts detached runs #91;process spawn#93;"| n11
+  notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]

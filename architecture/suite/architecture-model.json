@@ -1,0 +1,1787 @@
+{
+  "schema_version": "3.0",
+  "system": {
+    "name": "Agentic Living Memory",
+    "description": "Local memory for coding agents. Notes are Markdown files; SQLite indexes are derived from them.",
+    "classification": "Open source, Apache-2.0",
+    "scope": "The ALM package installed per user, and the store it manages. One user on one computer."
+  },
+  "elements": [
+    {
+      "name": "Agent adapter",
+      "description": "Reads the agent's event JSON on stdin and writes the agent's reply format",
+      "technology": "hooks/*_hooks.py",
+      "id": "adapter",
+      "type": "component",
+      "parent_id": "hook-process",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-2"
+      ]
+    },
+    {
+      "name": "Agentic Living Memory",
+      "description": "Local memory for coding agents. Notes are Markdown files; SQLite indexes are derived from them.",
+      "id": "agentic-living-memory",
+      "type": "software_system",
+      "evidence_ids": []
+    },
+    {
+      "name": "alm command line",
+      "description": "Every memory command; JSON when piped, text on a terminal",
+      "technology": "Python 3.11+, living_memory.py",
+      "id": "alm-cli",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-12"
+      ]
+    },
+    {
+      "name": "Background worker",
+      "description": "Detached run started by SessionStart at most once a day for maintenance, digest refresh or retrieval learning",
+      "technology": "Python, detached process",
+      "id": "background",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-23"
+      ]
+    },
+    {
+      "name": "capture",
+      "description": "Builds a new note, validates it and commits it with its links",
+      "kind": "function",
+      "id": "capture",
+      "type": "code",
+      "parent_id": "note-service",
+      "members": [
+        "capture(title, body, tags, domain, root, **metadata)"
+      ],
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-13"
+      ]
+    },
+    {
+      "name": "Claude CLI",
+      "description": "Answers the opt-in model calls (maintenance, wiki, digest refresh, retrieval learning) as claude -p",
+      "id": "claude-cli",
+      "type": "software_system",
+      "external": true,
+      "evidence_ids": [
+        "evidence-3"
+      ]
+    },
+    {
+      "name": "Client app",
+      "description": "A desktop app that drives ALM commands over one long-lived process",
+      "id": "client-app",
+      "type": "software_system",
+      "external": true,
+      "evidence_ids": [
+        "evidence-4"
+      ]
+    },
+    {
+      "name": "Coding agent",
+      "description": "Claude Code, Codex, Copilot, Factory or Antigravity CLI; fires lifecycle hooks and runs alm commands",
+      "id": "coding-agent",
+      "type": "software_system",
+      "external": true,
+      "evidence_ids": [
+        "evidence-2"
+      ]
+    },
+    {
+      "name": "commit",
+      "description": "One direct write under the store lock; returns the receipt that undo takes",
+      "kind": "function",
+      "id": "commit",
+      "type": "code",
+      "parent_id": "write-path",
+      "members": [
+        "commit(root, changes, kind, domains, guards, operation_id)"
+      ],
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-14"
+      ]
+    },
+    {
+      "name": "Developer",
+      "description": "Works with coding agents and owns the memory store",
+      "id": "developer",
+      "type": "person",
+      "evidence_ids": [
+        "evidence-1"
+      ]
+    },
+    {
+      "name": "Command dispatcher",
+      "description": "Parses arguments, resolves the store and domain, and runs the command",
+      "technology": "core/cli.py",
+      "id": "dispatcher",
+      "type": "component",
+      "parent_id": "alm-cli",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-12"
+      ]
+    },
+    {
+      "name": "Document folders",
+      "description": "Folders of pages the user registered; agents read them and propose edits",
+      "id": "doc-folders",
+      "type": "software_system",
+      "external": true,
+      "evidence_ids": [
+        "evidence-7"
+      ]
+    },
+    {
+      "name": "Hook process",
+      "description": "One short Python process per hook event; injects notes and guards tool calls, and fails open",
+      "technology": "Python 3.11+, standard library",
+      "id": "hook-process",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-8"
+      ]
+    },
+    {
+      "name": "Search indexes",
+      "description": "Derived full-text, vector and task indexes, rebuildable from the Markdown",
+      "technology": "SQLite FTS5",
+      "id": "indexes",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-27"
+      ]
+    },
+    {
+      "name": "Installer",
+      "description": "Copies the package per user and wires each agent's hooks, instruction block and MCP entries",
+      "technology": "install.py, integrations/setup.py",
+      "id": "installer",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-24"
+      ]
+    },
+    {
+      "name": "Operation journal",
+      "description": "One journal per write, written before any file changes; undo reads it",
+      "technology": "JSON files",
+      "id": "journal",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-26"
+      ]
+    },
+    {
+      "name": "Knowledge base",
+      "description": "Indexes and excerpts project files and document folder pages for ask",
+      "technology": "core/sources.py",
+      "id": "knowledge-base",
+      "type": "component",
+      "parent_id": "alm-cli",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-21"
+      ]
+    },
+    {
+      "name": "MCP server",
+      "description": "Optional stdio JSON-RPC server with fixed read and write tools that run the same commands in-process",
+      "technology": "Python, JSON-RPC 2.0 over stdio",
+      "id": "mcp-server",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-22"
+      ]
+    },
+    {
+      "name": "Note service",
+      "description": "Builds notes for capture, update and supersede, with duplicate and quality checks",
+      "technology": "core/notes.py",
+      "id": "note-service",
+      "type": "component",
+      "parent_id": "alm-cli",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-13"
+      ]
+    },
+    {
+      "name": "Note store",
+      "description": "Canonical Markdown notes with frontmatter, one folder per domain",
+      "technology": "Markdown files",
+      "id": "note-store",
+      "type": "container",
+      "parent_id": "agentic-living-memory",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-25"
+      ]
+    },
+    {
+      "name": "Obsidian vault",
+      "description": "Receives a staged, read-mostly overlay of the notes",
+      "id": "obsidian",
+      "type": "software_system",
+      "external": true,
+      "evidence_ids": [
+        "evidence-5"
+      ]
+    },
+    {
+      "name": "Prompt context",
+      "description": "Searches notes and sources for each prompt and keeps what passes the relevance gate",
+      "technology": "core/prompt_context.py, core/injection.py",
+      "id": "prompt-context",
+      "type": "component",
+      "parent_id": "hook-process",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-10"
+      ]
+    },
+    {
+      "name": "reconcile",
+      "description": "Brings indexes, catalogs and the Obsidian overlay up to date with the Markdown",
+      "kind": "function",
+      "id": "reconcile",
+      "type": "code",
+      "parent_id": "write-path",
+      "members": [
+        "reconcile(domain, root, sync_overlay, full)"
+      ],
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-18"
+      ]
+    },
+    {
+      "name": "Project repositories",
+      "description": "Source files that the knowledge base excerpts for ask and the prompt hook",
+      "id": "repos",
+      "type": "software_system",
+      "external": true,
+      "evidence_ids": [
+        "evidence-6"
+      ]
+    },
+    {
+      "name": "Event runtime",
+      "description": "Routes each event to session start, prompt context, tool guards or Stop reminders",
+      "technology": "core/runtime.py",
+      "id": "runtime",
+      "type": "component",
+      "parent_id": "hook-process",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-8"
+      ]
+    },
+    {
+      "name": "Search engine",
+      "description": "FTS5 and BM25 ranking, the optional semantic channel and the relevance gate",
+      "technology": "core/search.py, core/semantic.py, core/vectors.py",
+      "id": "search-engine",
+      "type": "component",
+      "parent_id": "alm-cli",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-20"
+      ]
+    },
+    {
+      "name": "Session start builder",
+      "description": "Builds the brief, rules, open work and maps injected at SessionStart within a budget",
+      "technology": "core/session_start.py",
+      "id": "session-start",
+      "type": "component",
+      "parent_id": "hook-process",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-9"
+      ]
+    },
+    {
+      "name": "store_lock",
+      "description": "Re-entrant lock over the whole store",
+      "kind": "function",
+      "id": "store-lock",
+      "type": "code",
+      "parent_id": "write-path",
+      "members": [
+        "store_lock(root, timeout)"
+      ],
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-16"
+      ]
+    },
+    {
+      "name": "Tool guard",
+      "description": "Refuses direct edits and shell writes into the store before they run",
+      "technology": "core/shell_guard.py, core/hookfast.py",
+      "id": "tool-guard",
+      "type": "component",
+      "parent_id": "hook-process",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-11"
+      ]
+    },
+    {
+      "name": "transaction",
+      "description": "Checks expected hashes, writes the journal first, then applies each file atomically",
+      "kind": "function",
+      "id": "transaction",
+      "type": "code",
+      "parent_id": "write-path",
+      "members": [
+        "transaction(root, changes, kind, expected, operation_id)"
+      ],
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-17"
+      ]
+    },
+    {
+      "name": "undo",
+      "description": "Reverses one journaled operation",
+      "kind": "function",
+      "id": "undo",
+      "type": "code",
+      "parent_id": "write-path",
+      "members": [
+        "undo(root, operation_id)"
+      ],
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-19"
+      ]
+    },
+    {
+      "name": "validate",
+      "description": "Checks a note's type, tags, sections and frontmatter before any write",
+      "kind": "function",
+      "id": "validate",
+      "type": "code",
+      "parent_id": "write-path",
+      "members": [
+        "validate(note, domain, root, new, extra_tags)"
+      ],
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-15"
+      ]
+    },
+    {
+      "name": "Write path",
+      "description": "Takes the store lock, checks revisions, journals and applies changes, then reconciles derived files",
+      "technology": "core/repository.py, core/governance.py",
+      "id": "write-path",
+      "type": "component",
+      "parent_id": "alm-cli",
+      "status": "observed",
+      "evidence_ids": [
+        "evidence-14"
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "code-note-service-r1",
+      "source_id": "dispatcher",
+      "destination_id": "capture",
+      "description": "capture, update, supersede",
+      "evidence_ids": [
+        "evidence-13"
+      ],
+      "flow_ids": [
+        "flow-16"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-note-service-r2",
+      "source_id": "capture",
+      "destination_id": "write-path",
+      "description": "Validates the new note; Commits the note files",
+      "evidence_ids": [
+        "evidence-33",
+        "evidence-34"
+      ],
+      "flow_ids": [
+        "flow-19",
+        "flow-20"
+      ],
+      "technology": "Python call",
+      "flows": [
+        {
+          "id": "flow-19",
+          "description": "Validates the new note",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-33"
+          ]
+        },
+        {
+          "id": "flow-20",
+          "description": "Commits the note files",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-34"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "code-write-path-r1",
+      "source_id": "note-service",
+      "destination_id": "validate",
+      "description": "Validates the new note",
+      "evidence_ids": [
+        "evidence-33"
+      ],
+      "flow_ids": [
+        "flow-19"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-write-path-r10",
+      "source_id": "reconcile",
+      "destination_id": "obsidian",
+      "description": "Refreshes the staged overlay",
+      "evidence_ids": [
+        "evidence-5"
+      ],
+      "flow_ids": [
+        "flow-28"
+      ],
+      "technology": "Markdown files"
+    },
+    {
+      "id": "code-write-path-r11",
+      "source_id": "background",
+      "destination_id": "commit",
+      "description": "Applies checked maintenance decisions",
+      "evidence_ids": [
+        "evidence-41"
+      ],
+      "flow_ids": [
+        "flow-33"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-write-path-r2",
+      "source_id": "note-service",
+      "destination_id": "commit",
+      "description": "Commits the note files",
+      "evidence_ids": [
+        "evidence-34"
+      ],
+      "flow_ids": [
+        "flow-20"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-write-path-r3",
+      "source_id": "commit",
+      "destination_id": "store-lock",
+      "description": "Takes the store lock",
+      "evidence_ids": [
+        "evidence-35"
+      ],
+      "flow_ids": [
+        "flow-21"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-write-path-r4",
+      "source_id": "commit",
+      "destination_id": "transaction",
+      "description": "Journals and applies the changes",
+      "evidence_ids": [
+        "evidence-36"
+      ],
+      "flow_ids": [
+        "flow-22"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-write-path-r5",
+      "source_id": "commit",
+      "destination_id": "reconcile",
+      "description": "Refreshes derived files",
+      "evidence_ids": [
+        "evidence-37"
+      ],
+      "flow_ids": [
+        "flow-23"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-write-path-r6",
+      "source_id": "undo",
+      "destination_id": "journal",
+      "description": "Reads the journal to reverse an operation",
+      "evidence_ids": [
+        "evidence-19"
+      ],
+      "flow_ids": [
+        "flow-24"
+      ],
+      "technology": "JSON"
+    },
+    {
+      "id": "code-write-path-r7",
+      "source_id": "transaction",
+      "destination_id": "journal",
+      "description": "Writes the journal first",
+      "evidence_ids": [
+        "evidence-38"
+      ],
+      "flow_ids": [
+        "flow-25"
+      ],
+      "technology": "JSON, atomic write"
+    },
+    {
+      "id": "code-write-path-r8",
+      "source_id": "transaction",
+      "destination_id": "note-store",
+      "description": "Writes note files atomically",
+      "evidence_ids": [
+        "evidence-25"
+      ],
+      "flow_ids": [
+        "flow-26"
+      ],
+      "technology": "atomic write"
+    },
+    {
+      "id": "code-write-path-r9",
+      "source_id": "reconcile",
+      "destination_id": "indexes",
+      "description": "Updates the indexes",
+      "evidence_ids": [
+        "evidence-27"
+      ],
+      "flow_ids": [
+        "flow-27"
+      ],
+      "technology": "SQLite"
+    },
+    {
+      "id": "component-alm-cli-r1",
+      "source_id": "coding-agent",
+      "destination_id": "dispatcher",
+      "description": "Runs alm commands",
+      "evidence_ids": [
+        "evidence-12"
+      ],
+      "flow_ids": [
+        "flow-5"
+      ],
+      "technology": "shell, JSON"
+    },
+    {
+      "id": "component-alm-cli-r10",
+      "source_id": "write-path",
+      "destination_id": "indexes",
+      "description": "Updates the indexes",
+      "evidence_ids": [
+        "evidence-27"
+      ],
+      "flow_ids": [
+        "flow-27"
+      ],
+      "technology": "SQLite"
+    },
+    {
+      "id": "component-alm-cli-r11",
+      "source_id": "write-path",
+      "destination_id": "obsidian",
+      "description": "Refreshes the staged overlay",
+      "evidence_ids": [
+        "evidence-5"
+      ],
+      "flow_ids": [
+        "flow-28"
+      ],
+      "technology": "Markdown files"
+    },
+    {
+      "id": "component-alm-cli-r12",
+      "source_id": "search-engine",
+      "destination_id": "indexes",
+      "description": "Runs FTS5 and vector queries",
+      "evidence_ids": [
+        "evidence-20"
+      ],
+      "flow_ids": [
+        "flow-29"
+      ],
+      "technology": "SQLite FTS5"
+    },
+    {
+      "id": "component-alm-cli-r13",
+      "source_id": "knowledge-base",
+      "destination_id": "repos",
+      "description": "Walks and excerpts files",
+      "evidence_ids": [
+        "evidence-6"
+      ],
+      "flow_ids": [
+        "flow-30"
+      ],
+      "technology": "file reads"
+    },
+    {
+      "id": "component-alm-cli-r14",
+      "source_id": "knowledge-base",
+      "destination_id": "doc-folders",
+      "description": "Reads registered pages",
+      "evidence_ids": [
+        "evidence-39"
+      ],
+      "flow_ids": [
+        "flow-31"
+      ],
+      "technology": "file reads"
+    },
+    {
+      "id": "component-alm-cli-r15",
+      "source_id": "background",
+      "destination_id": "write-path",
+      "description": "Applies checked maintenance decisions",
+      "evidence_ids": [
+        "evidence-41"
+      ],
+      "flow_ids": [
+        "flow-33"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-alm-cli-r2",
+      "source_id": "client-app",
+      "destination_id": "dispatcher",
+      "description": "Runs commands over serve --stdio",
+      "evidence_ids": [
+        "evidence-4"
+      ],
+      "flow_ids": [
+        "flow-7"
+      ],
+      "technology": "JSON lines over stdio"
+    },
+    {
+      "id": "component-alm-cli-r3",
+      "source_id": "mcp-server",
+      "destination_id": "dispatcher",
+      "description": "Runs the same commands in-process",
+      "evidence_ids": [
+        "evidence-30"
+      ],
+      "flow_ids": [
+        "flow-8"
+      ],
+      "technology": "cli.run_inprocess"
+    },
+    {
+      "id": "component-alm-cli-r4",
+      "source_id": "dispatcher",
+      "destination_id": "note-service",
+      "description": "capture, update, supersede",
+      "evidence_ids": [
+        "evidence-13"
+      ],
+      "flow_ids": [
+        "flow-16"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-alm-cli-r5",
+      "source_id": "dispatcher",
+      "destination_id": "search-engine",
+      "description": "search, ask, read",
+      "evidence_ids": [
+        "evidence-20"
+      ],
+      "flow_ids": [
+        "flow-17"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-alm-cli-r6",
+      "source_id": "dispatcher",
+      "destination_id": "knowledge-base",
+      "description": "Gets source excerpts for ask",
+      "evidence_ids": [
+        "evidence-21"
+      ],
+      "flow_ids": [
+        "flow-18"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-alm-cli-r7",
+      "source_id": "note-service",
+      "destination_id": "write-path",
+      "description": "Validates the new note; Commits the note files",
+      "evidence_ids": [
+        "evidence-33",
+        "evidence-34"
+      ],
+      "flow_ids": [
+        "flow-19",
+        "flow-20"
+      ],
+      "technology": "Python call",
+      "flows": [
+        {
+          "id": "flow-19",
+          "description": "Validates the new note",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-33"
+          ]
+        },
+        {
+          "id": "flow-20",
+          "description": "Commits the note files",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-34"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "component-alm-cli-r8",
+      "source_id": "write-path",
+      "destination_id": "journal",
+      "description": "Reads the journal to reverse an operation; Writes the journal first",
+      "evidence_ids": [
+        "evidence-19",
+        "evidence-38"
+      ],
+      "flow_ids": [
+        "flow-24",
+        "flow-25"
+      ],
+      "technology": "JSON; JSON, atomic write",
+      "flows": [
+        {
+          "id": "flow-24",
+          "description": "Reads the journal to reverse an operation",
+          "technology": "JSON",
+          "evidence_ids": [
+            "evidence-19"
+          ]
+        },
+        {
+          "id": "flow-25",
+          "description": "Writes the journal first",
+          "technology": "JSON, atomic write",
+          "evidence_ids": [
+            "evidence-38"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "component-alm-cli-r9",
+      "source_id": "write-path",
+      "destination_id": "note-store",
+      "description": "Writes note files atomically",
+      "evidence_ids": [
+        "evidence-25"
+      ],
+      "flow_ids": [
+        "flow-26"
+      ],
+      "technology": "atomic write"
+    },
+    {
+      "id": "component-hook-process-r1",
+      "source_id": "coding-agent",
+      "destination_id": "adapter",
+      "description": "Sends lifecycle events",
+      "evidence_ids": [
+        "evidence-2"
+      ],
+      "flow_ids": [
+        "flow-4"
+      ],
+      "technology": "JSON on stdin"
+    },
+    {
+      "id": "component-hook-process-r2",
+      "source_id": "adapter",
+      "destination_id": "runtime",
+      "description": "Passes the event",
+      "evidence_ids": [
+        "evidence-2"
+      ],
+      "flow_ids": [
+        "flow-9"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-hook-process-r3",
+      "source_id": "runtime",
+      "destination_id": "session-start",
+      "description": "Builds SessionStart context",
+      "evidence_ids": [
+        "evidence-31"
+      ],
+      "flow_ids": [
+        "flow-10"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-hook-process-r4",
+      "source_id": "runtime",
+      "destination_id": "prompt-context",
+      "description": "Builds per-prompt context",
+      "evidence_ids": [
+        "evidence-10"
+      ],
+      "flow_ids": [
+        "flow-11"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-hook-process-r5",
+      "source_id": "runtime",
+      "destination_id": "tool-guard",
+      "description": "Checks each tool call",
+      "evidence_ids": [
+        "evidence-11"
+      ],
+      "flow_ids": [
+        "flow-12"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "component-hook-process-r6",
+      "source_id": "runtime",
+      "destination_id": "background",
+      "description": "Starts detached runs",
+      "evidence_ids": [
+        "evidence-32"
+      ],
+      "flow_ids": [
+        "flow-13"
+      ],
+      "technology": "process spawn"
+    },
+    {
+      "id": "component-hook-process-r7",
+      "source_id": "session-start",
+      "destination_id": "indexes",
+      "description": "Reads open work and recent notes",
+      "evidence_ids": [
+        "evidence-9"
+      ],
+      "flow_ids": [
+        "flow-14"
+      ],
+      "technology": "SQLite"
+    },
+    {
+      "id": "component-hook-process-r8",
+      "source_id": "prompt-context",
+      "destination_id": "indexes",
+      "description": "Searches notes and sources",
+      "evidence_ids": [
+        "evidence-20"
+      ],
+      "flow_ids": [
+        "flow-15"
+      ],
+      "technology": "SQLite FTS5"
+    },
+    {
+      "id": "containers-r1",
+      "source_id": "developer",
+      "destination_id": "coding-agent",
+      "description": "Works with",
+      "evidence_ids": [
+        "evidence-1"
+      ],
+      "flow_ids": [
+        "flow-1"
+      ],
+      "technology": "terminal or IDE"
+    },
+    {
+      "id": "containers-r10",
+      "source_id": "hook-process",
+      "destination_id": "indexes",
+      "description": "Reads open work and recent notes; Searches notes and sources",
+      "evidence_ids": [
+        "evidence-20",
+        "evidence-9"
+      ],
+      "flow_ids": [
+        "flow-14",
+        "flow-15"
+      ],
+      "technology": "SQLite; SQLite FTS5",
+      "flows": [
+        {
+          "id": "flow-14",
+          "description": "Reads open work and recent notes",
+          "technology": "SQLite",
+          "evidence_ids": [
+            "evidence-9"
+          ]
+        },
+        {
+          "id": "flow-15",
+          "description": "Searches notes and sources",
+          "technology": "SQLite FTS5",
+          "evidence_ids": [
+            "evidence-20"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "containers-r11",
+      "source_id": "alm-cli",
+      "destination_id": "journal",
+      "description": "Reads the journal to reverse an operation; Writes the journal first",
+      "evidence_ids": [
+        "evidence-19",
+        "evidence-38"
+      ],
+      "flow_ids": [
+        "flow-24",
+        "flow-25"
+      ],
+      "technology": "JSON; JSON, atomic write",
+      "flows": [
+        {
+          "id": "flow-24",
+          "description": "Reads the journal to reverse an operation",
+          "technology": "JSON",
+          "evidence_ids": [
+            "evidence-19"
+          ]
+        },
+        {
+          "id": "flow-25",
+          "description": "Writes the journal first",
+          "technology": "JSON, atomic write",
+          "evidence_ids": [
+            "evidence-38"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "containers-r12",
+      "source_id": "alm-cli",
+      "destination_id": "note-store",
+      "description": "Writes note files atomically",
+      "evidence_ids": [
+        "evidence-25"
+      ],
+      "flow_ids": [
+        "flow-26"
+      ],
+      "technology": "atomic write"
+    },
+    {
+      "id": "containers-r13",
+      "source_id": "alm-cli",
+      "destination_id": "indexes",
+      "description": "Updates the indexes; Runs FTS5 and vector queries",
+      "evidence_ids": [
+        "evidence-20",
+        "evidence-27"
+      ],
+      "flow_ids": [
+        "flow-27",
+        "flow-29"
+      ],
+      "technology": "SQLite; SQLite FTS5",
+      "flows": [
+        {
+          "id": "flow-27",
+          "description": "Updates the indexes",
+          "technology": "SQLite",
+          "evidence_ids": [
+            "evidence-27"
+          ]
+        },
+        {
+          "id": "flow-29",
+          "description": "Runs FTS5 and vector queries",
+          "technology": "SQLite FTS5",
+          "evidence_ids": [
+            "evidence-20"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "containers-r14",
+      "source_id": "alm-cli",
+      "destination_id": "obsidian",
+      "description": "Refreshes the staged overlay",
+      "evidence_ids": [
+        "evidence-5"
+      ],
+      "flow_ids": [
+        "flow-28"
+      ],
+      "technology": "Markdown files"
+    },
+    {
+      "id": "containers-r15",
+      "source_id": "alm-cli",
+      "destination_id": "repos",
+      "description": "Walks and excerpts files",
+      "evidence_ids": [
+        "evidence-6"
+      ],
+      "flow_ids": [
+        "flow-30"
+      ],
+      "technology": "file reads"
+    },
+    {
+      "id": "containers-r16",
+      "source_id": "alm-cli",
+      "destination_id": "doc-folders",
+      "description": "Reads registered pages",
+      "evidence_ids": [
+        "evidence-39"
+      ],
+      "flow_ids": [
+        "flow-31"
+      ],
+      "technology": "file reads"
+    },
+    {
+      "id": "containers-r17",
+      "source_id": "background",
+      "destination_id": "claude-cli",
+      "description": "Asks for maintenance decisions and labels",
+      "evidence_ids": [
+        "evidence-40"
+      ],
+      "flow_ids": [
+        "flow-32"
+      ],
+      "technology": "claude -p"
+    },
+    {
+      "id": "containers-r18",
+      "source_id": "background",
+      "destination_id": "alm-cli",
+      "description": "Applies checked maintenance decisions",
+      "evidence_ids": [
+        "evidence-41"
+      ],
+      "flow_ids": [
+        "flow-33"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "containers-r2",
+      "source_id": "developer",
+      "destination_id": "installer",
+      "description": "Installs and wires agents",
+      "evidence_ids": [
+        "evidence-28"
+      ],
+      "flow_ids": [
+        "flow-2"
+      ],
+      "technology": "install.ps1, install.sh"
+    },
+    {
+      "id": "containers-r3",
+      "source_id": "installer",
+      "destination_id": "coding-agent",
+      "description": "Writes hook entries, instruction block and MCP entries",
+      "evidence_ids": [
+        "evidence-29"
+      ],
+      "flow_ids": [
+        "flow-3"
+      ],
+      "technology": "agent config files"
+    },
+    {
+      "id": "containers-r4",
+      "source_id": "coding-agent",
+      "destination_id": "hook-process",
+      "description": "Sends lifecycle events",
+      "evidence_ids": [
+        "evidence-2"
+      ],
+      "flow_ids": [
+        "flow-4"
+      ],
+      "technology": "JSON on stdin"
+    },
+    {
+      "id": "containers-r5",
+      "source_id": "coding-agent",
+      "destination_id": "alm-cli",
+      "description": "Runs alm commands",
+      "evidence_ids": [
+        "evidence-12"
+      ],
+      "flow_ids": [
+        "flow-5"
+      ],
+      "technology": "shell, JSON"
+    },
+    {
+      "id": "containers-r6",
+      "source_id": "coding-agent",
+      "destination_id": "mcp-server",
+      "description": "Calls alm-read and alm-write tools",
+      "evidence_ids": [
+        "evidence-22"
+      ],
+      "flow_ids": [
+        "flow-6"
+      ],
+      "technology": "JSON-RPC over stdio"
+    },
+    {
+      "id": "containers-r7",
+      "source_id": "client-app",
+      "destination_id": "alm-cli",
+      "description": "Runs commands over serve --stdio",
+      "evidence_ids": [
+        "evidence-4"
+      ],
+      "flow_ids": [
+        "flow-7"
+      ],
+      "technology": "JSON lines over stdio"
+    },
+    {
+      "id": "containers-r8",
+      "source_id": "mcp-server",
+      "destination_id": "alm-cli",
+      "description": "Runs the same commands in-process",
+      "evidence_ids": [
+        "evidence-30"
+      ],
+      "flow_ids": [
+        "flow-8"
+      ],
+      "technology": "cli.run_inprocess"
+    },
+    {
+      "id": "containers-r9",
+      "source_id": "hook-process",
+      "destination_id": "background",
+      "description": "Starts detached runs",
+      "evidence_ids": [
+        "evidence-32"
+      ],
+      "flow_ids": [
+        "flow-13"
+      ],
+      "technology": "process spawn"
+    },
+    {
+      "id": "system-context-r1",
+      "source_id": "developer",
+      "destination_id": "coding-agent",
+      "description": "Works with",
+      "evidence_ids": [
+        "evidence-1"
+      ],
+      "flow_ids": [
+        "flow-1"
+      ],
+      "technology": "terminal or IDE"
+    },
+    {
+      "id": "system-context-r2",
+      "source_id": "developer",
+      "destination_id": "agentic-living-memory",
+      "description": "Installs and wires agents",
+      "evidence_ids": [
+        "evidence-28"
+      ],
+      "flow_ids": [
+        "flow-2"
+      ],
+      "technology": "install.ps1, install.sh"
+    },
+    {
+      "id": "system-context-r3",
+      "source_id": "agentic-living-memory",
+      "destination_id": "coding-agent",
+      "description": "Writes hook entries, instruction block and MCP entries",
+      "evidence_ids": [
+        "evidence-29"
+      ],
+      "flow_ids": [
+        "flow-3"
+      ],
+      "technology": "agent config files"
+    },
+    {
+      "id": "system-context-r4",
+      "source_id": "coding-agent",
+      "destination_id": "agentic-living-memory",
+      "description": "Sends lifecycle events; Runs alm commands; Calls alm-read and alm-write tools",
+      "evidence_ids": [
+        "evidence-12",
+        "evidence-2",
+        "evidence-22"
+      ],
+      "flow_ids": [
+        "flow-4",
+        "flow-5",
+        "flow-6"
+      ],
+      "technology": "JSON on stdin; shell, JSON; JSON-RPC over stdio",
+      "flows": [
+        {
+          "id": "flow-4",
+          "description": "Sends lifecycle events",
+          "technology": "JSON on stdin",
+          "evidence_ids": [
+            "evidence-2"
+          ]
+        },
+        {
+          "id": "flow-5",
+          "description": "Runs alm commands",
+          "technology": "shell, JSON",
+          "evidence_ids": [
+            "evidence-12"
+          ]
+        },
+        {
+          "id": "flow-6",
+          "description": "Calls alm-read and alm-write tools",
+          "technology": "JSON-RPC over stdio",
+          "evidence_ids": [
+            "evidence-22"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "system-context-r5",
+      "source_id": "client-app",
+      "destination_id": "agentic-living-memory",
+      "description": "Runs commands over serve --stdio",
+      "evidence_ids": [
+        "evidence-4"
+      ],
+      "flow_ids": [
+        "flow-7"
+      ],
+      "technology": "JSON lines over stdio"
+    },
+    {
+      "id": "system-context-r6",
+      "source_id": "agentic-living-memory",
+      "destination_id": "obsidian",
+      "description": "Refreshes the staged overlay",
+      "evidence_ids": [
+        "evidence-5"
+      ],
+      "flow_ids": [
+        "flow-28"
+      ],
+      "technology": "Markdown files"
+    },
+    {
+      "id": "system-context-r7",
+      "source_id": "agentic-living-memory",
+      "destination_id": "repos",
+      "description": "Walks and excerpts files",
+      "evidence_ids": [
+        "evidence-6"
+      ],
+      "flow_ids": [
+        "flow-30"
+      ],
+      "technology": "file reads"
+    },
+    {
+      "id": "system-context-r8",
+      "source_id": "agentic-living-memory",
+      "destination_id": "doc-folders",
+      "description": "Reads registered pages",
+      "evidence_ids": [
+        "evidence-39"
+      ],
+      "flow_ids": [
+        "flow-31"
+      ],
+      "technology": "file reads"
+    },
+    {
+      "id": "system-context-r9",
+      "source_id": "agentic-living-memory",
+      "destination_id": "claude-cli",
+      "description": "Asks for maintenance decisions and labels",
+      "evidence_ids": [
+        "evidence-40"
+      ],
+      "flow_ids": [
+        "flow-32"
+      ],
+      "technology": "claude -p"
+    }
+  ],
+  "views": [
+    {
+      "id": "system-context",
+      "type": "context",
+      "element_ids": [
+        "agentic-living-memory",
+        "developer",
+        "coding-agent",
+        "claude-cli",
+        "client-app",
+        "obsidian",
+        "repos",
+        "doc-folders"
+      ],
+      "relationship_ids": [
+        "system-context-r1",
+        "system-context-r2",
+        "system-context-r3",
+        "system-context-r4",
+        "system-context-r5",
+        "system-context-r6",
+        "system-context-r7",
+        "system-context-r8",
+        "system-context-r9"
+      ],
+      "title": "Agentic Living Memory — Context",
+      "direction": "auto"
+    },
+    {
+      "id": "containers",
+      "type": "container",
+      "boundary_id": "agentic-living-memory",
+      "element_ids": [
+        "agentic-living-memory",
+        "developer",
+        "coding-agent",
+        "claude-cli",
+        "client-app",
+        "obsidian",
+        "repos",
+        "doc-folders",
+        "hook-process",
+        "alm-cli",
+        "mcp-server",
+        "background",
+        "installer",
+        "note-store",
+        "journal",
+        "indexes"
+      ],
+      "relationship_ids": [
+        "containers-r1",
+        "containers-r2",
+        "containers-r3",
+        "containers-r4",
+        "containers-r5",
+        "containers-r6",
+        "containers-r7",
+        "containers-r8",
+        "containers-r9",
+        "containers-r10",
+        "containers-r11",
+        "containers-r12",
+        "containers-r13",
+        "containers-r14",
+        "containers-r15",
+        "containers-r16",
+        "containers-r17",
+        "containers-r18"
+      ],
+      "title": "Agentic Living Memory — Container",
+      "direction": "auto"
+    },
+    {
+      "id": "component-alm-cli",
+      "type": "component",
+      "boundary_id": "alm-cli",
+      "element_ids": [
+        "alm-cli",
+        "coding-agent",
+        "client-app",
+        "obsidian",
+        "repos",
+        "doc-folders",
+        "dispatcher",
+        "note-service",
+        "write-path",
+        "search-engine",
+        "knowledge-base",
+        "mcp-server",
+        "background",
+        "note-store",
+        "journal",
+        "indexes"
+      ],
+      "relationship_ids": [
+        "component-alm-cli-r1",
+        "component-alm-cli-r2",
+        "component-alm-cli-r3",
+        "component-alm-cli-r4",
+        "component-alm-cli-r5",
+        "component-alm-cli-r6",
+        "component-alm-cli-r7",
+        "component-alm-cli-r8",
+        "component-alm-cli-r9",
+        "component-alm-cli-r10",
+        "component-alm-cli-r11",
+        "component-alm-cli-r12",
+        "component-alm-cli-r13",
+        "component-alm-cli-r14",
+        "component-alm-cli-r15"
+      ],
+      "title": "alm command line — Component",
+      "direction": "auto"
+    },
+    {
+      "id": "component-hook-process",
+      "type": "component",
+      "boundary_id": "hook-process",
+      "element_ids": [
+        "hook-process",
+        "coding-agent",
+        "adapter",
+        "runtime",
+        "session-start",
+        "prompt-context",
+        "tool-guard",
+        "background",
+        "indexes"
+      ],
+      "relationship_ids": [
+        "component-hook-process-r1",
+        "component-hook-process-r2",
+        "component-hook-process-r3",
+        "component-hook-process-r4",
+        "component-hook-process-r5",
+        "component-hook-process-r6",
+        "component-hook-process-r7",
+        "component-hook-process-r8"
+      ],
+      "title": "Hook process — Component",
+      "direction": "auto"
+    },
+    {
+      "id": "code-note-service",
+      "type": "code",
+      "boundary_id": "note-service",
+      "element_ids": [
+        "note-service",
+        "dispatcher",
+        "capture",
+        "write-path"
+      ],
+      "relationship_ids": [
+        "code-note-service-r1",
+        "code-note-service-r2"
+      ],
+      "title": "Note service — Code",
+      "direction": "auto"
+    },
+    {
+      "id": "code-write-path",
+      "type": "code",
+      "boundary_id": "write-path",
+      "element_ids": [
+        "write-path",
+        "obsidian",
+        "note-service",
+        "validate",
+        "commit",
+        "store-lock",
+        "transaction",
+        "reconcile",
+        "undo",
+        "background",
+        "note-store",
+        "journal",
+        "indexes"
+      ],
+      "relationship_ids": [
+        "code-write-path-r1",
+        "code-write-path-r2",
+        "code-write-path-r3",
+        "code-write-path-r4",
+        "code-write-path-r5",
+        "code-write-path-r6",
+        "code-write-path-r7",
+        "code-write-path-r8",
+        "code-write-path-r9",
+        "code-write-path-r10",
+        "code-write-path-r11"
+      ],
+      "title": "Write path — Code",
+      "direction": "auto"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "evidence-1",
+      "reference": "README.md",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-10",
+      "reference": "core/runtime.py:35",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-11",
+      "reference": "core/runtime.py:12",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-12",
+      "reference": "core/cli.py:1546",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-13",
+      "reference": "core/notes.py:891",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-14",
+      "reference": "core/governance.py:19",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-15",
+      "reference": "core/repository.py:496",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-16",
+      "reference": "core/repository.py:142",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-17",
+      "reference": "core/repository.py:649",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-18",
+      "reference": "core/repository.py:1006",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-19",
+      "reference": "core/governance.py:180",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-2",
+      "reference": "hooks/claude_hooks.py:57",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-20",
+      "reference": "core/search.py:1177",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-21",
+      "reference": "core/sources.py:1225",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-22",
+      "reference": "core/mcp_server.py:270",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-23",
+      "reference": "core/background.py:17",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-24",
+      "reference": "docs/ARCHITECTURE.md",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-25",
+      "reference": "core/repository.py:599",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-26",
+      "reference": "core/repository.py:662",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-27",
+      "reference": "core/search.py:386",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-28",
+      "reference": "docs/INSTALLATION.md",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-29",
+      "reference": "integrations/setup.py",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-3",
+      "reference": "core/runner.py:124",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-30",
+      "reference": "core/cli.py:709",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-31",
+      "reference": "core/runtime.py:1566",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-32",
+      "reference": "core/runtime.py:349",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-33",
+      "reference": "core/notes.py:603",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-34",
+      "reference": "core/notes.py:1056",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-35",
+      "reference": "core/governance.py:25",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-36",
+      "reference": "core/governance.py:35",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-37",
+      "reference": "core/governance.py:40",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-38",
+      "reference": "core/repository.py:702",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-39",
+      "reference": "core/folder_docs.py",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-4",
+      "reference": "core/cli.py:1447",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-40",
+      "reference": "core/maintenance.py:937",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-41",
+      "reference": "core/maintenance.py:870",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-5",
+      "reference": "core/sync.py:722",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-6",
+      "reference": "core/sources.py:335",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-7",
+      "reference": "docs/DOCUMENT_FOLDERS.md",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-8",
+      "reference": "core/runtime.py:1120",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-9",
+      "reference": "core/session_start.py:292",
+      "kind": "plan"
+    }
+  ],
+  "assumptions": [
+    "Five coding agents are drawn as one external system; their adapters differ only in wire format.",
+    "The Search engine component sits in the alm command line; the hook process imports the same modules, drawn as flows to the Search indexes."
+  ],
+  "gaps": []
+}

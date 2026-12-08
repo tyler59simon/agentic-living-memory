@@ -1,0 +1,13 @@
+---
+title: "Note service — Code"
+---
+%% Architecture Suite schema 3.0; portable layout is independent of ELK
+flowchart TB
+  n0["Command dispatcher#10;«component»#10;core/cli.py#10;Parses arguments, resolves the store and#10;domain, and runs the command"]
+  n1["Write path#10;«component»#10;core/repository.py, core/governance.py#10;Takes the store lock, checks revisions,#10;journals and applies changes, then#10;reconciles derived files"]
+  subgraph n2["Note service"]
+    n3["capture#10;«function»#10;Builds a new note, validates it and#10;commits it with its links#10;capture(title, body, tags, domain, root,#10;**metadata)"]
+  end
+  n0 -->|"capture, update, supersede #91;Python call#93;"| n3
+  n3 -->|"Validates the new note; Commits the note files #91;Python call#93;"| n1
+  notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]

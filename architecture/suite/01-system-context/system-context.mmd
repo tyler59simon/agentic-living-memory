@@ -1,0 +1,23 @@
+---
+title: "Agentic Living Memory — Context"
+---
+%% Architecture Suite schema 3.0; portable layout is independent of ELK
+flowchart TB
+  n0["Agentic Living Memory#10;«software_system»#10;Local memory for coding agents. Notes#10;are Markdown files; SQLite indexes are#10;derived from them."]
+  n1["Developer#10;«person»#10;Works with coding agents and owns the#10;memory store"]
+  n2["Coding agent#10;«software_system»#10;Claude Code, Codex, Copilot, Factory or#10;Antigravity CLI; fires lifecycle hooks and#10;runs alm commands"]
+  n3["Claude CLI#10;«software_system»#10;Answers the opt-in model calls#10;(maintenance, wiki, digest refresh,#10;retrieval learning) as claude -p"]
+  n4["Client app#10;«software_system»#10;A desktop app that drives ALM commands#10;over one long-lived process"]
+  n5["Obsidian vault#10;«software_system»#10;Receives a staged, read-mostly overlay of#10;the notes"]
+  n6["Project repositories#10;«software_system»#10;Source files that the knowledge base#10;excerpts for ask and the prompt hook"]
+  n7["Document folders#10;«software_system»#10;Folders of pages the user registered;#10;agents read them and propose edits"]
+  n1 -->|"Works with #91;terminal or IDE#93;"| n2
+  n1 -->|"Installs and wires agents #91;install.ps1, install.sh#93;"| n0
+  n0 -->|"Writes hook entries, instruction block and MCP entries#10;#91;agent config files#93;"| n2
+  n2 -->|"Sends lifecycle events; Runs alm commands; Calls alm-#10;read and alm-write tools #91;JSON on stdin; shell, JSON; JSON-#10;RPC over stdio#93;"| n0
+  n4 -->|"Runs commands over serve --stdio #91;JSON lines over stdio#93;"| n0
+  n0 -->|"Refreshes the staged overlay #91;Markdown files#93;"| n5
+  n0 -->|"Walks and excerpts files #91;file reads#93;"| n6
+  n0 -->|"Reads registered pages #91;file reads#93;"| n7
+  n0 -->|"Asks for maintenance decisions and labels #91;claude -p#93;"| n3
+  notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]

@@ -148,9 +148,10 @@ WORD_CHECKS = ('DASH', 'CURLY', 'EMOJI', 'RESIDUE', 'AI_WORDS', 'STAGING', 'SALE
 
 
 def repo_docs():
-    """The Markdown docs of the repository that people read: root docs, docs/, templates and evaluation readmes."""
+    """The Markdown docs of the repository that people read: root docs, docs/, templates, evaluation readmes and the
+    architecture readme (architecture/suite/ is generated, so it is not checked)."""
     return sorted({*ROOT.glob('*.md'), *ROOT.glob('docs/**/*.md'), *ROOT.glob('templates/*.md'),
-                   *ROOT.glob('evaluation/**/README.md')})
+                   *ROOT.glob('evaluation/**/README.md'), ROOT / 'architecture' / 'README.md'})
 
 
 def doc_text(path):
@@ -254,6 +255,20 @@ class Theme(unittest.TestCase):
     def test_button_text_on_the_accent_fill(self):
         self.assertGreaterEqual(contrast('#1b0626', '#c884f4'), 4.5)
         self.assertGreaterEqual(contrast('#1b0626', '#dcaafa'), 4.5)
+
+    def test_diagram_classes_keep_their_text_readable(self):
+        # Diagram node colours are fixed (architecture/README.md "Diagram style"), so they must read in both schemes.
+        rule = re.compile(r'(?m)^\s*(?:classDef|style) \w+ (.+?)\s*$')
+        files = [*Pages().pages(), ROOT / 'architecture' / 'README.md']
+        checked = 0
+        for path in files:
+            for props in rule.findall(path.read_text(encoding='utf-8')):
+                values = dict(part.split(':', 1) for part in props.split(',') if ':' in part)
+                if 'fill' in values and 'color' in values:
+                    checked += 1
+                    with self.subTest(file=path.name, rule=props):
+                        self.assertGreaterEqual(contrast(values['color'], values['fill']), 4.5)
+        self.assertGreater(checked, 0)
 
     def test_dark_is_the_default_scheme(self):
         config = tomllib.loads((WEBSITE / 'zensical.toml').read_text(encoding='utf-8'))

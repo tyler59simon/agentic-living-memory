@@ -1,0 +1,31 @@
+---
+title: "Write path — Code"
+---
+%% Architecture Suite schema 3.0; portable layout is independent of ELK
+flowchart TB
+  n0["Obsidian vault#10;«software_system»#10;Receives a staged, read-mostly overlay of#10;the notes"]
+  n1["Note service#10;«component»#10;core/notes.py#10;Builds notes for capture, update and#10;supersede, with duplicate and quality#10;checks"]
+  n2["Background worker#10;«container»#10;Python, detached process#10;Detached run started by SessionStart at#10;most once a day for maintenance, digest#10;refresh or retrieval learning"]
+  n3["Note store#10;«container»#10;Markdown files#10;Canonical Markdown notes with#10;frontmatter, one folder per domain"]
+  n4["Operation journal#10;«container»#10;JSON files#10;One journal per write, written before any#10;file changes; undo reads it"]
+  n5["Search indexes#10;«container»#10;SQLite FTS5#10;Derived full-text, vector and task indexes,#10;rebuildable from the Markdown"]
+  subgraph n6["Write path"]
+    n7["validate#10;«function»#10;Checks a note's type, tags, sections and#10;frontmatter before any write#10;validate(note, domain, root, new, extra_tags)"]
+    n8["commit#10;«function»#10;One direct write under the store lock;#10;returns the receipt that undo takes#10;commit(root, changes, kind, domains,#10;guards, operation_id)"]
+    n9["store_lock#10;«function»#10;Re-entrant lock over the whole store#10;store_lock(root, timeout)"]
+    n10["transaction#10;«function»#10;Checks expected hashes, writes the#10;journal first, then applies each file#10;atomically#10;transaction(root, changes, kind, expected,#10;operation_id)"]
+    n11["reconcile#10;«function»#10;Brings indexes, catalogs and the Obsidian#10;overlay up to date with the Markdown#10;reconcile(domain, root, sync_overlay, full)"]
+    n12["undo#10;«function»#10;Reverses one journaled operation#10;undo(root, operation_id)"]
+  end
+  n1 -->|"Validates the new note #91;Python call#93;"| n7
+  n11 -->|"Refreshes the staged overlay #91;Markdown files#93;"| n0
+  n2 -->|"Applies checked maintenance decisions #91;Python call#93;"| n8
+  n1 -->|"Commits the note files #91;Python call#93;"| n8
+  n8 -->|"Takes the store lock #91;Python call#93;"| n9
+  n8 -->|"Journals and applies the changes #91;Python call#93;"| n10
+  n8 -->|"Refreshes derived files #91;Python call#93;"| n11
+  n12 -->|"Reads the journal to reverse an operation #91;JSON#93;"| n4
+  n10 -->|"Writes the journal first #91;JSON, atomic write#93;"| n4
+  n10 -->|"Writes note files atomically #91;atomic write#93;"| n3
+  n11 -->|"Updates the indexes #91;SQLite#93;"| n5
+  notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]
