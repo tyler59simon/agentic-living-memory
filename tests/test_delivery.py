@@ -396,6 +396,29 @@ class LauncherInstall(StoreFixture):
             self.assertNotIn('path_change',self.inst());self.assertEqual((home/'.zprofile').read_text(),text)   # a rerun adds it once
             (home/'.zprofile').write_text(text+'# edited\n')
             self.inst(True);self.assertIn('edited',(home/'.zprofile').read_text())   # uninstall leaves the profile alone
+    def blocked_path(self,kind):
+        """PATH steps for one platform's change whose write is refused, as a policy-locked user Path value or a read-only profile is."""
+        change={'kind':kind,'target':'HKCU\\Environment\\Path' if kind=='registry' else str(self.base/'h'/'.zprofile'),'before':None,
+                'add':str(self.bin) if kind=='registry' else self.install.PROFILE_LINE}
+        writer='_add_to_path_windows' if kind=='registry' else '_add_to_path_posix'
+        return [patch.object(self.install,'_path_step',return_value=change),patch.object(self.install,'_path_done',return_value=False),
+                patch.object(self.install,writer,side_effect=PermissionError(13,'Access is denied'))],change
+    def test_a_refused_path_change_is_a_warning_and_the_install_finishes(self):   # PATH-FAIL
+        for kind in ('registry','profile'):
+            patches,change=self.blocked_path(kind)
+            with self.subTest(kind=kind),patches[0],patches[1],patches[2]:
+                receipt=self.inst()
+                self.assertIn(receipt['launcher']['action'],('create','keep'));self.assertTrue((self.home/'app/living_memory.py').exists())
+                self.assertNotIn('path_change',receipt);self.assertNotIn('notice',receipt);self.assertEqual(receipt['path_manual'],change['add'])
+                warning=receipt['warnings'][-1];self.assertIn('could not add',warning);self.assertIn(change['add'],warning);self.assertIn('Access is denied',warning)
+                self.assertIn('your user Path variable' if kind=='registry' else change['target'],warning)
+    def test_a_refused_path_change_still_wires_the_agents(self):   # PATH-FAIL: main goes on to wiring after the warning
+        patches,change=self.blocked_path('registry' if os.name=='nt' else 'profile')
+        (self.base/'home-claude').mkdir()
+        with patches[0],patches[1],patches[2],patch.object(self.install,'wire_harnesses',return_value=(['claude'],[])) as wire:
+            out,err=self.run_main('--wire-all')
+        result=json.loads(out);wire.assert_called_once();self.assertEqual(result['wired'],['claude'])
+        self.assertIn('not on PATH; see the warning',err);self.assertIn('Warning:  could not add',err)
     def run_main(self,*argv):
         import contextlib,io
         out,err=io.StringIO(),io.StringIO()

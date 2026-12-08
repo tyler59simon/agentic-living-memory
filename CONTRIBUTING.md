@@ -41,7 +41,7 @@ Flowcharts on the documentation site and in `architecture/` use the shared node 
 
 ## Releasing
 
-Set `__version__` in `core/__init__.py`, date the version's `CHANGELOG.md` entry, and optionally write the release page text in `.github/release-notes/vX.Y.Z.md`. Then push a `vX.Y.Z` tag on a commit of `main`. `.github/workflows/release.yml` runs the full test matrix, then creates the `agentic-living-memory-X.Y.Z` branch, the GitHub release and moves `latest` to the release, and deploys the documentation site from the tag. Tags with a suffix, such as `v1.1.0-rc1`, start no release.
+Set `__version__` in `core/__init__.py`, date the version's `CHANGELOG.md` entry, and optionally write the release page text in `.github/release-notes/vX.Y.Z.md`. Then push a `vX.Y.Z` tag on a commit of `main`. `.github/workflows/release.yml` runs the test matrix on Windows and Linux, then creates the `agentic-living-memory-X.Y.Z` branch, the GitHub release and moves `latest` to the release, and deploys the documentation site from the tag. macOS runs alongside without blocking publishing, because hosted macOS runners are often unavailable; check its result before calling the release done. Tags with a suffix, such as `v1.1.0-rc1`, start no release.
 
 ## Pull request checklist
 

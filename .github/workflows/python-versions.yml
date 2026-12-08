@@ -1,13 +1,22 @@
 # Runs the full unittest suite on Python 3.11 and 3.15 on Windows, Linux and macOS, then installs the
 # package on each OS and drives the installed copy (CLI, every hook adapter, the `alm` launcher).
 # Run by hand (Actions > Python versions > Run workflow, or `gh workflow run python-versions.yml --ref BRANCH`), and by
-# release.yml before it publishes a release:
-# a Windows test job takes about 40 minutes, Linux about 8, and jobs run in parallel.
+# release.yml, which passes `os` and `bootstrap-os` to run macOS apart from the jobs that gate publishing.
+# A Windows test job takes about 40 minutes, Linux about 8, and jobs run in parallel.
 name: Python versions
 
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      os:
+        description: JSON list of runner images for the test and installed-smoke matrices
+        type: string
+        default: '["windows-latest", "ubuntu-latest", "macos-latest"]'
+      bootstrap-os:
+        description: JSON list of runner images for bootstrap-smoke (Windows and macOS only)
+        type: string
+        default: '["windows-latest", "macos-latest"]'
 
 permissions:
   contents: read
@@ -26,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}   # a manual run has no inputs: every runner
         python: ['3.11', '3.15']   # the oldest and newest supported versions (maintainer's choice, 2026-12-07); 3.13 runs in bootstrap-smoke
     steps:
       - uses: actions/checkout@v5
@@ -48,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
     defaults:
       run:
         shell: bash
@@ -77,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.bootstrap-os || '["windows-latest", "macos-latest"]') }}
     env:
       ALM_REPO: ${{ github.workspace }}
       ALM_REF: bootstrap-smoke   # the commit under test, not the newest release tag the scripts would pick

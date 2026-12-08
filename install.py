@@ -281,7 +281,8 @@ def print_summary(result, store=None) -> None:
         lines.append(f'  Memory:   {store}')
     launcher = result.get('launcher') or {}
     if launcher.get('action') in ('create', 'replace', 'keep'):
-        lines.append(f'  Command:  {launcher["path"]}' + ('  (open a new terminal so `alm` is found)' if result.get('path_change') else ''))
+        lines.append(f'  Command:  {launcher["path"]}' + ('  (open a new terminal so `alm` is found)' if result.get('path_change') else
+                                                           '  (not on PATH; see the warning)' if result.get('path_manual') else ''))
     elif launcher:
         lines.append(f'  Command:  none: {launcher.get("reason") or launcher.get("action")}')
     wired = result.get('wired') or []
@@ -630,8 +631,16 @@ def install(uninstall=False, extra_homes=()):
         if warning:
             receipt.setdefault('warnings', []).append(warning)
         elif change:
-            if not _path_done(change):
-                (_add_to_path_windows if change['kind'] == 'registry' else _add_to_path_posix)(change)
+            try:
+                if not _path_done(change):
+                    (_add_to_path_windows if change['kind'] == 'registry' else _add_to_path_posix)(change)
+            except OSError as exc:   # a policy-locked user Path value or a read-only profile: finish the install anyway
+                receipt['path_manual'] = change['add']
+                where = 'your user Path variable' if change['kind'] == 'registry' else change['target']
+                receipt.setdefault('warnings', []).append(
+                    f'could not add {LAUNCHER_DIR} to PATH ({type(exc).__name__}: {exc}). To use `alm` by name, add {change["add"]} to {where} '
+                    'yourself. Agents keep working: their hooks give them the full command.')
+                return receipt
             receipt['path_change'] = change['add']
             receipt['notice'] = 'Open a new terminal (and restart running agent sessions) so `alm` is found.'
             if change['kind'] == 'profile' and sys.platform.startswith('linux') and Path(change['target']).name in ('.profile', '.bash_profile'):
