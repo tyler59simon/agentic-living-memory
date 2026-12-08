@@ -1025,4 +1025,8 @@ def reconcile(domain, root=None, sync_overlay=True, skipped=None, full=False):
         # refresh never raises, and costs one stat when the store has no views.
         from . import views
         views.refresh(domain, root)
+    # Hookless mode's context files (core/hookless.py), outside the lock: rendering reads the store like a session start does.
+    # refresh never raises, and costs one stat when hookless mode is off.
+    from . import hookless
+    hookless.refresh(domain, root)
 

@@ -232,7 +232,7 @@ def protected_rule(path,cwd,root):
         from .storage import config_path
         from .paths import is_within,path_key
         if is_within(p,root/'domains'):return 'domains'
-        if any(is_within(p,root/part) for part in ('ledger','.views','maintenance','.operations','backups','.turns','brand')):return 'config'
+        if any(is_within(p,root/part) for part in ('ledger','.views','maintenance','.operations','backups','.turns','brand','hookless')):return 'config'
         if path_key(p) in {path_key(x) for x in (root/'bindings.json',root/'tag_taxonomy.json',root/'projects.json',root/'systems.json',root/'sources.json',root/'note_types.json',root/'maintenance.json',root/'views.json',root/'.relocated.json',
                  root/'document-folders.json',config_path())}:return 'config'
         # Vault edits, archives and deletions are applied at sync, so agents must not write there either.
@@ -1107,6 +1107,13 @@ def _forget_delivered(s):
     for rec in _repos(s).values():
         if isinstance(rec,dict) and rec.get('map'):rec.pop('done',None)
 
+def open_turn(s,turn):
+    """Open a turn in a session state: UserPromptSubmit for each prompt, `alm start` for a session no hook runs in (core/hookless.py)."""
+    if not s.get('open_turns'):
+        s['turn_started']=time.time()  # the turn's first prompt (shell edits are found by mtime from the first writing shell command)
+    s['turn']=turn
+    s['open_turns']=(list(s.get('open_turns',[]))+[turn])[-20:]
+
 def _update(root,session,change):
     pointer=_pointer(root,session)
     with file_lock(pointer.with_suffix('.lock'),timeout=HOOK_LOCK_TIMEOUT):
@@ -1392,10 +1399,7 @@ def _process(harness,event,payload,root=None,info=None):
             from . import private
             detail.update(signal=signal,signals=[k for k,_ in kinds],private_spans=len(private.spans(text)) if isinstance(text,str) and not MACHINE_PROMPT.match(text) else 0)
             def opened(s):
-                if not s.get('open_turns'):
-                    s['turn_started']=time.time()  # the turn's first prompt (shell edits are found by mtime from the first writing shell command)
-                s['turn']=turn
-                s['open_turns']=(list(s.get('open_turns',[]))+[turn])[-20:]
+                open_turn(s,turn)
                 if mode:s['last_mode']=mode
                 if signal:
                     s['signal']=signal

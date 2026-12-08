@@ -49,8 +49,12 @@ class StoreFixture(unittest.TestCase):
         # ...and a test run from inside a headless `claude -p` must not make every Stop reminder end with the headless sentence.
         homes=patch.dict('os.environ',{**{h.upper()+'_HOME':str(self.base/('home-'+h)) for h in ('claude','codex','copilot','factory','antigravity')},
                                        'LIVING_MEMORY_HEADLESS':'','CLAUDE_CODE_SESSION_ATTENDED':'1','CLAUDE_CODE_ENTRYPOINT':'cli',
-                                       'LIVING_MEMORY_OFF':''})   # a suite run from a session started with memory off must still test memory
+                                       'LIVING_MEMORY_OFF':'',   # a suite run from a session started with memory off must still test memory
+                                       'CLAUDE_CODE_SESSION_ID':''})   # ...and a run from inside Claude Code must not look like a session no hook reached
         homes.start();self.addCleanup(homes.stop)
+        # Never read this machine's Claude Code managed settings: a lock there would switch setup to hookless mode (core/hookless.py).
+        from integrations import setup as harness_setup
+        managed=patch.multiple(harness_setup,MANAGED_DIR=self.base/'no-managed-settings',_registry_policies=lambda:iter(()));managed.start();self.addCleanup(managed.stop)
         if self.fresh_store or os.environ.get('LIVING_MEMORY_TEST_FRESH_STORE')=='1':init_domain('demo',[str(self.base/'project')],self.root)
         else:copy_template_store(self.root,self.base/'project')
         (self.root/'tag_taxonomy.json').write_text(json.dumps({'tags':['subject/project','concern/architecture','concern/decision']}))

@@ -68,10 +68,10 @@ Before a compaction, the PreCompact hook prints instructions that Claude Code ha
 
 ## Limits
 
-!!! warning "Managed settings can turn hooks off"
-    When managed settings set `allowManagedHooksOnly` or `disableAllHooks`, or your own `settings.json` sets `disableAllHooks`, Claude Code skips ALM's hooks without a word. `doctor` reports these under `hooks.wiring.claude.blocked` and sets `ok` to false. It cannot see server-managed settings from the claude.ai admin console; check `/status` in Claude Code for those.
+!!! warning "Settings can turn hooks off"
+    When managed settings set `allowManagedHooksOnly` or `disableAllHooks`, or your own `settings.json` sets `disableAllHooks`, Claude Code skips ALM's hooks without a word. Setup then installs hookless mode: each bound project imports its memory context through `CLAUDE.local.md`, and the agent runs `alm start` to open a session. There is no recall on each prompt and no reminder to save. Setup cannot see server-managed settings from the claude.ai admin console; when `alm status` inside Claude Code says no hook reached the session, run setup with `--hookless`.
 
-The [integration reference](../reference/integration.md#managed-claude-code) shows how to print the hooks block for an administrator to deploy as managed settings. Bound sessions are told not to copy facts into Claude Code's built-in auto-memory, since ALM holds them.
+The [integration reference](../reference/integration.md#managed-claude-code) describes hookless mode, how to switch back, and how an administrator can deploy the hooks as managed settings instead. Bound sessions are told not to copy facts into Claude Code's built-in auto-memory, since ALM holds them.
 
 ## Check that it works
 

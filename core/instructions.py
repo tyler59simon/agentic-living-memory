@@ -43,6 +43,14 @@ GATE=('Living Memory applies only when this session\'s context contains a "Livin
       '(hooks inject it at session start in bound projects); otherwise ignore this section. That hook context also gives '
       'CMD, the exact script command for the session\'s pinned domain, and the tag list; never work out the domain yourself.')
 AUTO_MEMORY='Where Living Memory applies, it is the durable memory system: do not also write Claude auto-memory files for the same facts.'
+# Claude Code under a managed hook lock (allowManagedHooksOnly, disableAllHooks): no hook runs, so the agent starts its own session (core/hookless.py).
+HOOKLESS_GATE=('Living Memory runs without Claude Code hooks on this machine (settings switch them off). It applies only when this session\'s context '
+               'contains "Living Memory context" (a bound project\'s CLAUDE.local.md has it, and imports a section of that name) or a "Living Memory session=" line; '
+               'otherwise ignore this section. It gives CMD, the exact script command for the project\'s domain; never work out the domain yourself. '
+               'Before other work, run CMD start once: it opens a session and prints SESSION (pass it as --session) with fresh context. Run it again when no '
+               '"Living Memory session=" line is left in your context, as after a compaction. '
+               'Without hooks nothing recalls memory for you, so search it before decisions, and nothing reminds you to save, so capture before you finish a turn. '
+               '--files auto does not work here; name the files with --file PATH. Subagents never run capture, update, confirm, check or resolve; they stage drafts with CMD propose.')
 
 # The lines FALLBACK_PROTOCOL and fallback_usage() leave out, verbatim, behind `help TOPIC`: name -> (summary, text).
 TOPICS={
@@ -122,8 +130,11 @@ def static_protocol(harness):
     if harness=='claude':text+='\n'+AUTO_MEMORY
     return text
 
-def instruction_block(harness,enable_hooks=True,script=None):
-    if harness=='factory' and not enable_hooks:
+def instruction_block(harness,enable_hooks=True,script=None,mode='hooks'):
+    """mode 'hookless' (Claude Code only): the block for a machine where Claude Code runs no hooks of ours."""
+    if harness=='claude' and mode=='hookless':
+        body=HOOKLESS_GATE+'\n'+PROTOCOL+'\n'+usage()+'\n'+AUTO_MEMORY
+    elif harness=='factory' and not enable_hooks:
         # Instructions-only mode has no hooks, so no session identity, domain pinning or receipts.
         body=(PROTOCOL+'\nScript: '+str(script or '')+
               "\nCapture: <script> capture --type TYPE --subject project --concern knowledge --title 'Title' --summary '...' (run from the project, or pass --domain). No per-turn receipt is needed in this mode.")
@@ -147,8 +158,9 @@ def harness_home(harness):
     return Path(value or default).expanduser()
 
 def installed(harness):
-    """True when the harness's instruction file carries the current static block verbatim."""
+    """True when the harness's instruction file carries the current static block verbatim (for Claude Code, the hooked or the hookless one)."""
     name=INSTRUCTION_FILE.get(harness)
     if not name:return False
-    try:return instruction_block(harness) in (harness_home(harness)/name).read_text(encoding='utf-8-sig').replace('\r\n','\n')
+    try:text=(harness_home(harness)/name).read_text(encoding='utf-8-sig').replace('\r\n','\n')
     except (OSError,ValueError):return False
+    return instruction_block(harness) in text or (harness=='claude' and instruction_block(harness,mode='hookless') in text)

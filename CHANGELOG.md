@@ -8,6 +8,10 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Added
 
+- Hookless mode for Claude Code. When managed settings set `allowManagedHooksOnly` or `disableAllHooks`, or your own `settings.json` sets `disableAllHooks`, `integrations/setup.py claude` no longer only warns. It installs a hookless block in `CLAUDE.md`, a deny rule on the store, and a `CLAUDE.local.md` import of a per-folder context file that every memory write renders again. The agent opens its session with the new `alm start`.
+  - `--hookless` forces the mode for server-managed settings, which setup cannot see, and `--no-hookless` clears it. Rerunning setup after the lock is lifted wires the hooks again and removes what the mode added.
+  - `alm status` and `doctor` report when no hook reached the current Claude Code session.
+  - The mode has no per-prompt recall, Stop reminder or compaction handoff; docs/INTEGRATION.md, Managed Claude Code, lists what it lacks.
 - The MCP servers speak the 2026-07-28 revision as well as the handshake revisions: a request that carries the revision and the client's capabilities in `_meta` is served without `initialize`, and `server/discover` answers. Under the handshake revisions, tools now answer only after `initialize`, and a second `initialize` is refused.
 - A size limit for PDF and Word files in document folders: `doc read` and the source index read a file only up to the `document_max_mb` setting (default 50 MB), and a Word part that unpacks to more is refused unread, so a huge or hostile file is never held in memory. A skipped file reports `too_large` and is read once the limit allows it.
 - One-command install. `install.ps1` (Windows PowerShell 5.1 and later) and `install.sh` (macOS and Linux) check for git and Python and print how to get a missing one. They clone the repository into `%LOCALAPPDATA%\agentic-living-memory-src` or `~/.local/lib/agentic-living-memory-src` (or pull that clone) and run its `install.py --wire-all`.

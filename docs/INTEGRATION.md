@@ -135,9 +135,39 @@ An administrator can lock down Claude Code, and then it silently skips the hooks
 - `disableAllHooks: true` in managed settings: no hooks run, not even managed ones.
 - `disableAllHooks: true` in your own `settings.json`: the same, for you only.
 
-`integrations/setup.py claude` warns about the first when it runs, and `doctor` reports all three under `hooks.wiring.claude.blocked` with a remedy in `warnings`, and then `ok` is false: memory that never loads or captures is as broken as a missing script. The managed sources are `managed-settings.json` and `managed-settings.d/*.json` in the system folder (`C:\Program Files\ClaudeCode` on Windows, `/Library/Application Support/ClaudeCode` on macOS, `/etc/claude-code` on Linux) and, on Windows, the `Settings` value under `HKLM` and `HKCU` `SOFTWARE\Policies\ClaudeCode`. Server-managed settings from the claude.ai admin console have no local file, so neither setup nor `doctor` can see them; check `/status` inside Claude Code for those.
+The managed sources are `managed-settings.json` and `managed-settings.d/*.json` in the system folder (`C:\Program Files\ClaudeCode` on Windows, `/Library/Application Support/ClaudeCode` on macOS, `/etc/claude-code` on Linux) and, on Windows, the `Settings` value under `HKLM` and `HKCU` `SOFTWARE\Policies\ClaudeCode`. When `integrations/setup.py claude` finds one of the three settings, it installs hookless mode instead of the hooks and says so in a warning.
 
-To keep memory working under `allowManagedHooksOnly`, ask whoever manages the computer to ship the hooks as managed settings, or to lift the setting. Print the hooks block this copy would write and hand it over:
+### Hookless mode
+
+In hookless mode ALM uses only what the lock leaves in place: `CLAUDE.md` and its imports, the `alm` command and your permission rules (`core/hookless.py`). Setup:
+
+- writes the hookless block into `~/.claude/CLAUDE.md` and no handlers into `settings.json`;
+- adds a `permissions.deny` rule such as `Edit(~/LivingMemory/**)` that keeps agents from editing store files directly, and records it so that only this rule is removed later;
+- renders a context file per bound folder into `hookless/context/` in the store, and puts a block into `CLAUDE.local.md` in that folder: a line naming the domain and `CMD`, and an `@` import of the context file. In a git work tree that does not ignore `CLAUDE.local.md` yet, it adds the name to `.git/info/exclude`, which is never committed.
+
+The diagram shows how a session gets its memory without hooks.
+
+```mermaid
+flowchart LR
+    Local["CLAUDE.local.md import"] --> Ctx["hookless/context file"]
+    Write["any alm write"] --> Ctx
+    Agent["agent"] --> Start["alm start"]
+    Start --> Session["session line, CMD, fresh context"]
+```
+
+Claude Code loads the imported context at launch, with `CMD` and the tag list, and the block tells the agent to run `CMD start` before other work. `alm start` runs the SessionStart logic for `$CLAUDE_CODE_SESSION_ID`, opens a turn and prints the `Living Memory session=` line, so `capture` and `update` with `--session` work as they do under hooks. Every memory write renders the context files again, and `bind` and `unbind` link or unlink folders.
+
+The first time a project imports a file from outside it, Claude Code asks once. A headless `claude -p` run never asks, so it never loads the import, and neither does a session after you decline. The line in the block still names the domain and `CMD`, so the agent runs `CMD start` and gets the full context from it (checked with Claude Code 2.1.337 on 2026-12-08). Claude Code also refuses to load a `CLAUDE.md` or `CLAUDE.local.md` inside a session's scratchpad folder, so a bound folder there gets nothing.
+
+Hookless mode has no per-prompt recall, no Stop reminder, no compaction handoff, no "Last session" line, no file hints and no `--files auto`. Nothing refuses a subagent's write: the block asks subagents to use `propose`, and a subagent's shell carries the same session ID. Managed `allowManagedPermissionRulesOnly` voids the deny rule, and `doctor` says so. Where a parent folder and a folder inside it are both bound, a session in the inner folder imports both context files.
+
+Setup cannot see server-managed settings from the claude.ai admin console, so it installs the hooks there and Claude Code skips them. `alm status` and `doctor`, run inside Claude Code, report `hooks_running: false` (`hooks.session_running` in `doctor`) when no hook reached the session. Then run setup with `--hookless`, which keeps the mode until `--no-hookless`.
+
+To switch back after the lock is lifted, run `integrations/setup.py claude` again (or `--no-hookless` after `--hookless`). Setup puts the hooks and the hooked block back, removes its deny rule and the import blocks (and a `CLAUDE.local.md` that held only the block), and stops rendering context files. A block someone edited is left in place, and `doctor` names it. In hookless mode `doctor` reports `mode: hookless` under `hooks.wiring.claude`, which does not make `ok` false, and warns when the setting is gone or a bound folder does not import its context.
+
+### Hooks through managed settings
+
+To keep the full hooks under `allowManagedHooksOnly`, ask whoever manages the computer to ship the hooks as managed settings, or to lift the setting. Print the hooks block this copy would write and hand it over:
 
 ```powershell
 py -3 -c "import json,sys; sys.path.insert(0,r'C:/path/to/app'); from integrations import setup; print(json.dumps({'hooks': setup.hooks('claude')}, indent=2))"

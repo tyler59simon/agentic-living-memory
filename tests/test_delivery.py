@@ -167,9 +167,11 @@ class Delivery(StoreFixture):
         from contextlib import redirect_stderr,redirect_stdout
         from integrations.setup import main
         out,err=io.StringIO(),io.StringIO()
-        with self.managed({'managed-settings.json':'{"allowManagedHooksOnly": true}'}),patch('core.storage.ensure_setup'),redirect_stdout(out),redirect_stderr(err):
+        # The store this test owns: main links the store's bound folders in hookless mode.
+        with self.managed({'managed-settings.json':'{"allowManagedHooksOnly": true}'}),patch('core.storage.ensure_setup'),patch.dict(os.environ,{'LIVING_MEMORY_ROOT':str(self.root)}),redirect_stdout(out),redirect_stderr(err):
             self.assertEqual(main(['claude','--home',str(self.base/'claude')]),0)
         self.assertIn('Warning: allowManagedHooksOnly',err.getvalue());self.assertIn('warning',json.loads(out.getvalue())['summary'])
+        self.assertEqual(json.loads(out.getvalue())['summary']['mode'],'hookless')
     def test_migration_preserves_canonical_bytes(self):
         from core.migration import migrate_schema
         a=self.note();before=Path(a['path']).read_bytes();migrate_schema(self.root)

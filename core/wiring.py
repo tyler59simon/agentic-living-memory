@@ -95,11 +95,53 @@ def _current(harness,config,setup,root=None):
     wanted={'hooks':generated} if harness in setup.NESTED else generated
     return setup.managed_handlers(config,harness)==setup.managed_handlers(wanted,harness)
 
-def check(harness,setup):
+def _claude_blocked(setup,config,path):
+    """The settings that stop Claude Code from running the hooks in settings.json: managed allowManagedHooksOnly or disableAllHooks, or the user's own disableAllHooks."""
+    blocked=[{'source':label,'setting':'allowManagedHooksOnly'} for label in setup._managed_hooks_lock()]+[{'source':label,'setting':'disableAllHooks'} for label in setup._hooks_disabled()]
+    if isinstance(config,dict) and config.get('disableAllHooks') is True:blocked.append({'source':str(path),'setting':'disableAllHooks'})
+    return blocked
+
+def _hookless(home,path,record,setup,root):
+    """Claude Code in hookless mode (core/hookless.py): no handlers are expected, so the row says whether the mode still fits
+    the machine and whether each bound folder imports its context file."""
+    from .repository import read_json
+    try:config=read_json(path,{}) if path.is_file() else {}
+    except ValueError:config={}
+    blocked=_claude_blocked(setup,config,path)
+    result={'config':str(path),'wired':False,'mode':'hookless','forced':bool(record.get('forced')),'blocked':blocked,
+            'instructions':'current' if installed('claude') else 'stale_or_missing','problems':[]}
+    if not blocked and not result['forced']:
+        result['problems'].append(f'no setting switches the Claude Code hooks off any more; run integrations/setup.py claude from {ROOT} to wire the hooks again')
+    if any(policy.get('allowManagedPermissionRulesOnly') is True for _,policy in setup._managed_policies()):
+        result['problems'].append('managed settings set allowManagedPermissionRulesOnly, so Claude Code ignores the deny rules that keep agents from editing store files directly')
+    if result['instructions']=='stale_or_missing':
+        result['problems'].append(f'the managed instruction block in {home/"CLAUDE.md"} is missing or out of date; run integrations/setup.py claude from {ROOT}')
+    if root is not None:
+        from . import hookless
+        projects=hookless.status(root)
+        result['projects']=projects
+        if not projects.get('enabled'):result['problems'].append(f'hookless mode is not on in the store {root}; run integrations/setup.py claude from {ROOT}')
+        for folder in projects.get('missing',[])+projects.get('stale',[]):
+            result['problems'].append(f'{folder} does not import its Living Memory context; run integrations/setup.py claude from {ROOT}')
+        for folder in projects.get('edited',[]):
+            result['problems'].append(f'the Living Memory context block in {Path(folder)/hookless.LOCAL} was edited, so setup leaves it alone; remove the block and run integrations/setup.py claude')
+    return result
+
+def claude_record(setup,home=None):
+    """Claude Code's ownership record (mode and forced live there), or {}."""
+    from .repository import read_json
+    try:value=read_json(Path(home or harness_home('claude'))/setup.OWNERSHIP,{})
+    except ValueError:return {}
+    return value if isinstance(value,dict) else {}
+
+def check(harness,setup,root=None):
     """One harness's wiring, or None when it has no hook handlers of ours."""
     import json
     home=harness_home(harness)
     path=home/setup.CONFIG[harness]
+    if harness=='claude':
+        record=claude_record(setup,home)
+        if record.get('mode')=='hookless':return _hookless(home,path,record,setup,root)
     expected=harness=='antigravity' and (home/setup.ANTIGRAVITY_OWNERSHIP).is_file()
     if not path.is_file() and not expected:return None
     try:
@@ -146,9 +188,9 @@ def check(harness,setup):
             result['problems'].append(f'the Living Memory hook group is disabled in {path}; {fix}')
     if harness=='claude':
         # Claude Code skips these handlers (without a word) under managed allowManagedHooksOnly or disableAllHooks, or the user's own disableAllHooks.
-        ask='ask whoever manages this computer to deploy the hooks through managed settings (docs/INTEGRATION.md, Managed Claude Code) or to lift the setting'
-        blocked=[{'source':label,'setting':'allowManagedHooksOnly'} for label in setup._managed_hooks_lock()]+[{'source':label,'setting':'disableAllHooks'} for label in setup._hooks_disabled()]
-        if isinstance(config,dict) and config.get('disableAllHooks') is True:blocked.append({'source':str(path),'setting':'disableAllHooks'})
+        ask=('run integrations/setup.py claude again to switch to hookless mode (docs/INTEGRATION.md, Managed Claude Code), or ask whoever manages '
+             'this computer to deploy the hooks through managed settings or to lift the setting')
+        blocked=_claude_blocked(setup,config,path)
         result['blocked']=blocked
         for row in blocked:
             if row['source']==str(path):result['problems'].append(f'{path} sets disableAllHooks, so Claude Code runs no hooks and memory is never loaded or captured in Claude sessions; remove "disableAllHooks" from it')
@@ -182,19 +224,23 @@ def needs_rewire(harness,setup,package_root):
     try:text=(home/INSTRUCTION_FILE[harness]).read_text(encoding='utf-8-sig').replace('\r\n','\n')
     except (OSError,ValueError):text=''
     if not handlers and BEGIN not in text:return None
+    if harness=='claude' and setup.claude_mode(claude_record(setup,home),None,config)[0]=='hookless':
+        # Hookless mode (core/hookless.py): no handlers of ours, and the hookless block.
+        return bool(handlers) or setup.instruction_block(harness,False,package_root,mode='hookless') not in text
     hooked=bool(handlers) or harness!='factory'   # Factory without handlers of ours runs in instructions-only mode
     if setup.instruction_block(harness,hooked,package_root) not in text:return True
     return hooked and not _current(harness,config,setup,package_root)
 
-def wiring():
-    """{harness: check} for every harness that has our hook handlers. Never raises."""
+def wiring(root=None):
+    """{harness: check} for every harness that has our hook handlers (or, for Claude Code, runs in hookless mode). Never raises.
+    root: the store whose hookless project links to check."""
     try:
         from integrations import setup
     except Exception as exc:
         return {'error':f'integrations/setup.py cannot be loaded ({type(exc).__name__}: {exc})'}
     found={}
     for harness in sorted(setup.CONFIG):
-        try:result=check(harness,setup)
+        try:result=check(harness,setup,root)
         except Exception as exc:result={'wired':None,'problems':[f'could not be checked ({type(exc).__name__}: {exc})']}
         if result:found[harness]=result
     return found

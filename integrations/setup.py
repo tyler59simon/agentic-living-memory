@@ -58,6 +58,45 @@ def _hooks_disabled():
     """Managed sources that set disableAllHooks, under which Claude Code runs no hooks at all."""
     return [label for label,policy in _managed_policies() if policy.get('disableAllHooks') is True]
 
+OWNERSHIP='.living-memory-ownership.json'
+
+def claude_mode(record,hookless=None,config=None):
+    """(mode, forced, reasons) for Claude Code: 'hookless' or 'hooks'. --hookless (True) forces hookless mode and --no-hookless
+    (False) clears it; otherwise a forced record stays, and a setting that switches the hooks off (managed allowManagedHooksOnly
+    or disableAllHooks, or the user's own disableAllHooks) turns hookless mode on. Server-managed settings are not seen."""
+    if hookless is True:return 'hookless',True,['--hookless was given']
+    if hookless is False:return 'hooks',False,[]
+    if isinstance(record,dict) and record.get('mode')=='hookless' and record.get('forced'):return 'hookless',True,['--hookless was given before']
+    reasons=[f'allowManagedHooksOnly is true in managed settings ({label})' for label in _managed_hooks_lock()]
+    reasons+=[f'disableAllHooks is true in managed settings ({label})' for label in _hooks_disabled()]
+    if isinstance(config,dict) and config.get('disableAllHooks') is True:reasons.append('disableAllHooks is true in your settings.json')
+    return ('hookless' if reasons else 'hooks'),False,reasons
+
+def store_rules(store):
+    """Claude Code permission rules that refuse Edit (which covers Write and shell redirects) inside the store: in hookless
+    mode they stand in for the PreToolUse guard. A store under the home folder is named from ~/, any other as //absolute."""
+    store=Path(store).resolve()
+    try:text='~/'+store.relative_to(Path.home().resolve()).as_posix()
+    except ValueError:
+        posix=store.as_posix()
+        drive=re.match(r'([A-Za-z]):(/.*)',posix)
+        text='//'+drive[1].lower()+drive[2] if drive else '/'+posix
+    return [f'Edit({text}/**)']
+
+def _claude_permissions(config,previous,wanted):
+    """(settings.json with the deny rules this setup added before taken out and wanted put in, the rules this setup owns now).
+    A rule the user already had stays theirs: it is neither recorded nor removed later."""
+    if not isinstance(config.get('permissions',{}),dict):return config,[]
+    perms=dict(config.get('permissions') or {})
+    deny=[r for r in perms.get('deny') or [] if r not in previous]
+    added=[r for r in wanted if r not in deny]
+    deny+=added
+    if deny:perms['deny']=deny
+    else:perms.pop('deny',None)
+    out={k:v for k,v in config.items() if k!='permissions'}
+    if perms:out['permissions']=perms
+    return out,added
+
 def _legacy_script(harness):
     """Where releases before the harness-neutral install put this adapter (CODEX_HOME/agentic-living-memory)."""
     return Path(os.environ.get('CODEX_HOME',Path.home()/'.codex')).expanduser()/'agentic-living-memory'/'hooks'/(harness+'_hooks.py')
@@ -199,9 +238,9 @@ def hooks(harness,root=None):
     else:groups['SessionEnd']=[{'hooks':[{'type':'command','command':f'"{sys.executable}" "{script}" session-end','timeout':15}]}]
     return groups
 
-def instruction_block(harness,enable_hooks,root=None):
+def instruction_block(harness,enable_hooks,root=None,mode='hooks'):
     # Hooked harnesses get the machine-independent static protocol; instructions-only Factory needs the script path.
-    return _block(harness,enable_hooks,f'"{sys.executable}" "{Path(root or ROOT)/"living_memory.py"}"')
+    return _block(harness,enable_hooks,f'"{sys.executable}" "{Path(root or ROOT)/"living_memory.py"}"',mode=mode)
 
 def pretty(value):return json.dumps(value,indent=2,ensure_ascii=False)+'\n'
 
@@ -281,16 +320,20 @@ def _antigravity(home,uninstall,adopt):
         changes[instruction]=None if uninstall and not text.strip() else text
     return _write(home,'antigravity',changes,uninstall,summary,read_set)
 
-def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False):
+def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookless=None,store=None):
+    """hookless (Claude Code): True forces hookless mode, False clears it, None decides from the settings (claude_mode).
+    store: the memory store whose bound folders hookless mode links (core/hookless.py); without it no project file changes."""
     if harness not in CONFIG:raise ValueError('Unknown harness')
     home=Path(home or harness_home(harness)).expanduser().resolve();home.mkdir(parents=True,exist_ok=True)
     if harness=='antigravity':return _antigravity(home,uninstall,adopt)
     read,read_config,read_set=_reader(home)
-    state=read_config('.living-memory-ownership.json',{'files':{},'instruction_hash':None})
+    state=read_config(OWNERSHIP,{'files':{},'instruction_hash':None})
+    mode,forced,reasons='hooks',False,[]
+    if harness=='claude' and not uninstall:mode,forced,reasons=claude_mode(state,hookless,read_config(CONFIG['claude'],{}))
     instruction=INSTRUCTION_FILE[harness]
     path=home/instruction;data=read(instruction)
     original=data.decode('utf-8').replace('\r\n','\n').replace('\r','\n') if data is not None else ''   # as read_text() did
-    block=instruction_block(harness,enable_hooks)
+    block=instruction_block(harness,enable_hooks,mode=mode)
     owned_hash=state.get('instruction_hash');adopted={};edited=None
     found=BLOCK.findall(original)
     if len(found)==1 and digest(found[0].encode())!=owned_hash:
@@ -331,12 +374,15 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False):
                 for group in events.get(event,[]):
                     handlers=[h for h in group.get('hooks',[]) if not _ours(h,harness)]
                     if handlers:kept.append({**group,'hooks':handlers})
-                if not uninstall:kept+=generated.get(event,[])
+                if not uninstall and mode=='hooks':kept+=generated.get(event,[])   # hookless mode: Claude Code would not run them
                 if kept:events[event]=kept
                 else:events.pop(event,None)
             if harness in NESTED:updated['hooks']=events
             else:updated=events
             if harness=='codex' and not uninstall:updated.setdefault('description','Codex user-level lifecycle hooks.')
+            if harness=='claude':
+                # Hookless mode's stand-in for the PreToolUse guard: deny rules on the store. Only rules this setup added are recorded and removed.
+                updated,rules=_claude_permissions(updated,state.get('permissions') or [],_store_rules(store) if mode=='hookless' and not uninstall else [])
         changes[config_name]=pretty(updated) if updated is not None else None
         if edited is not None:
             managed=pretty(managed_handlers(updated,harness)) if updated is not None else pretty({})
@@ -344,8 +390,10 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False):
         if updated is not None:owned[config_name]=digest(canonical_json(updated).encode())
     handler_state=dict(state.get('handlers',{}))
     if config_name in changes and not uninstall:handler_state[config_name]=digest(canonical_json(managed_handlers(updated,harness)).encode())
-    changes['.living-memory-ownership.json']=None if uninstall else canonical_json({'schema':2,'files':owned,'handlers':handler_state,'instruction_hash':digest(block.encode())})
-    summary={'harness':harness,'hooks':harness!='factory' or enable_hooks,'package':str(ROOT),'interpreter':sys.executable,'sandbox':'unchanged','trust':'native user review required'}
+    record={'schema':2,'files':owned,'handlers':handler_state,'instruction_hash':digest(block.encode())}
+    if mode=='hookless':record.update(mode='hookless',forced=forced,permissions=rules)
+    changes[OWNERSHIP]=None if uninstall else canonical_json(record)
+    summary={'harness':harness,'hooks':(harness!='factory' or enable_hooks) and mode=='hooks','package':str(ROOT),'interpreter':sys.executable,'sandbox':'unchanged','trust':'native user review required'}
     if adopted:summary['adopt']={name:_diff(name,*texts) for name,texts in adopted.items()}
     if harness=='factory':summary['note']='Factory: hooks.json shape verified against docs; not exercised in a live Droid session.'
     if harness=='copilot':summary['note']='Copilot: event names verified against the CLI hooks reference; not exercised in a live session.'
@@ -353,9 +401,32 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False):
     if harness=='codex' and not uninstall and any('-EncodedCommand' in h.get('commandWindows','') for groups in generated.values() for group in groups for h in group['hooks']):
         summary['warning']='No py launcher or space-free Python path is available, so the Windows hook commands use an encoded PowerShell command, which EDR tools may flag. Installing the py launcher or Python in a folder without spaces in its path avoids it.'
     if harness=='claude' and not uninstall:
-        locked=_managed_hooks_lock()
-        if locked:summary['warning']=f'allowManagedHooksOnly is true in managed settings ({", ".join(locked)}): Claude Code will not run the hooks this setup adds to settings.json. Living Memory works only through the CLI until an administrator deploys the hooks in managed settings.'
-    return _write(home,harness,changes,uninstall,summary,read_set)
+        summary['mode']=mode
+        if mode=='hookless':
+            summary['warning']=('; '.join(reasons)+', so setup installed hookless mode and no hooks. A bound project imports its '
+                                'Living Memory context through CLAUDE.local.md, and the agent runs `alm start` in each session; there is no automatic recall or save reminder. '
+                                'docs/INTEGRATION.md, Managed Claude Code, has the details.')
+    receipt=_write(home,harness,changes,uninstall,summary,read_set)
+    if harness=='claude' and store is not None:
+        # The project links live in the user's folders, outside the journaled write: core/hookless.py writes and removes only its own block.
+        from core import hookless as hookless_mode
+        on=mode=='hookless' and not uninstall
+        try:
+            if on or hookless_mode.state(store).get('enabled') or hookless_mode.state(store).get('linked'):
+                receipt['summary']['hookless']=hookless_mode.sync(store,on)
+        except (OSError,ValueError,TimeoutError) as exc:
+            receipt['summary']['hookless']={'error':str(exc)}
+            receipt['summary']['warning']=' '.join(w for w in (receipt['summary'].get('warning'),f'The project links for hookless mode were not all written ({exc}); run setup again.') if w)
+    return receipt
+
+def _store_rules(store):
+    """The deny rules for the store hookless mode protects: the given one, else the configured one, else none (no store yet)."""
+    try:
+        if store is None:
+            from core.storage import resolve_root
+            store=resolve_root()[0]
+        return store_rules(store)
+    except (OSError,ValueError):return []
 
 # MCP-1: the opt-in MCP servers. Only `setup.py HARNESS --mcp` writes or removes them; a plain setup never touches them.
 # alm-read goes to every harness; alm-write only to Claude Code, the one harness shown to mark subagent calls in its hook payload.
@@ -561,14 +632,23 @@ def setup_mcp(harness,home=None,uninstall=False,adopt=False):
 
 def main(argv=None):
     p=argparse.ArgumentParser();p.add_argument('harness',choices=sorted(CONFIG));p.add_argument('--home',type=Path);p.add_argument('--location',type=Path);p.add_argument('--hooks',action='store_true');p.add_argument('--uninstall',action='store_true');p.add_argument('--adopt',action='store_true',help='Take ownership of a managed block or handler you edited; the difference it replaced is printed')
-    p.add_argument('--mcp',action='store_true',help='Only add (or with --uninstall remove) the optional MCP servers: alm-read, and in Claude Code alm-write; hooks and instructions are left as they are');a=p.parse_args(argv)
+    p.add_argument('--mcp',action='store_true',help='Only add (or with --uninstall remove) the optional MCP servers: alm-read, and in Claude Code alm-write; hooks and instructions are left as they are')
+    g=p.add_mutually_exclusive_group()
+    g.add_argument('--hookless',dest='hookless',action='store_const',const=True,default=None,help='Claude Code: install hookless mode even when setup sees no setting that switches the hooks off (server-managed settings); it stays until --no-hookless')
+    g.add_argument('--no-hookless',dest='hookless',action='store_const',const=False,help='Claude Code: wire the hooks again after --hookless')
+    a=p.parse_args(argv)
     from core.storage import refuse_agent_setup
     refuse_agent_setup()
     home=a.home or harness_home(a.harness)
     if not a.uninstall:
         from core.storage import ensure_setup
         ensure_setup(a.location)
-    result=setup_mcp(a.harness,home,a.uninstall,a.adopt) if a.mcp else setup(a.harness,home,a.hooks,a.uninstall,a.adopt)
+    store=None
+    if a.harness=='claude' and not a.mcp:
+        from core.storage import resolve_root
+        try:store=resolve_root()[0]
+        except ValueError:store=None   # no store yet (an uninstall after it was removed): no project links to change
+    result=setup_mcp(a.harness,home,a.uninstall,a.adopt) if a.mcp else setup(a.harness,home,a.hooks,a.uninstall,a.adopt,a.hookless,store)
     for name,diff in result['summary'].get('adopt',{}).items():print(f'Adopted {name}; this difference was replaced ({result["undo"]} puts it back):{chr(10)}{diff}',file=sys.stderr)
     if result['summary'].get('warning'):print('Warning: '+result['summary']['warning'],file=sys.stderr)
     print(json.dumps(result));return 0

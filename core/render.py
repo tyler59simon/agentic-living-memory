@@ -160,7 +160,7 @@ def _doctor(r):
         lines.append('Notes: '+', '.join(f'{d}={c}' for d,c in sorted(r['notes'].items())))
     wiring=(r.get('hooks') or {}).get('wiring') or {}
     if isinstance(wiring,dict) and wiring:
-        wired=[f"{h} ({'ok' if not (v.get('problems') if isinstance(v,dict) else []) else 'needs attention'})" for h,v in sorted(wiring.items()) if isinstance(v,dict)]
+        wired=[f"{h} ({'hookless, ' if v.get('mode')=='hookless' else ''}{'ok' if not v.get('problems') else 'needs attention'})" for h,v in sorted(wiring.items()) if isinstance(v,dict)]
         if wired:lines.append('Hooks: '+', '.join(wired))
     return lines
 

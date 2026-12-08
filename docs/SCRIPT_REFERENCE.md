@@ -21,7 +21,8 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Open work | open (each item carries its note's `revision`); check REF 'ITEM TEXT' \| --index N --expected-revision R [--undo] [--session S]; resolve REF --expected-revision R [--session S]; reopen REF --expected-revision R [--session S]; restore REF --expected-revision R [--session S] [--turn T] |
 | Usefulness | stats [--days 30] [--limit 10] |
 | Protocol detail | help [TOPIC]: the protocol lines the shorter SessionStart fallback leaves out (the managed instruction block carries them all). Topics: capture, update, review, writes, briefs, ask, history, pages, writing. With a topic it returns `{ok, topic, markdown}`; with none, `{ok, topic: null, topics: {name: summary}, markdown}`. An unknown topic exits 2 with a `next` hint. It reads no store, so it works with no store, while memory is off and for subagents, and it is auto-allowed |
-| Session switch | off [--session S]; on [--session S]; status [--session S] (see Session off switch below) |
+| Session switch | off [--session S]; on [--session S]; status [--session S] (see Session off switch below). Inside Claude Code, `status` adds `hooks_running`: false and a `warning` when no Living Memory hook reached the session |
+| Session without hooks | start [--session S] (default `$CLAUDE_CODE_SESSION_ID`): in Claude Code's hookless mode, runs the SessionStart logic, opens a turn and returns `{ok, session, turn, domain, context}`, the context ending in the `Living Memory session=` line. Refused without a session (`no_session`) and in a session the hooks started (`hooks_running`). See [INTEGRATION.md](INTEGRATION.md#hookless-mode) |
 | Review | review [--kind stale\|due\|interim\|duplicate\|warned\|noisy]... [--limit 20] [--all-domains] [--tag TAG]... |
 | Operational log | logs [--level debug\|info\|warning\|error] [--kind hook\|command\|internal] [--event NAME] [--days 1] [--limit 50] |
 | Recap | recap [--days 7] [--domain D \| --all-domains] [--project SLUG] |
@@ -1044,6 +1045,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `source add/remove/implicit` | `--payload-file` |
 | `source-sync` | `--all-remote`, `--rebuild` |
 | `sources` | none |
+| `start` | `--session` |
 | `stats` | `--days`, `--limit` |
 | `status` | `--session` |
 | `supersede` | `--by`, `--drop-links`, `--expected-revision`, `--session`, `--turn` |

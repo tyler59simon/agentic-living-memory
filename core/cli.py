@@ -65,6 +65,26 @@ SWITCH={'off','on','status'}
 # Commands that still run while memory is off for the session: the switch itself and checks that touch no notes.
 OFF_ALLOWED=SWITCH|{'version','doctor','help','housekeep'}
 
+def hooks_running(root,session):
+    """Whether a Living Memory hook reached this Claude Code session: True; False when Claude Code gave the session an ID that
+    no hook recorded (settings switch the hooks off, including server-managed ones setup cannot see); 'hookless' when
+    `alm start` opened it; None outside Claude Code or with memory off by environment."""
+    from .runtime import env_off
+    if not session or not os.environ.get(SESSION_ENV) or env_off():return None
+    # Hooks record sessions in the store they resolve themselves; another store (--root) cannot say whether they ran.
+    from .storage import resolve_root
+    from .paths import same_path
+    try:
+        if not same_path(resolve_root()[0],root):return None
+    except (OSError,ValueError):return None
+    from .runtime import _pointer
+    if not _pointer(root,session).exists():return False
+    state=_session_state(root,session)
+    return 'hookless' if state.get('hookless') else True if state.get('harness') else False
+
+HOOKS_OFF=('this Claude Code session reached no Living Memory hook, so memory is not loaded or captured; settings may switch the hooks off '
+           '(server-managed settings are not visible to setup or doctor). Run integrations/setup.py claude --hookless from the installed copy, then start a new session')
+
 def _switch(root,cmd,session,domain=None):
     """alm off / on / status for one session, or a standalone store/domain/wiring summary for bare `alm status`."""
     from .runtime import _pointer,_update,session_hash,env_off
@@ -73,7 +93,7 @@ def _switch(root,cmd,session,domain=None):
             from . import wiring as hook_wiring
             domains=list_domains(root)['domains']
             return {'ok':True,'mode':'store','root':str(root),'domain':domain,'domains':len(domains),'memory':'off' if env_off() else 'on',
-                    'reason':'env' if env_off() else None,'wiring':hook_wiring.wiring()}
+                    'reason':'env' if env_off() else None,'wiring':hook_wiring.wiring(root)}
         raise ValueError(f'no_session: run it inside a coding agent session or pass --session ID')
     known=_pointer(root,session).exists()
     if cmd=='on' and env_off():raise ValueError('env_off: this session was started with LIVING_MEMORY_OFF=1; start a new session without it')
@@ -86,7 +106,11 @@ def _switch(root,cmd,session,domain=None):
     state=_session_state(root,session)
     reason='env' if env_off() else 'switch' if state.get('off') else None
     result={'ok':True,'session':session_hash(session),'memory':'off' if reason else 'on','reason':reason}
-    if cmd=='status':result['known']=known
+    if cmd=='status':
+        result['known']=known
+        running=hooks_running(root,session) if session==os.environ.get(SESSION_ENV) else None   # only Claude Code's own session ID says it
+        if running is not None:result['hooks_running']=running
+        if running is False:result['warning']=HOOKS_OFF
     return result
 
 def _session_domain(root,session):
@@ -198,7 +222,7 @@ def _receipt(args,domain,note_id,root,event=None):
         from .capture import finalize
         finalize(args.session,_turn(root,args.session,getattr(args,'turn',None)),[domain+':'+note_id],root)
 
-def doctor(root,cwd,explicit=None,domain=None,read_only=False):
+def doctor(root,cwd,explicit=None,domain=None,read_only=False,session=None):
     from .search import _fresh
     from .repository import problems
     import sqlite3
@@ -218,10 +242,12 @@ def doctor(root,cwd,explicit=None,domain=None,read_only=False):
     if pending:warnings.append(f"{len(pending)} operation(s) did not finish: run recover ID to complete one, or recover ID --abandon when its files changed since ({', '.join(pending[:5])})")
     if damaged:warnings.append(f"{len(damaged)} operation journal(s) cannot be read and are ignored ({', '.join(damaged[:5])}); history skips them and undo refuses them")
     from . import wiring as hook_wiring
-    wired=hook_wiring.wiring()
+    wired=hook_wiring.wiring(root)
     for harness,row in wired.items():
         if isinstance(row,dict):warnings+=[f'hooks: {harness}: {problem}' for problem in row.get('problems') or []]
     if 'error' in wired:warnings.append('hooks: '+str(wired['error']))
+    running=hooks_running(root,session)
+    if running is False and (wired.get('claude') or {}).get('mode')!='hookless':warnings.append('hooks: claude: '+HOOKS_OFF)
     unreadable={}
     for directory in (root/'domains').iterdir() if (root/'domains').is_dir() else []:
         if directory.is_dir():
@@ -300,7 +326,7 @@ def doctor(root,cwd,explicit=None,domain=None,read_only=False):
     if semantic.get('error'):warnings.append(f"semantic model {semantic['model']} cannot be read ({semantic['error']}); search is lexical-only until it is reinstalled or removed")
     from .extract import probe as extract_probe
     pdf_text=extract_probe(load=True)['pdf']   # optional, like sqlite-vec: off is a state with its reason and how to turn it on, not a warning
-    return {'release':CORE_RELEASE,'install':install,'semantic':{k:semantic[k] for k in ('enabled','model','backend') if k in semantic},'pdf_text':pdf_text,'ok':fts and not pending and not unreadable and (not domain or domain_exists) and not hook_wiring.broken(wired),'problems':unreadable,'interpreter':sys.executable,'python':sys.version.split()[0],'fts5':fts,'root':str(root),'location':location,'domain':domain,'binding':'bound' if domain else 'unbound','domain_data':'present' if domain_exists else 'missing' if domain else 'unbound','index':index,'pending_recovery':pending,'hooks':{'trust':'unknown','last_delivery':last,'wiring':wired},'logs':logged,'capture':'main_agent_via_scripts','protection':'cooperating_agent_governance','notes':counts,'warnings':warnings,**({'document_folders':{'note':folders_note}} if folders_note else {})}
+    return {'release':CORE_RELEASE,'install':install,'semantic':{k:semantic[k] for k in ('enabled','model','backend') if k in semantic},'pdf_text':pdf_text,'ok':fts and not pending and not unreadable and (not domain or domain_exists) and not hook_wiring.broken(wired),'problems':unreadable,'interpreter':sys.executable,'python':sys.version.split()[0],'fts5':fts,'root':str(root),'location':location,'domain':domain,'binding':'bound' if domain else 'unbound','domain_data':'present' if domain_exists else 'missing' if domain else 'unbound','index':index,'pending_recovery':pending,'hooks':{'trust':'unknown','last_delivery':last,'wiring':wired,**({'session_running':running} if running is not None else {})},'logs':logged,'capture':'main_agent_via_scripts','protection':'cooperating_agent_governance','notes':counts,'warnings':warnings,**({'document_folders':{'note':folders_note}} if folders_note else {})}
 
 SECTION_ARGS=('summary','detail','link','action','done','important','section')
 # update only: add to a list section, or replace one labelled bullet, without restating the rest of it.
@@ -384,7 +410,8 @@ def _sectioned(args,body='',note_type=None,root=None):
 
 # source-sync writes only the derived knowledge-base index (as search --rebuild does the notes' one), so subagents may run it
 # (not for a remote source, which it would pull from the network: sources.sync refuses that for them).
-READ_ONLY={'help','job','config','status','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
+# start writes only the session's own state in .turns/ (and the hookless context files), as a SessionStart hook would.
+READ_ONLY={'help','job','config','status','start','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
 # Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents.
 DIRECT_WRITES={'archive','rewrite','remap','promote','source','project','system','type'}
 # Direct journaled writes that delete, merge or rewrite many notes at once (plans until 2026-11-26). The harness asks the user
@@ -754,12 +781,12 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Update the so
  'project':'Create or change a project','projects':'List projects','system':'Create or change a system','systems':'List systems','type':'Create, change or retire a custom note type','types':'List note types, built-in and custom','source':'Add or remove a knowledge-base source','sources':'List knowledge-base sources',
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
  'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
- 'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings','learning':'Automatic retrieval learning: status, run, accept or reject a proposal, label a prompt','aliases':'List or remove learned aliases (learned_aliases)',
+ 'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','start':'Open a session and print its context where Claude Code runs no hooks (hookless mode)','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings','learning':'Automatic retrieval learning: status, run, accept or reject a proposal, label a prompt','aliases':'List or remove learned aliases (learned_aliases)',
  'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','mcp':'MCP server a harness starts from its MCP config (setup.py --mcp)','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
- ('Everyday',('help','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
+ ('Everyday',('help','start','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
  ('Maintenance',('review','maintenance','job','learning','aliases','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
@@ -1380,6 +1407,8 @@ def build_parser():
     for name in sorted(SWITCH):
         p=sub(name)
         p.add_argument('--session',help='Session ID (defaults to $CLAUDE_CODE_SESSION_ID when set; bare status shows store status)')
+    p=sub('start')
+    p.add_argument('--session',help='Session ID (defaults to $CLAUDE_CODE_SESSION_ID when set)')
     p=sub('capture-finalize')
     p.add_argument('--session',help='Session ID (defaults to $CLAUDE_CODE_SESSION_ID when set)')
     p.add_argument('--turn',help='Defaults to the latest prompt of the session')
@@ -1649,7 +1678,33 @@ def _log_command(run,args):
 def _cmd_bind(args,root,domain,cwd,session,subs):
     from .init_domain import init_domain
     init_domain(args.name,args.prefix,root)
-    return {'ok':True,'domain':args.name,'status':'bound'}
+    return _hookless_sync({'ok':True,'domain':args.name,'status':'bound'},root)
+
+def _hookless_sync(result,root):
+    """In hookless mode a bound folder imports its context file through CLAUDE.local.md: link or unlink after a binding change."""
+    from . import hookless
+    if hookless.enabled(root):result['hookless']=hookless.sync(root)
+    return result
+
+def _cmd_start(args,root,domain,cwd,session,subs):
+    """`alm start`: what the SessionStart hook does, for a Claude Code session that no hook of ours runs in (hookless mode,
+    core/hookless.py). It pins the session's domain, gives the session-start context and opens a turn, so capture and update
+    with --session work as they do under hooks."""
+    from .runtime import _update,open_turn,process
+    if not session:raise ValueError('no_session: start needs the Claude Code session ID ($CLAUDE_CODE_SESSION_ID); run it inside Claude Code or pass --session ID')
+    known=_session_state(root,session)
+    if known.get('harness') and not known.get('hookless'):
+        raise ValueError('hooks_running: the Living Memory hooks started this session and already give its context; start is for Claude Code sessions without hooks')
+    result=process('claude','session-start',{'session_id':session,'cwd':str(cwd),'source':'startup','hook_event_name':'SessionStart'},root)
+    turn=now()
+    _update(root,session,lambda s:(open_turn(s,turn),s.update(hookless=True)))
+    bound=_session_state(root,session).get('domain')
+    context=result.get('context') or ''
+    if bound:
+        from . import hookless
+        hookless.refresh(bound,root)
+        context=context.rstrip('\n')+f'\nLiving Memory session={session}\n'
+    return {'ok':True,'session':session,'turn':turn,'domain':bound,'context':context,'markdown':context or 'This folder is not bound to a Living Memory domain.'}
 
 def _cmd_config(args,root,domain,cwd,session,subs):
     from . import settings
@@ -1664,8 +1719,8 @@ def _cmd_config(args,root,domain,cwd,session,subs):
 def _cmd_unbind(args,root,domain,cwd,session,subs):
     from .init_domain import unbind_domain,unbind_prefix
     if args.prefix:
-        return {'ok':True,'domain':args.name,'prefix':unbind_prefix(args.name,args.prefix,root),'status':'prefix_removed'}
-    return {'ok':True,'domain':unbind_domain(args.name,root),'status':'unbound'}
+        return _hookless_sync({'ok':True,'domain':args.name,'prefix':unbind_prefix(args.name,args.prefix,root),'status':'prefix_removed'},root)
+    return _hookless_sync({'ok':True,'domain':unbind_domain(args.name,root),'status':'unbound'},root)
 
 def _cmd_capture(args,root,domain,cwd,session,subs):
     from .notes import capture
@@ -2739,7 +2794,7 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
     if cmd=='domains':
         return list_domains(root)
     if cmd=='doctor':
-        return doctor(root,cwd,args.root,domain,read_only=args.actor=='subagent')
+        return doctor(root,cwd,args.root,domain,read_only=args.actor=='subagent',session=os.environ.get(SESSION_ENV))
     if cmd=='eval':
         return _eval_sample(args,root,domain)
     if cmd=='stats':
@@ -2778,7 +2833,7 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
     raise ValueError('Unsupported command')
 
 _COMMAND_HANDLERS={
-    'bind':_cmd_bind,'unbind':_cmd_unbind,'config':_cmd_config,'learning':_cmd_learning,'aliases':_cmd_aliases,
+    'bind':_cmd_bind,'unbind':_cmd_unbind,'start':_cmd_start,'config':_cmd_config,'learning':_cmd_learning,'aliases':_cmd_aliases,
     'capture':_cmd_capture,'propose':_cmd_capture,'search':_cmd_search,'read':_cmd_read,
     'version':_cmd_version,'update':_cmd_update,'supersede':_cmd_supersede,'review':_cmd_review,
     'open':_cmd_open,'check':_cmd_check,'timeline':_cmd_timeline,'merge':_cmd_merge,
