@@ -93,7 +93,7 @@ When you and an agent changed the same note, the store's version goes to the vau
 An edited dashboard or canvas is kept and no longer regenerated. Delete the file to get a fresh copy.
 
 !!! note "Agents cannot edit the vault"
-    The PreToolUse hook denies agent file edits under the vault's `Domains/`, `Archive/`, `Dashboards/` and `Notebooks/` folders, so agent changes go through `alm`. This is a hook rule, not a file permission.
+    The PreToolUse hook denies agent file edits under the vault's `Domains/`, `Archive/` and `Dashboards/` folders, so agent changes go through `alm`. This is a hook rule, not a file permission.
 
 ## Remove the overlay
 

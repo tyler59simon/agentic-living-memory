@@ -4,60 +4,58 @@ title: "Agentic Living Memory — Progressive overview"
 %% Architecture Suite schema 3.0; portable layout is independent of ELK
 flowchart TB
   n0["Claude CLI#10;«software_system»#10;Answers the opt-in model calls#10;(maintenance, wiki, digest refresh,#10;retrieval learning) as claude -p"]
-  n1["Client app#10;«software_system»#10;A desktop app that drives ALM commands#10;over one long-lived process"]
-  n2["Coding agent#10;«software_system»#10;Claude Code, Codex, Copilot, Factory or#10;Antigravity CLI; fires lifecycle hooks and#10;runs alm commands"]
-  n3["Developer#10;«person»#10;Works with coding agents and owns the#10;memory store"]
-  n4["Document folders#10;«software_system»#10;Folders of pages the user registered;#10;agents read them and propose edits"]
-  n5["Obsidian vault#10;«software_system»#10;Receives a staged, read-mostly overlay of#10;the notes"]
-  n6["Project repositories#10;«software_system»#10;Source files that the knowledge base#10;excerpts for ask and the prompt hook"]
-  subgraph n7["Agentic Living Memory"]
-    n8["Background worker#10;«container»#10;Python, detached process#10;Detached run started by SessionStart at#10;most once a day for maintenance, digest#10;refresh or retrieval learning"]
-    n9["Search indexes#10;«container»#10;SQLite FTS5#10;Derived full-text, vector and task indexes,#10;rebuildable from the Markdown"]
-    n10["Installer#10;«container»#10;install.py, integrations/setup.py#10;Copies the package per user and wires#10;each agent's hooks, instruction block and#10;MCP entries"]
-    n11["Operation journal#10;«container»#10;JSON files#10;One journal per write, written before any#10;file changes; undo reads it"]
-    n12["MCP server#10;«container»#10;Python, JSON-RPC 2.0 over stdio#10;Optional stdio JSON-RPC server with fixed#10;read and write tools that run the same#10;commands in-process"]
-    n13["Note store#10;«container»#10;Markdown files#10;Canonical Markdown notes with#10;frontmatter, one folder per domain"]
-    subgraph n14["alm command line"]
-      n15["Command dispatcher#10;«component»#10;core/cli.py#10;Parses arguments, resolves the store and#10;domain, and runs the command"]
-      n16["Knowledge base#10;«component»#10;core/sources.py#10;Indexes and excerpts project files and#10;document folder pages for ask"]
-      n17["Note service#10;«component»#10;core/notes.py#10;Builds notes for capture, update and#10;supersede, with duplicate and quality#10;checks#10;Drill-down: 1 code"]
-      n18["Search engine#10;«component»#10;core/search.py, core/semantic.py, core/#10;vectors.py#10;FTS5 and BM25 ranking, the optional#10;semantic channel and the relevance gate"]
-      n19["Write path#10;«component»#10;core/repository.py, core/governance.py#10;Takes the store lock, checks revisions,#10;journals and applies changes, then#10;reconciles derived files#10;Drill-down: 6 code"]
+  n1["Coding agent#10;«software_system»#10;Claude Code, Codex, Copilot, Factory or#10;Antigravity CLI; fires lifecycle hooks and#10;runs alm commands"]
+  n2["Developer#10;«person»#10;Works with coding agents and owns the#10;memory store"]
+  n3["Document folders#10;«software_system»#10;Folders of pages the user registered;#10;agents read them and propose edits"]
+  n4["Obsidian vault#10;«software_system»#10;Receives a staged, read-mostly overlay of#10;the notes"]
+  n5["Project repositories#10;«software_system»#10;Source files that the knowledge base#10;excerpts for ask and the prompt hook"]
+  subgraph n6["Agentic Living Memory"]
+    n7["Background worker#10;«container»#10;Python, detached process#10;Detached run started by SessionStart at#10;most once a day for maintenance, digest#10;refresh or retrieval learning"]
+    n8["Search indexes#10;«container»#10;SQLite FTS5#10;Derived full-text, vector and task indexes,#10;rebuildable from the Markdown"]
+    n9["Installer#10;«container»#10;install.py, integrations/setup.py#10;Copies the package per user and wires#10;each agent's hooks, instruction block and#10;MCP entries"]
+    n10["Operation journal#10;«container»#10;JSON files#10;One journal per write, written before any#10;file changes; undo reads it"]
+    n11["MCP server#10;«container»#10;Python, JSON-RPC 2.0 over stdio#10;Optional stdio JSON-RPC server with fixed#10;read and write tools that run the same#10;commands in-process"]
+    n12["Note store#10;«container»#10;Markdown files#10;Canonical Markdown notes with#10;frontmatter, one folder per domain"]
+    subgraph n13["alm command line"]
+      n14["Command dispatcher#10;«component»#10;core/cli.py#10;Parses arguments, resolves the store and#10;domain, and runs the command"]
+      n15["Knowledge base#10;«component»#10;core/sources.py#10;Indexes and excerpts project files and#10;document folder pages for ask"]
+      n16["Note service#10;«component»#10;core/notes.py#10;Builds notes for capture, update and#10;supersede, with duplicate and quality#10;checks#10;Drill-down: 1 code"]
+      n17["Search engine#10;«component»#10;core/search.py, core/semantic.py, core/#10;vectors.py#10;FTS5 and BM25 ranking, the optional#10;semantic channel and the relevance gate"]
+      n18["Write path#10;«component»#10;core/repository.py, core/governance.py#10;Takes the store lock, checks revisions,#10;journals and applies changes, then#10;reconciles derived files#10;Drill-down: 6 code"]
     end
-    subgraph n20["Hook process"]
-      n21["Agent adapter#10;«component»#10;hooks/*_hooks.py#10;Reads the agent's event JSON on stdin#10;and writes the agent's reply format"]
-      n22["Prompt context#10;«component»#10;core/prompt_context.py, core/injection.py#10;Searches notes and sources for each#10;prompt and keeps what passes the#10;relevance gate"]
-      n23["Event runtime#10;«component»#10;core/runtime.py#10;Routes each event to session start,#10;prompt context, tool guards or Stop#10;reminders"]
-      n24["Session start builder#10;«component»#10;core/session_start.py#10;Builds the brief, rules, open work and#10;maps injected at SessionStart within a#10;budget"]
-      n25["Tool guard#10;«component»#10;core/shell_guard.py, core/hookfast.py#10;Refuses direct edits and shell writes into#10;the store before they run"]
+    subgraph n19["Hook process"]
+      n20["Agent adapter#10;«component»#10;hooks/*_hooks.py#10;Reads the agent's event JSON on stdin#10;and writes the agent's reply format"]
+      n21["Prompt context#10;«component»#10;core/prompt_context.py, core/injection.py#10;Searches notes and sources for each#10;prompt and keeps what passes the#10;relevance gate"]
+      n22["Event runtime#10;«component»#10;core/runtime.py#10;Routes each event to session start,#10;prompt context, tool guards or Stop#10;reminders"]
+      n23["Session start builder#10;«component»#10;core/session_start.py#10;Builds the brief, rules, open work and#10;maps injected at SessionStart within a#10;budget"]
+      n24["Tool guard#10;«component»#10;core/shell_guard.py, core/hookfast.py#10;Refuses direct edits and shell writes into#10;the store before they run"]
     end
   end
-  n2 -->|"Runs alm commands #91;shell, JSON#93;"| n15
-  n19 -->|"Updates the indexes #91;SQLite#93;"| n9
-  n19 -->|"Refreshes the staged overlay #91;Markdown files#93;"| n5
-  n18 -->|"Runs FTS5 and vector queries #91;SQLite FTS5#93;"| n9
-  n16 -->|"Walks and excerpts files #91;file reads#93;"| n6
-  n16 -->|"Reads registered pages #91;file reads#93;"| n4
-  n8 -->|"Applies checked maintenance decisions #91;Python call#93;"| n19
-  n1 -->|"Runs commands over serve --stdio #91;JSON lines over stdio#93;"| n15
-  n12 -->|"Runs the same commands in-process #91;cli.run_inprocess#93;"| n15
-  n15 -->|"capture, update, supersede #91;Python call#93;"| n17
-  n15 -->|"search, ask, read #91;Python call#93;"| n18
-  n15 -->|"Gets source excerpts for ask #91;Python call#93;"| n16
-  n17 -->|"Validates the new note; Commits the note files #91;Python call#93;"| n19
-  n19 -->|"Reads the journal to reverse an operation; Writes the journal#10;first #91;JSON; JSON, atomic write#93;"| n11
-  n19 -->|"Writes note files atomically #91;atomic write#93;"| n13
-  n2 -->|"Sends lifecycle events #91;JSON on stdin#93;"| n21
-  n21 -->|"Passes the event #91;Python call#93;"| n23
-  n23 -->|"Builds SessionStart context #91;Python call#93;"| n24
-  n23 -->|"Builds per-prompt context #91;Python call#93;"| n22
-  n23 -->|"Checks each tool call #91;Python call#93;"| n25
-  n23 -->|"Starts detached runs #91;process spawn#93;"| n8
-  n24 -->|"Reads open work and recent notes #91;SQLite#93;"| n9
-  n22 -->|"Searches notes and sources #91;SQLite FTS5#93;"| n9
-  n3 -->|"Works with #91;terminal or IDE#93;"| n2
-  n8 -->|"Asks for maintenance decisions and labels #91;claude -p#93;"| n0
-  n3 -->|"Installs and wires agents #91;install.ps1, install.sh#93;"| n10
-  n10 -->|"Writes hook entries, instruction block and MCP entries#10;#91;agent config files#93;"| n2
-  n2 -->|"Calls alm-read and alm-write tools #91;JSON-RPC over stdio#93;"| n12
+  n1 -->|"Runs alm commands #91;shell, JSON#93;"| n14
+  n18 -->|"Refreshes the staged overlay #91;Markdown files#93;"| n4
+  n17 -->|"Runs FTS5 and vector queries #91;SQLite FTS5#93;"| n8
+  n15 -->|"Walks and excerpts files #91;file reads#93;"| n5
+  n15 -->|"Reads registered pages #91;file reads#93;"| n3
+  n7 -->|"Applies checked maintenance decisions #91;Python call#93;"| n18
+  n11 -->|"Runs the same commands in-process #91;cli.run_inprocess#93;"| n14
+  n14 -->|"capture, update, supersede #91;Python call#93;"| n16
+  n14 -->|"search, ask, read #91;Python call#93;"| n17
+  n14 -->|"Gets source excerpts for ask #91;Python call#93;"| n15
+  n16 -->|"Validates the new note; Commits the note files #91;Python call#93;"| n18
+  n18 -->|"Reads the journal to reverse an operation; Writes the journal#10;first #91;JSON; JSON, atomic write#93;"| n10
+  n18 -->|"Writes note files atomically #91;atomic write#93;"| n12
+  n18 -->|"Updates the indexes #91;SQLite#93;"| n8
+  n1 -->|"Sends lifecycle events #91;JSON on stdin#93;"| n20
+  n20 -->|"Passes the event #91;Python call#93;"| n22
+  n22 -->|"Builds SessionStart context #91;Python call#93;"| n23
+  n22 -->|"Builds per-prompt context #91;Python call#93;"| n21
+  n22 -->|"Checks each tool call #91;Python call#93;"| n24
+  n22 -->|"Starts detached runs #91;process spawn#93;"| n7
+  n23 -->|"Reads open work and recent notes #91;SQLite#93;"| n8
+  n21 -->|"Searches notes and sources #91;SQLite FTS5#93;"| n8
+  n2 -->|"Works with #91;terminal or IDE#93;"| n1
+  n7 -->|"Asks for maintenance decisions and labels #91;claude -p#93;"| n0
+  n2 -->|"Installs and wires agents #91;install.ps1, install.sh#93;"| n9
+  n9 -->|"Writes hook entries, instruction block and MCP entries#10;#91;agent config files#93;"| n1
+  n1 -->|"Calls alm-read and alm-write tools #91;JSON-RPC over stdio#93;"| n11
   notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]

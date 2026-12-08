@@ -125,11 +125,7 @@ SessionStart also starts a detached run when one is due, at most every ten minut
 
 ## Permissions
 
-The main agent may run `maintenance status`, `preview`, `history` and `disable` without a permission prompt; `maintenance enable` and `maintenance run` spend model budget and leave the decision to the coding agent's own permission prompt (like `wiki --agent --build` and remote `source-sync`), while the interval and daily limits still apply to every run. Subagents and viewers may only read: `status`, `preview` and `history`. Archiving is also a direct, undoable command for the main agent (`archive REF`); maintenance only archives within its policy and records why. Merge, delete and bulk retag are bulk writes the coding agent asks the user about, and maintenance never runs them.
-
-## Discovery by other tools
-
-`version` lists `maintenance` under `capabilities` with its version and actions. Client apps read that, then use the public commands (`maintenance status`, `preview`, `history`, `restore`); they need no private interface. The `review` rows carry `maintenance: {permitted, protected}`.
+The main agent may run `maintenance status`, `preview`, `history` and `disable` without a permission prompt; `maintenance enable` and `maintenance run` spend model budget and leave the decision to the coding agent's own permission prompt (like `wiki --agent --build` and remote `source-sync`), while the interval and daily limits still apply to every run. Subagents may only read: `status`, `preview` and `history`. Archiving is also a direct, undoable command for the main agent (`archive REF`); maintenance only archives within its policy and records why. Merge, delete and bulk retag are bulk writes the coding agent asks the user about, and maintenance never runs them. The `review` rows carry `maintenance: {permitted, protected}`.
 
 ## Backup, restore and relocation
 

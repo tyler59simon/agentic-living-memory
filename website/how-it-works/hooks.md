@@ -67,10 +67,9 @@ A prompt of three or more list items is searched item by item, up to `LIST_QUERI
 
 1. **Protected store paths:** an editor tool writing under `domains/`, `.operations/`, `.turns/`, `ledger/`, `maintenance/`, `backups/`, `.views/`, `brand/`, a registry or the config file, or a managed vault, is denied (`protected_rule`).
 2. **Shell writes to the store:** a shell command is denied when one of these paths is a redirect target, an argument of a command that writes files (`rm`, `mv`, `cp` destination, `sed -i`, `Set-Content`, `Out-File`, `Remove-Item` and others), or appears in `python -c`, `node -e`, `bash -c` or `pwsh -Command` code (`shell_store_rule`). `alm` commands are skipped. A path built at run time is not seen.
-3. **Client app agent terminals:** when `LIVING_MEMORY_CLIENT_SESSION` is set, undo, setup, upgrade, direct and bulk writes and document folder writes are denied; the user does them in the client app.
-4. **Hidden folders and servers:** `--include-hidden`, `alm serve` and `alm mcp` are denied, as are edits of files in a document folder and reads that reach a hidden one.
-5. **Subagents:** any write command is denied with the hint to use `propose`, and so is a remote `source-sync`.
-6. **Page settles:** a main agent's `alm proposals accept|reject` of a page edit asks the user in Claude Code, with up to `SETTLE_DIFF_LINES` (40) lines of diff in the prompt; other agents get `deny`.
+3. **Hidden folders and servers:** `--include-hidden` and `alm mcp` are denied, as are edits of files in a document folder and reads that reach a hidden one.
+4. **Subagents:** any write command is denied with the hint to use `propose`, and so is a remote `source-sync`.
+5. **Page settles:** a main agent's `alm proposals accept|reject` of a page edit asks the user in Claude Code, with up to `SETTLE_DIFF_LINES` (40) lines of diff in the prompt; other agents get `deny`.
 
 A memory command that passes is auto-allowed when `shell_guard.auto_allowed` finds it confined to this store and project. Read, Glob and Grep calls take a fast path through `core/hookfast.py` when they only need a map pointer from the session state.
 

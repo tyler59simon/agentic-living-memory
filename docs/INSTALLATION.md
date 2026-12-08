@@ -74,7 +74,7 @@ An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs t
 ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags. Within 1.x these stay compatible:
 
 - **Notes:** the Markdown note files, their front matter fields and their body sections. New notes are written with `schema_version: 3`; notes from earlier versions (schema 1 and 2) are still read, and `alm migrate --note-types` rewrites them.
-- **Store configuration:** `bindings.json`, `sources.json` and `~/.config/agentic-living-memory/config.json` keep their fields. A release that needs to change them does it as a journaled migration you can undo: `alm migrate --schema`, or a migration the installer runs and reports with its `undo` command.
+- **Store configuration:** `bindings.json`, `sources.json` and `~/.config/agentic-living-memory/config.json` keep their fields. A release that needs to change them does it as a journaled migration you can undo, such as `alm migrate --schema`.
 - **The command line:** command names and options, and the fields of each command's `--json` result that [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md) documents. New fields can appear; `ok` and `error.code` keep their meaning. The plain-text output is for people and can change in any release.
 
 These can change in any release:
@@ -182,13 +182,11 @@ Run the installed `living_memory.py doctor --cwd PROJECT`. It reports interprete
 
 `install` is null for a source checkout, or when the source was not a git checkout of its own or git was missing. `doctor` warns when the source checkout's HEAD is newer than the installed commit; run `install.py` from it to update.
 
-The ownership record also holds `interpreter`, the Python that ran `install.py`; a client app can start ALM with it. Records from releases before the field have no `interpreter`; run `install.py` again to add it.
+The ownership record also holds `interpreter`, the Python that ran `install.py`; `alm upgrade` runs the checkout's `install.py` with it. Records from releases before the field have no `interpreter`; run `install.py` again to add it.
 
 Bind additional projects explicitly with `bind DOMAIN PROJECT`. Longest path-prefix wins. Unbound projects receive no scoped memory injection. Storage is shared for one user on one computer; remote access and multi-computer synchronization are outside this setup flow.
 
 For an existing store, run `migrate --schema` (one journaled write; `undo OPERATION` reverses it). This preserves canonical note bytes and legacy tags. A missing taxonomy receives controlled facets; a legacy flat taxonomy needs a separate `retag`.
-
-Each install also runs `migrate --document-folders` on the store it set up: one journaled write that moves data written before document folders (when they were called folder notebooks) to the current layout, or nothing when there is none. The install result reports it under `migration`; a failed migration is a warning, the install still succeeds, and `alm migrate --document-folders` runs it again. [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#upgrading) says what it changes and how to undo it.
 
 No skill, marketplace registration, sandbox weakening, or additional model service is required. This release does not automatically remove unrelated or policy-protected residue from earlier experiments. See RECOVERY.md before manually restoring an older installation.
 

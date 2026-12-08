@@ -22,10 +22,6 @@ external_systems:
   id: claude-cli
   description: Answers the opt-in model calls (maintenance, wiki, digest refresh, retrieval learning) as claude -p
   evidence: core/runner.py:124
-- name: Client app
-  id: client-app
-  description: A desktop app that drives ALM commands over one long-lived process
-  evidence: core/cli.py:1447
 - name: Obsidian vault
   id: obsidian
   description: Receives a staged, read-mostly overlay of the notes
@@ -231,11 +227,6 @@ flows:
   description: Calls alm-read and alm-write tools
   technology: JSON-RPC over stdio
   evidence: core/mcp_server.py:270
-- from: Client app
-  to: Command dispatcher
-  description: Runs commands over serve --stdio
-  technology: JSON lines over stdio
-  evidence: core/cli.py:1447
 - from: MCP server
   to: Command dispatcher
   description: Runs the same commands in-process

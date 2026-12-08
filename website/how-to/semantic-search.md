@@ -93,7 +93,7 @@ The model averages word meanings and does not read word order. On the synthetic 
 
 ## Turn it off
 
-- **Remove the model:** `alm semantic remove` deletes it and rebuilds the indexes lexical-only. On Windows, stop any `alm serve` process first, because it keeps the model file open.
+- **Remove the model:** `alm semantic remove` deletes it and rebuilds the indexes lexical-only.
 - **Keep the model, skip sqlite-vec:** `alm semantic native off` keeps the extension unloaded (`LIVING_MEMORY_NATIVE=0` does it for one process); `alm semantic native on` allows it again.
 
 !!! note "Weighting common words"

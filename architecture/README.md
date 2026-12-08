@@ -38,7 +38,6 @@ ALM sits between the coding agents and the files it reads. Agents reach it three
 flowchart TB
   dev(["Developer"]):::ext -->|works with| agent["Coding agent<br>Claude Code, Codex, Copilot,<br>Factory, Antigravity CLI"]:::ext
   agent -->|hook events, alm commands,<br>MCP tools| alm["Agentic Living Memory<br>local notes, hooks, alm CLI"]:::alm
-  app["Client app"]:::ext -->|serve --stdio| alm
   alm -->|excerpts files| repos["Project repositories"]:::ext
   alm -->|reads pages,<br>stages edits| folders["Document folders"]:::ext
   alm -->|staged overlay| vault["Obsidian vault"]:::ext
@@ -82,7 +81,7 @@ flowchart TB
   style ALM fill:#1c0a27,stroke:#b79acb,stroke-dasharray:7 6,color:#f6f1fa
 ```
 
-Left out here, drawn in the Suite version ([suite/02-containers/containers.svg](suite/02-containers/containers.svg)): the installer that wires each agent, the client app, and the files the knowledge base reads.
+Left out here, drawn in the Suite version ([suite/02-containers/containers.svg](suite/02-containers/containers.svg)): the installer that wires each agent and the files the knowledge base reads.
 
 ## C3: components of the hook process
 

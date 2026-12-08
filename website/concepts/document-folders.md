@@ -47,14 +47,14 @@ Each folder has one of three levels. A folder inside another takes the strictest
 | `searchable` (the default) | Found, in a `pages` array | Never | Allowed |
 | `injectable` | Found | Up to two excerpts per prompt, labelled `[document folder TITLE]` | Allowed |
 
-A hidden folder opens again only with both `--unhide` and `--visibility searchable` or `injectable`. The PreToolUse hook also refuses an agent's own Read, Grep, Glob, listing or shell command that reaches into a hidden folder. That guard is best effort, not file protection: a command built at run time or an archiver can still reach the files.
+A hidden folder opens again with `--visibility searchable` or `injectable`. The PreToolUse hook also refuses an agent's own Read, Grep, Glob, listing or shell command that reaches into a hidden folder. That guard is best effort, not file protection: a command built at run time or an archiver can still reach the files.
 
 ## Who may read and who may change
 
 - **Agents read:** `doc read --file PATH` returns the page's text, format, revision and whether it is read-only; `search QUERY --pages` finds pages.
 - **Agents stage edits:** `doc propose --file PATH --base-revision R --body-file F` stages the whole new text against the revision the agent read. Subagents may run it too.
 - **Direct edits are refused:** the hook refuses an agent's Edit, Write, MultiEdit, NotebookEdit or apply_patch on any file in a document folder, in every agent. Shell writes are not covered.
-- **Only you settle:** you accept or reject in a client app, from a terminal with `alm proposals accept ID` or `alm proposals reject ID`, or in Claude Code by approving the agent's command in the permission prompt.
+- **Only you settle:** you accept or reject from a terminal with `alm proposals accept ID` or `alm proposals reject ID`, or in Claude Code by approving the agent's command in the permission prompt.
 
 This is a staged edit from a throwaway store, then the list of pending proposals:
 
@@ -67,7 +67,7 @@ Done (doc_propose), operation doc-e5fe678345fb432da40383dbf9314b03
     proposal: 16c364403118
   id: 16c364403118
   status: proposed
-  next: Only the user settles it: in a client app, or from a terminal with alm proposals accept 16c364403118 or alm proposals reject 16c364403118
+  next: Only the user settles it, from a terminal with alm proposals accept 16c364403118 or alm proposals reject 16c364403118
 
 Undo it with: alm undo doc-e5fe678345fb432da40383dbf9314b03
 ```
@@ -86,7 +86,7 @@ Only text files take proposals. `doc read` reports each file's `format`:
 | `format` | Files | Agents may |
 | --- | --- | --- |
 | `text` | UTF-8 or cp1252 text with no NUL byte | Read and propose |
-| `rich` | `.hmdoc` and `.canvas` | Read the text |
+| `rich` | `.canvas` | Read the text |
 | `pdf`, `docx` | `.pdf` and `.docx` | Read the extracted text |
 | `binary` | Anything else | Nothing: no text |
 

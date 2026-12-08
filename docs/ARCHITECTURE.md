@@ -156,7 +156,7 @@ The file is append-only and never pruned; `log` keeps the last row of each sessi
 
 ### Views
 
-A note view is an entry in `views.json` (note ID, domain, short title, artifact URL, published revision and the repo it was published from) that shows one note as a self-contained HTML page. A query view (`kind: query`, an ID, a title and a checked page-query spec that `views.check_spec` normalizes) is only stored: a client app runs it over its own index, and `refresh`, `render` and the artifact hint skip it.
+A note view is an entry in `views.json` (note ID, domain, short title, artifact URL, published revision and the repo it was published from) that shows one note as a self-contained HTML page.
 
 The page is derived and never read back:
 
@@ -164,7 +164,7 @@ The page is derived and never read back:
 - `render_html` writes one file with inline CSS, script, font and logo, and the model as a JSON block that the script renders with text nodes only (no network, nothing from the note is markup).
 - Fonts and the logo are vendored as base64 text in `assets/` because the installer copies text files only.
 
-The single hook point is the end of `repository.reconcile()`, after the overlay block and whether or not `sync_overlay` is set. Agent writes, bulk writes, `serve --stdio` and Obsidian sync therefore all reach `views.refresh(domain, root)`. With no `views.json` it costs one stat. Otherwise it re-renders the local page of each view in that domain whose note revision differs from the one cached in `.cache/views.json`. It catches and logs its own errors (`logs.swallowed`), so a rendering failure never changes the write's receipt.
+The single hook point is the end of `repository.reconcile()`, after the overlay block and whether or not `sync_overlay` is set. Agent writes, bulk writes and Obsidian sync therefore all reach `views.refresh(domain, root)`. With no `views.json` it costs one stat. Otherwise it re-renders the local page of each view in that domain whose note revision differs from the one cached in `.cache/views.json`. It catches and logs its own errors (`logs.swallowed`), so a rendering failure never changes the write's receipt.
 
 Pages live under `.views/<domain>/`. That folder and `.cache/views.json` are excluded from snapshots and relocation (`views render --all` rebuilds them) and denied to agent writes. `views.json` itself is protected config, backed up, journaled through `repository.transaction` (kinds `views_add`, `views_update`, `views_remove`, `views_published`) and reverted by `undo`.
 
@@ -172,7 +172,7 @@ The `artifact` target is a copy that someone else hosts. A local hook cannot pus
 
 ### Domain wiki
 
-`wiki` organises a domain into projects (registry, then the repo of the first file, else General), sections by type, a code tree from file paths and linked articles. It renders them as one self-contained page with an app layout (a picker for Purple, Emerald Dark and Emerald Light themes), or returns the model for a client app to render. It runs on demand only; the default output is derived (`.views/<domain>/wiki.html`). `core/links.py` holds the `[[Title]]` link graph shared with `search --links`.
+`wiki` organises a domain into projects (registry, then the repo of the first file, else General), sections by type, a code tree from file paths and linked articles. It renders them as one self-contained page with an app layout (a picker for Purple, Emerald Dark and Emerald Light themes), or returns the model as JSON (`--format json`). It runs on demand only; the default output is derived (`.views/<domain>/wiki.html`). `core/links.py` holds the `[[Title]]` link graph shared with `search --links`.
 
 `wiki --agent` is a second edition whose structure and pages a model writes. `core/wiki_agent.py`:
 
@@ -311,23 +311,23 @@ Backup, restore and relocation carry its files:
 
 `core/extract.py` gives the text of PDF files (through the optional pypdf package, imported only when a PDF is read) and Word files (standard library, as Markdown) to `doc read` and the `df-` source. Tasks and titles come from the Markdown pages only.
 
-`core/private_reach.py` backs the PreToolUse rule that refuses agents' reads, searches and shell commands reaching into a hidden document folder (`runtime.private_reach_rule`; the Read fast path in `core/hookfast.py` hands such calls to the full hook). Hosted notebooks, which kept pages under `domains/D/notebooks/`, were retired on 2026-11-24.
+`core/private_reach.py` backs the PreToolUse rule that refuses agents' reads, searches and shell commands reaching into a hidden document folder (`runtime.private_reach_rule`; the Read fast path in `core/hookfast.py` hands such calls to the full hook).
 
 An agent stages an edit as a record under `domains/D/folder-proposals/<df>/<id>.json`; the shared helpers in `core/docs.py` write it through `repository.transaction` as one `doc-` operation with `meta` (domain, `folder_id`, `document_folder`) in its journal, undone with `undo`. `prune_journals` keeps the newest 100 operations of each file and drops finished ones after 90 days.
 
 Pages never reach `reconcile`, the notes index, review, maintenance, SessionStart or the wiki.
 
-The registry, the staged page edits and the retired mirror's `notebook-sync.json` are bookkeeping that `history` and `diff` redact unless `--include-hidden` is given; `accept` and `reject` take a record's domain and document folder from where its file lies, never from its fields. The hook keeps agents' `--include-hidden` (read from the option words of memory commands only) out, and refuses their direct edits of any file in a document folder (it reads at most the first 8 KiB of a file inside one, to tell text from binary, and nothing of a file outside them).
+The registry and the staged page edits are bookkeeping that `history` and `diff` redact unless `--include-hidden` is given; `accept` and `reject` take a record's domain and document folder from where its file lies, never from its fields. The hook keeps agents' `--include-hidden` (read from the option words of memory commands only) out, and refuses their direct edits of any file in a document folder (it reads at most the first 8 KiB of a file inside one, to tell text from binary, and nothing of a file outside them).
 
 ### Search and task index
 
 Folder pages are searched through the sources index (`core/sources.py`):
 
-- `core/folder_policy.py` reads the registry `document-folders.json` (and its old name `notebook-folders.json`).
+- `core/folder_policy.py` reads the registry `document-folders.json`.
 - `sources.walk` skips hidden document folders and keeps every other source out of registered document folders. Each is walked by its own `df-` source, which takes any file but obvious binary extensions.
 - `sources.search` checks each hit again as it is served, so document folder membership and reach are never stored in the index.
 
-`core/docs_index.py` keeps a small derived `domains/D/docs.sqlite3` (tables `meta`, `source`, `file`, `task`) of the task lines of those pages for `open` and SessionStart. Freshness comes from a bounded stat walk with a cursor in `open`, not from write hooks. A leftover `domains/D/notebook-sync.json` from the retired Obsidian page mirror is removed by the next vault sync.
+`core/docs_index.py` keeps a small derived `domains/D/docs.sqlite3` (tables `meta`, `source`, `file`, `task`) of the task lines of those pages for `open` and SessionStart. Freshness comes from a bounded stat walk with a cursor in `open`, not from write hooks.
 
 ## Regression tests
 

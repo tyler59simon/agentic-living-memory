@@ -33,7 +33,6 @@ The CLI is the only write path. Each command runs as an actor, `--actor` or `LIV
 | --- | --- | --- |
 | `main` | Every command | Yes |
 | `subagent` | Read commands and `propose` | No: a draft in `.turns/proposal-ID.json`, not a note, not indexed, not journaled |
-| `viewer` | Read commands | No |
 
 Only the main agent turns a draft into a note (`alm proposals accept ID`, or `alm capture --from-proposal ID` with an edited note) or drops it (`alm proposals reject ID --reason R`). [`core/proposals.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/proposals.py) stores the drafts.
 

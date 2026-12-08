@@ -1,37 +1,37 @@
 {
   "declared": {
-    "elements": 33,
+    "elements": 32,
     "element_types": {
       "code": 7,
       "component": 10,
       "container": 8,
       "person": 1,
-      "software_system": 7
+      "software_system": 6
     },
-    "flows": 33,
+    "flows": 32,
     "views": 6
   },
   "compiled": {
-    "elements": 33,
+    "elements": 32,
     "element_types": {
       "code": 7,
       "component": 10,
       "container": 8,
       "person": 1,
-      "software_system": 7
+      "software_system": 6
     },
-    "flows": 33,
-    "arrows": 63,
+    "flows": 32,
+    "arrows": 60,
     "views": 6
   },
   "merged": [
     "system-context-r4: flow-4, flow-5, flow-6",
-    "containers-r10: flow-14, flow-15",
-    "containers-r11: flow-24, flow-25",
-    "containers-r13: flow-27, flow-29",
-    "component-alm-cli-r7: flow-19, flow-20",
-    "component-alm-cli-r8: flow-24, flow-25",
-    "code-note-service-r2: flow-19, flow-20"
+    "containers-r9: flow-13, flow-14",
+    "containers-r10: flow-23, flow-24",
+    "containers-r12: flow-26, flow-28",
+    "component-alm-cli-r6: flow-18, flow-19",
+    "component-alm-cli-r7: flow-23, flow-24",
+    "code-note-service-r2: flow-18, flow-19"
   ],
   "dropped": [],
   "unviewed": [],
@@ -45,18 +45,18 @@
   ],
   "per_view": {
     "system-context": {
-      "elements": 8,
-      "arrows": 9,
+      "elements": 7,
+      "arrows": 8,
       "hidden_flows": 22
     },
     "containers": {
-      "elements": 15,
-      "arrows": 18,
+      "elements": 14,
+      "arrows": 17,
       "hidden_flows": 12
     },
     "component-alm-cli": {
-      "elements": 15,
-      "arrows": 15,
+      "elements": 14,
+      "arrows": 14,
       "hidden_flows": 3
     },
     "component-hook-process": {
@@ -84,11 +84,11 @@
         "findings": [],
         "warnings": [],
         "crossings": 0,
-        "bends": 14,
-        "detour_excess_max": 703,
-        "label_reach_max": 324,
-        "aspect_ratio": 1.005,
-        "score": 43.00478989767037,
+        "bends": 12,
+        "detour_excess_max": 504,
+        "label_reach_max": 415,
+        "aspect_ratio": 1.067,
+        "score": 37.06689895470383,
         "advisories": []
       },
       "02-containers/containers": {
@@ -99,26 +99,26 @@
             "elements": [
               "containers-r3"
             ],
-            "value": 2108
+            "value": 1785
           }
         ],
-        "crossings": 1,
-        "bends": 40,
-        "detour_excess_max": 2108,
-        "label_reach_max": 364,
-        "aspect_ratio": 1.167,
-        "score": 221.16694659052737,
+        "crossings": 2,
+        "bends": 34,
+        "detour_excess_max": 1785,
+        "label_reach_max": 464,
+        "aspect_ratio": 1.093,
+        "score": 303.0929083665339,
         "advisories": []
       },
       "03-components/component-alm-cli": {
         "findings": [],
         "warnings": [],
         "crossings": 0,
-        "bends": 24,
+        "bends": 20,
         "detour_excess_max": 0,
         "label_reach_max": 125,
-        "aspect_ratio": 1.277,
-        "score": 73.2769724424311,
+        "aspect_ratio": 1.303,
+        "score": 61.30282781328685,
         "advisories": []
       },
       "03-components/component-hook-process": {
@@ -162,15 +162,15 @@
             "elements": [
               "containers-r3"
             ],
-            "value": 3618
+            "value": 3668
           }
         ],
         "crossings": 2,
-        "bends": 54,
-        "detour_excess_max": 3618,
-        "label_reach_max": 714,
-        "aspect_ratio": 1.284,
-        "score": 363.283978517832,
+        "bends": 60,
+        "detour_excess_max": 3668,
+        "label_reach_max": 603,
+        "aspect_ratio": 1.191,
+        "score": 381.19113998818665,
         "advisories": []
       }
     }

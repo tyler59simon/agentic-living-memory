@@ -369,7 +369,7 @@ Receipts are transient files under `.turns/` that retain identities by hash, not
 
 `ask`, `sources`, `search --sources`, `ingest-scan` and plain `source-sync` are read-only for permission purposes (`source-sync` writes only the derived index `domains/DOMAIN/sources.sqlite3`); `source add|remove|implicit` changes `sources.json` directly (journaled, undoable; the host's normal permission prompt applies).
 
-`source-sync NAME` for a `confluence` or `notion` source, and `source-sync --all-remote`, reach the network: they are never auto-allowed (the host's normal permission prompt applies), subagents and viewers may not run them, and no hook ever does.
+`source-sync NAME` for a `confluence` or `notion` source, and `source-sync --all-remote`, reach the network: they are never auto-allowed (the host's normal permission prompt applies), subagents may not run them, and no hook ever does.
 
 ### Projects
 
@@ -425,15 +425,15 @@ For the rest of the session, a capture or update with `--session` that repeats s
 
 ## Document folders
 
-The pages of document folders are not notes. A document folder is a folder outside the store that the user registered; its pages are its files (outside dot-folders). Binary files, PDF and Word documents and rich pages (`.hmdoc`, `.canvas`) are read-only; the other pages are text.
+The pages of document folders are not notes. A document folder is a folder outside the store that the user registered; its pages are its files (outside dot-folders). Binary files, PDF and Word documents and rich pages (`.canvas`) are read-only; the other pages are text.
 
-Agents find pages with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`) and read them with `doc read --file PATH`. They change a text page only with `doc propose --file PATH`, which stages the whole new text against the revision they read. The user accepts or rejects it in a client app, from a terminal with `alm proposals accept|reject`, or in Claude Code by approving the agent's command in the permission prompt.
+Agents find pages with `search QUERY --pages` (and in the `pages` array of a plain `search` and of `ask`) and read them with `doc read --file PATH`. They change a text page only with `doc propose --file PATH`, which stages the whole new text against the revision they read. The user accepts or rejects it from a terminal with `alm proposals accept|reject`, or in Claude Code by approving the agent's command in the permission prompt.
 
 The hook refuses an Edit, Write or apply_patch on any file of a document folder in every agent session; shell writes and copies of the folder are not covered. `proposals` lists, shows, accepts and rejects staged notes and page edits, and only the user settles page edits.
 
 The PreToolUse hook never allows an agent's `proposals accept|reject` of a page edit. In its `default`, `acceptEdits`, `plan` and `auto` permission modes, Claude Code asks the user, with the start of the diff in the permission prompt. In every other mode, and in every other agent, the hook refuses the command and tells the agent to ask the user to run it ([DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#who-may-do-what)).
 
-Every other `doc` action (`doc folder`, `doc undo`) belongs to the main actor: the hook denies it to subagents and to agents in a client app's agent terminal, and never auto-allows it.
+Every other `doc` action (`doc folder`, `doc undo`) belongs to the main actor: the hook denies it to subagents and never auto-allows it.
 
 Hidden document folders look missing to every agent command. The hook refuses, best effort, an agent's read, search, listing or shell command that reaches into one; a search from a root that holds one is refused with a request to narrow it. `search` and `ask` find searchable folders, and only injectable ones reach prompts, as labelled source excerpts. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
 

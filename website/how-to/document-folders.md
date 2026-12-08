@@ -60,7 +60,7 @@ A file in a document folder is called a page. Pages are not notes: they need no 
     | `searchable` | `search`, `search --pages` and `ask` find its pages. The prompt hook never injects them. |
     | `injectable` | Also offered to the prompt hook, as at most two labelled excerpts when notes give fewer than two answers. |
 
-To open a hidden folder again you need both flags: `alm doc folder set ~/team-docs --unhide --visibility searchable`. Either one alone leaves it hidden.
+To open a hidden folder again, set a level that is not hidden: `alm doc folder set ~/team-docs --visibility searchable`.
 
 ## How an agent reads and proposes
 
@@ -99,7 +99,7 @@ The agent runs these, as its instruction block tells it to.
         proposal: f634c1ad6f45
       id: f634c1ad6f45
       status: proposed
-      next: Only the user settles it: in a client app, or from a terminal with alm proposals accept f634c1ad6f45 or alm proposals reject f634c1ad6f45
+      next: Only the user settles it, from a terminal with alm proposals accept f634c1ad6f45 or alm proposals reject f634c1ad6f45
 
     Undo it with: alm undo doc-199a3a8c5e984cd1bb01f82c0a598e87
     ```
