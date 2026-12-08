@@ -63,7 +63,7 @@ def scale(count,semantic_from=None,runs=7,siblings=0):
         runtime.process('claude','session-start',payload,root)
         def timed(action,cold=True):
             # cold: forget the notes this process has read before each run, as a hook or a command (a new
-            # process every time) starts. warm is what a long-lived `serve` process sees.
+            # process every time) starts. warm is what a long-lived process (the MCP server) sees.
             samples=[]
             for i in range(runs):
                 if cold:repository._PARSED.clear()

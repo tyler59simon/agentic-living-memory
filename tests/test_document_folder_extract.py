@@ -394,12 +394,9 @@ class UpgradePdf(test_upgrade.Upgrade):
 
 
 class Reporting(Folder):
-    def test_version_and_doctor_report_pdf_text(self):
+    def test_doctor_reports_pdf_text(self):
         for state,on in ((OFF,False),((True,'7.2.0',None),True)):
             with self.subTest(on=on),patch.object(extract,'_pdf_state',return_value=state):
-                version=self.ok('version')
-                self.assertEqual(version['capabilities']['docs']['extract'],{'docx':True,'pdf':on});self.assertEqual(version['capabilities']['docs']['version'],2)
-                self.assertIn('templates',version['capabilities']['pdf'])   # PDF output is its own capability
                 doctor=self.ok('doctor')
                 self.assertEqual(doctor['pdf_text']['enabled'],on)
                 self.assertFalse([w for w in doctor['warnings'] if 'pypdf' in w or 'PDF text' in w])   # off is a state, not a warning

@@ -57,9 +57,9 @@ class Base(tw.Fixture):
         super().setUp()
         self.script=self.base/'fake_claude.py';self.script.write_text(FAKE,encoding='utf-8');self.exe=[sys.executable,str(self.script)]
         self.log=self.base/'fake.log'
-        env=patch.dict(os.environ,{'FAKE_LOG':str(self.log),'HIVEMIND_SESSION':'','LIVING_MEMORY_MAINTENANCE_CHILD':'','FAKE_PAGES':'2','FAKE_COST':'0.01'})
+        env=patch.dict(os.environ,{'FAKE_LOG':str(self.log),'LIVING_MEMORY_MAINTENANCE_CHILD':'','FAKE_PAGES':'2','FAKE_COST':'0.01'})
         env.start();self.addCleanup(env.stop)
-        for name in ('HIVEMIND_SESSION','LIVING_MEMORY_MAINTENANCE_CHILD'):os.environ.pop(name,None)
+        os.environ.pop('LIVING_MEMORY_MAINTENANCE_CHILD',None)
         # Every build first runs `claude --help` to check the flags; the fake has them all, so skip that process.
         # test_maintenance_agent.Provider tests the probe itself.
         real=agent.provider
@@ -214,7 +214,7 @@ class Validation(unittest.TestCase):
             self.assertTrue(wa.title_case(title),title)
         # Product names often carry two capitalised words, so two are not enough.
         for title in ('Settings and watcher','Living Memory hooks','Claude Code','How the API uses OAuth tokens','Overview','`Build.Run Method` notes',
-                      'Run Docker on Windows','Configure GitHub Actions','Visual Studio Code','Hivemind Executive Workspace',
+                      'Run Docker on Windows','Configure GitHub Actions','Visual Studio Code','Harbor Executive Workspace',
                       'Compare Win32, Direct3D and OpenGL'):   # words with digits do not count (Codex re-review F7)
             self.assertFalse(wa.title_case(title),title)
         self.assertEqual(wa.case_warnings('Payments overview','## Fine heading\n## Core Pages And Services Today\n```\n## Not A Heading Here At All\n```'),
@@ -719,7 +719,7 @@ class Command(Base):
         self.assertEqual((r['ok'],r['model'],r['budget_usd'],r['calls']['pages']),(True,'haiku',1.5,2));events=[json.loads(l) for l in err.splitlines() if l.startswith('{')]
         self.assertEqual([e['event'] for e in events],['start','call','call','call','end']);self.assertEqual({c['model'] for c in self.calls()},{'haiku'})
         model=self.ok('wiki','--agent','--format','json')['model'];self.assertEqual((model['edition'],model['build']['pages']),('agent',2))
-        self.assertEqual(self.ok('wiki','--agent','--format','json',actor='viewer')['model']['edition'],'agent');self.ok('wiki','--agent','--format','json',actor='subagent')
+        self.assertEqual(self.ok('wiki','--agent','--format','json',actor='subagent')['model']['edition'],'agent')
         r=self.ok('wiki','--agent');self.assertEqual((Path(r['path']),r['pages'],r['format']),((self.root/'.views'/'demo'/'agent-wiki.html').resolve(),2,'html'))
         page=Path(r['path']).read_text(encoding='utf-8');self.assertIn('"edition":"agent"',page.replace(' ',''));self.assertIn('<html lang="en">',page)
         r=self.ok('wiki','--agent','--theme','emerald-light','--out',str(self.base/'out'/'a.html'));self.assertIn('<html lang="en" data-hm="emerald-light">',Path(r['path']).read_text(encoding='utf-8'))
@@ -749,10 +749,10 @@ class Command(Base):
         r=json.loads(out);self.assertEqual((code,r['ok'],r['stopped']),(1,False,'error'))
     def test_guards(self):
         self.sample()
-        for actor,word in (('subagent','Subagents'),('viewer','Viewers')):
+        for actor,word in (('subagent','Subagents'),):
             for extra in ((),('--format','json'),('--dry-run',)):
                 code,err=self.cli_json('wiki','--agent','--build',*extra,actor=actor);self.assertNotEqual(code,0);self.assertIn(word+' cannot build',err['error']['message'])
-        for name,text in (('HIVEMIND_SESSION','client_session'),('LIVING_MEMORY_CLIENT_SESSION','client_session'),('LIVING_MEMORY_MAINTENANCE_CHILD','inside a model call')):
+        for name,text in (('LIVING_MEMORY_MAINTENANCE_CHILD','inside a model call'),):
             with patch.dict(os.environ,{name:'1'}):
                 code,err=self.cli_json('wiki','--agent','--build');self.assertNotEqual(code,0);self.assertIn(text,err['error']['message'])
                 code,err=self.cli_json('wiki','--agent','--build','--dry-run');self.assertNotEqual(code,0)   # even a dry run: the guard is about who may start it
@@ -764,8 +764,8 @@ class Command(Base):
                      ('wiki','--agent','--theme','blue'),('wiki','--theme','Purple')):
             code,err=self.cli_json(*argv);self.assertNotEqual(code,0,argv)
         self.assertFalse(self.log.exists())
-    def test_version_reports_the_capability(self):
-        r=self.ok('version');self.assertEqual(r['capabilities']['wiki_agent'],{'version':1});self.assertIn('wiki',r['commands']);self.assertEqual(r['capabilities']['maintenance']['version'],1)
+    def test_version_lists_the_command(self):
+        self.assertIn('wiki',self.ok('version')['commands'])
     def test_hook_rules_for_a_build(self):
         base=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo wiki'
         for extra,writes in ((' --agent --build',True),(' --agent --build --format json',True),(' --agent --build --dry-run --format json',True),(' --agent --bui',True),(' --agent --build=1',True),

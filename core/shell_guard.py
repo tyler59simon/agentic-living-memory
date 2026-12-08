@@ -31,34 +31,14 @@ MUTATING_SUBCOMMANDS = {
     'sync', 'overlay-build', 'overlay-sync-all',
 }
 
-# A client app sets LIVING_MEMORY_CLIENT_SESSION for every program it starts in an agent terminal. Undo, the direct writes and the bulk
-# writes there are the user's, done in the app. HIVEMIND_SESSION is the variable's old name, still read for apps that set only it.
-CLIENT_SESSION_VARS = ('LIVING_MEMORY_CLIENT_SESSION', 'HIVEMIND_SESSION')
-
-
-def client_session():
-    """The session ID a client app gave an agent terminal, or None outside one."""
-    return next((os.environ[name] for name in CLIENT_SESSION_VARS if os.environ.get(name)), None)
-
-
-CLIENT_GOVERNED = {
-    'undo', 'recover', 'upgrade', 'setup', 'archive', 'rewrite', 'remap', 'promote', 'source', 'project', 'system', 'type',
-    'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'sync', 'overlay-build', 'overlay-sync-all',
-}
-CLIENT_SESSION_DENY = (
-    'Undo, setup, upgrade, the direct writes (archive, rewrite, remap, promote, taxonomy add, source, project, system, type), the bulk writes (delete, merge, retag, '
-    'migrate, restore-backup, import, ingest, overlay-teardown), a vault sync run by hand and document folder writes (settling a page proposal included) are for the user to do in the client app, '
-    'not for an agent. Stage a page edit with doc propose; for the rest, tell the user what to change.'
-)
 # `doc` actions that write. `doc propose` is missing on purpose: it only stages an edit for the user, so agents may run it.
 DOC_WRITE_ACTIONS = {'undo', 'folder'}
 # What agents may run. Anything else after `doc`, an unknown word included, counts as a write.
 DOC_AGENT_ACTIONS = {'read', 'propose'}
 PRIVATE_DENY = 'Living Memory: hidden document folders are excluded from agent sessions, so --include-hidden is not available here.'
-SERVE_DENY = 'Living Memory: serve is the request server for client apps, not for agents; run the command itself.'
 MCP_DENY = 'Living Memory: mcp is the MCP server a harness starts from its own config, not a command for agents; call its tools, or run the command itself.'
-# Request servers: their requests would reach the store with arguments this hook never sees.
-SERVER_COMMANDS = frozenset({'serve', 'mcp'})
+# The MCP server: its requests would reach the store with arguments this hook never sees.
+SERVER_COMMANDS = frozenset({'mcp'})
 SUBAGENT_DENY = 'Living Memory: subagents are read-only. Stage the finding with propose for the main agent instead of running '
 # A main agent's `proposals accept|reject` of a page edit: only the user settles it (the user's decision of 2026-12-01). Claude
 # Code asks the user in its permission prompt (runtime._page_settle); every other host and mode gets this refusal.
@@ -259,7 +239,7 @@ def doc_write(text, grammar):
 
 
 def serve_command(text, grammar):
-    """The request server a shell command runs (`serve`, the JSON-lines server for apps, or `mcp`, the MCP server), else None."""
+    """`mcp` when a shell command runs the MCP server, else None."""
     parsed = _parsed(text, grammar)
     if parsed:
         return next((_subcommand(words) for words in parsed if _subcommand(words) in SERVER_COMMANDS), None)
@@ -498,7 +478,7 @@ PAGE_ID = re.compile(r'[a-f0-9]{12}')
 # The options of `proposals` (before its action) and of `proposals accept` and `proposals reject` as cli.build_parser defines
 # them: (options that take a value, options that take none). VALUE_OPTIONS, --json and --help come with each.
 PROPOSAL_OPTIONS = {
-    None: (('--kind', '--status', '--session', '--folder-id', '--notebook'), ('--include-hidden', '--include-private')),
+    None: (('--kind', '--status', '--session', '--folder-id'), ('--include-hidden', '--include-private')),
     'accept': (('--session', '--turn', '--expected-revision', '--body-file'), ('--rule', '--pin', '--edited', '--include-hidden', '--include-private')),
     'reject': (('--reason', '--session'), ('--include-hidden', '--include-private')),
 }
@@ -589,7 +569,7 @@ def page_settle_unparsed(text, grammar):
     """True when a memory command the parser cannot read (one of a chain or pipe, one with an expansion) may settle a page
     edit: it accepts or rejects anything but a literal staged note id (8 hex digits), or holds accept or reject beside a word
     expanded at run time. Only the memory commands of the line count, not another program's arguments that mention one; a
-    line whose quotes cannot be read is judged by its tokens the way client_governed judges it."""
+    line whose quotes cannot be read is judged by its tokens."""
     if _parsed(text, grammar):
         return False
     for g in (grammar,) if grammar in SHELL_GRAMMARS else SHELL_GRAMMARS:
@@ -630,31 +610,8 @@ def config_write(text, grammar):
     return False
 
 
-def client_governed(text, grammar):
-    """True when a shell command undoes an operation or makes a direct or bulk write guarded in client app terminals."""
-    parsed = _parsed(text, grammar)
-    subs = [_subcommand(words) for words in parsed or []]
-    if parsed and all(sub and not sub.startswith('-') for sub in subs):
-        return any(
-            sub in CLIENT_GOVERNED
-            or (sub == 'taxonomy' and 'add' in (_subcommand_rest(words, 'taxonomy') or ()))
-            or (sub == 'config' and 'set' in (_subcommand_rest(words, 'config') or ()))
-            or (sub == 'doc' and _doc_action(words) not in DOC_AGENT_ACTIONS)
-            or (sub == 'proposals' and _page_settle_words(words))
-            for sub, words in zip(subs, parsed)
-        )
-    tokens = [t for t in re.split(r'''[\s;&|()"'`{}<>=,]+''', text) if t]
-    return _names_memory(tokens) and (
-        any(t in CLIENT_GOVERNED for t in tokens)
-        or ('taxonomy' in tokens and 'add' in tokens)
-        or ('config' in tokens and 'set' in tokens)
-        or ('doc' in tokens and any(t in DOC_WRITE_ACTIONS for t in tokens))
-        or ('proposals' in tokens and _settles_page(tokens))
-    )
-
-
 # Options that read a file into a note. Auto-approval covers only files the session could already see.
-FILE_OPTIONS = ('--content-file', '--body-file', '--payload-file', '--spec-file')
+FILE_OPTIONS = ('--content-file', '--body-file', '--payload-file')
 
 
 def _option_values(words, names):
@@ -691,13 +648,13 @@ def remote_sync(text, grammar, root):
 
 
 def views_write(text, grammar):
-    """True when a `views` command writes: add, update, remove, published, or render except `--format json` with no --out."""
+    """True when a `views` command writes: add, remove, published, or render except `--format json` with no --out."""
     for words in _parsed(text, grammar) or []:
         rest = _subcommand_rest(words, 'views')
         if not rest:
             continue
         action = next((w for w in rest if not w.startswith('-')), 'list')
-        if action in {'add', 'update', 'remove', 'published'}:
+        if action in {'add', 'remove', 'published'}:
             return True
         if action == 'render' and (_option_values(rest, ('--out',)) or not _json_format(rest)):
             return True
@@ -929,7 +886,7 @@ def subagent_write_verb(text, grammar):
         return 'job'
     if 'maintenance' in tokens and {'run', 'enable', 'disable'} & set(tokens):
         return 'maintenance'
-    if 'views' in tokens and {'add', 'update', 'remove', 'published', 'render'} & set(tokens):
+    if 'views' in tokens and {'add', 'remove', 'published', 'render'} & set(tokens):
         return 'views'
     if 'wiki' in tokens:
         return 'wiki'

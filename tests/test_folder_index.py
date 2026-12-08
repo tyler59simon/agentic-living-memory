@@ -1,5 +1,5 @@
-"""The page index of folder notebooks (domains/D/docs.sqlite3: task rows for `open` and SessionStart): its time budgets, failures and
-the allowance that goes round the domains, as the NS-2B reviews tested them (I, R and F findings) before hosted notebooks were retired."""
+"""The page index of document folders (domains/D/docs.sqlite3: task rows for `open` and SessionStart): its time budgets, failures and
+the allowance that goes round the domains, as the NS-2B reviews tested them (I, R and F findings)."""
 import contextlib,json,os,sqlite3,time
 from pathlib import Path
 from unittest.mock import patch

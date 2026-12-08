@@ -1,4 +1,4 @@
-"""Shared test helpers for the folder notebook tests: a store fixture that runs the CLI in process, and a link or junction maker."""
+"""Shared test helpers for the document folder tests: a store fixture that runs the CLI in process, and a link or junction maker."""
 import contextlib,io,json,os,subprocess
 from unittest.mock import patch
 from test_core import StoreFixture

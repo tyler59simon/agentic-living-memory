@@ -3,8 +3,8 @@
 wiki_model() organises the notes with no model calls: a note belongs to the registered project whose project/<slug>
 tag it carries (else the project whose repo holds its first file, else the pseudo-project General), sits in a section
 chosen by its type, and, when it names files and is knowledge, in a folder tree built from its first file's path.
-render_html() turns that model into one self-contained page in Hivemind's shell; Hivemind's Wiki page renders the
-same model natively (`wiki --format json`). The page is rendered on demand only: nothing re-renders it on write.
+render_html() turns that model into one self-contained page; `wiki --format json` gives the model itself. The page is
+rendered on demand only: nothing re-renders it on write.
 
 The agent edition (core/wiki_agent.py) gives the same page a model of its own shape (`edition: "agent"`): pages written by a model, cited
 sources and a Sources list, and no code tree. The theme picker (Purple, Emerald Dark, Emerald Light) serves both editions.
@@ -185,7 +185,7 @@ def wiki_model(domain,root,archived=False,records=None,scope=None):
             for i in f['notes']:by_id[i]['folder']=f['id']
     folders=[f for f in folders if f['id'] in live]
     # Final ids hash the project and the shown path, so a folder keeps its address when other notes are added or a chain
-    # stops collapsing (Hivemind keeps the route across refreshes).
+    # stops collapsing (the page keeps the route across refreshes).
     rename={f['id']:'c-'+hashlib.sha1(f"{f['project']}/{f['path']}".encode()).hexdigest()[:10] for f in folders}
     for f in folders:
         f['id']=rename[f['id']]
@@ -238,8 +238,8 @@ def project_model(model,project,linked_from):
 # ---- the page ----
 
 def _tokens(spec):return ''.join(f'--{k}:{v};' for k,v in (p.split('=') for p in spec.split()))
-# Hivemind's themes (agentic-hivemind-app/src/App.css): Emerald Enterprise (DARK), Emerald Enterprise Light (LIGHT) and the original
-# Purple (the bare :root there), plus the note-type colours of its .type-* classes as --t-<type>. All three sets carry the same tokens.
+# The page themes: Emerald Dark (DARK), Emerald Light (LIGHT) and Purple, plus a colour per note type as --t-<type>.
+# All three sets carry the same tokens.
 DARK=_tokens('bg=#002d2a bg-alt=#0c3835 bg-hover=#194441 fg=#f5f5f5 muted=#a7b9b7 border=#1b4340 accent=#7ecf1c accent-soft=#23462b '
              'error=#ff8f8f mark=#5a4a14 bg-sidebar=#002420 bg-topbar=#002926 bg-input=#002522 bg-code=#001f1c bg-active=#214846 '
              'border-soft=#103532 border-strong=#426461 warn-fg=#f7d65e warn-bg=#3a3218 warn-border=#a88b2a fg-soft=#c8d2d2 fg-meta=#c8d2d2 '
@@ -266,7 +266,7 @@ PURPLE=_tokens('bg=#1b0626 bg-alt=#251332 bg-hover=#341848 fg=#f6f1fa muted=#b7a
                't-risk=#f59e0b t-research=#22d3ee t-policy=#eab308 t-map=#fb923c t-runbook=#f472b6 t-brief=#62d6a2')+'color-scheme:dark;'
 MARKER=re.compile(r'\[\^[0-9]+\]')   # a [^k] citation marker, left out of plain-text previews
 THEMES=(('purple','Purple'),('emerald','Emerald Dark'),('emerald-light','Emerald Light'))
-# The page tree stays dark in the light theme, as Hivemind's sidebar does.
+# The page tree stays dark in the light theme.
 SIDEBAR_LIGHT='--bg-sidebar:#002d2a;'
 SIDEBAR_DARK='--bg-sidebar:#002420;'
 

@@ -271,7 +271,7 @@ class Command(Base):
         code,res=self.cli('rebaseline');self.assertEqual((code,res['rebaselined']),(0,1));self.assertEqual(self.stale(made),[])
     def test_subagents_and_viewers_may_only_dry_run(self):
         self.cap('gamma subtracts one (mod.py:14-15).');self.edit_alpha()
-        for actor in ('subagent','viewer'):
+        for actor in ('subagent',):
             self.assertEqual(self.cli('rebaseline','--dry-run',actor=actor)[0],0,actor)
             code,res=self.cli('rebaseline',actor=actor);self.assertNotEqual(code,0,actor);self.assertIn('rebaseline --dry-run is allowed',json.dumps(res))
     def test_the_hook_allows_it_and_denies_a_subagent_the_write(self):

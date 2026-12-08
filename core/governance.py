@@ -195,27 +195,24 @@ def undo(root,operation_id,include_private=False,revert_files=True):
     if value.get('kind')!='overlay_state':
         value['effects']=[e for e in value['effects'] if not (Path(e['path']).name=='sync-state.json' and Path(e['path']).parts[0]=='domains')]
     def before(e):
-        # An operation of the retired hosted notebooks (CON-18) may have moved an attachment's bytes aside or left a page in another encoding.
-        if e.get('blob'):raise ValueError(f"{operation_id} moved the notebook attachment {e['path']}; hosted notebooks were retired (CON-18), so it cannot be undone")
         if e['before'] is None:return None
         try:return base64.b64decode(e['before']).decode()
-        except UnicodeDecodeError:raise ValueError(f"{operation_id} changed {e['path']}, which was not UTF-8 text; hosted notebooks were retired (CON-18), so it cannot be undone") from None
+        except UnicodeDecodeError:raise ValueError(f"{operation_id} changed {e['path']}, which was not UTF-8 text, so it cannot be undone") from None
     from .docs import is_folder_journal,is_folder_meta,DOC_OP_PREFIX,record_index,journal_private
     changes={e['path']:before(e) for e in value['effects']}
     domains=reconciled_domains(changes)
     folder_op=is_folder_journal(value['effects'])
     # Check and write under one lock: an edit between the check and the write would be overwritten.
     with store_lock(root):
-        from .folder_policy import REGISTRY_NAMES,reopens
-        registries={name:changes[name] for name in REGISTRY_NAMES if name in changes}   # both files at once: the undo writes them together
+        from .folder_policy import REGISTRY,reopens
+        registries={REGISTRY:changes[REGISTRY]} if REGISTRY in changes else {}
         if not include_private and (journal_private(root,value,authorize=True) or (registries and reopens(root,registries))):
-            raise ValueError(f'not_found: operation {operation_id} changed a hidden document folder; requires --include-hidden (user or local client)')
+            raise ValueError(f'not_found: operation {operation_id} changed a hidden document folder; requires --include-hidden (the user at a terminal)')
         for effect in value['effects']:
             p=confined(root,effect['path'])
             current=digest(p.read_bytes()) if p.exists() else None
             if current!=effect['after_hash']:
-                from .migration import moved_record   # a proposal record migrate --document-folders moved: name the way out
-                raise ValueError('Undo conflicts with later edits'+(moved_record(root,effect['path']) if current is None else ''))
+                raise ValueError('Undo conflicts with later edits')
             # POSIX: a chmod made since is a later edit too (journals from before after_mode are not checked).
             if current is not None and effect.get('after_mode') is not None and os.name!='nt' and p.stat().st_mode&0o777!=effect['after_mode']&0o777:   # setgid can be cleared by the system
                 raise ValueError(f"Undo conflicts with later edits: the mode of {effect['path']} changed")

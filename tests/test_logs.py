@@ -116,13 +116,11 @@ class Log(LogFixture):
         self.assertEqual(self.cli('read', 'demo:' + note['id'])[0], 0)
         code, _ = self.cli('update', 'demo:' + note['id'], '--body', 'TTL too.', '--expected-revision', '0' * 64)
         self.assertEqual(code, 6)
-        self.assertEqual(self.cli('--actor', 'viewer', 'read', 'demo:' + note['id'])[0], 0)  # debug: not kept at info
-        with patch.dict(os.environ, {'LIVING_MEMORY_LOG_LEVEL': 'debug'}):
-            self.assertEqual(self.cli('--actor', 'viewer', 'read', 'demo:' + note['id'])[0], 0)
+        self.assertEqual(self.cli('--actor', 'subagent', 'read', 'demo:' + note['id'])[0], 0)
         commands = self.rows(kind='command')
         self.assertEqual([(r['event'], r['level'], r['exit_code']) for r in commands],
-                         [('read', 'debug', 0), ('update', 'warning', 6), ('read', 'info', 0)])
-        self.assertEqual(commands[0]['actor'], 'viewer')
+                         [('read', 'info', 0), ('update', 'warning', 6), ('read', 'info', 0)])
+        self.assertEqual(commands[0]['actor'], 'subagent')
         self.assertEqual(commands[1]['error']['code'], 'stale')
         self.assertEqual((commands[2]['actor'], commands[2]['domain']), ('main', 'demo'))
         self.assertNotIn('TTL too', self.text())  # never the arguments

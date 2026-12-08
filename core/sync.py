@@ -693,17 +693,6 @@ def _recap_page(domain,root):
     except OSError:pass   # derived: a cache that cannot be written only costs a recompute
     return text
 
-def forget_page_mirror(domain,root):
-    """Remove the state file of the retired page mirror (CON-18) from the store. The copies the mirror left in the vault are
-    plain files now and stay where they are. A failure is logged, not raised: notes are synced already."""
-    rel=f'domains/{domain}/notebook-sync.json'
-    try:
-        target=Path(root)/rel
-        if target.is_file():target.unlink(missing_ok=True)
-    except (OSError,ValueError,TimeoutError) as exc:
-        from .logs import swallowed
-        swallowed('sync.forget_page_mirror',exc,root)
-
 def write_status(domain,vault,root):
     """Rewrite the vault's Sync Status page from the state as it is now (after `sync`, which builds no overlay), recording
     its hash in the generated-file manifest as overlay-build does, so teardown still owns it."""
@@ -726,7 +715,6 @@ def build_overlay(domain,vault,root=None,trigger=None):
     except Exception as exc:
         _report_failure(domain,vault,root,exc)
         raise
-    forget_page_mirror(domain,root)
     notes=inventory(domain,root,retired=True)
     active=[n for n in notes if n.get('status')=='active']
     changes={}

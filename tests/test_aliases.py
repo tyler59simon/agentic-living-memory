@@ -83,10 +83,6 @@ class Learning(Base):
         self.on();self.cli('search','why were large uploads dropped by the proxy at sixty seconds')
         self.assertEqual(self.journal(),[])
 
-    def test_a_viewer_search_is_not_journaled(self):
-        self.on();self.cli('search','dropped uploads',actor='viewer')
-        self.assertEqual(self.journal(),[])
-
     def test_a_query_with_private_text_or_a_credential_is_never_journaled(self):
         self.on()
         self.cli('search','<private>dropped</private> uploads')

@@ -1,7 +1,7 @@
 """Document folder pages, the derived index: domains/<D>/docs.sqlite3.
 
 It holds the task lines of the pages of each registered document folder (core/folder_policy.py), named df- plus ten hex digits as in
-sources._folder_sources (nb- in an index written before document folders: read as its df- id and renamed at the next refresh), so `open` and SessionStart can list them. Search of those pages is served from the sources index, so there are
+sources._folder_sources, so `open` and SessionStart can list them. Search of those pages is served from the sources index, so there are
 no chunks, search text, vocabulary or vectors here: one `source` row per document folder, a `file` row per page and a `task` row per task line.
 The index is never canonical and never backed up. Freshness does not hang on any write path: `open` first stat-walks the domain's document
 folders for at most WALK_SECONDS, resuming from a cursor, then reindexes changed pages for at most INDEX_SECONDS, and reports
@@ -17,9 +17,9 @@ from pathlib import Path
 from . import sources
 from .common import file_lock
 from .paths import is_os_junk
-from .folder_policy import SERVED,normalize_id
+from .folder_policy import SERVED
 
-VERSION=3   # 2: the task table has owner and priority; 3: no chunk, search or property tables (hosted notebooks retired); an index of another VERSION is replaced by _open_writable
+VERSION=3   # 2: the task table has owner and priority; 3: no chunk, search or property tables; an index of another VERSION is replaced by _open_writable
 WALK_SECONDS=0.2
 INDEX_SECONDS=0.5
 TEMP_PREFIX='.docs-'
@@ -253,12 +253,6 @@ def _refresh(db,root,domain,present,walk_until,index_until,result,progress=True)
     """present: the document folders of the domain, {name: real folder}."""
     from .folder_policy import Policy,key
     all_registered={k for k,(_,e) in Policy(root).entries.items() if not e.get('removed')} if present else set()
-    held={n for (n,) in db.execute('SELECT name FROM source')}
-    for old in sorted(held):   # an nb- source written before document folders takes its df- name, so its pages need no reindex
-        new=normalize_id(old)
-        if new!=old and new in present and new not in held:
-            db.execute('UPDATE source SET name=? WHERE name=?',(new,old));db.execute('UPDATE file SET source=? WHERE source=?',(new,old))
-            held=held-{old}|{new}
     for (gone,) in db.execute('SELECT name FROM source').fetchall():
         if gone not in present:
             for (file_id,) in db.execute('SELECT id FROM file WHERE source=?',(gone,)).fetchall():
@@ -379,7 +373,6 @@ def task_rows(root,domains,open_only=False,limit=500,refresh=True,levels=None):
         where=_document_folders(root,domain,policy)
         try:
             for nb,path,title,line,done,text,due,owner,priority in db.execute('SELECT f.source,f.path,f.title,t.line,t.done,t.text,t.due,t.owner,t.priority FROM task t JOIN file f ON f.id=t.file_id ORDER BY f.source,f.path,t.line'):
-                nb=normalize_id(nb)   # an index written before document folders names the folder nb-
                 if nb not in allowed or nb not in where or (open_only and done):continue
                 level,owner_folder,_=policy.file(os.path.join(where[nb],*path.split('/')))
                 if level not in SERVED:continue

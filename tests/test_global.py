@@ -142,7 +142,7 @@ class Bindings(GlobalFixture):
         if len(only) == 1:
             code, out = self.cli('unbind', 'demo', '--prefix', only[0]);self.assertEqual(code, 2);self.assertIn('last folder', out['error']['message'])
         self.assertEqual(load_bindings(self.root)['domains']['demo']['prefixes'], only)
-        for actor in ('subagent', 'viewer'):self.assertEqual(self.cli('--actor', actor, 'unbind', 'demo', '--prefix', only[0])[0], 2)
+        for actor in ('subagent',):self.assertEqual(self.cli('--actor', actor, 'unbind', 'demo', '--prefix', only[0])[0], 2)
 
 
 class AcrossDomains(GlobalFixture):

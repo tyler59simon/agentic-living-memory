@@ -17,7 +17,7 @@ MARKER='verified.json'
 PARTIAL='.partial-'
 MAX_TOKENS=512
 # Vocabulary rows kept unpacked, most recently used last. A row is about 16 KB of Python floats at 512 dimensions, and
-# serve --stdio (Hivemind) lives for hours, so the cache is bounded (SEM-1); the memory map serves the rest.
+# the MCP server lives for hours, so the cache is bounded (SEM-1); the memory map serves the rest.
 ROW_CACHE=1024
 STALE_PARTIAL_SECONDS=3600   # a .partial- folder older than this is from an install that was killed
 HEARTBEAT_SECONDS=60   # a download touches its .partial- folder this often

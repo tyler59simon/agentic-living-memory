@@ -7,7 +7,7 @@ command with a closed argument schema, so options such as --actor, --root or --i
 alm-write also needs the Claude Code PreToolUse hook (core/runtime.py mcp_write_decision): it refuses subagents, which the server
 cannot tell apart, and adds the session to each call, so a capture settles the turn's Stop reminder. A write call that arrives
 without that session is refused, so a server wired without the hook writes nothing.
-Each call runs in-process through cli.run_inprocess, the runner behind serve."""
+Each call runs in-process through cli.run_inprocess."""
 from __future__ import annotations
 import json,sys
 
@@ -19,7 +19,7 @@ STATELESS=('2026-07-28',)
 VERSION_KEY='io.modelcontextprotocol/protocolVersion'
 CAPABILITIES_KEY='io.modelcontextprotocol/clientCapabilities'
 SERVER_KEY='io.modelcontextprotocol/serverInfo'
-# Server kind -> the actor every call runs as. alm-read: an agent reading memory; subagent reads count as use in the diary, viewer reads do not.
+# Server kind -> the actor every call runs as. alm-read: an agent reading memory; its reads count as use in the diary.
 ACTORS={'read':'subagent','write':'main'}
 INSTRUCTIONS={'read':'Read-only Living Memory tools: search, read, ask, open, log and help. Writes go through the alm-write tools where the harness has them (Claude Code), otherwise the alm command.',
               'write':'Living Memory writes for the main agent: capture, update, check, confirm and resolve. Read a note first and pass the revision '

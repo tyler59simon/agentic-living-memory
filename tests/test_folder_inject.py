@@ -22,7 +22,7 @@ class Inject(Kb):
         self.assertNotIn('[document folder ops]',self.prompt(QUESTION))
 
     def test_searchable_and_private_notebooks_are_never_injected(self):
-        for n,extra in enumerate((('searchable',),('private',),('hidden',),('injectable','--private'))):   # hidden and --private: the names before PRIV-1
+        for n,extra in enumerate((('searchable',),('hidden',))):
             with self.subTest(folder=extra):
                 self.folder(*extra);self.assertNotIn('promotes the standby',self.prompt(QUESTION,session=f'f{n}'))
 

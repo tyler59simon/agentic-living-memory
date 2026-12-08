@@ -1272,7 +1272,7 @@ def _dry_run(domain, scope, model, budget_micro, notes_by_id, revisions, edition
             'packet_chars': chars, 'budget_usd': round(budget_micro / MICRO, 6)}
 
 
-# ---- the model Hivemind and the page read
+# ---- the model the page reads (and `wiki --format json` returns)
 
 def _date(value):
     return (value or '')[:10]

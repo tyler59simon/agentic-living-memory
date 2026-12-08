@@ -74,13 +74,13 @@ class Recap(Base):
         notes.capture('Alpha work','Alpha fact.',TAGS+['project/alpha'],'demo',self.root,allow_similar=True)
         r=self.recap(project='alpha');self.assertEqual([c['title'] for c in r['changes']['created']],['Alpha work']);self.assertEqual(r['maintenance']['runs'],1)
     def test_cli_for_every_actor_and_bounds(self):
-        for actor in ('main','viewer','subagent'):
+        for actor in ('main','subagent'):
             code,r=self.cli('recap',actor=actor);self.assertEqual(code,0,r);self.assertEqual(r['days'],7);self.assertEqual(r['counts']['created'],4)
         code,r=self.cli('recap','--days','1','--all-domains');self.assertEqual((code,r['domains']),(0,['demo']))
         self.assertNotEqual(self.cli('recap','--days','91')[0],0)
     def test_allow_lists(self):
         from core import cli
-        self.assertIn('recap',runtime.ALLOWED_SUBCOMMANDS);self.assertIn('recap',cli.READ_ONLY);self.assertIn('recap',cli.VIEWER)
+        self.assertIn('recap',runtime.ALLOWED_SUBCOMMANDS);self.assertIn('recap',cli.READ_ONLY)
 
 class Overlay(Base):
     def setUp(self):

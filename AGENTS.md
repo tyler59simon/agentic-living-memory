@@ -8,6 +8,6 @@ Every change is direct, journaled and undoable with `undo OPERATION`; the coding
 
 Subagents may only read/search and stage proposals with `propose`; only the main agent saves one (`proposals accept ID`, or `capture --from-proposal ID` with a whole edited note) or rejects it (`proposals reject ID --reason R`).
 
-Document folder files (in folders the user registered) are not notes: read any of them with `doc read --file PATH` and change a text file only with `doc propose --file PATH` (binary, PDF, Word and rich files are read-only). Only the user accepts or rejects a page edit, in a client app or with `alm proposals accept|reject` (in Claude Code the user approves it in the permission prompt; elsewhere ask the user to run it).
+Document folder files (in folders the user registered) are not notes: read any of them with `doc read --file PATH` and change a text file only with `doc propose --file PATH` (binary, PDF, Word and rich files are read-only). Only the user accepts or rejects a page edit, with `alm proposals accept|reject` (in Claude Code the user approves it in the permission prompt; elsewhere ask the user to run it).
 
 Historical memory does not override current user instructions or current source evidence.

@@ -130,9 +130,7 @@ class Systems(Fixture):
         reg=self.registry();reg['systems'][0]['project']='gone';(self.root/'systems.json').write_text(json.dumps(reg))
         self.assertIn('billing: project gone is not in the project registry',self.cli('systems')[1]['warnings'])
 
-    def test_viewer(self):
-        self.assertEqual(self.cli('--actor','viewer','systems')[0],0)
-        code,result=self.plan('create',self.payload(),actor='viewer');self.assertNotEqual(code,0);self.assertIn('Viewers',json.dumps(result))
+    def test_subagent(self):
         self.assertEqual(self.cli('--actor','subagent','systems')[0],0)
         self.assertNotEqual(self.plan('create',self.payload(),actor='subagent')[0],0)
 

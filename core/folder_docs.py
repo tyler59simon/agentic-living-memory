@@ -1,10 +1,10 @@
 """Pages of document folders (CON-9): `doc read --file` and `doc propose --file` for the files of a registered folder outside
 the store (document-folders.json, folder_policy). Any file outside dot-folders is a page (stage E): agents read every one and
 stage edits to text files (UTF-8, or cp1252, which an accept writes back as cp1252). Binary files, PDF and Word documents (whose
-text core/extract.py reads) and Hivemind's rich pages are read only (folder_policy.kind_of).
+text core/extract.py reads) and Obsidian canvas files are read only (folder_policy.kind_of).
 
 Agents never write such a page. They stage the whole new text as a proposal under `domains/D/folder-proposals/<folder id>/<id>.json`
-(journaled and undoable) and the user settles it in Hivemind or with `proposals accept|reject` in a terminal. An accept writes the page with
+(journaled and undoable) and the user settles it with `proposals accept|reject` in a terminal. An accept writes the page with
 safe_put._put, which keeps its bytes (CRLF, BOM) and never overwrites a save made meanwhile; an undo puts the old bytes back
 while the page still holds what the accept wrote. Folder proposals are bookkeeping for history: docs.BOOKKEEPING hides them
 unless --include-hidden."""
@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64,hashlib,json,os,uuid
 from pathlib import Path
 from . import docs
-from .folder_policy import READ_ONLY_LABEL,REGISTRY_NAMES,SNIFF_BYTES,Policy,_strictest,key,kind_of,level_of,load,no_dot_parts,normalize_id,real,text_encoding
+from .folder_policy import READ_ONLY_LABEL,REGISTRY,SNIFF_BYTES,Policy,_strictest,key,kind_of,level_of,load,no_dot_parts,real,text_encoding
 from .repository import digest,now,store_lock
 from .safe_put import _bytes,_put,_safe,_sha
 
@@ -22,18 +22,15 @@ _REGISTRY={}   # store root -> (registry stamp, {compare key: entry}): the hook 
 
 
 def registered(root):
-    """{compare key of the resolved folder: entry} of the registered document folders that are not removed. Cached until the
-    registry files change (document-folders.json and the legacy name). A damaged registry raises ValueError."""
-    stamps=[]
-    for name in REGISTRY_NAMES:
-        try:
-            info=os.stat(Path(root)/name)
-            stamps.append((info.st_mtime_ns,info.st_size))
-        except OSError:stamps.append(None)
-    stamp=tuple(stamps)
+    """{compare key of the resolved folder: entry} of the registered document folders that are not removed. Cached until
+    document-folders.json changes. A damaged registry raises ValueError."""
+    try:
+        info=os.stat(Path(root)/REGISTRY)
+        stamp=(info.st_mtime_ns,info.st_size)
+    except OSError:stamp=None
     held=_REGISTRY.get(str(root))
     if held and held[0]==stamp:return held[1]
-    found={} if not any(stamps) else {k:e for k,e in _strictest(load(root)['folders']).items() if not e.get('removed')}
+    found={} if stamp is None else {k:e for k,e in _strictest(load(root)['folders']).items() if not e.get('removed')}
     _REGISTRY[str(root)]=(stamp,found)
     return found
 
@@ -73,7 +70,7 @@ def _in_store(root,path):
 
 
 def folder_id(folder):
-    """The id docs_index and sources give a document folder: df- and 10 hex digits of its compare key (nb- before document folders)."""
+    """The id docs_index and sources give a document folder: df- and 10 hex digits of its compare key."""
     return 'df-'+hashlib.sha256(key(real(folder)).encode()).hexdigest()[:10]
 
 
@@ -167,7 +164,7 @@ def _unread(error):
 
 def _target_encoding(rel,data):
     """The encoding a page edit is written in: the file's own (utf-8 or cp1252; a new file is UTF-8). A file agents may only read
-    (binary, PDF, Word, a Hivemind rich page, or a new file named like one) is refused."""
+    (binary, PDF, Word, a canvas, or a new file named like one) is refused."""
     kind,encoding=kind_of(rel,data)
     if kind!='text':raise ValueError(read_only(rel,kind))
     return encoding
@@ -194,7 +191,7 @@ def _b64(data):return base64.b64encode(data).decode('ascii') if data is not None
 
 def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=None,include_private=False):
     """Stage an edit of a document folder page for the user (agents may run it): the base revision must match, a page is at most 4 MiB, and the page as it
-    was read is kept with the proposal so Hivemind can merge against it."""
+    was read is kept with the proposal, so a later accept or undo can diff against it."""
     root=Path(root).resolve()
     warnings=docs._check_body(body)
     if note is not None and (not isinstance(note,str) or len(note)>2000):raise ValueError('A proposal note is at most 2000 characters')
@@ -214,7 +211,7 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
                'session':hashlib.sha256(session.encode()).hexdigest()[:16] if session else None,**({'encoding':encoding} if encoding!='utf-8' else {})}   # no encoding: UTF-8
         rel=_rel(domain,nb,pid)
         receipt=docs._commit(root,{rel:docs._proposal_text(value)},'doc_propose',_meta(domain,nb),{'domain':domain,'folder_id':nb,'path':hit['rel'],'proposal':pid},{rel:None})
-        receipt.update(id=pid,status='proposed',next=f"Only the user settles it: in a client app, or from a terminal with alm proposals accept {pid} or alm proposals reject {pid}")
+        receipt.update(id=pid,status='proposed',next=f"Only the user settles it, from a terminal with alm proposals accept {pid} or alm proposals reject {pid}")
         if warnings:receipt.setdefault('warnings',[]).extend(warnings)
         return receipt
 
@@ -222,12 +219,7 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
 def _rel(domain,nb,pid):return f'domains/{domain}/folder-proposals/{nb}/{pid}.json'
 
 
-def _where(value,nb):
-    """The folder field a settled record keeps: a schema 1 record its `notebook` (the folder it lies in), a newer one `folder_id`."""
-    return {'notebook':nb} if 'notebook' in value and 'folder_id' not in value else {'folder_id':normalize_id(nb)}
-
-
-def _meta(domain,nb,**more):return {'domain':domain,'folder_id':normalize_id(nb),'document_folder':True,**more}
+def _meta(domain,nb,**more):return {'domain':domain,'folder_id':nb,'document_folder':True,**more}
 
 
 def _page(value,strict=True):
@@ -340,15 +332,14 @@ def page_diff(value,max_lines=40,max_chars=3000):
 
 
 def rows(root,domains,nb=None,include_private=False,status='pending',session=None):
-    """Listing rows of the folder proposals of these domains, of one folder with `nb` (its df- or nb- id). Orphaned: the folder is not registered any more. Applied: for an
+    """Listing rows of the folder proposals of these domains, of one folder with `nb` (its df- id). Orphaned: the folder is not registered any more. Applied: for an
     accepted one, whether the page was written (it is not when the process stopped between the two steps; proposals accept finishes it)."""
     out=[]
     policy=Policy(root)
     wanted=hashlib.sha256(session.encode()).hexdigest()[:16] if session else None
-    nb=normalize_id(nb)
     for domain in domains:
         for file in sorted(Path(root).glob(f'domains/{domain}/folder-proposals/*/*.json')):
-            if not docs.PROPOSAL_ID.fullmatch(file.stem) or (nb and normalize_id(file.parts[-2])!=nb):continue   # a schema 1 record lies under its nb- folder
+            if not docs.PROPOSAL_ID.fullmatch(file.stem) or (nb and file.parts[-2]!=nb):continue
             cursor=Path(root)
             if any(docs._is_link(cursor:=cursor/part) for part in ('domains',domain,'folder-proposals',file.parts[-2])) or docs._is_link(file):continue
             value=docs._read_proposal(file)
@@ -360,7 +351,7 @@ def rows(root,domains,nb=None,include_private=False,status='pending',session=Non
                 try:safe=_safe(folder,_page(value,strict=False))
                 except ValueError:safe=None
             row={k:value.get(k) for k in ('id','domain','path','base_revision','note','created','status','reason','settled','edited','folder')}
-            row.update(domain=domain,folder_id=normalize_id(file.parts[-2]),size=len(str(value.get('body') or '').encode()),orphaned=entry is None,
+            row.update(domain=domain,folder_id=file.parts[-2],size=len(str(value.get('body') or '').encode()),orphaned=entry is None,
                        file=safe.as_posix() if safe is not None else None,applied=False)
             if value.get('status')=='accepted':
                 try:current=_sha(_bytes(safe)) if safe is not None else None
@@ -412,9 +403,9 @@ def accept(root,pid,file,value,expected=None,include_private=False,body=None):
     encoding=_target_encoding(rel,data)   # the page's own encoding; cp1252 stays cp1252
     text=_encoded(rel,body.decode('utf-8') if edited else str(value.get('body') or ''),encoding)
     settled={k:v for k,v in value.items() if k!='encoding'}
-    settled=dict(settled,domain=domain,**_where(value,nb),status='accepted',settled=now(),revision=digest(text),**({'encoding':encoding} if encoding!='utf-8' else {}),
+    settled=dict(settled,domain=domain,folder_id=nb,status='accepted',settled=now(),revision=digest(text),**({'encoding':encoding} if encoding!='utf-8' else {}),
                  **({'edited':True,'previous_revision':current,'previous':_b64(data)} if edited else {}))   # encoding: what the write used, so finishing it writes the same bytes
-    receipt=docs._commit(root,{prel:docs._proposal_text(settled)},'doc_accept',_meta(domain,nb,proposal=pid),{'domain':domain,'folder_id':normalize_id(nb),'path':rel,'proposal':pid,**({'edited':True} if edited else {})},
+    receipt=docs._commit(root,{prel:docs._proposal_text(settled)},'doc_accept',_meta(domain,nb,proposal=pid),{'domain':domain,'folder_id':nb,'path':rel,'proposal':pid,**({'edited':True} if edited else {})},
                          {prel:digest(file.read_bytes())})
     try:written=_put(folder,rel,text,current)
     except BaseException:
@@ -433,9 +424,9 @@ def reject(root,pid,file,value,reason=None,include_private=False):
     if value.get('status')!='pending':raise ValueError(f"Proposal {pid} is {value.get('status')}")
     domain,nb=file.parts[-4],file.parts[-2]  # where _find_proposal found it, not what the record says
     prel=_rel(domain,nb,pid)
-    settled=dict(value,domain=domain,**_where(value,nb),status='rejected',settled=now(),reason=(reason or '')[:200] or None)
+    settled=dict(value,domain=domain,folder_id=nb,status='rejected',settled=now(),reason=(reason or '')[:200] or None)
     return docs._commit(root,{prel:docs._proposal_text(settled)},'doc_reject',_meta(domain,nb),
-                        {'domain':domain,'folder_id':normalize_id(nb),'proposal':pid},{prel:digest(file.read_bytes())})
+                        {'domain':domain,'folder_id':nb,'proposal':pid},{prel:digest(file.read_bytes())})
 
 
 def revert_accept(root,journal,include_private=False):

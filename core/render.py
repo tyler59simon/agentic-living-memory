@@ -112,9 +112,6 @@ def _upgrade(r):
     if r.get('next_steps'):lines+=['','Rewire these harnesses:']+['  '+lead+step for step in r['next_steps']]
     elif r.get('wiring_current'):lines+=['',f"Harness wiring is current ({', '.join(r['wiring_current'])}); nothing to rerun."]
     if r.get('notice'):lines+=['']+_wrap(r['notice'],indent='')
-    migration=r.get('migration') or {}
-    if migration.get('operation_id'):lines+=['',f"Store migrated to the document folder layout; undo {migration['operation_id']} reverses it."]
-    elif migration.get('error'):lines+=['',f"Document folder migration failed: {migration['error']}; run alm migrate --document-folders."]
     pdf=r.get('pdf_text') or {}
     if pdf.get('enabled'):lines+=['','PDF text is on'+(f" (pypdf {pdf['version']})." if pdf.get('version') else '.')]
     elif pdf.get('reason') and pdf['reason'] not in (r.get('warnings') or []):lines+=['']+_wrap(pdf['reason'],indent='')   # a pip failure is a warning, shown below

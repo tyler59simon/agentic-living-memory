@@ -461,7 +461,7 @@ class Commands(Kb):
         self.assertGreater(rows['kb']['files'],5);self.assertEqual(rows['wiki']['files'],1);self.assertTrue(rows['kb']['synced']);self.assertEqual(rows['kb']['state'],'indexed')
         self.assertEqual(listed['index']['files'],rows['kb']['files']+1);self.assertGreater(listed['index']['chunks'],listed['index']['files'])
     def test_ask_sources_and_source_sync_are_read_only_for_subagents_and_viewers(self):
-        for actor in ('subagent','viewer'):
+        for actor in ('subagent',):
             for argv in (('ask','retry backoff'),('sources',),('search','--sources','retry'),('source-sync',)):
                 with self.subTest(actor=actor,argv=argv):self.assertEqual(self.cli('--actor',actor,*argv)[0],0)
             self.assertEqual(self.cli('--actor',actor,'source','implicit',stdin='{"enabled": false}')[0],2)

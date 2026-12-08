@@ -6,7 +6,7 @@ Build the store once, then measure; every run is its own process on a throwaway 
       DIR/store and DIR/project, built with evaluation/benchmark.py synthetic_store. --model-from copies STORE/.models (read only) so
       the prompt hook and `semantic rebuild` have a model; without it semantic search is off.
   py -3.15 evaluation/measure_memory.py run --out DIR [--runs 3] [--only NAME ...] [--json FILE]
-      NAME: serve-soak (300 requests; peak working set after each 50), baseline-bare, baseline-runtime, baseline-cli, hook-session-start, hook-prompt, cli-search, semantic-rebuild, serve.
+      NAME: baseline-bare, baseline-runtime, baseline-cli, hook-session-start, hook-prompt, cli-search, semantic-rebuild.
       Each entry runs --runs times plain (wall time, peak working set and peak commit read from the process handle after exit) and
       --runs times under tracemalloc (peak of Python allocations, top call sites near that peak; wall time there is inflated).
   py -3.15 evaluation/measure_memory.py diary --out DIR [--rows 5000 50000 500000] [--json FILE]
@@ -20,8 +20,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 REPO=Path(__file__).resolve().parents[1]
-ENTRIES=('baseline-bare','baseline-runtime','baseline-cli','hook-session-start','hook-prompt','cli-search','semantic-rebuild','serve')
-SOAK=300   # serve-soak: this many requests (mostly searches) to one serve process, plain runs only; not in the default list
+ENTRIES=('baseline-bare','baseline-runtime','baseline-cli','hook-session-start','hook-prompt','cli-search','semantic-rebuild')
 PROMPT='what does the Retry token deploy note 320 say about the retry policy'
 SEARCH='cache deploy rollback retry'
 
@@ -63,7 +62,7 @@ class Copy:
 
 # ---------------------------------------------------------------- entry points
 def spec(name,store,project,run):
-    """(argv after the interpreter, stdin bytes or a list of serve requests) for an entry point."""
+    """(argv after the interpreter, stdin bytes) for an entry point."""
     payload=lambda extra:json.dumps({'cwd':str(project),'session_id':f'mem-{name}-{run}','turn_id':'t','hook_event_name':'x',**extra}).encode()
     cli=lambda *a:[str(REPO/'living_memory.py'),'--json','--root',str(store),'--cwd',str(project),*a]
     if name=='baseline-bare':return ['-c','pass'],b''
@@ -73,20 +72,12 @@ def spec(name,store,project,run):
     if name=='hook-prompt':return [str(REPO/'hooks'/'claude_hooks.py'),'user-prompt'],payload({'hook_event_name':'UserPromptSubmit','prompt':PROMPT})
     if name=='cli-search':return cli('search',SEARCH),b''
     if name=='semantic-rebuild':return cli('semantic','rebuild'),b''
-    if name=='serve-soak':
-        rng=random.Random(3);words='cache deploy rollback session token queue index schema migration retry timeout webhook parser lexer renderer export import vault ledger invoice tenant shard replica gateway proxy cluster build release artifact pipeline lint format logger metric tracer alert budget quota limit policy audit secret rotate backup restore snapshot journal'.split()
-        return cli('serve','--stdio'),[['search','--domain','scale','--actor','viewer']]+[['search',' '.join(rng.sample(words,3)),'--domain','scale'] if i%10 else ['read','@FIRST','--domain','scale'] for i in range(SOAK)]
-    if name=='serve':
-        # What an app front end sends: handshake, listings, a few searches, one read of the first listed note.
-        return cli('serve','--stdio'),[
-            ['version'],['domains'],['search','--domain','scale','--actor','viewer'],['search',SEARCH,'--domain','scale'],['search','session token expiry','--domain','scale'],
-            ['search','backup restore snapshot','--domain','scale'],['read','@FIRST','--domain','scale'],['search',SEARCH,'--domain','scale']]
     raise SystemExit('unknown entry '+name)
 
 def env_for(store):return {**os.environ,'LIVING_MEMORY_ROOT':str(store),'LIVING_MEMORY_NO_BACKGROUND':'1','PYTHONUTF8':'1','PYTHONIOENCODING':'utf-8'}
 
 def run_once(name,out,traced,diary=None):
-    """One process. Returns wall_s, peak_ws, peak_commit (bytes), plus tracemalloc fields when traced, plus serve steps."""
+    """One process. Returns wall_s, peak_ws, peak_commit (bytes), plus tracemalloc fields when traced."""
     with Copy(out) as copy:
         if diary:seed_diary(copy.store,diary)
         argv,stdin=spec(name,copy.store,copy.project,int(time.time()*1000)%10**6)
@@ -94,29 +85,14 @@ def run_once(name,out,traced,diary=None):
         command=[sys.executable,'-X','utf8']+(([str(Path(__file__).resolve()),'traced','--result',str(result_file),'--']+argv) if traced else argv)
         started=time.perf_counter()
         proc=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env_for(copy.store),cwd=str(REPO))
-        steps=[]
-        if isinstance(stdin,list):
-            ref=None
-            for i,request in enumerate(stdin):
-                request=[ref if a=='@FIRST' else a for a in request]
-                t=time.perf_counter();proc.stdin.write((json.dumps({'id':i,'argv':request})+'\n').encode());proc.stdin.flush()
-                line=proc.stdout.readline();elapsed=time.perf_counter()-t
-                if not line:steps.append({'request':request[0],'error':'no reply'});break
-                reply=json.loads(line)
-                if request[0]=='search' and (reply.get('result') or {}).get('mode')=='list':
-                    items=(reply.get('result') or {}).get('notes') or (reply.get('result') or {}).get('items') or []
-                    ref=items[0].get('ref') or items[0].get('id') if items else None
-                steps.append({'request':request[0],'exit_code':reply['exit_code'],'ms':round(elapsed*1000,1),'peak_ws':peaks(proc._handle)[0]})
-            proc.stdin.close();stdout,stderr=proc.stdout.read(),proc.stderr.read();proc.wait(timeout=120)
-        else:
-            stdout,stderr=proc.communicate(stdin,timeout=300)
+        stdout,stderr=proc.communicate(stdin,timeout=300)
         wall=time.perf_counter()-started
         ws,commit=peaks(proc._handle)
         warm=None
-        if not traced and not isinstance(stdin,list) and not name.startswith('baseline'):
+        if not traced and not name.startswith('baseline'):
             # The same command again on the same copy: the first run after a copy also pays for a cold file cache.
             t=time.perf_counter();again=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env_for(copy.store),cwd=str(REPO));again.communicate(stdin,timeout=300);warm=round(time.perf_counter()-t,3)
-        value={'entry':name,'traced':traced,'warm_wall_s':warm,'exit_code':proc.returncode,'wall_s':round(wall,3),'peak_ws':ws,'peak_commit':commit,'steps':steps,'stdout_bytes':len(stdout),'stderr':stderr.decode('utf-8','replace')[-300:]}
+        value={'entry':name,'traced':traced,'warm_wall_s':warm,'exit_code':proc.returncode,'wall_s':round(wall,3),'peak_ws':ws,'peak_commit':commit,'stdout_bytes':len(stdout),'stderr':stderr.decode('utf-8','replace')[-300:]}
         if traced and result_file.exists():value.update(json.loads(result_file.read_text(encoding='utf-8')))
         return value
 
@@ -154,7 +130,7 @@ def measure(out,runs,only,diary=None):
     for name in only:
         plain=[run_once(name,out,False,diary) for _ in range(runs)]
         # The baselines have no tracemalloc story worth the wait beyond one number, but keep them uniform.
-        traced=[] if name=='serve-soak' else [run_once(name,out,True,diary) for _ in range(runs)]
+        traced=[run_once(name,out,True,diary) for _ in range(runs)]
         bad=[r for r in plain+traced if r['exit_code']]
         rows[name]={'plain':plain,'traced':traced,'failures':[{k:r[k] for k in ('exit_code','stderr')} for r in bad]}
     return rows
@@ -234,7 +210,7 @@ def diary(out,sizes,runs,hooks=True):
 def main():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);sub=p.add_subparsers(dest='cmd',required=True)
     b=sub.add_parser('build');b.add_argument('--out',required=True);b.add_argument('--notes',type=int,default=1000);b.add_argument('--model-from',type=Path)
-    r=sub.add_parser('run');r.add_argument('--out',required=True);r.add_argument('--runs',type=int,default=3);r.add_argument('--only',nargs='+',choices=ENTRIES+('serve-soak',));r.add_argument('--json')
+    r=sub.add_parser('run');r.add_argument('--out',required=True);r.add_argument('--runs',type=int,default=3);r.add_argument('--only',nargs='+',choices=ENTRIES);r.add_argument('--json')
     d=sub.add_parser('diary');d.add_argument('--out',required=True);d.add_argument('--rows',type=int,nargs='+',default=[5000,50000,500000]);d.add_argument('--runs',type=int,default=3);d.add_argument('--no-hooks',action='store_true',help='Skip the hook processes at each size (the slow part)');d.add_argument('--json')
     t=sub.add_parser('traced');t.add_argument('--result',required=True);t.add_argument('argv',nargs=argparse.REMAINDER)
     q=sub.add_parser('probe');q.add_argument('mode',choices=['count','events','strength','events-traced','strength-traced']);q.add_argument('--store',required=True);q.add_argument('--project',required=True)

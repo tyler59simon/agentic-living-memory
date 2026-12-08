@@ -37,10 +37,7 @@ class SecurityBoundaries(StoreFixture):
         res2 = self._pre('Edit', {'file_path': note_target}, cwd=self.unbound)
         self.assertIn('deny', res2)
 
-    def test_off_mode_still_enforces_client_and_subagent_guards(self):
-        with patch.dict(os.environ, {'LIVING_MEMORY_OFF': '1', 'HIVEMIND_SESSION': '1'}):
-            res = self._pre('Bash', {'command': f'{self.cmd_prefix} delete demo:12345678'})
-            self.assertIn('deny', res)
+    def test_off_mode_still_enforces_the_subagent_guard(self):
         with patch.dict(os.environ, {'LIVING_MEMORY_OFF': '1'}):
             res2 = self._pre('Bash', {'command': f'{self.cmd_prefix} capture --title x --summary y'}, agent_id='sub-1')
             self.assertIn('deny', res2)
@@ -85,19 +82,11 @@ class SecurityBoundaries(StoreFixture):
         cmd = f'echo ok && {self.cmd_prefix} capture --title x --summary y'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
 
-    def test_config_set_denied_to_subagent_and_client_session(self):
+    def test_config_set_denied_to_subagent(self):
         cmd = f'{self.cmd_prefix} config set auto_resolve false'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
-        with patch.dict(os.environ, {'HIVEMIND_SESSION': '1'}):
-            self.assertIn('deny', self._pre('Bash', {'command': cmd}))
         get_cmd = f'{self.cmd_prefix} config get'
         self.assertNotIn('deny', self._pre('Bash', {'command': get_cmd}, agent_id='sub-1'))
-
-    def test_spec_file_confined_in_auto_allowed(self):
-        outside = self.base / 'outside.json'
-        outside.write_text('{}', encoding='utf-8')
-        cmd = f'{self.cmd_prefix} views add --title q --spec-file "{outside}"'
-        self.assertFalse(runtime.auto_allowed(cmd, 'posix', self.root, self.project))
 
     def test_maintenance_enable_and_run_require_prompt_not_auto_allowed(self):
         for action in ('enable', 'run'):
@@ -236,7 +225,7 @@ class SecurityBoundaries(StoreFixture):
         self.assertTrue(outside.exists())
 
     def test_views_rejects_traversal_domain(self):
-        (self.root / 'views.json').write_text(json.dumps({'version': 2, 'views': [{'kind': 'note', 'note': '12345678', 'domain': '../escape'}]}), encoding='utf-8')
+        (self.root / 'views.json').write_text(json.dumps({'version': 2, 'views': [{'note': '12345678', 'domain': '../escape'}]}), encoding='utf-8')
         with self.assertRaises(ValueError):
             views.load(self.root)
 

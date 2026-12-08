@@ -1,5 +1,5 @@
-"""Folder notebook pages in the hook: which `doc` commands each actor may run, the client terminal rule, the private-notebook flag
-denied to every agent (CON-18 HOOK-INCLUDE: only option words of a memory command count), and the edit guard on folder pages."""
+"""Document folder pages in the hook: which `doc` commands each actor may run, the hidden-folder flag denied to every agent
+(only option words of a memory command count), and the edit guard on folder pages."""
 import json,os,sys,unittest
 from unittest.mock import patch
 from test_core import StoreFixture
@@ -13,7 +13,7 @@ class Hook(StoreFixture):
     def setUp(self):
         super().setUp()
         self.nb=self.base/'wiki';self.nb.mkdir();(self.nb/'p.md').write_text('public\n')
-        (self.root/'notebook-folders.json').write_text(json.dumps({'version':1,'folders':[{'path':self.nb.resolve().as_posix(),'domain':'demo','visibility':'searchable','private':False}]}))
+        (self.root/'document-folders.json').write_text(json.dumps({'version':1,'folders':[{'path':self.nb.resolve().as_posix(),'domain':'demo','visibility':'searchable','private':False}]}))
         (self.base/'elsewhere').mkdir()
     def command(self,rest):return f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo {rest}'
     def hook(self,tool,tool_input,cwd=None,**extra):
@@ -24,7 +24,7 @@ class Hook(StoreFixture):
 
     def test_the_write_lists_agree(self):
         self.assertEqual(DOC_WRITES,runtime.DOC_WRITE_ACTIONS);self.assertNotIn('propose',DOC_WRITES);self.assertEqual(runtime.DOC_AGENT_ACTIONS,{'read','propose'})
-        self.assertNotIn('domain',runtime.MUTATING_SUBCOMMANDS);self.assertNotIn('domain',runtime.CLIENT_GOVERNED)
+        self.assertNotIn('domain',runtime.MUTATING_SUBCOMMANDS)
 
     def test_doc_write_detector(self):
         for rest,writes in ((f'doc read --file "{self.page()}"',False),(f'doc --json read --file x.md',False),(f'doc propose --file x.md --base-revision r',False),
@@ -52,27 +52,16 @@ class Hook(StoreFixture):
         self.assertNotIn('allow',str(self.shell('doc undo d-1')))
         self.assertNotIn('allow',str(self.shell('doc folder set /x')))
 
-    def test_client_terminal(self):
-        with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
-            self.assertEqual(self.shell('doc undo d-1')['deny'],runtime.CLIENT_SESSION_DENY)
-            self.assertEqual(self.shell('doc folder set /x')['deny'],runtime.CLIENT_SESSION_DENY)
-            self.assertTrue(runtime.client_governed('alm doc undo d-1 && echo done','bash'))
-            self.assertTrue(runtime.client_governed('alm proposals accept abcdef123456 && echo done','bash'))
-            self.assertNotIn('deny',self.shell(f'doc propose --file "{self.page()}" --base-revision x'))
-
     def test_the_flag_is_denied_to_agents_everywhere(self):
         for rest in (f'doc read --file x.md {FLAG}','history --include-p',f'diff op {FLAG}',f'proposals --kind page {FLAG}'):
             with self.subTest(rest=rest):self.assertEqual(self.shell(rest)['deny'],runtime.PRIVATE_DENY)
         self.assertEqual(self.shell(f'doc read --file "{self.page()}" {FLAG}',cwd=self.base/'elsewhere')['deny'],runtime.PRIVATE_DENY)
         self.assertEqual(self.hook('Bash',{'command':f'alm doc read --file x.md {FLAG}; echo'})['deny'],runtime.PRIVATE_DENY)
 
-    def test_serve_is_denied_to_agents(self):
-        for command in (f'alm --root {self.root} serve --stdio','python living_memory.py serve'):
-            with self.subTest(command=command):self.assertEqual(self.hook('Bash',{'command':command}).get('deny'),runtime.SERVE_DENY)
-        self.assertFalse(runtime.serve_command('python living_memory.py capture --title serve --summary "How serve starts"',None))
-        self.assertTrue(runtime.serve_command('python living_memory.py --root "C:/Living Memory" serve --stdio',None))
-        self.assertTrue(runtime.serve_command('python living_memory.py --root "C:/Living Memory serve',None))   # unbalanced: fail closed
-        self.assertFalse(runtime.serve_command('python living_memory.py --root "C:/Living Memory" capture --title serve',None))
+    def test_the_server_check_reads_quoted_options(self):
+        self.assertTrue(runtime.serve_command('python living_memory.py --root "C:/Living Memory" mcp --server read',None))
+        self.assertTrue(runtime.serve_command('python living_memory.py --root "C:/Living Memory mcp',None))   # unbalanced: fail closed
+        self.assertFalse(runtime.serve_command('python living_memory.py --root "C:/Living Memory" capture --title mcp',None))
 
     def test_the_mcp_server_is_denied_to_agents(self):
         for command in (f'alm --root {self.root} mcp --server read','python living_memory.py --domain demo mcp --server read',
@@ -81,7 +70,7 @@ class Hook(StoreFixture):
         self.assertIsNone(runtime.serve_command('alm capture --title mcp --summary "How the mcp server starts"',None))
 
     def test_the_hook_never_reads_a_page_for_the_private_flag(self):
-        self.assertNotIn('deny',self.hook('Read',{'file_path':self.page()}))   # the store's file-reading rule left with hosted notebooks
+        self.assertNotIn('deny',self.hook('Read',{'file_path':self.page()}))
         self.assertNotIn('PRIVATE_READ_DENY',dir(runtime))
 
     def test_hookfast_hands_store_reads_to_the_full_hook(self):
@@ -95,12 +84,8 @@ class Hook(StoreFixture):
             self.assertEqual(hookfast.quick(payload('Read',{'file_path':str(self.base/'elsewhere'/'x.txt')},self.base/'elsewhere')),{})
 
     def test_protected_config_files(self):
-        self.assertEqual(runtime.protected_rule(str(self.root/'notebook-folders.json'),str(self.base),self.root),'config')
+        self.assertEqual(runtime.protected_rule(str(self.root/'document-folders.json'),str(self.base),self.root),'config')
 
-    def test_the_leftover_vault_mirror_folder_stays_off_limits(self):
-        vault=self.base/'vault';(vault/'.living-memory').mkdir(parents=True);(vault/'.living-memory'/'vault.json').write_text('{"id":"v1"}')
-        (self.root/'domains'/'demo'/'sync-state.json').write_text(json.dumps({'vault':str(vault)}))
-        self.assertEqual(runtime.protected_rule(str(vault/'Notebooks'/'demo'/'nb1'/'Plan.md'),str(self.base),self.root),'vault')
 
 
 class IncludePrivateText(unittest.TestCase):
@@ -144,7 +129,7 @@ class FolderGuard(StoreFixture):
         self.register()
     def register(self,**more):
         entry={'path':self.nb.resolve().as_posix(),'domain':'demo','visibility':'searchable','private':False,**more}
-        (self.root/'notebook-folders.json').write_text(json.dumps({'version':1,'folders':[entry]}))
+        (self.root/'document-folders.json').write_text(json.dumps({'version':1,'folders':[entry]}))
     def hook(self,tool,tool_input,cwd=None,**extra):
         payload={'cwd':str(cwd or self.base/'project'),'session_id':'s1','tool_name':tool,'tool_input':tool_input,**extra}
         with patch.dict(os.environ,{'LIVING_MEMORY_ROOT':str(self.root)}):return runtime.process('claude','pre-tool-use',payload,self.root)
@@ -163,9 +148,7 @@ class FolderGuard(StoreFixture):
         page=str(self.nb/'a.md')
         for extra in ({'agent_id':'a1'},{'cwd':self.base/'elsewhere'}):
             with self.subTest(extra=extra):self.assertIn('deny',self.hook('Write',{'file_path':page},**extra))
-        with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):self.assertIn('doc propose --file',self.hook('Write',{'file_path':page})['deny'])
-        with patch.object(runtime,'FOLDER_GUARD','off'):self.assertNotIn('deny',self.hook('Write',{'file_path':page}))
-        self.assertEqual(runtime.FOLDER_GUARD,'all')
+        self.assertIn('doc propose --file',self.hook('Write',{'file_path':page})['deny'])
 
     def test_other_folders_and_copies_are_allowed_and_any_file_of_the_folder_is_denied(self):
         for tool,path in (('Edit',self.base/'elsewhere'/'a.md'),('Write',self.base/'wiki-copy'/'a.md'),('Read',self.nb/'a.md'),('Grep',self.nb/'a.md')):
@@ -194,11 +177,9 @@ class FolderGuard(StoreFixture):
         move_patch=f'*** Begin Patch\n*** Update File: {self.base/"elsewhere"/"x.txt"}\n*** Move to: {moved}\n@@\n*** End Patch\n'
         self.assertIn('deny',self.hook('apply_patch',{'input':move_patch}))
         self.assertNotIn('deny',self.hook('Write',{'file_path':str(self.nb/'.obsidian'/'readme.md')}))
-        sub=self.nb/'secret'
-        (sub/'.hivemind').mkdir(parents=True,exist_ok=True)
-        (sub/'.hivemind'/'notebook.json').write_text('{"private":true}',encoding='utf-8')
+        sub=self.nb/'secret';sub.mkdir()
         deny=self.hook('Write',{'file_path':str(sub/'note.md')})['deny']
-        self.assertNotIn('hidden document folder',deny);self.assertIn('doc propose',deny)   # Hivemind's sidecar is ignored
+        self.assertNotIn('hidden document folder',deny);self.assertIn('doc propose',deny)
         entries=[{'path':p.resolve().as_posix(),'domain':'demo','visibility':'searchable','private':p==sub} for p in (self.nb,sub)]
         (self.root/'document-folders.json').write_text(json.dumps({'version':1,'folders':entries}))
         deny=self.hook('Write',{'file_path':str(sub/'note.md')})['deny']
@@ -206,9 +187,9 @@ class FolderGuard(StoreFixture):
 
     def test_the_registry_is_cached_by_its_mtime_and_a_damaged_one_denies_nothing(self):
         page=str(self.nb/'a.md');self.assertIn('deny',self.hook('Write',{'file_path':page}))
-        (self.root/'notebook-folders.json').write_text('{"version":1,"folders":[]}');os.utime(self.root/'notebook-folders.json',(1,2))
+        (self.root/'document-folders.json').write_text('{"version":1,"folders":[]}');os.utime(self.root/'document-folders.json',(1,2))
         self.assertNotIn('deny',self.hook('Write',{'file_path':page}))
-        (self.root/'notebook-folders.json').write_text('{damaged');os.utime(self.root/'notebook-folders.json',(1,3))
+        (self.root/'document-folders.json').write_text('{damaged');os.utime(self.root/'document-folders.json',(1,3))
         self.assertNotIn('deny',self.hook('Write',{'file_path':page}))
 
 

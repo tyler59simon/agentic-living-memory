@@ -42,7 +42,7 @@ class ReadAndPropose(Folder):
         self.assertEqual((value['kind'],value['schema'],value['status'],value['path'],value['note']),('folder',2,'pending','a.md','add a line'))
         self.assertEqual((value['base_revision'],base64.b64decode(value['base'])),(digest(PAGE),PAGE));self.assertEqual(value['body'].encode(),new)
         self.assertEqual((value['schema'],value['folder_id'],value['folder']),(2,self.nid,self.nb.resolve().as_posix()))
-        journal=self.journal(staged['operation_id']);self.assertEqual(journal['kind'],'doc_propose');self.assertEqual((journal['meta']['document_folder'],journal['meta']['folder_id']),(True,self.nid));self.assertNotIn('folder_notebook',journal['meta'])
+        journal=self.journal(staged['operation_id']);self.assertEqual(journal['kind'],'doc_propose');self.assertEqual((journal['meta']['document_folder'],journal['meta']['folder_id']),(True,self.nid))
         self.assertFalse((self.root/'domains'/'demo'/'docs.sqlite3').exists())   # a folder notebook has no store index to refresh
 
     def test_any_file_of_a_registered_folder_and_only_registered_folders(self):
@@ -63,7 +63,7 @@ class ReadAndPropose(Folder):
     def test_private_reads_as_not_found(self):
         self.put('a.md',b'x')
         self.set('--visibility','searchable');self.read()
-        self.set('--visibility','private')
+        self.set('--visibility','hidden')
         code,text=self.fails('doc','read','--file',str(self.nb/'a.md'));self.assertIn('not_found',text)
         self.fails('doc','propose','--file',str(self.nb/'a.md'),'--body-file',self.body_file(b'y'),'--base-revision',digest(b'x'),actor='subagent')
         self.assertEqual(self.ok('doc','read','--file',str(self.nb/'a.md'),'--include-private')['text'],'x')
@@ -103,11 +103,6 @@ class ReadAndPropose(Folder):
                 args=['doc',target,'--file',str(self.nb/'link'/'x.md')]+(['--body-file',self.body_file(b'y'),'--base-revision',digest(b'secret')] if target=='propose' else [])
                 code,text=self.fails(*args,actor='subagent' if target=='propose' else 'main');self.assertTrue('Links' in text or 'not_found' in text,text)
 
-    def test_viewers_may_read_but_not_stage(self):
-        self.put('a.md',b'x')
-        self.ok('doc','read','--file',str(self.nb/'a.md'),actor='viewer')
-        self.fails('doc','propose','--file',str(self.nb/'a.md'),'--body-file',self.body_file(b'y'),'--base-revision',digest(b'x'),actor='viewer')
-
     def test_the_old_page_commands_are_gone(self):
         for argv in (('doc','proposals'),('doc','proposal','abcdef123456'),('doc','accept','abcdef123456'),('doc','reject','abcdef123456')):
             with self.subTest(argv=argv):
@@ -123,8 +118,7 @@ class Settle(Folder):
         self.assertEqual((row['id'],row['kind'],row['folder_id'],row['path'],row['status'],row['orphaned'],row['applied']),(pid,'page',self.nid,'a.md','pending',False,False))
         self.assertEqual((row['folder'],row['file'],row['size']),(self.nb.resolve().as_posix(),(self.nb.resolve()/'a.md').as_posix(),len(body)))
         self.assertEqual(self.ok('proposals','show',pid)['proposal']['body'].encode(),body);self.assertEqual(self.ok('proposals','show',pid)['kind'],'page')
-        self.fails('proposals','accept',pid,actor='subagent');self.fails('proposals','accept',pid,actor='viewer')
-        self.fails('proposals','accept',pid,env={'HIVEMIND_SESSION':'hm-1'})   # only the user settles page proposals
+        self.fails('proposals','accept',pid,actor='subagent')
         self.assertEqual(self.nb.joinpath('a.md').read_bytes(),PAGE)
         done=self.ok('proposals','accept',pid)
         self.assertEqual(self.nb.joinpath('a.md').read_bytes(),body);self.assertEqual((done['kind'],done['revision']),('page',digest(body)))
@@ -200,7 +194,7 @@ class Settle(Folder):
 
     def test_reject(self):
         self.put('a.md',b'one');pid=self.propose('a.md',b'two')['id']
-        self.fails('proposals','reject',pid,actor='subagent');self.fails('proposals','reject',pid,env={'HIVEMIND_SESSION':'hm-1'})
+        self.fails('proposals','reject',pid,actor='subagent')
         self.ok('proposals','reject',pid,'--reason','not now')
         value=self.record(pid);self.assertEqual((value['status'],value['reason']),('rejected','not now'));self.assertEqual(self.nb.joinpath('a.md').read_bytes(),b'one')
         self.assertEqual(self.listing('--status','rejected')[0]['id'],pid);self.fails('proposals','accept',pid);self.fails('proposals','reject',pid)
@@ -212,33 +206,30 @@ class Settle(Folder):
         code,text=self.fails('proposals','accept',pid);self.assertIn('no longer registered',text)
         self.ok('proposals','reject',pid);self.assertEqual(self.record(pid)['status'],'rejected')
 
-    def test_a_private_folder_hides_its_proposals_from_the_listing(self):
+    def test_a_hidden_folder_hides_its_proposals_from_the_listing(self):
         self.put('a.md',b'one');pid=self.propose('a.md',b'two')['id']
-        self.set('--visibility','private')
+        self.set('--visibility','hidden')
         self.assertEqual(self.listing(),[]);self.assertEqual(self.ok('proposals','--kind','page','--include-private')['proposals'][0]['id'],pid)
         self.fails('proposals','show',pid)
 
-    def test_private_subfolder_and_damaged_registry_hide_folder_proposals(self):
+    def test_hidden_subfolder_and_damaged_registry_hide_folder_proposals(self):
         self.put('sub/a.md',b'one');pid=self.propose('sub/a.md',b'two')['id']
-        sidecar=self.nb/'sub'/'.hivemind'/'notebook.json'
-        sidecar.parent.mkdir(parents=True,exist_ok=True)
-        sidecar.write_text('{"private":true}',encoding='utf-8')
-        self.assertEqual([p['id'] for p in self.listing()],[pid])   # Hivemind's sidecar is ignored
-        self.set('--private',folder=self.nb/'sub')
+        self.assertEqual([p['id'] for p in self.listing()],[pid])
+        self.set('--visibility','hidden',folder=self.nb/'sub')
         self.assertEqual(self.listing(),[])
         self.fails('proposals','show',pid)
         self.fails('proposals','accept',pid)
         self.fails('proposals','reject',pid)
         self.assertEqual(self.ok('proposals','--kind','page','--include-private')['proposals'][0]['id'],pid)
         self.ok('doc','folder','unset',str(self.nb/'sub'),'--forget')
-        (self.root/'notebook-folders.json').write_text('{damaged',encoding='utf-8')
+        (self.root/'document-folders.json').write_text('{damaged',encoding='utf-8')
         self.assertEqual(self.listing(),[])
         self.fails('proposals','show',pid)
 
-    def test_undo_and_doc_undo_refuse_private_folder_proposals_without_include_private(self):
+    def test_undo_and_doc_undo_refuse_hidden_folder_proposals_without_include_hidden(self):
         self.put('a.md',b'one');prop=self.propose('a.md',b'two');pid=prop['id']
         done=self.ok('proposals','accept',pid)
-        self.set('--private')
+        self.set('--visibility','hidden')
         self.fails('undo',done['operation_id'])
         self.fails('doc','undo',done['operation_id'])
         self.fails('undo',prop['operation_id'])
@@ -265,13 +256,6 @@ class Settle(Folder):
         text=json.dumps(self.ok('history'));self.assertNotIn('folder-proposals',text);self.assertNotIn(self.nid,text)
         self.assertIn('folder-proposals',json.dumps(self.ok('history','--include-private')))
         self.ok('doc','undo',done['operation_id']);self.ok('doc','undo',self.propose('a.md',b'three')['operation_id'])   # doc undo handles these operations
-
-    def test_a_leftover_hosted_proposal_is_not_served(self):
-        old=self.root/'domains'/'demo'/'notebooks'/'nb1'/'.proposals';old.mkdir(parents=True)
-        (old/'0123456789ab.json').write_text(json.dumps({'id':'0123456789ab','domain':'demo','notebook':'nb1','path':'p.md','body':'two','status':'pending','created':'2026-11-01T00:00:00Z'}))
-        self.put('a.md',b'x');other=self.propose('a.md',b'y')['id']
-        self.assertEqual([r['id'] for r in self.listing()],[other])
-        code,text=self.fails('proposals','accept','0123456789ab');self.assertIn('not_found',text)
 
     def test_accept_and_reject_write_where_the_proposal_was_found_not_where_its_json_says(self):
         self.put('a.md',b'one');self.put('b.md',b'one')
@@ -362,23 +346,17 @@ class OneCommand(Folder):
 
     def test_subagents_and_viewers_read_but_do_not_settle(self):
         note=self.stage()
-        for actor in ('subagent','viewer'):
+        for actor in ('subagent',):
             with self.subTest(actor=actor):
                 self.ok('proposals',actor=actor);self.ok('proposals','show',note,actor=actor)
                 self.fails('proposals','accept',note,actor=actor);self.fails('proposals','reject',note,'--reason','x',actor=actor)
 
-    def test_a_staged_note_can_be_accepted_inside_a_client_terminal_but_a_page_cannot(self):
-        note=self.stage();self.put('a.md',b'one');page=self.propose('a.md',b'two')['id']
-        self.ok('proposals','accept',note,env={'HIVEMIND_SESSION':'hm-1'})
-        self.fails('proposals','accept',page,env={'HIVEMIND_SESSION':'hm-1'});self.ok('proposals','--kind','page',env={'HIVEMIND_SESSION':'hm-1'})
-
-    def test_proposals_list_filters_notes_by_domain_and_notebook_and_refuses_private_on_note_accept(self):
+    def test_proposals_list_filters_notes_by_domain_and_folder_and_refuses_private_on_note_accept(self):
         note=self.stage()
         self.assertEqual(self.ok('proposals','--domain','other')['proposals'],[])
         self.assertEqual([r['id'] for r in self.ok('proposals','--domain','demo')['proposals']],[note])
-        self.assertEqual(self.ok('proposals','--folder-id','nb1')['proposals'],[])
-        self.fails('proposals','--kind','note','--folder-id','nb1')
-        self.fails('proposals','accept',note,'--include-private',env={'HIVEMIND_SESSION':'hm-1'})
+        self.assertEqual(self.ok('proposals','--folder-id','df-0123456789')['proposals'],[])
+        self.fails('proposals','--kind','note','--folder-id','df-0123456789')
         self.fails('proposals','accept',note,'--include-private',actor='subagent')
 
 

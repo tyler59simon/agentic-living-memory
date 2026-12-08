@@ -1,7 +1,7 @@
 """Shared helpers for the pages of document folders (core/folder_docs.py): staged page edits, journaled commits, journal
-retention and the privacy of their operations. Hosted notebooks, which kept their pages inside the store, were retired in CON-18.
+retention and the privacy of their operations.
 
-A staged page edit is a record under `domains/D/folder-proposals/<folder id>/<id>.json` (df-; nb- for records written before). Every write is one journaled transaction
+A staged page edit is a record under `domains/D/folder-proposals/<folder id>/<id>.json`. Every write is one journaled transaction
 whose kind starts with `doc_`, undone with `undo OPERATION`. Pages are never notes: no list, review, maintenance, SessionStart
 or wiki path reads them."""
 from __future__ import annotations
@@ -208,8 +208,8 @@ def reject(root, pid, reason=None, include_private=False):
 # ----------------------------------------------------------------------------------------------- privacy
 
 FOLDER_PROPOSALS = re.compile(r"domains/[^/]+/folder-proposals/")   # staged edits of document folder pages (folder_docs): their text is outside the store
-# The folder registry and the proposals are Hivemind's bookkeeping. notebook-sync.json is the retired Obsidian page mirror's state: old journals still name it.
-BOOKKEEPING = re.compile(r"document-folders\.json|notebook-folders\.json|domains/[^/]+/notebook-sync\.json|domains/[^/]+/folder-proposals/.+")
+# The folder registry and the proposals are bookkeeping, not memory.
+BOOKKEEPING = re.compile(r"document-folders\.json|domains/[^/]+/folder-proposals/.+")
 
 
 def is_private_path(path):
@@ -238,8 +238,8 @@ def is_folder_journal(effects):
 
 
 def is_folder_meta(meta):
-    """Whether a journal's meta marks a document folder operation: document_folder, or folder_notebook in journals written before."""
-    return isinstance(meta, dict) and bool(meta.get("document_folder") or meta.get("folder_notebook"))
+    """Whether a journal's meta marks a document folder operation."""
+    return isinstance(meta, dict) and bool(meta.get("document_folder"))
 
 
 def record_index(root, operation_id, paths, created=None):

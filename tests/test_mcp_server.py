@@ -210,7 +210,7 @@ class McpWrite(StoreFixture):
         failed,body=self.call('capture',title='T',summary='S',concern='decision',file=['linked/secret.txt'])
         self.assertTrue(failed);self.assertIn('outside the project',body['error']['message'])
         private=Path(self.cwd)/'diary';private.mkdir();(private/'day.md').write_text('private')
-        (self.root/'notebook-folders.json').write_text(json.dumps({'version':1,'folders':[{'path':private.resolve().as_posix(),'domain':'demo','visibility':'private'}]}))
+        (self.root/'document-folders.json').write_text(json.dumps({'version':3,'folders':[{'path':private.resolve().as_posix(),'domain':'demo','visibility':'hidden'}]}))
         failed,body=self.call('capture',title='T',summary='S',concern='decision',file=['diary/day.md'])
         self.assertTrue(failed);self.assertIn('hidden document folder',body['error']['message'])
 

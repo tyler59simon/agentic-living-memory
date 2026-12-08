@@ -53,7 +53,7 @@ class Config(StoreFixture):
         self.assertEqual((self.root/'bindings.json').read_bytes(),before)
 
     def test_set_is_for_the_main_agent_only(self):
-        for actor in ('subagent','viewer'):
+        for actor in ('subagent',):
             with self.subTest(actor=actor):
                 self.assertIn('read-only',self.error('set','auto_resolve','false',actor=actor)['message'])
                 self.assertEqual(self.run_cli('get',actor=actor)[0],0)

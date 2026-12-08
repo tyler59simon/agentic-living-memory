@@ -100,7 +100,7 @@ def source_write(root,action,payload,domain=None):
             return commit(root,{'sources.json':_registry(entries,implicit)},'source_implicit',[],{'domain':named,'enabled':payload['enabled'],'files':1})
         name=payload.get('name')
         if not isinstance(name,str) or not SLUG.fullmatch(name):raise ValueError('name must match [a-z0-9][a-z0-9-]{0,39}')
-        if action=='add' and FOLDER_SOURCE.fullmatch(name):raise ValueError('names like df- or nb- and ten hex digits are kept for document folders')
+        if action=='add' and FOLDER_SOURCE.fullmatch(name):raise ValueError('names like df- and ten hex digits are kept for document folders')
         if action=='add' and len(name)<2:raise ValueError('name must be at least 2 characters: `w:Page.md` reads as a Windows drive, so a one-letter source could not be named in a digest\'s `sources`')
         if action=='remove':
             if name not in {s['name'] for s in entries}:raise ValueError(f'Unknown source {name}')
@@ -220,7 +220,7 @@ def _covered(path,specs):
 def _folder_sources(root,domain,specs):
     """A folder source for each registered document folder of the domain (searchable or injectable), unless the source of a
     document folder above it walks into it. Other sources never walk into a document folder (walk), so a document folder inside
-    a bound repo is indexed once, by its own source. Named df-<hash of the path> (nb- before document folders)."""
+    a bound repo is indexed once, by its own source. Named df-<hash of the path>."""
     from .folder_policy import Policy,key,real
     try:policy=Policy(root)
     except Exception:return []
@@ -938,7 +938,7 @@ def sync(root,domain,name=None,rebuild=False,wait=300,all_remote=False,network=T
     root=Path(root).resolve()
     domain=canonical_domain(domain,root)
     pulled=[s for s in resolve(root,domain) if s['kind'] in REMOTE and ((s['name']==name) if name else all_remote)] if name or all_remote else []
-    if pulled and not network:raise ValueError('Subagents and viewers cannot sync a remote source (it reaches the network); run it as the main agent')
+    if pulled and not network:raise ValueError('Subagents cannot sync a remote source (it reaches the network); run it as the main agent')
     from .connectors import pull,prune
     pulls=[pull(root,s,full=bool(rebuild and name)) for s in pulled]
     try:
@@ -1253,7 +1253,7 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
         root_now=policy.real(top)
         if moved(reals,source,root_now):return False   # the source's folder now resolves elsewhere: its rows were read from another folder
         level,folder,title=policy.file(os.path.join(root_now,path))
-        if origins.get(source) in FOLDER_ORIGINS:   # a registered document folder's own source: pages only, while this domain still lists it
+        if origins.get(source)=='folder':   # a registered document folder's own source: pages only, while this domain still lists it
             entry=policy.entries.get(key(root_now))
             if not pages or level is None or entry is None or entry[0] not in SERVED or entry[1].get('domain')!=domain:return False
         if not pages:ok=level is None
@@ -1366,8 +1366,7 @@ def _chunk_similarity(db,root,query,ids):
         return {r:semantic.cosine(wanted,semantic.from_blob(b)) for r,b in db.execute(f"SELECT rowid,vec FROM vec WHERE rowid IN ({','.join('?'*len(ids))})",ids) if b}
     except (sqlite3.Error,ValueError,struct.error):return {}
 
-FOLDER_SOURCE=re.compile(r'(?:df|nb)-[0-9a-f]{10}')   # the name of a registered document folder's own source (_folder_sources): df-, or nb- in an index or digest written before
-FOLDER_ORIGINS=('folder','notebook')   # origin meta of a document folder's own source; 'notebook' in an index synced before, until its next sync
+FOLDER_SOURCE=re.compile(r'df-[0-9a-f]{10}')   # the name of a registered document folder's own source (_folder_sources)
 SEMANTIC_TOP=20   # chunks the meaning channel contributes to an explicit question
 CANDIDATE_SCAN=600   # rows search_db reads per query form when keep() refuses some, before it stops looking
 

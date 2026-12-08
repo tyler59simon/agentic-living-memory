@@ -59,7 +59,7 @@ class Base(tw.Fixture):
         self.log=self.base/'fake.log'
         env=patch.dict(os.environ,{'FAKE_LOG':str(self.log),'FAKE_SECTIONS':'2','FAKE_COST':'0.01'})
         env.start();self.addCleanup(env.stop)
-        for name in ('HIVEMIND_SESSION','LIVING_MEMORY_MAINTENANCE_CHILD','LIVING_MEMORY_CLAUDE'):os.environ.pop(name,None)
+        for name in ('LIVING_MEMORY_MAINTENANCE_CHILD','LIVING_MEMORY_CLAUDE'):os.environ.pop(name,None)
         real=agent.provider   # skip the `claude --help` probe for the fake, as test_wiki_agent does
         probe=patch.object(agent,'provider',lambda cfg=None,executable=None:{'ok':True,'argv':agent._argv(executable)} if executable==self.exe else real(cfg,executable))
         probe.start();self.addCleanup(probe.stop)

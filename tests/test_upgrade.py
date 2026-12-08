@@ -85,13 +85,6 @@ class Upgrade(Checkout):
         from core.render import render
         self.push_from_other();text=render(upgrade.run());lead='& ' if os.name=='nt' else ''
         self.assertIn('Upgraded from',text);self.assertIn('  '+lead+RECEIPT['summary']['next_steps'][0],text);self.assertIn('Restart',text)
-    def test_the_store_migration_of_the_install_is_relayed_with_its_undo(self):
-        from core.render import render
-        migration={'status':'migrated','operation_id':'d-'+'e'*32,'summary':{'registry_moved':True}}
-        self.push_from_other()
-        with patch.object(upgrade,'_install',return_value={**RECEIPT,'migration':migration}):result=upgrade.run()
-        self.assertEqual(result['migration'],migration)
-        self.assertIn('undo d-'+'e'*32,render(result))
 
 class ReleaseChannel(Checkout):
     """A checkout detached at a release tag (where the one-line installers leave a new clone) follows the newest stable tag."""
@@ -140,12 +133,11 @@ class UpgradeCommand(StoreFixture):
         out,err=io.StringIO(),io.StringIO()
         with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):code=main(list(argv))
         return code,out.getvalue()+err.getvalue()
-    def test_agents_get_no_auto_allow_and_subagents_and_client_sessions_are_refused(self):
-        from core.runtime import ALLOWED_SUBCOMMANDS,CLIENT_GOVERNED
-        self.assertNotIn('upgrade',ALLOWED_SUBCOMMANDS);self.assertIn('upgrade',CLIENT_GOVERNED)   # the hook refuses it in client app terminals too
+    def test_agents_get_no_auto_allow_and_subagents_are_refused(self):
+        from core.runtime import ALLOWED_SUBCOMMANDS
+        self.assertNotIn('upgrade',ALLOWED_SUBCOMMANDS)
         with patch('core.upgrade.run') as run:
             code,text=self.run_cli('--json','upgrade','--actor','subagent');self.assertNotEqual(code,0);self.assertIn('read-only',text)
-            with patch.dict(os.environ,{'HIVEMIND_SESSION':'s'}):code,text=self.run_cli('--json','upgrade');self.assertNotEqual(code,0);self.assertIn('client_session',text)
             run.assert_not_called()
 
 class InstallerEntryPoints(StoreFixture):
@@ -170,7 +162,7 @@ class InstallerEntryPoints(StoreFixture):
     def test_agents_cannot_run_the_installer_or_harness_setup_directly(self):
         import install
         from integrations import setup
-        for env in ({'HIVEMIND_SESSION':'s'},{'LIVING_MEMORY_ACTOR':'subagent'},{'LIVING_MEMORY_ACTOR':'viewer'}):
+        for env in ({'LIVING_MEMORY_ACTOR':'subagent'},):
             with self.subTest(env=env),patch.dict(os.environ,env),patch.object(install,'install') as direct,patch.object(setup,'setup') as wire:
                 with self.assertRaises(SystemExit):self.install_main([])
                 with self.assertRaises(SystemExit):setup.main(['claude'])

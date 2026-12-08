@@ -290,7 +290,7 @@ class ReviewFixes(Base):
     def test_subagents_and_viewers_cannot_read_a_labels_job(self):
         self.turn_on();settings.set_(self.root,'model_runner','"session"');self.trace('how is the cache evicted',0)
         jid=learning.run(self.root)['job']
-        for actor in ('subagent','viewer'):
+        for actor in ('subagent',):
             code,out=self.cli('--actor',actor,'job','show',jid)
             self.assertNotEqual(code,0);self.assertIn('past prompts',json.dumps(out))
         self.assertEqual(self.cli('job','show',jid)[0],0)

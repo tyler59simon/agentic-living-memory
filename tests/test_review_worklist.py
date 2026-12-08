@@ -1,4 +1,4 @@
-"""C7: the review worklist (core/worklist.py): kinds, one row per note, confirm dismissals, `review --kind`, and no usage rows for a viewer."""
+"""C7: the review worklist (core/worklist.py): kinds, one row per note, confirm dismissals, and `review --kind`."""
 import contextlib,io,json,unittest
 from datetime import date,timedelta
 from pathlib import Path
@@ -143,13 +143,6 @@ class Worklist(Base):
         for key in ('ref','title','type','updated','review_by','confirmed','revision','domain'):self.assertIn(key,note)
         only=self.cli('review','--kind','warned');self.assertEqual([n['ref'] for n in only['notes']],[self.ref(warned)]);self.assertEqual(only['due'],1)
         both=self.cli('review','--kind','warned','--kind','due');self.assertEqual(len(both['notes']),2)
-
-    def test_a_viewer_review_writes_no_usage_rows(self):
-        self.cap('Old status','Green.',type='status',review_by='2020-01-01')
-        before=sorted((self.root/'.turns').glob('usage-*')) if (self.root/'.turns').exists() else []
-        found=self.cli('review',actor='viewer');self.assertEqual(found['due'],1)
-        after=sorted((self.root/'.turns').glob('usage-*')) if (self.root/'.turns').exists() else []
-        self.assertEqual(before,after);self.assertEqual([r for r in usage.events(self.root) if r['e'] in {'read','inject','update'}],[])
 
     def test_f5_a_supplied_future_date_makes_notes_due_by_that_date(self):
         made=self.cap('Wiring status','Green.',type='status',review_by=(date.today()+timedelta(days=3)).isoformat());aged=self.cap('Aged fact','Old but fine.')

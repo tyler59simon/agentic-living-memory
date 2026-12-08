@@ -1,4 +1,4 @@
-"""REG-3: a store with no Obsidian vault, run without a client app, works from session start to session end without writing a vault."""
+"""REG-3: a store with no Obsidian vault works from session start to session end without writing a vault."""
 import contextlib, io, json, os, unittest
 from unittest.mock import patch
 
@@ -15,11 +15,9 @@ class NoVaultNoClientApp(StoreFixture):
         self.assertEqual((code, err.getvalue()), (0, ''), argv)
         return json.loads(out.getvalue())
 
-    def test_a_session_runs_from_start_to_end_with_no_vault_and_no_client_app(self):
-        environment = {key: value for key, value in os.environ.items() if key != 'HIVEMIND_SESSION'}
+    def test_a_session_runs_from_start_to_end_with_no_vault(self):
         payload = {'cwd': str(self.base / 'project'), 'session_id': 'solo'}
-        with patch.dict(os.environ, environment, clear=True):
-            self.assertNotIn('HIVEMIND_SESSION', os.environ)
+        with patch.dict(os.environ, dict(os.environ), clear=True):
             started = runtime.process('claude', 'session-start', payload, self.root)
             self.assertIn('Living Memory session=', started['context'])
             saved = self.run_cli('capture', '--type', 'knowledge', '--concern', 'architecture', '--title', 'Cache layout', '--summary', 'The local cache is rebuildable.')

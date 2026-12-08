@@ -398,7 +398,7 @@ def serialize(note):
 
 # Parsed notes this process has already read, per canonical directory: {directory: {path: (mtime_ns, size, note)}}.
 # One command scans a domain several times (search, duplicate checks, the index rebuild, session context), and
-# a long-lived `serve` process scans it on every request; re-reading and re-hashing every file each time made
+# the long-lived MCP server scans it on every call; re-reading and re-hashing every file each time made
 # latency grow with the store. A file is re-read whenever its size or modification time differs.
 _PARSED = {}
 # A file changed this recently is not remembered: where timestamps are coarse, a second change could look the same.
@@ -972,8 +972,6 @@ def recover(root, operation_id, direction="forward"):
             current = digest(_bytes(path))
             if current not in {effect["before_hash"], effect["after_hash"]}:
                 raise ValueError(f"Recovery conflicts with a user edit: {effect['path']}")
-            if effect.get("blob"):
-                raise ValueError(f"{operation_id} moves the notebook attachment {effect['path']}; hosted notebooks were retired (CON-18): run recover {operation_id} --abandon")
             for side in ("before", "after"):
                 if digest(_decode(effect[side])) != effect[side + "_hash"]:
                     raise ValueError("Journal content failed integrity validation")

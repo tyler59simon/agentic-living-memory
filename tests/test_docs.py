@@ -95,15 +95,6 @@ class Assembly(unittest.TestCase):
         out = self.site.rewrite(text, 'docs/SCRIPT_REFERENCE.md', 'reference/command-line.md')
         self.assertEqual(out, '[a](protocol.md)\n```\n[b](PROTOCOL.md)\n```\n')
 
-    def test_no_page_names_the_companion_app(self):
-        # The site describes client apps in general (decided 2026-12-05); a reference doc must not bring a name back.
-        name = re.compile('hive' + 'mind', re.I)
-        for site_path, (repo_path, text) in self.site.pages.items():
-            self.assertIsNone(name.search(text), site_path)
-        for path in WEBSITE.rglob('*'):
-            if path.is_file() and path.suffix in {'.md', '.toml', '.css', '.js', '.txt'}:
-                self.assertIsNone(name.search(path.read_text(encoding='utf-8')), path)
-
 
 class Pages(unittest.TestCase):
     """Hand-written pages follow WRITING.md, checked by the same code that checks notes."""

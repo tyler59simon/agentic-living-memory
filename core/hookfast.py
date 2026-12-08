@@ -11,7 +11,7 @@ from .paths import is_within
 
 FAST_TOOLS={'read','glob','grep'}
 PATH_KEYS=('file_path','path','notebook_path','filepath')
-REGISTRY_NAMES=('document-folders.json','notebook-folders.json')   # folder_policy.REGISTRY_NAMES, without importing it when there is no registry
+REGISTRY='document-folders.json'   # folder_policy.REGISTRY, without importing it when there is no registry
 
 def _root():
     for name in ('LIVING_MEMORY_ROOT','LIVING_MEMORY_HOME'):
@@ -63,7 +63,7 @@ def quick(payload):
             done=(repos.get(repo.as_posix()) or {}).get('done') or []
             if '*' not in done and agent not in done:return None
         # A call that reaches into a hidden document folder, and any call while the registry is damaged, goes to the full hook.
-        if not any(os.path.exists(root/n) for n in REGISTRY_NAMES):return {}
+        if not os.path.exists(root/REGISTRY):return {}
         from .private_reach import folders,tool_reach
         try:private=folders(root)
         except ValueError:return None

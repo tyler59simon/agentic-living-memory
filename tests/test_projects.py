@@ -7,7 +7,7 @@ from core.note_format import render
 from core import projects,backup
 from core.runtime import protected_rule
 
-BODY=render('Hivemind is the desktop app for browsing memory.',['**Scope:** the app and its bridge'],(),(),(),'','')
+BODY=render('Demo App is the desktop app for browsing photos.',['**Scope:** the app and its sync service'],(),(),(),'','')
 SLASH=lambda p:str(p).replace(chr(92),'/')
 
 class Projects(StoreFixture):
@@ -93,9 +93,7 @@ class Projects(StoreFixture):
         code,result=self.cli('--domain','demo','update','abcdef12','--project','demo-app');self.assertEqual(code,2)
         code,result=self.cli('--domain','demo','capture','Other','--summary','Text.','--project','missing','--subject','project','--concern','architecture');self.assertNotEqual(code,0)
 
-    def test_viewer(self):
-        self.assertEqual(self.cli('--actor','viewer','projects')[0],0)
-        code,result=self.plan('create',self.payload(),actor='viewer');self.assertNotEqual(code,0);self.assertIn('Viewers',json.dumps(result))
+    def test_subagent(self):
         self.assertEqual(self.cli('--actor','subagent','projects')[0],0)
         self.assertNotEqual(self.plan('create',self.payload(),actor='subagent')[0],0)
 

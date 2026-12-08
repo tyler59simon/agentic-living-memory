@@ -104,9 +104,6 @@ class History(Base):
         self.assertEqual(activity._actor('op1','undo:abc',retired('plan'),before),'undo')
         self.assertEqual(activity._actor('op1','update',('demo',{'status':'archived','last_retirement':{'actor':'plan'}}),retired('plan')),'command')   # no transition: an ordinary edit
 
-    def test_version_advertises_history_3(self):
-        self.assertEqual(self.ok('version')['capabilities']['history'],3)
-
     def test_bare_history_rows_carry_a_summary_and_an_actor(self):
         a,_=self.story();rows=self.ok('history')
         self.assertTrue(rows and all(isinstance(r['summary'],str) and r['summary'] and isinstance(r['actor'],str) for r in rows))
@@ -145,7 +142,7 @@ class CorruptJournals(Cli):
     def test_history_skips_corrupt_journal_and_doctor_names_it(self):
         bad = self.corrupt()
         rows = self.ok('history')
-        self.assertIsInstance(rows, list)  # the Hivemind app reads history as a list
+        self.assertIsInstance(rows, list)
         self.assertGreaterEqual(len(rows), 2)
         self.assertNotIn(bad, [r['operation_id'] for r in rows])
         code, doctor, _ = self.run_cli('doctor')

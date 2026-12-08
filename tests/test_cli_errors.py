@@ -103,7 +103,7 @@ class CliErrors(StoreFixture):
             code=cli.main(['--json','version'])
         result=json.loads(out.getvalue())
         self.assertEqual((code,result['ok'],result['release']),(0,True,__version__))
-        self.assertTrue({'api','install','python','commands','capabilities'}<=set(result))
+        self.assertEqual(set(result),{'ok','release','install','python','commands'})
 
 
 class SubagentReadOnly(JsonCli):

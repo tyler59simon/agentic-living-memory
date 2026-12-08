@@ -447,7 +447,7 @@ class JournalPruning(StoreFixture):
         # Both markers are fresh -> not_due.
         with patch.dict(os.environ, {'LIVING_MEMORY_NO_BACKGROUND': '', 'LIVING_MEMORY_MAINTENANCE_CHILD': ''}):
             self.assertEqual(runtime.schedule_housekeeping(self.root), 'not_due')
-        for actor in ('subagent', 'viewer'):
+        for actor in ('subagent',):
             err = io.StringIO()
             with redirect_stderr(err):
                 self.assertNotEqual(cli(['--root', str(self.root), '--actor', actor, '--json', 'housekeep']), 0)

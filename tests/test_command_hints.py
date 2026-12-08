@@ -271,8 +271,8 @@ class Hints(StoreFixture):
 
     def test_a_charter_naming_a_routine_command_in_passing_is_not_shown(self):
         details = '\n\n## Details\n- **Conventions:** checks are `npm test` and `cargo test`.'
-        self.note('Hivemind charter', 'What Hivemind is for.' + details, type='context')
-        self.assertNotIn('Hivemind charter', self.run_command('npm test').get('context', ''))
+        self.note('Harbor charter', 'What Harbor is for.' + details, type='context')
+        self.assertNotIn('Harbor charter', self.run_command('npm test').get('context', ''))
         self.note('Vitest hangs in watch mode', 'Vitest waits for changes.' + details, type='knowledge', allow_similar=True)
         self.assertIn('Vitest hangs in watch mode', self.run_command('npm test', session='s2')['context'])
         self.note('Status spec', 'Ignored commands such as `git status` never open the index.', type='knowledge', allow_similar=True)

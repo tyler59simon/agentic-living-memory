@@ -497,14 +497,9 @@ def setup(location=None, non_interactive=False, source=None):
 
 
 def refuse_agent_setup():
-    """The refusals `alm setup` makes (core/cli.py), for install.py and integrations/setup.py run directly: not from an agent in a
-    client app terminal, a subagent or a viewer."""
-    from .runtime import CLIENT_SESSION_DENY, client_session
-    if client_session():
-        raise SystemExit('client_session: ' + CLIENT_SESSION_DENY)
-    actor = os.environ.get('LIVING_MEMORY_ACTOR')
-    if actor in ('subagent', 'viewer'):
-        raise SystemExit(f'{actor.capitalize()}s are read-only')
+    """The refusal `alm setup` makes (core/cli.py), for install.py and integrations/setup.py run directly: not from a subagent."""
+    if os.environ.get('LIVING_MEMORY_ACTOR') == 'subagent':
+        raise SystemExit('Subagents are read-only')
 
 
 def ensure_setup(location=None):

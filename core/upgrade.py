@@ -119,7 +119,7 @@ def run(rewire=False,pdf=None):
     current=summary.get('wiring_current') or []
     result.update(files=summary.get('files'),next_steps=steps,wiring_current=current,
                   operation_id=receipt.get('operation_id'),undo=receipt.get('undo'))
-    for key in ('warnings','notice','migration','pdf_text'):   # migration: the store write install.py made, whose operation undo takes
+    for key in ('warnings','notice','pdf_text'):
         if receipt.get(key):result[key]=receipt[key]
     if rewire and steps:
         wired,errors=_rewire(python,steps)

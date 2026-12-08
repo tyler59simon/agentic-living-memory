@@ -16,7 +16,6 @@ class Settle(Fixture):
     def setUp(self):
         super().setUp()
         env=patch.dict(os.environ,{'LIVING_MEMORY_ROOT':str(self.root)});env.start();self.addCleanup(env.stop)
-        os.environ.pop('HIVEMIND_SESSION',None)
         spawn=patch('core.folder_policy._spawn');spawn.start();self.addCleanup(spawn.stop)   # no background source-sync in a unit test
         self.nb=self.base/'wiki';self.nb.mkdir()
         self.ok('doc','folder','set',str(self.nb),'--title','Team wiki')
@@ -88,7 +87,7 @@ class PageSettle(Settle):
         self.assertIn('reason: not now',result['ask']);self.assertNotIn('+new line',result['ask'])
 
     def test_a_private_folder_page_is_not_named(self):
-        self.ok('doc','folder','set',str(self.nb),'--visibility','private')
+        self.ok('doc','folder','set',str(self.nb),'--visibility','hidden')
         self.check_unnamed()
 
     def test_a_page_of_a_folder_hidden_before_priv1_is_not_named(self):
@@ -168,9 +167,7 @@ class PageSettle(Settle):
         self.assertIn('+red \\x1b[31mtext\\u202e',text)
         for bad in ('\x1b','‮'):self.assertNotIn(bad,text)
 
-    def test_client_terminals_and_subagents_keep_their_own_refusals(self):
-        with patch.dict(os.environ,{'HIVEMIND_SESSION':'hm-1'}):
-            self.assertEqual(self.hook(f'proposals accept {self.pid}',permission_mode='default').get('deny'),runtime.CLIENT_SESSION_DENY)
+    def test_subagents_keep_their_own_refusal(self):
         result=self.hook(f'proposals accept {self.pid}',permission_mode='default',agent_id='a1')
         self.assertTrue(result['deny'].startswith(runtime.SUBAGENT_DENY));self.assertNotIn('ask',result)
 

@@ -56,14 +56,14 @@ class Registry(Fixture):
         self.create();code,r=self.write('create',**INCIDENT);self.assertNotEqual(code,0);self.assertIn('already exists',json.dumps(r))
 
     def test_subagents_and_viewers_cannot_write(self):
-        for actor in ('subagent','viewer'):
+        for actor in ('subagent',):
             with self.subTest(actor=actor):
                 code,r=self.cli('--actor',actor,'type','create',stdin=json.dumps(INCIDENT));self.assertNotEqual(code,0,r)
         self.assertFalse((self.root/'note_types.json').exists())
 
     def test_backup_and_version_include_types(self):
         self.assertIn('note_types.json',backup.TOP_LEVEL)
-        code,v=self.cli('version');self.assertIn('types',v['commands']);self.assertIn('type',v['commands']);self.assertEqual(v['capabilities']['note_types'],1)
+        code,v=self.cli('version');self.assertIn('types',v['commands']);self.assertIn('type',v['commands'])
 
 class Notes(Fixture):
     def test_capture_uses_the_definition(self):

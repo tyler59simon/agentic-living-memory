@@ -2,10 +2,12 @@
 
 Since 2026-11-26 every CLI write to an existing note needs the revision the caller read (--expected-revision, or REF@REVISION
 for the other notes a command names). Tests about other behaviour call `main` from here: it fills in a missing revision by
-running `read REF --metadata-only` as a viewer (no usage rows) with the same root, domain and cwd, so the write sees the note
+running `read REF --metadata-only` as a subagent with the usage diary and the command log switched off (no usage rows, no
+log line) with the same root, domain and cwd, so the write sees the note
 as the agent just read it. A revision the test passes itself is kept, so stale and missing revisions are still tested
 directly against `core.cli.main` (tests/test_revisions.py)."""
 import contextlib,io,json
+from unittest.mock import patch
 from core.cli import build_parser,main as cli_main
 from core.notes import split_revision
 
@@ -14,8 +16,8 @@ WRITES={'update','archive','restore','resolve','reopen','confirm','check','super
 
 def _read(base,ref):
     out=io.StringIO()
-    with contextlib.redirect_stdout(out),contextlib.redirect_stderr(io.StringIO()):
-        try:code=cli_main([*base,'--actor','viewer','--json','read',ref,'--metadata-only'])
+    with contextlib.redirect_stdout(out),contextlib.redirect_stderr(io.StringIO()),patch('core.usage.record'),patch('core.cli._log_command'):
+        try:code=cli_main([*base,'--actor','subagent','--json','read',ref,'--metadata-only'])
         except SystemExit as exc:code=exc.code
     if code!=0:return None
     try:return json.loads(out.getvalue()).get('revision')

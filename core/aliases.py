@@ -4,7 +4,7 @@ for and then opened.
 Off by default; `config set learned_aliases true` turns it on. With it on, `search` by the main agent writes each note query to
 a journal in .turns/ (session, the query's informative stems when there are 1 to MAX_STEMS of them, the words as typed, and the
 refs it returned). A query with a <private> span, a credential, or text the user marked private earlier in the session is never
-journaled. Subagents (and the read-only MCP server, which runs as one) and viewers teach nothing: an alias changes what later
+journaled. Subagents (and the read-only MCP server, which runs as one) teach nothing: an alias changes what later
 prompts retrieve, a durable change only the main agent may make. A `read` of
 one of those refs in the same session within WINDOW seconds, of a note whose title lacks one of those stems, makes the stems
 a candidate alias of the note (hooks/alias-candidates.json). When SESSIONS different sessions have found the note that way, the

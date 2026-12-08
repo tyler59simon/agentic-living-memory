@@ -22,7 +22,7 @@ PAPER={'letter':('Letter','11in'),'a4':('A4','297mm')}   # @page size, and the e
 LABELS={'project':'Project report','decisions':'Decision log','runbooks':'Runbook handbook','notes':'Selected notes','wiki':'Wiki'}
 # Body pages are always light (paper white, the light theme's text colours); each theme gives them a print accent that passes
 # WCAG AA (4.5:1) on white. The cover and the chapter title bands are dark in every theme: Emerald Light uses the dark green of
-# Hivemind's light-theme sidebar, as the wiki does.
+# the wiki's light-theme sidebar.
 ACCENT={'purple':'#8a3bbf','emerald':'#3b6a12','emerald-light':'#3b6a12'}
 BAND={'purple':{'bg':'#1b0626','bg2':'#341848','fg':'#f6f1fa','muted':'#dccbe8','accent':'#c884f4'},
       'emerald':{'bg':'#002420','bg2':'#0c3835','fg':'#f5f5f5','muted':'#c8d2d2','accent':'#7ecf1c'},

@@ -21,11 +21,9 @@ STALE_HOURS=48
 # Hooks skip automatic snapshots of very large stores; doctor already flags that size.
 AUTO_MAX_NOTES=1500
 TOP_LEVEL=('bindings.json','tag_taxonomy.json','projects.json','systems.json','sources.json','views.json','note_types.json','schema-version.json',
-           'document-folders.json','notebook-folders.json')   # notebook-folders.json: the folder registry's old name (folder_policy.LEGACY_REGISTRY)
-# Members an older snapshot may hold that the store no longer keeps: verify accepts them and a restore drops them (Changes removed, CON-17;
-# hosted notebooks removed, CON-18: their privacy registry and every file under domains/D/notebooks/).
-LEGACY=('changes.json','notebook-privacy.json')
-LEGACY_NOTEBOOK=re.compile(r'domains/[A-Za-z0-9_.-]+/notebooks/[^/\\]+/(?:[^/\\]+/)*[^/\\]+')
+           'document-folders.json')
+# Members an older snapshot may hold that the store no longer keeps: verify accepts them and a restore drops them (Changes removed, CON-17).
+LEGACY=('changes.json',)
 # ledger/ is append-only history with no other copy (journals do not hold it), so a snapshot saves it and a restore only adds to it.
 LEDGER=re.compile(r'ledger/sessions-\d{4}\.jsonl')
 MAINT=re.compile(r'maintenance\.json|maintenance/(?:state\.json|runs/\d{4}-\d{2}-\d{2}/[A-Za-z0-9_-]{1,100}\.json)')
@@ -67,7 +65,7 @@ def _maintenance_files(root):
 
 def _allowed(name):
     if not name or name.startswith('/') or '\\' in name or any(part in ('','.','..') for part in name.split('/')):return False
-    return name in TOP_LEVEL or name in LEGACY or bool(LEGACY_NOTEBOOK.fullmatch(name)) or name==MANIFEST or bool(MEMBER.fullmatch(name)) or bool(ALIASES.fullmatch(name)) or bool(LEDGER.fullmatch(name)) or bool(MAINT.fullmatch(name)) or bool(BRAND.fullmatch(name))
+    return name in TOP_LEVEL or name in LEGACY or name==MANIFEST or bool(MEMBER.fullmatch(name)) or bool(ALIASES.fullmatch(name)) or bool(LEDGER.fullmatch(name)) or bool(MAINT.fullmatch(name)) or bool(BRAND.fullmatch(name))
 
 def snapshots(root):
     """Existing snapshots, newest first: by timestamp, then by same-second sequence (lm-T.zip, lm-T-1.zip, ...)."""
@@ -193,7 +191,6 @@ def verify(path,max_member_bytes=None,max_total_bytes=None):
             if key in seen:raise ValueError(f'Backup members {seen[key]} and {info.filename} name the same file')
             seen[key]=info.filename
         for info in infos:
-            if LEGACY_NOTEBOOK.fullmatch(info.filename):continue   # dropped by a restore: not read
             data=_read_zip_member(archive,info,remaining,member_cap)
             remaining-=len(data)
             if info.filename.startswith('ledger/'):
@@ -272,7 +269,7 @@ def _restore_backup(root,source,max_member_bytes=None,max_total_bytes=None):
     wanted={}
     with zipfile.ZipFile(source) as archive:
         for info in archive.infolist():
-            if info.filename in skipped or LEGACY_NOTEBOOK.fullmatch(info.filename):continue
+            if info.filename in skipped:continue
             raw=_read_zip_member(archive,info,remaining,member_cap)
             remaining-=len(raw)
             wanted[info.filename]=raw.decode('utf-8')
@@ -297,9 +294,9 @@ def _restore_backup(root,source,max_member_bytes=None,max_total_bytes=None):
             off=switched_off(read_json_bytes((root/'bindings.json').read_bytes()))
             if off is not None:wanted['bindings.json']=canonical_json(off)
         except (OSError,ValueError):pass
-    from .folder_policy import LEGACY_REGISTRY,REGISTRY,restore_texts
-    if REGISTRY in wanted or LEGACY_REGISTRY in wanted:   # a restore never reopens a document folder the user made hidden since
-        wanted.update(restore_texts(root,wanted.pop(REGISTRY,None),wanted.pop(LEGACY_REGISTRY,None)))   # an older snapshot's registry lands at the new name
+    from .folder_policy import REGISTRY,restore_texts
+    if REGISTRY in wanted:   # a restore never reopens a document folder the user made hidden since
+        wanted.update(restore_texts(root,wanted.pop(REGISTRY)))
     # Notes of covered domains and the top-level files.
     current=[rel for rel in canonical_files(root) if not MAINT.fullmatch(rel) and (rel in TOP_LEVEL or BRAND.fullmatch(rel) or ((MEMBER.fullmatch(rel) or ALIASES.fullmatch(rel)) and rel.split('/')[1] in covered))]
     changes={}

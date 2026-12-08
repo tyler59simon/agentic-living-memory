@@ -66,10 +66,6 @@ class Cli(StoreFixture):
         self.assertTrue(err.splitlines()[1].startswith('next: '))
         code,_,err=self.run_main(['read','nothing-here'],tty_err=False);self.assertEqual(json.loads(err)['error']['code'],'invalid')
         self.assertEqual(self.run_main(['--json','read','nothing-here'])[2][0],'{')
-    def test_serve_replies_stay_json(self):
-        out=Tty()   # even a terminal on the serving side must not turn the replies into text
-        with patch.object(sys,'stdin',io.StringIO(json.dumps({'id':1,'argv':['search','cache']})+'\n')),contextlib.redirect_stdout(out):cli.serve(self.root,self.base/'project',set(cli.build_parser().subs.choices))
-        reply=json.loads(out.getvalue());self.assertEqual(reply['exit_code'],0);self.assertEqual(reply['result']['results'][0]['title'],'Cache policy')
     def test_help_starts_with_alm_and_lists_every_command_once_by_group(self):
         import re
         parser=cli.build_parser();text=parser.format_help();self.assertTrue(text.startswith('usage: alm '))

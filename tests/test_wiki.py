@@ -382,9 +382,9 @@ class Command(Fixture):
         self.assertEqual(len(self.ok('wiki','--format','json','--archived')['model']['notes']),8)
         code,err=self.cli('wiki','--out',str(self.root/'domains'/'demo'/'notes'/'x.html'));self.assertNotEqual(code,0);self.assertIn('--out must be outside',err['error']['message'])
 
-    def test_viewers_and_subagents_only_read(self):
-        self.sample();self.ok('wiki','--format','json',actor='viewer');self.ok('wiki','--format','json',actor='subagent')
-        for actor in ('viewer','subagent'):
+    def test_subagents_only_read(self):
+        self.sample();self.ok('wiki','--format','json',actor='subagent')
+        for actor in ('subagent',):
             for argv in (('wiki',),('wiki','--format','json','--out',str(self.base/'x.json'))):
                 code,err=self.cli(*argv,actor=actor);self.assertNotEqual(code,0);self.assertIn('read-only',err['error']['message'])
         self.assertIn('wiki',self.ok('version')['commands'])

@@ -1,5 +1,4 @@
-"""The task line fixture (tests/fixtures/task_lines.json): one parsing rule for page tasks and action items. Hivemind keeps a byte
-copy and runs the same cases through its Rust and TypeScript parsers, so a case is `{"line", "task"}` with task null for a line
+"""The task line fixture (tests/fixtures/task_lines.json): one parsing rule for page tasks and action items. A case is `{"line", "task"}` with task null for a line
 that is not a task, else {done, text, task, due, owner, priority}: text follows the box (cut at 500 characters), task is the text
 people read, and the fields are read from the cut text."""
 import json,unittest

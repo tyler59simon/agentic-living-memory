@@ -160,7 +160,7 @@ class Filters(Log):
 
     def test_every_domain_by_default_and_read_only_for_every_actor(self):
         self.assertEqual({r['domain'] for r in self.rows()},{'demo','other'})
-        for actor in ('viewer','subagent'):self.assertEqual(self.log(actor=actor)['count'],len(self.log()['rows']))
+        for actor in ('subagent',):self.assertEqual(self.log(actor=actor)['count'],len(self.log()['rows']))
         self.assertIn('log',runtime.ALLOWED_SUBCOMMANDS);self.assertNotIn('log',runtime.MUTATING_SUBCOMMANDS)
 
 class OsUser(Log):

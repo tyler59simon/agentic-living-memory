@@ -10,9 +10,8 @@ def fake_print(html_text,out_path,diagrams=0,paper=None,browser=None,timeout=Non
     return {'ok':True,'path':str(out_path),'pages':1,'bytes':15,'browser':{'name':'edge','path':'msedge.exe'}}
 
 class Command(Fixture):
-    def test_capability_and_command_list(self):
-        v=self.ok('version');self.assertIn('pdf',v['commands'])
-        self.assertEqual(v['capabilities']['pdf'],{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1})
+    def test_command_list(self):
+        self.assertIn('pdf',self.ok('version')['commands'])
 
     def test_export_json_html_and_pdf(self):
         self.sample()
@@ -48,16 +47,16 @@ class Command(Fixture):
 
     def test_viewers_and_subagents_only_read(self):
         self.sample()
-        for actor in ('viewer','subagent'):
+        for actor in ('subagent',):
             self.ok('pdf','export','--template','decisions','--format','json',actor=actor)
             self.ok('pdf','agent','list',actor=actor);self.ok('pdf','browser',actor=actor)
             for argv in (('pdf','export','--template','decisions'),('pdf','export','--template','decisions','--format','json','--out',str(self.base/'x.json')),
                          ('pdf','agent','build','brief','--request','A brief'),('pdf','agent','delete','brief'),('pdf','agent','export','brief')):
                 code,err=self.cli(*argv,actor=actor);self.assertNotEqual(code,0,argv);self.assertIn('read-only',err['error']['message'])
 
-    def test_builds_refused_in_agent_sessions_and_model_calls(self):
+    def test_builds_refused_in_model_calls(self):
         self.sample()
-        for var in ('HIVEMIND_SESSION','LIVING_MEMORY_MAINTENANCE_CHILD'):
+        for var in ('LIVING_MEMORY_MAINTENANCE_CHILD',):
             with patch.dict(os.environ,{var:'1'}):
                 code,err=self.cli('pdf','agent','build','brief','--request','A brief','--dry-run')
             self.assertNotEqual(code,0,var)

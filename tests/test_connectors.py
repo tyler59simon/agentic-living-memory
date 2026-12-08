@@ -324,7 +324,7 @@ class NoNetwork(Wiki):
         for rest in ('source-sync wiki','source-sync --all-remote'):
             with self.subTest(rest=rest):reply=self.decision(rest,agent_id='sub1');self.assertIn('deny',reply);self.assertIn('network',reply['deny'])
         self.assertIn('allow',self.decision('source-sync',agent_id='sub1'))
-        for actor in ('subagent','viewer'):
+        for actor in ('subagent',):
             code,error=self.cli('--actor',actor,'source-sync','wiki');self.assertEqual(code,2);self.assertIn('reaches the network',str(error));self.assertEqual(self.cli('--actor',actor,'source-sync')[0],0)
         self.assertEqual(self.fake.log,[])
     def test_the_source_plan_keeps_the_hosts_prompt(self):

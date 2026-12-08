@@ -6,7 +6,6 @@ from .common import load_bindings,resolve_domain,canonical_domain
 from .repository import read_json,inventory,store_lock,canonical_json,now
 from .note_types import NOTE_TYPES,TYPE_NAME
 from .links import note_links
-from .shell_guard import client_session
 
 def _payload(args):
     if getattr(args,'payload_file',None):raw=args.payload_file.read_text(encoding='utf-8')
@@ -236,11 +235,8 @@ def doctor(root,cwd,explicit=None,domain=None,read_only=False):
         load_folders(root)
         if old_shape(root):   # read as it is, so a note and not a warning (PRIV-1)
             folders_note=(f'{FOLDERS} is in an older shape (visibility private, or the private flag from before PRIV-1, all read as hidden); '
-                          'the next `doc folder set` or `doc folder unset`, or `migrate --document-folders`, rewrites it as version 3')
+                          'the next `doc folder set` or `doc folder unset` rewrites it as version 3')
     except ValueError as exc:warnings.append(f'document folders: {exc}: no source excerpt or document folder page is served until it is repaired')
-    from .migration import legacy_document_folders
-    try:warnings+=legacy_document_folders(root)
-    except OSError as exc:warnings.append(f'document folders: cannot be checked ({type(exc).__name__})')
     warnings+=[f'{name}: {count} notes; capture and freshness checks scale linearly and may slow hooks' for name,count in counts.items() if count>1500]
     scope=config.get('search_scope',{}) if isinstance(config.get('search_scope',{}),dict) else {}
     from .common import GLOBAL
@@ -386,22 +382,18 @@ def _sectioned(args,body='',note_type=None,root=None):
     return render(args.summary or '',args.detail or (),args.link or (),args.action or (),args.done or (),args.important or '',body,
                   named=[tuple(pair) for pair in args.section or ()],note_type=note_type,root=root)
 
-# source-sync writes only the derived knowledge-base index (as search --rebuild does the notes' one), so subagents and viewers may run it
+# source-sync writes only the derived knowledge-base index (as search --rebuild does the notes' one), so subagents may run it
 # (not for a remote source, which it would pull from the network: sources.sync refuses that for them).
 READ_ONLY={'help','job','config','status','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
-# Viewer: a human-facing app browsing the store. Read-only, and its reads are not usage evidence for the diary.
-VIEWER=READ_ONLY
-# Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents, viewers and client app agents.
+# Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents.
 DIRECT_WRITES={'archive','rewrite','remap','promote','source','project','system','type'}
 # Direct journaled writes that delete, merge or rewrite many notes at once (plans until 2026-11-26). The harness asks the user
-# before each (runtime keeps them out of the auto-allow list), and subagents, viewers and client app agents are refused.
+# before each (runtime keeps them out of the auto-allow list), and subagents are refused.
 BULK_WRITES={'delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown'}
 # Run by hand, a vault sync applies the deletions, archives and resolves found in the vault (automatic hook syncs do not come through here).
 VAULT_SYNCS={'sync','overlay-build','overlay-sync-all'}
-# Document folder writes: main actor only, and never from an agent inside a client app terminal. `doc propose` stays open to agents.
+# Document folder writes: main actor only. `doc propose` stays open to agents.
 DOC_WRITES={'undo','folder'}   # runtime.DOC_WRITE_ACTIONS; runtime loads lazily here
-SERVE_API=4
-SERVE_LIMIT=2*1024*1024
 
 def _relative(root,path):
     try:return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
@@ -411,14 +403,14 @@ WITHHELD_KEYS=('id','ref','domain','type','status','revision','created','updated
 
 def _sees_withheld(args):
     """Who sees a note withheld because a file it was made from is now in a hidden document folder (decided by the user on
-    2026-12-02, MCP1-G1): the Hivemind viewer, and the user at a terminal with --include-hidden. The hook refuses that flag to
-    every agent; the CLI refuses it to subagents (MCP calls run as one) and inside batch and client app sessions."""
-    return getattr(args,'actor',None)=='viewer' or bool(getattr(args,'include_private',False))
+    2026-12-02, MCP1-G1): the user at a terminal with --include-hidden. The hook refuses that flag to every agent; the CLI
+    refuses it to subagents (MCP calls run as one) and inside batch."""
+    return bool(getattr(args,'include_private',False))
 
 def _withheld_row(row,stale):
     """What an agent gets of a withheld note: its identity and the notice, never the title or text that came from the hidden file."""
     return {**{k:row[k] for k in WITHHELD_KEYS if k in row},'title':'Withheld note','withheld':True,'stale':stale,
-            'next':'The user can read it with --include-hidden at a terminal (refused to agents) or review it in a client app.'}
+            'next':'The user can read it with --include-hidden at a terminal (refused to agents).'}
 
 def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False):
     """One page of notes across domains, newest update first, with the revision a later update must expect. Unless reveal,
@@ -525,7 +517,7 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
         units=hit.pop('units',None)
         if units:hit['evidence']=[{k:u[k] for k in ('heading','role','lines','similarity')} for u in units if u['role']!='overview'][:2]
         if not explain:
-            # Trim internal ranking/gate telemetry unless --explain is passed; keeps every field Hivemind's SearchHit reads (REL-P7).
+            # Trim internal ranking/gate telemetry unless --explain is passed (REL-P7).
             for k in ('coverage','idfCoverage','titleOverlap','titleTerms','queryTerms','similarityScored','backend','backendReason','gate'):
                 hit.pop(k,None)
     result={'ok':True,'mode':scope,'domains':domains,'fallback':fallback,'relevant':gated,'results':hits}
@@ -638,7 +630,7 @@ def error_code(message,exc=None):
     import re
     if isinstance(exc,TimeoutError) and message.startswith('timed out locking'):return 'busy'   # common.file_lock
     head=re.split(r''': |["']''',message,maxsplit=1)[0].lower()
-    return 'client_session' if head=='client_session' else 'revision_required' if head=='revision_required' else 'stale' if 'stale' in head else 'conflict' if 'conflict' in head else 'invalid'
+    return 'revision_required' if head=='revision_required' else 'stale' if 'stale' in head else 'conflict' if 'conflict' in head else 'invalid'
 
 def next_step(code,message,command=None):
     """One plain next step for an error an agent can act on, else None."""
@@ -670,44 +662,14 @@ class JsonArgumentParser(argparse.ArgumentParser):
     def error(self,message):raise _ArgumentError('bad_arguments: '+message,self.prog)
 
 class _RequestStdin(__import__('io').StringIO):
-    """A serve request's stdin; `given` says whether the request carried one, so a command that needs a body can tell an
+    """An in-process command's stdin; `given` says whether the caller passed one, so a command that needs a body can tell an
     empty body from none (NS-2C re-review, R2-D5)."""
     def __init__(self,text,given):
         super().__init__(text)
         self.given=given
 
-def serve(root,cwd,commands):
-    """JSON lines on stdin: {"id", "argv", "stdin"?} -> one {"id", "exit_code", "result", "error"} line each, run in-process."""
-    real_in,real_out=sys.stdin,sys.stdout
-    if hasattr(real_in,'reconfigure'):
-        try:real_in.reconfigure(encoding='utf-8')
-        except (ValueError,OSError):pass
-    def reply(value):
-        real_out.write(json.dumps(value,ensure_ascii=False,separators=(',',':'))+'\n')
-        real_out.flush()
-    while True:
-        line=real_in.readline()
-        if not line:return 0
-        if not line.strip():continue
-        ident=None
-        try:
-            if len(line.encode())>SERVE_LIMIT:raise ValueError('Request exceeds 2 MiB')
-            request=json.loads(line)
-            if not isinstance(request,dict):raise ValueError('Request must be a JSON object')
-            ident=request.get('id')
-            argv=request.get('argv')
-            stdin=request.get('stdin','')
-            # The command comes first so it can be checked; its options follow it.
-            if not isinstance(argv,list) or not argv or any(not isinstance(v,str) for v in argv) or argv[0] not in commands:raise ValueError('argv must start with a command: '+', '.join(sorted(commands)))
-            if not isinstance(stdin,str):raise ValueError('stdin must be a string')
-        except ValueError as exc:
-            reply({'id':ident,'exit_code':2,'result':None,'error':{'code':'invalid','message':str(exc)}})
-            continue
-        code,result,failure=run_inprocess(root,cwd,argv,stdin,'stdin' in request,'cli.serve')
-        reply({'id':ident,'exit_code':code,'result':result,'error':failure if code else None})
-
-def run_inprocess(root,cwd,argv,stdin='',given=False,where='cli.serve'):
-    """Run one CLI command in this process, as serve and the MCP server do: (exit code, result JSON, error {code, message, next?})."""
+def run_inprocess(root,cwd,argv,stdin='',given=False,where='cli.run_inprocess'):
+    """Run one CLI command in this process, as the MCP server does: (exit code, result JSON, error {code, message, next?})."""
     import contextlib,io
     real_in=sys.stdin
     out=io.StringIO()
@@ -717,7 +679,7 @@ def run_inprocess(root,cwd,argv,stdin='',given=False,where='cli.serve'):
         with contextlib.redirect_stdout(out),contextlib.redirect_stderr(error):
             try:code=main(['--json','--root',str(root),'--cwd',str(cwd)]+argv)
             except SystemExit as exc:code=exc.code if isinstance(exc.code,int) else 2
-    except Exception as exc:  # one failing request must not end the session
+    except Exception as exc:  # one failing call must not end the server
         from .logs import swallowed
         swallowed(where,exc,root)
         code=1
@@ -787,13 +749,13 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Update the so
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
  'rewrite':'Rewrite several note bodies','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
- 'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types, --baseline or --document-folders)','rebuild':'Rebuild search indexes',
+ 'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types or --baseline)','rebuild':'Rebuild search indexes',
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
  'project':'Create or change a project','projects':'List projects','system':'Create or change a system','systems':'List systems','type':'Create, change or retire a custom note type','types':'List note types, built-in and custom','source':'Add or remove a knowledge-base source','sources':'List knowledge-base sources',
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
  'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
  'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings','learning':'Automatic retrieval learning: status, run, accept or reject a proposal, label a prompt','aliases':'List or remove learned aliases (learned_aliases)',
- 'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','serve':'JSON-lines server on stdin and stdout','mcp':'MCP server a harness starts from its MCP config (setup.py --mcp)','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
+ 'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','mcp':'MCP server a harness starts from its MCP config (setup.py --mcp)','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
 # The groups `alm --help` lists the commands under (CLI-2); every command is in exactly one.
 HELP_GROUPS=(
@@ -801,7 +763,7 @@ HELP_GROUPS=(
  ('Maintenance',('review','maintenance','job','learning','aliases','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
- ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','serve','mcp','version')))
+ ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','mcp','version')))
 
 def _grouped_commands():
     width=max(len(name) for _,names in HELP_GROUPS for name in names)+2
@@ -815,7 +777,7 @@ def _doc_parsers(p,common):
         common(q,True)
         return q
     def folder_page(q):q.add_argument('--file',metavar='PATH',required=True,help='A file of a document folder (absolute, or relative to the working folder)')
-    def private(q):q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='Include hidden document folders (user or local client only; refused to agents)')
+    def private(q):q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='Include hidden document folders (the user at a terminal only; refused to agents)')
     q=dsub('read','Read a file of a document folder (binary, PDF and Word files give no text)')
     folder_page(q)
     q.add_argument('--max-chars',type=int)
@@ -834,27 +796,16 @@ def _doc_parsers(p,common):
     fs=q.add_subparsers(dest='folder_action',required=True,metavar='ACTION')
     q=dsub('set','Register a document folder or change its settings',fs)
     q.add_argument('path')
-    q.add_argument('--visibility',choices=['hidden','searchable','injectable','private'],metavar='{hidden,searchable,injectable}',
-                   help='hidden: agents treat the folder as missing (private, its name before 2026-12-03, is still accepted). Left out: the folder keeps what Living Memory holds for it (a new one is searchable)')
-    pv=q.add_mutually_exclusive_group()
-    pv.add_argument('--private',dest='private',action='store_const',const=True,help=argparse.SUPPRESS)   # --visibility hidden, as before PRIV-1
-    pv.add_argument('--unhide','--no-private',dest='private',action='store_const',const=False,
-                    help='Open a hidden folder: needed with --visibility searchable or injectable, which alone leave it hidden (--no-private is the old name)')
+    q.add_argument('--visibility',choices=['hidden','searchable','injectable'],
+                   help='hidden: agents treat the folder as missing. Left out: the folder keeps what Living Memory holds for it (a new one is searchable)')
     q.add_argument('--title',metavar='TEXT',help='The name agents see for the folder (at most 200 characters; empty clears it). Left out: kept')
     q=dsub('unset','Remove a document folder (a hidden one stays excluded unless --forget)',fs)
     q.add_argument('path')
     q.add_argument('--forget',action='store_true')
 
-def _spec_file(path):
-    """The query a --spec-file holds (JSON, at most 64 KB); views.check_spec checks it."""
-    from .views import SPEC_MAX
-    if path.stat().st_size>SPEC_MAX:raise ValueError('invalid_view_spec: a query is at most 64 KB')
-    try:return json.loads(path.read_text(encoding='utf-8-sig'))
-    except ValueError as exc:raise ValueError(f'invalid_view_spec: the file is not valid JSON ({exc})') from None
-
 def _doc_body(args,required=False):
-    """A page body as bytes, exactly as given: --body-file, else stdin (in serve, the request's stdin text). Never decoded here.
-    required: a terminal or a serve request without stdin is refused instead of read as an empty body."""
+    """A page body as bytes, exactly as given: --body-file, else stdin (in-process, the caller's stdin text). Never decoded here.
+    required: a terminal or an in-process call without stdin is refused instead of read as an empty body."""
     from .docs import MAX_PAGE_BYTES
     if getattr(args,'body_file',None):
         if args.body_file.stat().st_size>MAX_PAGE_BYTES:raise ValueError(f'A page is at most {MAX_PAGE_BYTES//(1024*1024)} MiB')
@@ -883,11 +834,10 @@ def _accept_note(parser,args):
 def _proposals(args,root):
     """`proposals list|show|accept|reject` for staged notes (8 hex digits, core/proposals.py) and page edits (12, core/docs.py, document folders)."""
     from . import proposals,docs
-    from .folder_policy import normalize_id
     private=getattr(args,'include_private',False)
     if args.action=='list':
         rows=[]
-        folder_id=normalize_id(args.folder_id)   # an nb- id names the same folder as its df- form
+        folder_id=args.folder_id
         if args.kind=='note' and folder_id:raise ValueError('--folder-id belongs to page edits, not staged notes')
         if args.kind in ('note','all') and not folder_id:
             want_domain=canonical_domain(args.domain,root) if args.domain else None
@@ -932,7 +882,7 @@ def _doc(args,root,domain,cwd=None):
         from . import folder_policy
         if args.folder_action=='unset':return folder_policy.unset_folder(root,args.path,args.forget)
         if not domain:raise ValueError(UNBOUND)
-        return folder_policy.set_folder(root,args.path,domain,args.visibility,args.private,args.title)
+        return folder_policy.set_folder(root,args.path,domain,args.visibility,args.title)
     from .governance import undo
     try:journal=read_json(root/'.operations'/args.operation_id/'journal.json',None) if re.fullmatch(r'[A-Za-z0-9_-]{1,100}',args.operation_id) else None
     except ValueError:journal=None
@@ -950,7 +900,7 @@ def build_parser():
         p.add_argument('--domain',default=default)
         p.add_argument('--cwd',default=default)
         p.add_argument('--json',action='store_true',default=argparse.SUPPRESS if suppress else False)
-        p.add_argument('--actor',choices=['main','subagent','viewer'],default=argparse.SUPPRESS if suppress else os.environ.get('LIVING_MEMORY_ACTOR','main'))
+        p.add_argument('--actor',choices=['main','subagent'],default=argparse.SUPPRESS if suppress else os.environ.get('LIVING_MEMORY_ACTOR','main'))
     common(parser)
     from . import __version__
     parser.add_argument('-V','--version',action='version',version=f'alm {__version__}')
@@ -1019,7 +969,7 @@ def build_parser():
     p.add_argument('--from-proposal',metavar='ID',help='Save this staged note edited: give the whole note (title and content) beside it. To save it as staged run proposals accept ID')
     p=sub('propose')
     capture_flags(p)
-    PRIV_HELP='Include hidden document folders (user or local client only; refused to agents)'
+    PRIV_HELP='Include hidden document folders (the user at a terminal only; refused to agents)'
     p=sub('proposals')
     ps=p.add_subparsers(dest='action',required=True,metavar='ACTION')
     q=ps.add_parser('list',description='List staged notes and page edits',help='List proposals (default)')
@@ -1028,7 +978,6 @@ def build_parser():
     q.add_argument('--status',choices=['pending','accepted','rejected','all'],default='pending',help='Which proposals (default pending)')
     q.add_argument('--session',help='Only this session')
     q.add_argument('--folder-id',help='Only page edits of this document folder, by its df- id (--domain narrows them to a domain)')
-    q.add_argument('--notebook',dest='folder_id',help=argparse.SUPPRESS)   # the flag's name before document folders; kept for one release
     q.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help=PRIV_HELP)
     q=ps.add_parser('show',description='Show one proposal',help='Show one proposal')
     common(q,True)
@@ -1242,7 +1191,6 @@ def build_parser():
     g.add_argument('--schema',action='store_true',help='Upgrade bindings, the tag taxonomy and the schema version')
     g.add_argument('--note-types',action='store_true',help="Rename notes to their type's filename prefix")
     g.add_argument('--baseline',action='store_true',help='Keep the old verification baseline of notes whose checked date predates their last update')
-    g.add_argument('--document-folders',action='store_true',help='Move the folder registry and proposal records to the document folder layout and fold the folder settings a client app kept into the registry')
     p=sub('rebuild')
     p.add_argument('name',nargs='?')
     p=sub('rebaseline')
@@ -1338,19 +1286,13 @@ def build_parser():
     q=vs.add_parser('list',description='List registered views (default)',help='List views (default)')
     common(q,True)
     q.add_argument('--all-domains',action='store_true',help='Every domain, not only --domain')
-    q=vs.add_parser('add',description='Register a note view or query view',help='Add a view')
+    q=vs.add_parser('add',description='Register a note view',help='Add a view')
     common(q,True)
-    q.add_argument('reference',nargs='?',help='The note (REF, ID prefix or exact title); omit with --spec-file for a query view')
-    q.add_argument('--title',help="The view's short title (default: the note title; a query view needs one)")
-    q.add_argument('--spec-file',type=Path,help='With no REF: a query view from this JSON file')
-    q=vs.add_parser('update',description='Update a query view',help='Update a query view')
-    common(q,True)
-    q.add_argument('reference',help='Query view ID (q-xxxxxxxx; views lists them)')
-    q.add_argument('--title',help='New title')
-    q.add_argument('--spec-file',type=Path,help='Replace the query spec')
+    q.add_argument('reference',help='The note (REF, ID prefix or exact title)')
+    q.add_argument('--title',help="The view's short title (default: the note title)")
     q=vs.add_parser('remove',description='Remove a registered view',help='Remove a view')
     common(q,True)
-    q.add_argument('reference',help='Note REF/ID/title, or query view ID (q-xxxxxxxx)')
+    q.add_argument('reference',help='Note REF, ID or title')
     q=vs.add_parser('render',description='Render one view or all views',help='Render views')
     common(q,True)
     q.add_argument('reference',nargs='?',help='The note (REF, ID prefix or exact title)')
@@ -1444,8 +1386,6 @@ def build_parser():
     p.add_argument('--note',action='append',default=[])
     p=sub('domains')
     p=sub('version')
-    p=sub('serve')
-    p.add_argument('--stdio',action='store_true',required=True,help='JSON-lines requests on stdin, one reply line each on stdout')
     p=sub('mcp')
     p.add_argument('--server',choices=['read','write'],required=True,help='read: the read-only tools (search, read, ask, open, log, help), run as a subagent; '
                    'write: capture, update, check, confirm and resolve, run as the main agent (Claude Code only: its PreToolUse hook refuses subagents and adds the session)')
@@ -1559,15 +1499,6 @@ def main(argv=None):
     cwd=args.cwd or os.getcwd()
     invocation={'start':time.perf_counter(),'argv':given}
     try:
-        # Agents started in a client app's terminal inherit LIVING_MEMORY_CLIENT_SESSION (runtime.client_session); the app's own backend does not. Every path (batch and serve
-        # re-enter main) reaches this point before a governed command runs.
-        if client_session() and (args.command in {'undo','recover','upgrade','setup'}|DIRECT_WRITES|BULK_WRITES|VAULT_SYNCS or (args.command=='taxonomy' and args.action=='add') or (args.command=='config' and args.action=='set') or (args.command=='doc' and args.doc_action in DOC_WRITES)
-                                                    or (args.command=='proposals' and args.action in {'accept','reject'} and _proposal_kind(getattr(args,'id',None))=='page')):
-            from .runtime import CLIENT_SESSION_DENY
-            raise ValueError('client_session: '+CLIENT_SESSION_DENY)
-        # Hidden document folders stay out of agent sessions; only a user terminal or local client outside a client session asks for them (NS-2A).
-        if client_session() and getattr(args,'include_private',False):
-            raise ValueError('client_session: --include-hidden is not available in agent sessions; hidden document folders are excluded.')
         # The hook refuses the flag to every agent; the CLI refuses it to a declared subagent too, for hosts without the hook.
         if getattr(args,'actor',None)=='subagent' and getattr(args,'include_private',False):
             raise ValueError('--include-hidden is not available to subagents; hidden document folders are excluded.')
@@ -1583,11 +1514,11 @@ def main(argv=None):
             return 0
         if args.command=='setup':
             from .storage import setup
-            if args.actor in {'subagent','viewer'}:raise ValueError('Subagents are read-only' if args.actor=='subagent' else 'Viewers are read-only')
+            if args.actor=='subagent':raise ValueError('Subagents are read-only')
             _emit(setup(args.location,args.non_interactive,args.source),args)
             return 0
         if args.command=='upgrade':
-            if args.actor in {'subagent','viewer'}:raise ValueError('Subagents are read-only' if args.actor=='subagent' else 'Viewers are read-only')
+            if args.actor=='subagent':raise ValueError('Subagents are read-only')
             from .upgrade import run as upgrade
             _emit(upgrade(rewire=args.rewire,pdf=args.pdf),args)
             return 0
@@ -1618,50 +1549,45 @@ def main(argv=None):
             domain=None
         # propose writes only a draft in .turns/, which the main agent accepts or rejects.
         if args.actor=='subagent' and cmd not in READ_ONLY|{'propose'}:raise ValueError('Subagents are read-only; stage a draft with propose for the main agent')
-        if cmd=='taxonomy' and args.action=='add' and args.actor in {'subagent','viewer'}:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only; run taxonomy add as --actor main')
+        if cmd=='taxonomy' and args.action=='add' and args.actor=='subagent':raise ValueError('Subagents are read-only; run taxonomy add as --actor main')
         if cmd=='job' and args.action in {'submit','drop'}:
-            if args.actor in {'subagent','viewer'}:raise ValueError(f'Only the main agent does session jobs; run job {args.action} as --actor main')
+            if args.actor=='subagent':raise ValueError(f'Only the main agent does session jobs; run job {args.action} as --actor main')
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('A job cannot be submitted from inside a model call')
-        if cmd=='proposals' and args.action in {'accept','reject'} and args.actor in {'subagent','viewer'}:raise ValueError(f'Only the main agent settles proposals; run proposals {args.action} as --actor main')
-        if cmd=='doc' and args.doc_action in DOC_WRITES and args.actor in {'subagent','viewer'}:
-            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' only read document folder pages'+('; stage an edit with doc propose' if args.actor=='subagent' else '')+'; run writes as --actor main')
-        if cmd=='doc' and args.doc_action=='propose' and args.actor=='viewer':raise ValueError('Viewers are read-only; run doc propose as --actor main or --actor subagent')
-        if args.actor=='viewer' and cmd not in VIEWER:raise ValueError('Viewers are read-only; run changes as --actor main')
-        if cmd=='views' and (args.action or 'list')!='list' and args.actor in {'subagent','viewer'} and not (args.action=='render' and getattr(args,'format',None)=='json' and not getattr(args,'out',None)):
-            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: views list and render --format json (no --out) are allowed; run the rest as --actor main')
+        if cmd=='proposals' and args.action in {'accept','reject'} and args.actor=='subagent':raise ValueError(f'Only the main agent settles proposals; run proposals {args.action} as --actor main')
+        if cmd=='doc' and args.doc_action in DOC_WRITES and args.actor=='subagent':
+            raise ValueError('Subagents only read document folder pages; stage an edit with doc propose; run writes as --actor main')
+        if cmd=='views' and (args.action or 'list')!='list' and args.actor=='subagent' and not (args.action=='render' and getattr(args,'format',None)=='json' and not getattr(args,'out',None)):
+            raise ValueError('Subagents are read-only: views list and render --format json (no --out) are allowed; run the rest as --actor main')
         if cmd=='wiki':
             stray=[f for f,v in (('--restructure',args.restructure),('--model',args.model),('--budget',args.budget),('--dry-run',args.dry_run),('--progress',args.progress),('--runner',args.runner)) if v and not args.build]
             if args.build and not args.agent:raise ValueError('--build needs --agent')
             if stray:raise ValueError(', '.join(stray)+(' only applies' if len(stray)==1 else ' only apply')+' with --agent --build')
         if cmd=='wiki' and args.build:
-            if args.actor in {'subagent','viewer'}:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' cannot build the agent wiki (it calls a model and costs money); run it as --actor main')
-            if client_session():raise ValueError('client_session: Building the agent wiki spends money, so the user starts it from a terminal or local client, not an agent session.')
+            if args.actor=='subagent':raise ValueError('Subagents cannot build the agent wiki (it calls a model and costs money); run it as --actor main')
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('The agent wiki cannot be built from inside a model call')
-        if cmd=='wiki' and (args.out or args.format!='json') and args.actor in {'subagent','viewer'}:
-            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: wiki --format json (no --out) is allowed; run the rest as --actor main')
+        if cmd=='wiki' and (args.out or args.format!='json') and args.actor=='subagent':
+            raise ValueError('Subagents are read-only: wiki --format json (no --out) is allowed; run the rest as --actor main')
         if cmd=='pdf' and hasattr(args,'format'):args.format=pdf_format(args.format,args.out)
-        if cmd=='pdf' and args.actor in {'subagent','viewer'}:
+        if cmd=='pdf' and args.actor=='subagent':
             sub_action=getattr(args,'agent_action',None)
             reads=args.action=='browser' or sub_action in {'list','show'} or (
                 (args.action=='export' or sub_action=='export') and args.format=='json' and not args.out)
-            if not reads:raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: pdf export --format json (no --out), pdf agent list and show, and pdf browser are allowed; run the rest as --actor main')
+            if not reads:raise ValueError('Subagents are read-only: pdf export --format json (no --out), pdf agent list and show, and pdf browser are allowed; run the rest as --actor main')
         if cmd=='pdf' and getattr(args,'agent_action',None)=='build':
-            if client_session():raise ValueError('client_session: Building an agent PDF document spends money, so the user starts it from a terminal or local client, not an agent session.')
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('An agent PDF document cannot be built from inside a model call')
-        if cmd=='config' and args.action=='set' and args.actor in {'subagent','viewer'}:
-            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: config get is allowed; run config set as --actor main')
-        if cmd=='rebaseline' and not args.dry_run and args.actor in {'subagent','viewer'}:
-            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: rebaseline --dry-run is allowed; run the rest as --actor main')
-        if cmd=='maintenance' and args.action not in {'status','preview','history'} and args.actor in {'subagent','viewer'}:
-            raise ValueError(('Subagents' if args.actor=='subagent' else 'Viewers')+' are read-only: maintenance status, preview and history are allowed; run the rest as --actor main')
-        if cmd in SWITCH-{'status'} and args.actor in {'subagent','viewer'}:raise ValueError('Only the user turns Living Memory on or off; run it as --actor main')
+        if cmd=='config' and args.action=='set' and args.actor=='subagent':
+            raise ValueError('Subagents are read-only: config get is allowed; run config set as --actor main')
+        if cmd=='rebaseline' and not args.dry_run and args.actor=='subagent':
+            raise ValueError('Subagents are read-only: rebaseline --dry-run is allowed; run the rest as --actor main')
+        if cmd=='maintenance' and args.action not in {'status','preview','history'} and args.actor=='subagent':
+            raise ValueError('Subagents are read-only: maintenance status, preview and history are allowed; run the rest as --actor main')
+        if cmd in SWITCH-{'status'} and args.actor=='subagent':raise ValueError('Only the user turns Living Memory on or off; run it as --actor main')
         session=session or _inferred_session(args,root,cwd)   # after the domain is chosen: a guess never picks it
         if cmd not in OFF_ALLOWED:
             from .runtime import env_off
             if env_off():raise ValueError('memory_off: LIVING_MEMORY_OFF=1 is set in this environment; unset it to use Living Memory')
             if session and _session_state(root,session).get('off'):
                 raise ValueError('memory_off: Living Memory is off for this session; run alm on to use it again')
-        if cmd=='serve':return serve(root,cwd,set(subs.choices)-{'serve','mcp','setup'})
         if cmd in SWITCH:
             result=_switch(root,cmd,session,domain)
             invocation['result']=result
@@ -1691,10 +1617,9 @@ def main(argv=None):
 
 def _log_command(run,args):
     """One line per command in the operational log (core/logs.py): name, actor, domain, exit code and
-    duration, never the arguments. Viewer (app) reads are debug so polling does not flood the log. At debug
-    the line also carries the result's status, operation and counts; a sandbox store may log the text too."""
+    duration, never the arguments. At debug the line also carries the result's status, operation and counts; a sandbox store may log the text too."""
     root=run.get('root')
-    if root is None or args.command in {'logs','serve','mcp'}:return
+    if root is None or args.command in {'logs','mcp'}:return
     import re
     from . import logs
     from .runtime import session_hash
@@ -1708,7 +1633,7 @@ def _log_command(run,args):
         # finer than the exit code's invalid/conflict/stale.
         reason=re.match(r'[a-z]+_[a-z_]+(?=$|[: ])',run['error']['message'])
         error=dict(run['error'],message=logs.message(run['error']['message']),reason=reason[0] if reason else None)
-    level='error' if crash is not None else 'warning' if code else 'debug' if args.actor=='viewer' else 'info'
+    level='error' if crash is not None else 'warning' if code else 'info'
     extra={}
     result=run.get('result')
     if logs.enabled('debug') and isinstance(result,dict):
@@ -2067,19 +1992,16 @@ def _cmd_read(args,root,domain,cwd,session,subs):
                       body=text[:max(0,min(64000,args.max_chars))],truncated=len(text)>max(0,min(64000,args.max_chars)))
     elif not args.metadata_only:
         result.update(body=note['body'][:max(0,min(64000,args.max_chars))],truncated=len(note['body'])>max(0,min(64000,args.max_chars)))
-    if args.actor!='viewer':
-        from .usage import record
-        record(root,'read',[f'{d}:{n}'],session=session)   # the session ties a read to the prompt before it (core/learning.py)
-        if args.actor=='main':   # learned_aliases: only the main agent teaches (core/aliases.py)
-            from .aliases import learn_from_read
-            learn_from_read(root,session,f'{d}:{n}')
+    from .usage import record
+    record(root,'read',[f'{d}:{n}'],session=session)   # the session ties a read to the prompt before it (core/learning.py)
+    if args.actor=='main':   # learned_aliases: only the main agent teaches (core/aliases.py)
+        from .aliases import learn_from_read
+        learn_from_read(root,session,f'{d}:{n}')
     return result
 
 def _cmd_version(args,root,domain,cwd,session,subs):
     from .installer_lifecycle import CORE_RELEASE,installed_stamp
-    from .extract import pdf_available
-    return {'ok':True,'api':SERVE_API,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices),'capabilities':{'proposals':1,'restore':1,'pin':1,'rule':1,'direct_writes':2,'revisions':1,'note_types':1,'history':3,'items':{'fields':2},'maintenance':{'version':1,'actions':['status','preview','run','enable','disable','history']},'wiki_agent':{'version':1},'runner':{'version':1,'modes':['auto','claude','session','none']},'jobs':{'version':1},'pdf':{'version':1,'templates':['project','decisions','runbooks','notes','wiki'],'paper':['letter','a4'],'agent':1},'systems':{'project':1},'views':{'version':2,'kinds':['note','query']},'brand':1,
-            'docs':{'version':2,'max_page_bytes':4194304,'folder_policy':5,'accept_edited':True,'folder_proposals':1,'files':1,'extract':{'docx':True,'pdf':pdf_available()}}}}   # extract: text of document folder files; the pdf capability above is PDF output
+    return {'ok':True,'release':CORE_RELEASE,'install':installed_stamp(),'python':sys.version.split()[0],'commands':sorted(subs.choices)}
 
 def _cmd_update(args,root,domain,cwd,session,subs):
     from .notes import change
@@ -2394,13 +2316,13 @@ def _cmd_recover(args,root,domain,cwd,session,subs):
             pending=read_json(root/'.operations'/args.operation_id/'journal.json',None)
         except ValueError:
             pending=None
-        from .folder_policy import REGISTRY_NAMES,reopens as registry_reopens
+        from .folder_policy import REGISTRY,reopens as registry_reopens
         import base64
-        effects=[e for e in (pending or {}).get('effects') or [] if isinstance(e,dict) and e.get('path') in REGISTRY_NAMES] if isinstance(pending,dict) else []
-        images=[{e['path']:base64.b64decode(e[side]).decode('utf-8','replace') if e.get(side) else None for e in effects} for side in ('before','after')] if effects else []   # either direction writes the files of one side together
+        effects=[e for e in (pending or {}).get('effects') or [] if isinstance(e,dict) and e.get('path')==REGISTRY] if isinstance(pending,dict) else []
+        images=[{e['path']:base64.b64decode(e[side]).decode('utf-8','replace') if e.get(side) else None for e in effects} for side in ('before','after')] if effects else []
         reopens=any(registry_reopens(root,i) for i in images)
         if isinstance(pending,dict) and (journal_private(root,pending,authorize=True) or reopens):
-            raise ValueError(f'not_found: operation {args.operation_id} changed a hidden document folder; pass --include-hidden from a user terminal or local client to recover it')
+            raise ValueError(f'not_found: operation {args.operation_id} changed a hidden document folder; pass --include-hidden from a user terminal to recover it')
     result=abandon(root,args.operation_id) if args.abandon else recover(root,args.operation_id,args.direction)
     row=read_json(root/'.operations'/args.operation_id/'journal.json')
     from .governance import reconciled_domains
@@ -2475,7 +2397,6 @@ def _cmd_views(args,root,domain,cwd,session,subs):
     from . import views
     action=args.action or 'list'
     ref=getattr(args,'reference',None)
-    spec_file=getattr(args,'spec_file',None)
     if action=='list':
         if not domain and not args.all_domains:
             raise ValueError(UNBOUND)
@@ -2487,18 +2408,6 @@ def _cmd_views(args,root,domain,cwd,session,subs):
             raise ValueError('--out needs exactly one view')
         rows=views.render(root,views.note_rows(root),args.target,None,args.format)
         return {'ok':True,'count':len(rows),**({'models':[r['model'] for r in rows]} if args.format=='json' else {'rendered':rows})}
-    if action=='update' or (action=='add' and not ref):
-        if action=='add':
-            if not spec_file or not args.title:
-                raise ValueError('views add without a note needs --spec-file FILE and --title T')
-            return views.add_query(root,args.title,_spec_file(spec_file))
-        if not ref or not views.QUERY_ID.fullmatch(ref):
-            raise ValueError('views update needs a query view ID (q-xxxxxxxx; views lists them)')
-        return views.update_query(root,ref,_spec_file(spec_file) if spec_file else None,args.title)
-    if ref and views.QUERY_ID.fullmatch(ref) and action in {'remove','render'}:
-        if action=='render':
-            raise ValueError('query_views_run_in_client: a query view is evaluated by an external UI client; ALM stores its spec')
-        return views.remove(root,ref)
     if not ref:
         raise ValueError(f'views {action} needs a note: REF, ID prefix or exact title')
     try:
@@ -2601,7 +2510,7 @@ def _cmd_batch(args,root,domain,cwd,session,subs):
     result=[]
     from .runtime import _subcommand
     for item in batch:
-        if set(item)!={'argv'} or not isinstance(item['argv'],list) or any(not isinstance(v,str) for v in item['argv']) or not item['argv'] or _subcommand(item['argv']) in {'batch','serve','mcp'}:
+        if set(item)!={'argv'} or not isinstance(item['argv'],list) or any(not isinstance(v,str) for v in item['argv']) or not item['argv'] or _subcommand(item['argv']) in {'batch','mcp'}:
             raise ValueError('Invalid batch command')
         out=io.StringIO()
         error=io.StringIO()
@@ -2664,9 +2573,8 @@ def _cmd_sync_ops(args,root,domain,cwd,session,subs):
         raise ValueError(UNBOUND)
     from .sync import sync,build_overlay
     if cmd=='sync':
-        from .sync import forget_page_mirror,write_status
+        from .sync import write_status
         result=sync(domain,args.vault,root)
-        forget_page_mirror(domain,root)
         write_status(domain,args.vault,root)
         return result
     return build_overlay(domain,args.vault,root)
@@ -2691,8 +2599,8 @@ def _cmd_store_ops(args,root,domain,cwd,session,subs):
         from .backup import restore_backup
         return restore_backup(root,args.file)
     if cmd=='migrate':
-        from .migration import migrate_schema,migrate_note_types,migrate_baseline,migrate_document_folders
-        return (migrate_schema if args.schema else migrate_note_types if args.note_types else migrate_document_folders if args.document_folders else migrate_baseline)(root)
+        from .migration import migrate_schema,migrate_note_types,migrate_baseline
+        return (migrate_schema if args.schema else migrate_note_types if args.note_types else migrate_baseline)(root)
     if cmd in {'rebuild','validate'}:
         d=args.name or domain
         if not d:
@@ -2763,7 +2671,7 @@ def _cmd_ingest_ops(args,root,domain,cwd,session,subs):
             return {'ok':True,'domain':domain,'recorded':record_skips(root,domain,items or [],cwd,load_bindings(root)),'cleared':clear_skips(root,domain,clear or [],cwd,load_bindings(root))}
     if cmd=='source-sync':
         from .sources import sync
-        return sync(root,domain,args.name,args.rebuild,all_remote=args.all_remote,network=args.actor not in {'subagent','viewer'})
+        return sync(root,domain,args.name,args.rebuild,all_remote=args.all_remote,network=args.actor!='subagent')
     raise ValueError('Unsupported command')
 
 def _cmd_job(args,root,domain,cwd,session,subs):
@@ -2773,8 +2681,8 @@ def _cmd_job(args,root,domain,cwd,session,subs):
         rows=jobs.rows(root)
         return {'ok':True,'jobs':rows,'hint':'Session jobs wait for the user: do one only when the user asks (job show ID, then job submit ID --payload-file FILE).' if rows else None}
     if a=='show':
-        # A retrieval-labels packet holds past prompts, which eval sample and learning status keep from subagents and viewers too.
-        if args.actor in {'subagent','viewer'} and jobs.get(root,args.id).get('kind')=='retrieval-labels':
+        # A retrieval-labels packet holds past prompts, which eval sample and learning status keep from subagents too.
+        if args.actor=='subagent' and jobs.get(root,args.id).get('kind')=='retrieval-labels':
             raise ValueError('Only the main agent reads a retrieval-labels job: it holds past prompts; run job show as --actor main')
         return jobs.show(root,args.id,args.offset)
     if a=='drop':
@@ -2831,7 +2739,7 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
     if cmd=='domains':
         return list_domains(root)
     if cmd=='doctor':
-        return doctor(root,cwd,args.root,domain,read_only=args.actor in {'subagent','viewer'})
+        return doctor(root,cwd,args.root,domain,read_only=args.actor=='subagent')
     if cmd=='eval':
         return _eval_sample(args,root,domain)
     if cmd=='stats':

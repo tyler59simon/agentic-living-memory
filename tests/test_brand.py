@@ -96,7 +96,6 @@ class Brand(BrandFixture):
 
     def test_the_brand_folder_is_protected_and_reported(self):
         self.assertEqual(protected_rule(str(self.root/'brand'/'default.logo'),str(self.base),self.root),'config')
-        self.assertEqual(self.ok('version')['capabilities']['brand'],1)
 
 class BrandSafety(BrandFixture):
     """Codex review of e55e529 (2026-11-28)."""

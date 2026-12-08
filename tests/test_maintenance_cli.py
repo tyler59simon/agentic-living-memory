@@ -94,17 +94,10 @@ class Commands(Base):
         detail = self.ok('maintenance', 'history', '--run', ran['id'])
         self.assertEqual([(d['ref'], d['action'], d['result']) for d in detail['decisions']], [(self.ref(a), 'archive', 'applied')])
         self.assertFalse(self.ok('maintenance', 'disable')['enabled'])
-        lines = ''.join(json.dumps({'id': i, 'argv': argv}) + '\n' for i, argv in enumerate([['maintenance', 'status'], ['maintenance', 'preview'], ['maintenance', 'history']]))
-        out = io.StringIO()
-        with patch('sys.stdin', io.StringIO(lines)), contextlib.redirect_stdout(out):
-            main(['--root', str(self.root), '--domain', 'demo', 'serve', '--stdio'])
-        replies = [json.loads(line) for line in out.getvalue().splitlines()]
-        self.assertEqual([r['exit_code'] for r in replies], [0, 0, 0])
-        self.assertEqual((replies[0]['result']['enabled'], 'candidates' in replies[1]['result'], 'runs' in replies[2]['result']), (False, True, True))
 
-    def test_subagents_and_viewers_get_the_reads_only(self):
+    def test_subagents_get_the_reads_only(self):
         self.status_note()
-        for actor in ('subagent', 'viewer'):
+        for actor in ('subagent',):
             for action in ('status', 'preview', 'history'):
                 self.assertEqual(self.cli('maintenance', action, actor=actor)[0], 0, (actor, action))
             for action in ('run', 'enable', 'disable'):

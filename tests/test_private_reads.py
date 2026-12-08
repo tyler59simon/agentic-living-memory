@@ -136,8 +136,8 @@ class PrivateReads(StoreFixture):
         return {'tool_name':tool,'session_id':'s1','cwd':str(self.repo),'tool_input':{'file_path':path} if tool=='Read' else {'pattern':'x'}}
 
     def test_the_fast_path_hands_private_reads_to_the_full_hook(self):
-        from core.folder_policy import REGISTRY_NAMES
-        self.assertEqual(hookfast.REGISTRY_NAMES,REGISTRY_NAMES)
+        from core.folder_policy import REGISTRY
+        self.assertEqual(hookfast.REGISTRY,REGISTRY)
         self.assertIsNone(hookfast.quick(self.fast_payload(str(self.diary/'a.md'))))
         self.assertIsNone(hookfast.quick(self.fast_payload('',tool='Grep')))
         self.assertEqual(hookfast.quick(self.fast_payload(str(self.repo/'src'/'b.py'))),{})

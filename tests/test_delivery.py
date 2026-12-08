@@ -250,7 +250,7 @@ class LauncherInstall(StoreFixture):
         self.assertEqual(self.inst()['launcher']['action'],'keep')
         self.assertTrue(self.launcher.active(self.home/'app'/'living_memory.py'))
         shown=subprocess.run([str(self.exe),'--json','version'],capture_output=True,text=True);self.assertEqual(json.loads(shown.stdout)['ok'],True)
-    def test_ownership_record_names_the_installing_python(self):   # REG-4: Hivemind reads it to start ALM
+    def test_ownership_record_names_the_installing_python(self):   # alm upgrade runs install.py with it
         self.inst();record=json.loads((self.home/'app'/'.core-ownership-v1.json').read_text(encoding='utf-8'))
         self.assertEqual(record['interpreter'],sys.executable)
     def test_a_second_uninstall_finds_nothing_to_remove(self):

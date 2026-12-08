@@ -104,7 +104,7 @@ class StoreCase(StoreFixture):
         init_domain('side',[str(self.base/'side')],self.root)
         code,result=self.cli('unbind','_global');self.assertEqual(code,2);self.assertIn('global',result['error']['message'])
         self.assertEqual(self.cli('unbind','nowhere')[0],2)
-        for actor in ('subagent','viewer'):self.assertEqual(self.cli('--actor',actor,'unbind','side')[0],2)
+        for actor in ('subagent',):self.assertEqual(self.cli('--actor',actor,'unbind','side')[0],2)
         from core.runtime import ALLOWED_SUBCOMMANDS
         self.assertNotIn('unbind',ALLOWED_SUBCOMMANDS)
     def test_transaction_restart_and_preflight(self):

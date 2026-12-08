@@ -34,7 +34,7 @@ class Links(StoreFixture):
         shared=self.add('Shared fact','Holds everywhere.',domain='_global')
         child=self.add('Child note','See [[cache|the cache]], [[Parent Rule#why]], [[shared fact]] and [[Nowhere]].',domain='child')
         source=self.add('Uses cache','Depends on [[CACHE]] and itself [[Uses cache]].')
-        code,result=self.cli('search','--links','--domain','child','--actor','viewer')
+        code,result=self.cli('search','--links','--domain','child','--actor','subagent')
         self.assertEqual(code,0,result)
         edges={(e['from'],e['to'],e['kind']) for e in result['edges']}
         # The child domain sees its parent (demo) and the global domain; 'cache' is in demo, not child.

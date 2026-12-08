@@ -1,6 +1,6 @@
 """Document folders, stage E: every file of a registered folder is a page. Agents read any file with `doc read --file` and stage
 edits to text files (UTF-8, or cp1252 written back as cp1252) with `doc propose --file`; binary files, PDF and Word documents and
-Hivemind's rich pages are read only, and the edit guard denies every direct edit. Design: DOCUMENT_FOLDERS.md."""
+Obsidian canvas files are read only, and the edit guard denies every direct edit. Design: DOCUMENT_FOLDERS.md."""
 import builtins,contextlib,io,json,os,sqlite3,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,7 +15,7 @@ class Formats(unittest.TestCase):
     def test_kind_of_by_extension_and_bytes(self):
         cases=[('a.md',b'# x\n',('text','utf-8')),('a.md',b'\xef\xbb\xbf# x\n',('text','utf-8')),('a.md','café €'.encode('cp1252'),('text','cp1252')),
                ('a.py',b'',('text','utf-8')),('a.png',b'\x89PNG\r\n\x1a\n\x00\x00',('binary',None)),('a.txt',b'one\x00two',('binary',None)),
-               ('a.pdf',b'%PDF-1.7 text',('pdf',None)),('a.DOCX',b'PK\x03\x04',('docx',None)),('a.hmdoc',b'{"blocks":[]}',('rich','utf-8')),
+               ('a.pdf',b'%PDF-1.7 text',('pdf',None)),('a.DOCX',b'PK\x03\x04',('docx',None)),
                ('a.canvas',b'{}',('rich','utf-8')),('a.canvas',b'\x00',('binary',None)),('new.pdf',None,('pdf',None)),('new.txt',None,('text','utf-8'))]
         cases+=[('a.txt',b'ok '+bytes([b]),('binary',None)) for b in (0x81,0x8D,0x8F,0x90,0x9D)]   # cp1252's undefined bytes
         for name,data,want in cases:
@@ -61,7 +61,7 @@ class Files(Folder):
 
     def test_binary_pdf_docx_and_rich_files_are_read_only(self):
         files={'logo.png':b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR','blob.dat':b'ab\x00cd','odd.txt':b'ok \x81','paper.pdf':b'%PDF-1.7\n','memo.docx':b'PK\x03\x04',
-               'board.canvas':b'{"nodes":[]}','page.hmdoc':b'{"type":"doc","content":[]}'}
+               'board.canvas':b'{"nodes":[]}'}
         for rel,data in files.items():self.put(rel,data)
         for rel,data in files.items():
             with self.subTest(rel=rel):
@@ -74,7 +74,7 @@ class Files(Folder):
                 code,text=self.fails('doc','propose','--file',str(self.nb/rel),'--base-revision',digest(data),'--body-file',self.body_file(b'text'),actor='subagent')
                 self.assertIn('read_only',text);self.assertIn('tell the user',text)
                 self.assertEqual((self.nb/rel).read_bytes(),data)
-        for rel in ('new.pdf','new.docx','new.hmdoc','sub/new.canvas'):   # a new file named like a read-only one
+        for rel in ('new.pdf','new.docx','sub/new.canvas'):   # a new file named like a read-only one
             with self.subTest(rel=rel):
                 code,text=self.fails('doc','propose','--file',str(self.nb/rel),'--body-file',self.body_file(b'text'),actor='subagent');self.assertIn('read_only',text)
         self.assertEqual(self.listing(),[])
@@ -89,9 +89,6 @@ class Files(Folder):
         tasks=[r['task'] for r in self.ok('open')['items'] if r['kind']=='page']
         self.assertEqual(tasks,['From a page'])
 
-    def test_version_reports_docs_files(self):
-        self.assertEqual(self.ok('version')['capabilities']['docs']['files'],1)
-
 
 class Guard(Folder):
     def hook(self,tool,tool_input):
@@ -99,11 +96,11 @@ class Guard(Folder):
         with patch.dict(os.environ,{'LIVING_MEMORY_ROOT':str(self.root)}):return runtime.process('claude','pre-tool-use',payload,self.root)
 
     def test_text_files_get_the_propose_denial_and_read_only_files_the_read_only_one(self):
-        self.put('app.py',b'print(1)\n');self.put('logo.png',b'\x89PNG\x00');self.put('a.pdf',b'%PDF');self.put('b.docx',b'PK');self.put('c.hmdoc',b'{}')
+        self.put('app.py',b'print(1)\n');self.put('logo.png',b'\x89PNG\x00');self.put('a.pdf',b'%PDF');self.put('b.docx',b'PK')
         for rel in ('app.py','new.txt','menu.md'):
             with self.subTest(rel=rel):
                 deny=self.hook('Write',{'file_path':str(self.nb/rel)})['deny'];self.assertIn('doc propose --file',deny)
-        for rel,label in (('logo.png','binary file'),('a.pdf','PDF'),('b.docx','Word document'),('c.hmdoc','rich page'),('new.canvas','rich page')):
+        for rel,label in (('logo.png','binary file'),('a.pdf','PDF'),('b.docx','Word document'),('new.canvas','rich page')):
             with self.subTest(rel=rel):
                 deny=self.hook('Edit',{'file_path':str(self.nb/rel)})['deny']
                 self.assertIn(f'is a {label} of document folder',deny);self.assertIn('doc read --file',deny);self.assertIn('Tell the user',deny)

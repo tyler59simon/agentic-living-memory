@@ -11,14 +11,14 @@ from .note_types import NOTE_TYPES
 from .instructions import FALLBACK_PROTOCOL,AUTO_MEMORY,fallback_usage,installed
 from .shell_guard import (
     SCRIPT,GLOBAL_OPTIONS,VALUE_OPTIONS,ALLOWED_SUBCOMMANDS,MUTATING_SUBCOMMANDS,
-    CLIENT_GOVERNED,CLIENT_SESSION_DENY,CLIENT_SESSION_VARS,client_session,DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,SERVE_DENY,MCP_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
+    DOC_WRITE_ACTIONS,DOC_AGENT_ACTIONS,PRIVATE_DENY,MCP_DENY,SUBAGENT_DENY,PAGE_SETTLE_DENY,PAGE_SETTLE_EDITED,PAGE_SETTLE_OTHER_STORE,PROPOSAL_OPTIONS,
     SHELL_META,POWERSHELL_META,STOP_PARSING,POWERSHELL_QUOTES,SHELL_GRAMMARS,
     SHELL_WRAPPERS,PREFIX_COMMANDS,INTERPRETER,ASSIGNMENT,PAGE_ID,FILE_OPTIONS,
     READONLY_SIMPLE,READONLY_GIT,VARIABLE_PARAMETER,FOREACH_PROPERTIES,FIND_WRITERS,NULL_SINKS,
     SHELL_KEYWORDS,SHELL_CLOSERS,SED_FLAGS,SED_SAFE,AWK_UNSAFE,XARGS_VALUED,UNIQ_VALUED,
     active,_norm,shell_command,shell_grammar,argv_grammar,_words,_parsed,_option_width,_subcommand,memory_subcommand,
     _names_memory,_doc_action,doc_write,serve_command,_command_words,_memory_option_words,include_private,
-    _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,client_governed,_option_values,remote_sync,
+    _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,_option_values,remote_sync,
     views_write,_json_format,wiki_build,wiki_write,pdf_build,pdf_prompted,pdf_write,maintenance_write,maintenance_paid,rebaseline_write,
     proposals_write,taxonomy_write,memory_write,subagent_write_verb,auto_allowed,
     _positional,_sed_script_safe,_sed_readonly,_awk_readonly,_xargs_command,_readonly_segment,_shell_pipelines,
@@ -152,9 +152,8 @@ def shell_store_rule(text,cwd,root):
             if rule:return rule
     return None
 
-# Who may not edit a file of a document folder (a registered folder outside the store) directly: 'all' agent sessions,
-# 'client' (only the agent terminals a client app starts) or 'off'. They stage the edit with doc propose --file instead.
-FOLDER_GUARD='all'
+# No agent edits a file of a document folder (a registered folder outside the store) directly; agents stage the edit with
+# doc propose --file instead.
 
 def folder_rule(path,cwd,root):
     """The registry entry of the document folder that a file belongs to (any file outside dot-folders), with `effective_level`
@@ -199,7 +198,7 @@ def folder_deny(path,entry,cmd):
         return (f'Living Memory: {path} is a {READ_ONLY_LABEL.get(kind,"read-only file")} of document folder {entry.get("path")}; agents can read it with '
                 f'{cmd} doc read --file "{path}" but not change it. Tell the user.')
     return (f'Living Memory: {path} is a file of document folder {entry.get("path")}. Read it with {cmd} doc read --file "{path}", then stage your edit with '
-            f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, in a client app or from a terminal with alm proposals accept|reject.')
+            f'{cmd} doc propose --file "{path}" --base-revision R --body-file F; only the user accepts or rejects it, from a terminal with alm proposals accept|reject.')
 
 def private_reach_rule(name,args,text,cwd,root,grammar=None):
     """The refusal for an agent's read, search, listing or shell command that reaches into a hidden document folder
@@ -235,9 +234,9 @@ def protected_rule(path,cwd,root):
         if is_within(p,root/'domains'):return 'domains'
         if any(is_within(p,root/part) for part in ('ledger','.views','maintenance','.operations','backups','.turns','brand')):return 'config'
         if path_key(p) in {path_key(x) for x in (root/'bindings.json',root/'tag_taxonomy.json',root/'projects.json',root/'systems.json',root/'sources.json',root/'note_types.json',root/'maintenance.json',root/'views.json',root/'.relocated.json',
-                 root/'document-folders.json',root/'notebook-folders.json',config_path())}:return 'config'
+                 root/'document-folders.json',config_path())}:return 'config'
         # Vault edits, archives and deletions are applied at sync, so agents must not write there either.
-        return 'vault' if any(is_within(p,v/folder) for v in vault_roots(root) for folder in ('Domains','Archive','Dashboards','Notebooks')) else None
+        return 'vault' if any(is_within(p,v/folder) for v in vault_roots(root) for folder in ('Domains','Archive','Dashboards')) else None
     except (ValueError,OSError):return None
 
 _VAULT_ROOTS_CACHE={}   # str(root) -> (sig, frozenset(Path))
@@ -1248,17 +1247,14 @@ def _pre_tool_guards(name,args,text,grammar,cwd,root,domain,state,payload,detail
     if rule:
         detail.update(tool=name,decision='deny:protected-shell:'+rule)
         return {'deny':STORE_WRITE_DENY}
-    if client_session() and text and client_governed(text,grammar):
-        detail.update(tool=name,decision='deny:client_session')
-        return {'deny':CLIENT_SESSION_DENY}
     if text and include_private(text,grammar):
         detail.update(tool=name,decision='deny:hidden')
         return {'deny':PRIVATE_DENY}
     server=serve_command(text,grammar) if text else None
     if server:   # G8: its requests could carry --include-hidden past this check
         detail.update(tool=name,decision='deny:'+server)
-        return {'deny':MCP_DENY if server=='mcp' else SERVE_DENY}
-    if name in EDIT_TOOLS and (FOLDER_GUARD=='all' or (FOLDER_GUARD=='client' and client_session())):
+        return {'deny':MCP_DENY}
+    if name in EDIT_TOOLS:
         for raw in raw_paths(args):
             entry=folder_rule(raw,cwd,root)
             if entry:

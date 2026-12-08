@@ -86,11 +86,6 @@ class Command(Cli):
         self.assertEqual(self.ok('job','drop',row['id'])['dropped'],row['id'])
         self.assertEqual(self.ok('job','list')['jobs'],[])
 
-    def test_version_lists_the_runner_and_jobs(self):
-        caps=self.ok('version')['capabilities']
-        self.assertEqual(caps['jobs'],{'version':1})
-        self.assertEqual(caps['runner']['modes'],['auto','claude','session','none'])
-
 class Guard(Cli):
     def decision(self,rest):
         project=self.base/'project';project.mkdir(exist_ok=True)
