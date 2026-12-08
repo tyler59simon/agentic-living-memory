@@ -1092,6 +1092,14 @@ def handoff(root,domain,session,state,harness):
     if not lines:return ''
     return _cap('\n'.join(['Before this compaction (Living Memory adds what the summary does not carry):']+lines),HANDOFF_BUDGET)+'\n'
 
+def _release_handoff(root,session,at,previous):
+    """Give back a prompt handoff claim (PROMPT_HANDOFF) that no reply carried, so the next prompt delivers it."""
+    def release(s):
+        if s.get('handoff_at')!=at:return
+        if previous:s['handoff_at']=previous
+        else:s.pop('handoff_at',None)
+    _update(root,session,release)
+
 def _forget_delivered(s):
     """A new or compacted context has seen no note or map hint delivered before it; exploration counts and reminders stand."""
     for key in ('shown','shown_snippet','overview_shown','delivered','topic'):s.pop(key,None)
@@ -1138,6 +1146,9 @@ def process(harness,event,payload,root=None):
     try:result=_process(harness,event,payload,root,info)
     except Exception as exc:
         logs.write('error','hook',event,root,**fields(),**extra({}),error=logs.error_fields(exc))
+        if info.get('handoff_claim'):
+            try:_release_handoff(root,*info['handoff_claim'])
+            except (OSError,TimeoutError):pass
         raise
     finally:repository.LOCK_TIMEOUT=previous
     context=result.get('context') or result.get('instructions')
@@ -1583,11 +1594,14 @@ def _process(harness,event,payload,root=None,info=None):
             def claim(s):
                 at=(s.get('compactions') or [{}])[-1].get('at')
                 if at and at!=s.get('handoff_at'):
+                    claimed.append((at,s.get('handoff_at')))
                     s['handoff_at']=at
                     _forget_delivered(s)
-                    claimed.append(at)
             state=_update(root,session,claim)
             if claimed:
+                # The claim stands only once the reply carries the handoff: process() gives it back if this hook fails, and
+                # so does the cap below if it cuts the handoff, so the next prompt delivers it.
+                info['handoff_claim']=(session,)+claimed[0]
                 handed=handoff(root,domain,session,state,harness)
                 resume+=handed
                 detail['handoff_chars']=len(handed)
@@ -1616,6 +1630,12 @@ def _process(harness,event,payload,root=None,info=None):
         # rules and CMD) and is cut to whole lines only when it could not fit even with no brief or maps.
         if resume:
             from .session_start import _cap
+            if info.get('handoff_claim'):
+                kept=_cap(resume,max(0,PROMPT_HARD_CAP-len(header)-governance_len-HIT_RESERVE))
+                if handed not in kept:   # cut: send the rest without a partial handoff, and leave it to the next prompt
+                    _release_handoff(root,*info.pop('handoff_claim'))
+                    resume=resume[:len(resume)-len(handed)]
+                    detail['handoff_cut']=True
             resume=_cap(resume,max(0,PROMPT_HARD_CAP-len(header)-governance_len-HIT_RESERVE))
             if resume and not resume.endswith('\n'):resume+='\n'
         # The brief and maps get what PROMPT_HARD_CAP leaves after the header, resume prefix, governance and HIT_RESERVE; when
@@ -1765,6 +1785,7 @@ def _process(harness,event,payload,root=None,info=None):
             except (OSError,TimeoutError):pass
         # Governance lines go last, as before, and were counted in the budget first.
         for line in governance:result['context']+='\n'+line
+        info.pop('handoff_claim',None)   # the reply carries it: delivered
         if detail.get('signal') in SIGNAL_TEXT:
             # Raised here, in the turn that can act on it, instead of costing an extra turn at Stop.
             from .usage import record

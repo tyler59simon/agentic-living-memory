@@ -128,6 +128,18 @@ class Hooks(CompactionFixture):
         runtime.process('claude','pre-compact',self.payload,self.root)
         self.assertNotIn('Before this compaction',ask('claude'))   # Claude Code hands off at SessionStart(compact)
 
+    def test_copilot_handoff_waits_for_the_next_prompt_when_a_reply_fails_or_cuts_it(self):
+        import unittest.mock
+        saved=self.note()
+        runtime._update(self.root,'session',lambda s:s.update(saved=[f"demo:{saved['id']}"]))
+        ask=lambda:runtime.process('copilot','user-prompt',{**self.payload,'prompt':'What next for the uploads?'},self.root).get('context','')
+        runtime.process('copilot','pre-compact',self.payload,self.root)
+        with unittest.mock.patch.object(runtime,'context',side_effect=RuntimeError('boom')),self.assertRaises(RuntimeError):ask()
+        with unittest.mock.patch.object(runtime,'PROMPT_HARD_CAP',300):cut=ask()   # no room for the handoff
+        self.assertNotIn('Before this compaction',cut);self.assertNotIn('Saved this session',cut)   # never half a handoff
+        self.assertIn('Before this compaction',ask())   # neither reply carried it, so this one does
+        self.assertNotIn('Before this compaction',ask())
+
     def test_copilot_delivers_notes_again_after_a_compaction(self):
         # The compacted context has lost what earlier prompts injected, as after SessionStart(compact).
         note=self.note()
