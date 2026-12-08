@@ -53,7 +53,7 @@ A hidden folder opens again only with both `--unhide` and `--visibility searchab
 
 - **Agents read:** `doc read --file PATH` returns the page's text, format, revision and whether it is read-only; `search QUERY --pages` finds pages.
 - **Agents stage edits:** `doc propose --file PATH --base-revision R --body-file F` stages the whole new text against the revision the agent read. Subagents may run it too.
-- **Direct edits are refused:** the hook refuses an agent's Edit, Write, MultiEdit, NotebookEdit or apply_patch on any file in a document folder, in every harness. Shell writes are not covered.
+- **Direct edits are refused:** the hook refuses an agent's Edit, Write, MultiEdit, NotebookEdit or apply_patch on any file in a document folder, in every agent. Shell writes are not covered.
 - **Only you settle:** you accept or reject in a client app, from a terminal with `alm proposals accept ID` or `alm proposals reject ID`, or in Claude Code by approving the agent's command in the permission prompt.
 
 This is a staged edit from a throwaway store, then the list of pending proposals:
@@ -77,7 +77,7 @@ Proposals:
 - 16c364403118  onboarding.md  [pending, payments, page]
 ```
 
-In Claude Code's `default`, `acceptEdits`, `plan` and `auto` permission modes, the hook asks you, and the permission prompt shows the start of the diff. In other modes and in the other harnesses, the hook refuses the agent's command and tells it to show you `alm proposals show ID` and ask you to run the accept yourself. `proposals accept` refuses when the page changed since the edit was staged (`stale_revision`), so a save you made in the meantime is never overwritten.
+In Claude Code's `default`, `acceptEdits`, `plan` and `auto` permission modes, the hook asks you, and the permission prompt shows the start of the diff. In other modes and in the other agents, the hook refuses the agent's command and tells it to show you `alm proposals show ID` and ask you to run the accept yourself. `proposals accept` refuses when the page changed since the agent staged the edit (`stale_revision`), so a save you made in the meantime is never overwritten.
 
 ## Read-only kinds
 

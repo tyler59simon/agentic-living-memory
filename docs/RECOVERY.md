@@ -1,15 +1,80 @@
 # Recovery and history
 
-Every canonical/configuration mutation records preimages, postimages, hashes, and durable intent under STORE/.operations/OPERATION/journal.json before writes. A single OS store lock serializes cooperating writers. A crash can leave a partially applied operation; it is recoverable, not instantly atomic across the entire filesystem.
+Agentic Living Memory (ALM) journals every change to canonical notes and configuration. Before it writes, it records preimages, postimages, hashes and durable intent under STORE/.operations/OPERATION/journal.json. A single OS store lock serializes cooperating writers. A crash can leave a partially applied operation: it is recoverable, not instantly atomic across the entire filesystem.
 
-Run `doctor` to discover pending operations, `history` to inspect receipts, and `recover OPERATION --direction forward` to finish or `--direction backward` to restore. Backward applies only to unfinished operations: a `committed` operation is reversed through `undo OPERATION`, and a `rolled_back` one cannot be finished forward. Each write first rolls forward any pending operation and reports it as `recovered`; one it cannot finish appears in `warnings` with the `recover OPERATION` or `recover OPERATION --abandon` command to run. Recovery preflights every touched path against known pre/post hashes before the first write, preserves unknown user edits, validates journal content, and can resume after another interruption. Rebuild derived indexes/views after external repair (`rebuild DOMAIN`): it indexes every note that parses, lists notes that fail validation under `warnings`, and fails only when the domain's notes folder is missing; `validate DOMAIN` reports the same issues as errors. CLI recovery attempts reconciliation for affected domains. Canonical Markdown remains authoritative if derived regeneration fails.
+## Interrupted operations
 
-The pending marker is written before the journal, so a crash between the two leaves a marker without a journal, and the next write removes it. `undo OPERATION` returns a note to its earlier text and location, and refuses when later edits would be lost. `restore REF` is different: it moves a note archived earlier forward to `notes/` and keeps edits made to other notes since, which `undo` of the archive cannot do. A completed operation can be reversed through `undo OPERATION`. Every operation is a direct write (note edits, archive, rewrite, remap, promote, taxonomy and registry writes, and the bulk writes: delete, merge, retag, migrate, restore-backup, import, ingest and overlay-teardown), so the undo runs at once, is itself journaled, and rejects later conflicting edits (`Undo conflicts with later edits`). `undo` finds an install operation (`i-...`) in the install folder and a harness setup operation (`s-HARNESS-...`) in that harness home by itself; an overlay teardown is undone with `--root VAULT`. Keep journals/backups private: they contain historical note and configuration preimages. Maintenance telemetry reset does not delete these recovery records. The only journals ever deleted automatically are committed Obsidian sync bookkeeping (`overlay_views`, `overlay_sync`, `overlay_state`) older than 14 days, at most once a day from session housekeeping.
+- `doctor` finds pending operations.
+- `history` shows receipts.
+- `recover OPERATION --direction forward` finishes an operation, and `--direction backward` restores it.
 
-Journals cover script operations, not the store folder itself. `backup` writes a verified zip of the canonical set (notes, archives, bindings, taxonomy, schema version, brand logos under `brand/`; no indexes, journals or turn state) to STORE/backups and keeps the newest 7. Session housekeeping takes one at most daily (Claude SessionEnd, Codex SessionStart), and `doctor` and SessionStart warn when none is newer than 48 hours. A file that is not a readable note or configuration does not stop the snapshot: it is saved byte for byte and listed under `unreadable`. Rotation never deletes an older snapshot holding at least twice the notes of the new one (and at least 5 more); those are listed under `retained` with a warning, because a store that shrank that much may have lost a folder. Backups live inside the store, so copy `backups/` elsewhere or keep the store under git to survive losing the whole folder. `restore-backup FILE` restores the domains a snapshot contains in one journaled write (the harness asks the user first), and `undo OPERATION` reverses it; when nothing differs it returns `status: unchanged`. Members outside the canonical set are rejected. Members that were unreadable when the snapshot was taken are skipped (`skipped_unreadable` in the receipt summary): they are not restored, and the files now in their place are left alone.
+Backward applies only to unfinished operations: `undo OPERATION` reverses a `committed` operation, and a `rolled_back` one cannot be finished forward.
 
-Package install recovery is rooted at the install folder (`%LOCALAPPDATA%/agentic-living-memory` on Windows, `~/.local/lib/agentic-living-memory` elsewhere; the parent of `app/`). Harness wiring is rooted at each harness home, and legacy retirement at CODEX_HOME. Use `living_memory.py --root FOLDER history` and `recover` in the matching folder. A package install or uninstall that was interrupted is an ordinary journaled operation (ID `i-...`). Run the same `install.py` command again (with `--uninstall` for an uninstall) to finish it: its write first rolls the interrupted operation forward, it then runs the launcher and PATH steps, and an uninstall repeats its check that no harness still runs the package. `recover ID` (with `--root` at the install folder) replays only the file journal and does none of those; use it for the files alone, for example `--direction backward` to restore the earlier files. A rolled-back operation cannot be finished, so run the command again afterwards: `install.py` for an install, or `install.py --uninstall` for an uninstall (plain `install.py` would install). The installer lifecycle module no longer installs anything itself. For receipts that older installs left in `.agentic-living-memory.lifecycle` beside the legacy copy, `python core/installer_lifecycle.py --target LEGACY_COPY --status --operation-id ID` shows a receipt and `python core/installer_lifecycle.py --target LEGACY_COPY --rollback RECEIPT_JSON` rolls one back (`--target` is required by the parser in both). Those receipts' paths and hashes must remain intact.
+Each write first rolls forward any pending operation and reports it as `recovered`. An operation it cannot finish appears in `warnings` with the `recover OPERATION` or `recover OPERATION --abandon` command to run.
 
-Do not edit ownership records to suppress conflicts. Save and review modified files, then run the install again. Corrupt JSON is preserved and reported rather than replaced. Recovering an older version may also require its compatible store schema; this migration intentionally preserves canonical note bytes.
+Before its first write, recovery preflights every touched path against the known pre and post hashes. It preserves unknown user edits, validates journal content and can resume after another interruption. CLI recovery attempts reconciliation for the affected domains. Canonical Markdown remains authoritative if derived regeneration fails.
 
-**Automatic note maintenance.** A run reserves notes and money in `maintenance/runs/` before the model starts. If the worker dies, the next worker (or `maintenance run`) holds `maintenance/worker.lock`, settles every reserved, running or applying record as `interrupted`, frees an unused reservation and charges a launched run its whole reservation, so a crash never creates a new allowance. A note change that committed before the crash is not applied twice: each decision has a deterministic operation id. `maintenance status` lists unreadable run records under `errors` and reports `accounting_unavailable` when the allowance cannot be established; automatic runs then stop until the records are repaired. `.cache` holds only the temporary packet and the re-baselining cache `.cache/baselines/`; deleting it changes nothing canonical (a note without a baseline simply stays stale until it is reviewed or its file's git history supplies one). `backup` saves `maintenance.json`, `maintenance/state.json` and the run records. `restore-backup` keeps the current configuration but disabled (the snapshot's when the store has none), merges the checkpoint by element-wise maximum (counters, later `last_attempt_at`, any block and retry hold kept), and only adds run records: a current record is never deleted, and a final record replaces an unfinished copy but never the reverse. A restore therefore never lowers today's consumed allowance and never starts paid work; run `maintenance enable` again to resume. A relocation is refused while a run is unfinished or the worker lock is held (wait, or check `maintenance status`), does not copy `worker.lock`, and writes the destination's `maintenance.json` disabled. The retired source store refuses writes, so a worker that was still running there cannot change either store. `restore REF` undoes an archive, and `undo OPERATION` reverses any single maintenance change.
+After an external repair, rebuild the derived indexes and views with `rebuild DOMAIN`. It indexes every note that parses, lists notes that fail validation under `warnings`, and fails only when the domain's notes folder is missing. `validate DOMAIN` reports the same issues as errors.
+
+ALM writes the pending marker before the journal, so a crash between the two leaves a marker without a journal. The next write removes it.
+
+## Undo and restore
+
+`undo OPERATION` returns a note to its earlier text and location, and refuses when later edits would be lost. `restore REF` is different: it moves a note archived earlier forward to `notes/` and keeps edits made to other notes since, which `undo` of the archive cannot do.
+
+Every operation is a direct write, so `undo OPERATION` can reverse any completed one. That covers note edits, archive, rewrite, remap, promote, taxonomy and registry writes, and the bulk writes: delete, merge, retag, migrate, restore-backup, import, ingest and overlay-teardown. The undo runs at once, is itself journaled, and rejects later conflicting edits (`Undo conflicts with later edits`).
+
+`undo` finds an install operation (`i-...`) in the install folder and an agent setup operation (`s-HARNESS-...`) in that agent's home by itself. To undo an overlay teardown, pass `--root VAULT`.
+
+Keep journals and backups private: they contain earlier versions of notes and configuration. Resetting maintenance telemetry does not delete these recovery records. The only journals ALM ever deletes automatically are committed Obsidian sync bookkeeping (`overlay_views`, `overlay_sync`, `overlay_state`) older than 14 days; session housekeeping deletes them at most once a day.
+
+## Backups
+
+Journals cover script operations, not the store folder itself. `backup` writes a verified zip of the canonical set to STORE/backups and keeps the newest 7. The canonical set is the notes, archives, bindings, taxonomy, schema version and brand logos under `brand/`; it has no indexes, journals or turn state.
+
+- Session housekeeping takes a backup at most once a day (Claude Code SessionEnd, Codex SessionStart).
+- `doctor` and SessionStart warn when no backup is newer than 48 hours.
+- A file that is not a readable note or configuration does not stop the snapshot: `backup` saves it byte for byte and lists it under `unreadable`.
+- Rotation never deletes an older snapshot holding at least twice the notes of the new one (and at least 5 more). It lists those under `retained` with a warning, because a store that shrank that much may have lost a folder.
+
+Backups live inside the store. To survive losing the whole folder, copy `backups/` elsewhere or keep the store under git.
+
+`restore-backup FILE` restores the domains a snapshot contains in one journaled write (the coding agent asks the user first), and `undo OPERATION` reverses it. When nothing differs it returns `status: unchanged`. It rejects members outside the canonical set. It skips members that were unreadable when the snapshot was taken and lists them as `skipped_unreadable` in the receipt summary: it does not restore them and leaves the files now in their place alone.
+
+## Install and agent setup
+
+Package install recovery is rooted at the install folder, the parent of `app/`: `%LOCALAPPDATA%/agentic-living-memory` on Windows and `~/.local/lib/agentic-living-memory` elsewhere. Agent wiring is rooted at each agent's home, and legacy retirement at CODEX_HOME. Run `living_memory.py --root FOLDER history` and `recover` in the matching folder.
+
+An interrupted package install or uninstall is an ordinary journaled operation (ID `i-...`). To finish it, run the same `install.py` command again (with `--uninstall` for an uninstall). Its write first rolls the interrupted operation forward. It then runs the launcher and PATH steps, and an uninstall repeats its check that no agent still runs the package.
+
+`recover ID` (with `--root` at the install folder) replays only the file journal and does none of those steps. Use it for the files alone, for example `--direction backward` to restore the earlier files. A rolled-back operation cannot be finished, so run the command again afterwards: `install.py` for an install, or `install.py --uninstall` for an uninstall (plain `install.py` would install).
+
+The installer lifecycle module no longer installs anything itself. Older installs left receipts in `.agentic-living-memory.lifecycle` beside the legacy copy. For those receipts:
+
+- `python core/installer_lifecycle.py --target LEGACY_COPY --status --operation-id ID` shows a receipt.
+- `python core/installer_lifecycle.py --target LEGACY_COPY --rollback RECEIPT_JSON` rolls one back.
+
+The parser requires `--target` in both. Those receipts' paths and hashes must remain intact.
+
+Do not edit ownership records to suppress conflicts. Save and review modified files, then run the install again. ALM preserves and reports corrupt JSON rather than replacing it. Recovering an older version may also require its compatible store schema; this migration intentionally preserves canonical note bytes.
+
+## Automatic note maintenance
+
+A maintenance run reserves notes and money in `maintenance/runs/` before the model starts. If the worker dies, the next worker (or `maintenance run`) takes `maintenance/worker.lock` and settles every reserved, running or applying record as `interrupted`. It frees an unused reservation and charges a launched run its whole reservation, so a crash never creates a new allowance. Each decision has a deterministic operation id, so a note change that committed before the crash is not applied twice.
+
+`maintenance status` lists unreadable run records under `errors` and reports `accounting_unavailable` when it cannot establish the allowance. Automatic runs then stop until the records are repaired.
+
+`.cache` holds only the temporary packet and the re-baselining cache `.cache/baselines/`. Deleting it changes nothing canonical: a note without a baseline stays stale until it is reviewed or its file's git history supplies one.
+
+Backup and restore of maintenance state:
+
+- `backup` saves `maintenance.json`, `maintenance/state.json` and the run records.
+- `restore-backup` keeps the current configuration but disabled (the snapshot's when the store has none).
+- It merges the checkpoint by element-wise maximum: counters, the later `last_attempt_at`, and any block and retry hold are kept.
+- It only adds run records. It never deletes a current record, and a final record replaces an unfinished copy but never the reverse.
+
+A restore therefore never lowers today's consumed allowance and never starts paid work. Run `maintenance enable` again to resume.
+
+ALM refuses a relocation while a run is unfinished or the worker lock is held (wait, or check `maintenance status`). A relocation does not copy `worker.lock` and writes the destination's `maintenance.json` disabled. The retired source store refuses writes, so a worker that was still running there cannot change either store.
+
+`restore REF` undoes an archive, and `undo OPERATION` reverses any single maintenance change.

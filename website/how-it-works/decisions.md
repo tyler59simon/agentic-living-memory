@@ -1,6 +1,6 @@
 # Design decisions and limits
 
-ALM keeps memory in plain files on one machine, writes through one command line, and enforces its rules with hooks and the CLI instead of operating-system permissions. Each decision below names the reason and what it costs, and the limits that follow are deliberate.
+Agentic Living Memory (ALM) keeps memory in plain files on one machine, writes through one command line, and enforces its rules with hooks and the CLI instead of operating-system permissions. Each decision below names the reason and what it costs, and the limits that follow are deliberate.
 
 The diagram shows the layers a write passes through, and the one path that skips them: a tool outside the hooks and the CLI.
 
@@ -21,9 +21,9 @@ flowchart TD
 | Decision | Reason | Cost |
 | --- | --- | --- |
 | Canonical Markdown, SQLite derived | A person can read, diff and back up the notes, and open them in Obsidian. A lost or outdated index is rebuilt from the files. | The CLI's `search` checks every note against the index under the store lock, so it grows linearly with the domain. |
-| Standard library only in hooks and core | Every hook event starts a new Python process, and each third-party import measured for DEPS-1 added 45 to 920 ms to that start. | ALM carries its own WordPiece reader and cross-platform file lock. Extras such as `sqlite-vec` and `pypdf` are optional and lazy. |
-| One JSON CLI as the only write path | Validation, tags, credential checks, locks and journals live in one place, and any harness that can run a shell command can use it. | Agents shell out for every write, and the PreToolUse hook must refuse editor-tool edits of store files. |
-| Cooperative governance, not OS isolation | It works in every harness without admin rights, separate users or a service. | A tool that bypasses the hooks can still change files; ALM detects damage afterwards instead of preventing it. |
+| Standard library only in hooks and core | Every hook event starts a new Python process, and each third-party import that the project measured added 45 to 920 ms to that start. | ALM carries its own WordPiece reader and cross-platform file lock. Extras such as `sqlite-vec` and `pypdf` are optional and lazy. |
+| One JSON CLI as the only write path | Validation, tags, credential checks, locks and journals live in one place, and any agent that can run a shell command can use it. | Agents shell out for every write, and the PreToolUse hook must refuse editor-tool edits of store files. |
+| Cooperative governance, not OS isolation | It works in every agent without admin rights, separate users or a service. | A tool that bypasses the hooks can still change files; ALM detects damage afterwards instead of preventing it. |
 | Revision-checked writes | Several sessions can edit one store. A write from an old read fails with `stale_revision` instead of overwriting a newer edit. | The agent reads a note before it changes it. |
 | Undoable operations | Agents write without a per-write approval prompt because any write can be reversed with `alm undo OPERATION`. | Journals of note edits are never pruned, so `.operations/` grows with every write. |
 | The main agent decides what to save | A hook can detect signals (a "remember", a decision document edit) but cannot judge what is durable. | Capture depends on the agent following the protocol; Stop reminds it. |
@@ -38,8 +38,8 @@ These come from [ARCHITECTURE.md "Deliberate adaptations and limits"](../referen
 - **Automatic capture is the agent's judgment:** the main agent silently judges and runs the capture command. A deterministic hook cannot understand and save every useful fact.
 - **Recoverable, not instantaneous:** a change across several files is recoverable from its journal, but it is not one filesystem-wide atomic transaction. A sync across two roots has separately recoverable phases.
 - **Outside edits:** external tools can still edit files outside cooperative governance. The shared inventory reports unreadable, ID-less or duplicate files rather than hiding them.
-- **Hook trust:** the harness must allow hook execution. The managed instruction block stands in for a skill as the bootstrap fallback.
-- **Tested reach:** package install, adapter setup and the move from a `CODEX_HOME` install run in temporary targets; the other harnesses have payload contracts, not live sessions.
+- **Hook trust:** the coding agent must allow hook execution. The managed instruction block stands in for a skill as the bootstrap fallback.
+- **Tested reach:** package install, adapter setup and the move from a `CODEX_HOME` install run in temporary targets; the other agents have payload contracts, not live sessions.
 - **Performance:** a hook costs a Python process start of about 100 to 150 ms plus retrieval of about 30 to 70 ms for tens of notes. There is no performance guarantee; `evaluation/benchmark.py` measures a store.
 - **Static meanings:** the semantic model averages word meanings. The relevance gate admits a meaning-only match only above the model's threshold plus a margin, so unrelated prompts inject nothing.
 

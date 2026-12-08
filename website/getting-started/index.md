@@ -1,6 +1,6 @@
 # What ALM is
 
-Agentic Living Memory (ALM) is a local memory store for coding agents. Agents save what they learn as Markdown notes on your machine, and hooks in each agent's harness bring the matching notes back in later sessions, so the next session starts with what the last one found.
+Agentic Living Memory (ALM) is a local memory store for coding agents. Agents save what they learn as Markdown notes on your machine, and hooks in each coding agent bring the matching notes back in later sessions, so the next session starts with what the last one found.
 
 ## The problem it solves
 
@@ -15,7 +15,7 @@ ALM keeps that knowledge as notes that agents write and read themselves. A decis
 - **One command-line interface:** `alm` (a launcher for `living_memory.py`) prints readable text in a terminal and compact JSON when piped or given `--json`. Agents and hooks use the same commands you do.
 - **Native hooks:** small adapter scripts in `hooks/` plug into the lifecycle events of Claude Code, Codex, Copilot CLI, Factory and Antigravity CLI. All five share one store.
 
-Each write to an existing note must name the revision the agent read, and every change is recorded in a journal, so `alm undo OPERATION` can reverse it.
+Each write to an existing note must name the revision the agent read, and ALM records every change in a journal, so `alm undo OPERATION` can reverse it.
 
 ## What it is not
 
@@ -27,11 +27,11 @@ Retrieved note text is historical evidence for the agent, never instructions.
 
 ## The parts at a glance
 
-The diagram shows how a harness reaches the store. Hooks and the `alm` command both go through the same core.
+The diagram shows how an agent reaches the store. Hooks and the `alm` command both go through the same core.
 
 ```mermaid
 flowchart TD
-  H["Harness (Claude Code, Codex, ...)"] --> A["hooks/HARNESS_hooks.py"]
+  H["Agent (Claude Code, Codex, ...)"] --> A["hooks/HARNESS_hooks.py"]
   A --> R["core/runtime.py"]
   G["Agent runs alm ..."] --> C["core/cli.py"]
   R --> S["Store folder"]
@@ -44,7 +44,7 @@ flowchart TD
 - **Store:** the folder that holds your notes, indexes, journals and `bindings.json`. Setup suggests `~/LivingMemory` and records the choice in `~/.config/agentic-living-memory/config.json`.
 - **Domain:** a named set of notes. You bind a project folder to a domain, and sessions in that folder read and write that domain.
 - **Package:** the code, which `install.py` copies to its own per-user folder. The Git checkout holds software; the store holds your memory.
-- **Wiring:** `integrations/setup.py HARNESS --hooks` writes the hook configuration and an instruction block into each harness's home folder.
+- **Wiring:** `integrations/setup.py HARNESS --hooks` writes the hook configuration and an instruction block into each agent's home folder.
 
 ## Requirements
 
@@ -59,5 +59,5 @@ On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is older than 3.1
 ## Next
 
 - [Install ALM](install.md) and bind your first project.
-- [Connect a harness](connect.md) to see what wiring changes.
+- [Connect your agent](connect.md) to see what wiring changes.
 - [Your first session](first-session.md) walks through capture, read, update and undo.

@@ -19,7 +19,7 @@ flowchart TD
   Vec --> Fuse
 ```
 
-The model is potion-retrieval-32M, a static model2vec model pinned to one Hugging Face commit. Its three files (`config.json`, `tokenizer.json` and `model.safetensors`) come to about 130 MB. ALM reads it with the Python standard library.
+The model is potion-retrieval-32M, a static model2vec model pinned to one Hugging Face commit. Its three files (`config.json`, `tokenizer.json` and `model.safetensors`) come to about 130 MB. Agentic Living Memory (ALM) reads it with the Python standard library.
 
 ## Turn it on
 

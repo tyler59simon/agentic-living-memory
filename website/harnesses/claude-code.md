@@ -1,6 +1,6 @@
 # Claude Code
 
-Claude Code gets the fullest ALM integration: seven hook groups in `~/.claude/settings.json` and the managed block in `~/.claude/CLAUDE.md`. It is the only harness where hooks steer the compaction summary, ask you before a page edit is settled, and guard the optional alm-write MCP server.
+Claude Code gets the fullest Agentic Living Memory (ALM) integration: seven hook groups in `~/.claude/settings.json` and the managed block in `~/.claude/CLAUDE.md`. It is the only agent where hooks steer the compaction summary, ask you before a page edit is settled, and guard the optional alm-write MCP server.
 
 The diagram shows when each hook fires in a session.
 
@@ -21,7 +21,7 @@ sequenceDiagram
 
 ## Wire it
 
-The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, run setup from the installed copy:
+The installer does this for you when the agent's folder exists ([Install](../getting-started/install.md)). By hand, run setup from the installed copy:
 
 === "Windows"
 
@@ -81,6 +81,6 @@ The [integration reference](../reference/integration.md#managed-claude-code) sho
 
 ## Next
 
-- [Harness guides](index.md) compares all five harnesses.
+- [Agent guides](index.md) compares all five agents.
 - [Hooks and injection](../how-it-works/hooks.md) explains the context budgets.
 - [Codex](codex.md) gets the same events with different output rules.

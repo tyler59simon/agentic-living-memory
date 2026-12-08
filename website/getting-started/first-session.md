@@ -141,10 +141,10 @@ Undo it with: alm undo d-7802e152f6164719a2e5ed35db45481c
 `undo` puts back the bytes the journal recorded: the revision in the receipt is the one you read before the update, and `history` gains an `undone` row with the summary `undid 80a9dd20`. The undo is an operation of its own, with an ID that starts `d-`, so it can be undone too. `undo` refuses when a later edit conflicts with the one you reverse.
 
 !!! note "Agents do this for you"
-    In a wired harness you rarely type these commands. The agent captures and updates notes, and the hooks search on every prompt. The managed instruction block tells it when to save.
+    In a wired agent you rarely type these commands. The agent captures and updates notes, and the hooks search on every prompt. The managed instruction block tells it when to save.
 
 ## Next
 
-- [Connect a harness](connect.md) if you have not wired one yet.
+- [Connect your agent](connect.md) if you have not wired one yet.
 - [Revisions, journal and undo](../concepts/revisions.md) explains the write rules in depth.
 - [Notes and note types](../concepts/notes.md) lists the thirteen types and their sections.

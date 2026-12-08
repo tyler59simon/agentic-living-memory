@@ -1,6 +1,6 @@
 # Synthetic banking store
 
-Data for `evaluation/bank_store.py`, which builds a measurement store for a fictional bank, Harbor Point Savings & Trust: about 10,800 code and doc files in 30 repos, and about 5,000 notes. The right answer to every question is known by construction, so retrieval can be scored on a store other than the user's own, with a held-out split the retrieval settings were never tuned on. The user approved it on 2026-12-05.
+Data for `evaluation/bank_store.py`, which builds a measurement store for a fictional bank, Harbor Point Savings & Trust: about 10,800 code and doc files in 30 repos, and about 5,000 notes. The right answer to every question is known by construction, so retrieval can be scored on a store other than the user's own, with a held-out split the retrieval settings were never tuned on. The maintainer approved the store on 2026-12-05.
 
 | File | What it holds | Written by |
 | --- | --- | --- |
@@ -22,6 +22,17 @@ python evaluation/eval_ask.py --root ~/LivingMemory-bench/bank/store --fixture e
 python evaluation/eval_retrieval.py --root ~/LivingMemory-bench/bank/store --fixture evaluation/bank/retrieval-bank.json --copy --split holdout
 ```
 
-`build` generates the corpus (the same seed gives the same bytes; it prints a manifest SHA-256), copies only the semantic model folder from `--model-from` (read only), indexes the corpus with no embedding cap and writes the notes as files indexed once. It refuses to build inside the configured store. `check` confirms each fact's anchor occurs exactly once and in its own file, that no file trips the credential scanner, that each `paraphrase` really rewords its passage, that each question expects its fact's file and anchor, that no negative's `absent` term is in the corpus and that no fact's questions, source questions or matching notes span both splits. The shipped facts fit seed 1 only; `generate` and `build` refuse another seed with them, and refuse an `--out` that overlaps a Living Memory store, its configuration folder or this repository.
+`build` generates the corpus (the same seed gives the same bytes; it prints a manifest SHA-256), copies only the semantic model folder from `--model-from` (read only), indexes the corpus with no embedding cap and writes the notes as files indexed once. It refuses to build inside the configured store.
+
+`check` confirms that:
+
+- each fact's anchor occurs exactly once and in its own file;
+- no file trips the credential scanner;
+- each `paraphrase` really rewords its passage;
+- each question expects its fact's file and anchor;
+- no negative's `absent` term is in the corpus;
+- no fact's questions, source questions or matching notes span both splits.
+
+The shipped facts fit seed 1 only; `generate` and `build` refuse another seed with them, and refuse an `--out` that overlaps an Agentic Living Memory (ALM) store, its configuration folder or this repository.
 
 Changing `model.json`, `lexicon.json` or the generator changes the corpus: run `catalog` and `check` afterwards, since a fact whose target file moved fails the build.

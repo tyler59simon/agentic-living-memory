@@ -5,6 +5,7 @@ import re
 import tomllib
 import unittest
 
+from core import style
 from core.style import prose, style_warnings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,6 +135,98 @@ class Pages(unittest.TestCase):
                     first = diagram.split('\n', 1)[0].split()[0]
                     self.assertIn(first, {'flowchart', 'sequenceDiagram', 'stateDiagram-v2'})
                     self.assertLessEqual(len([line for line in diagram.splitlines()[1:] if line.strip()]), 24)
+
+
+MAX_PARAGRAPH = 120   # words in one paragraph of a repository doc
+MAX_ITEM = 80         # words in one list item or table cell
+# Names that are written in capitals, so a heading that holds one is not Title Case.
+NAMES = re.compile(r'Agentic Living Memory|Living Memory|Claude Code|Antigravity CLI|Copilot CLI|GitHub|Obsidian|'
+                   r'Codex|Copilot|Factory|Python|PowerShell|Windows|SQLite|Markdown|Word|PDF|MCP|CLI|ALM')
+SMALL_WORDS = {'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'is', 'its', 'not', 'of', 'on', 'or',
+               'per', 'the', 'to', 'vs', 'with'}
+WORD_CHECKS = ('DASH', 'CURLY', 'EMOJI', 'RESIDUE', 'AI_WORDS', 'STAGING', 'SALES', 'BORROWED', 'DISCLAIMER', 'QUALIFIERS')
+
+
+def repo_docs():
+    """The Markdown docs of the repository that people read: root docs, docs/, templates and evaluation readmes."""
+    return sorted({*ROOT.glob('*.md'), *ROOT.glob('docs/**/*.md'), *ROOT.glob('templates/*.md'),
+                   *ROOT.glob('evaluation/**/README.md')})
+
+
+def doc_text(path):
+    """The text the style checks read. A template's Behavior block is the user's own guidance, copied verbatim."""
+    text = path.read_text(encoding='utf-8')
+    if path.parent.name == 'templates':
+        text = re.sub(r'(?ms)^## Behavior\n.*?(?=^## )', '', text)
+    return re.sub(r'\A---\n.*?\n---\n', '', text, flags=re.S)
+
+
+def title_case(heading):
+    words = [w for w in NAMES.sub('', re.sub(r'`[^`]*`', '', heading)).split() if w[:1].isalpha()]
+    later = words[1:]
+    capitals = [w for w in later if w[0].isupper() and not w.isupper() and w.lower() not in SMALL_WORDS]
+    return len(capitals) >= 2 and not [w for w in later if w[0].islower() and w not in SMALL_WORDS]
+
+
+def doc_problems(path):
+    """Every style problem in one doc, as 'line N: message'."""
+    text = doc_text(path)
+    body = style._FENCED.sub(lambda m: '\n' * m.group(0).count('\n'), text)
+    rel = path.relative_to(ROOT).as_posix()
+    # WRITING.md and the templates' writing rules name the habits they rule out.
+    word_checks = () if rel == 'docs/WRITING.md' or rel.startswith('templates/') else WORD_CHECKS
+    found = []
+    for number, line in enumerate(body.split('\n'), 1):
+        plain = prose(line)
+        for name in word_checks:
+            for match in getattr(style, name).finditer(plain):
+                found.append(f'line {number}: {name.lower()} "{match.group(0)}"')
+        if re.search(r'\*\*[^*\n]+\*\*', style._LEADING_LABEL.sub('', plain, count=1)):
+            found.append(f'line {number}: bold used for emphasis')
+        heading = re.match(r'#{1,6} (.+)', line)
+        if heading and title_case(heading.group(1)):
+            found.append(f'line {number}: Title Case heading "{heading.group(1)}"')
+        if re.fullmatch(r'(?:-{3,}|\*{3,}|_{3,})\s*', line):
+            found.append(f'line {number}: horizontal rule')
+        if line.startswith('|'):
+            for cell in line.split('|'):
+                if len(prose(cell).split()) > MAX_ITEM:
+                    found.append(f'line {number}: a table cell has {len(prose(cell).split())} words (at most {MAX_ITEM})')
+        elif style._BULLET.match(line) and len(prose(line).split()) > MAX_ITEM:
+            found.append(f'line {number}: a list item has {len(prose(line).split())} words (at most {MAX_ITEM})')
+    start = 1
+    for block in re.split(r'(\n\s*\n)', body):
+        first = block.lstrip('\n')
+        if block.strip() and not first.startswith(('#', '|', '<', '>')) and not style._BULLET.match(first):
+            words = len(prose(block).split())
+            if words > MAX_PARAGRAPH:
+                found.append(f'line {start + len(block) - len(first)}: a paragraph has {words} words (at most {MAX_PARAGRAPH})')
+        start += block.count('\n')
+    return found
+
+
+class RepositoryDocs(unittest.TestCase):
+    """The repository docs follow WRITING.md too: they render on the site and are what a visitor reads first."""
+
+    def test_docs_follow_the_writing_rules(self):
+        problems = {path.relative_to(ROOT).as_posix(): doc_problems(path) for path in repo_docs()}
+        problems = {name: found for name, found in problems.items() if found}
+        self.assertEqual(problems, {}, '\n' + '\n'.join(f'{name}: {line}' for name, found in problems.items() for line in found))
+
+    def test_the_checks_catch_each_habit(self):
+        sample = ROOT / 'build' / 'style-sample' / 'docs' / 'SAMPLE.md'
+        sample.parent.mkdir(parents=True, exist_ok=True)
+        sample.write_text('# Sample\n\n## Getting Started Quickly\n\nIt serves as a bridge — really.\n\n---\n\n'
+                          'This is **very** important.\n\n' + 'word ' * (MAX_PARAGRAPH + 1) + '\n\n- ' + 'item ' * (MAX_ITEM + 1) + '\n'
+                          '\n## Claude Code and Codex\n', encoding='utf-8')
+        try:
+            found = ' | '.join(doc_problems(sample))
+        finally:
+            sample.unlink()
+        for part in ('Title Case heading "Getting Started Quickly"', 'staging "serves as"', 'dash', 'horizontal rule',
+                     'bold used for emphasis', 'a paragraph has', 'a list item has'):
+            self.assertIn(part, found)
+        self.assertNotIn('Claude Code and Codex', found)
 
 
 class Theme(unittest.TestCase):

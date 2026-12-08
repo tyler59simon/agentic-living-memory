@@ -1,6 +1,6 @@
 # Install
 
-You install ALM with one command. It checks for git and Python, downloads ALM, asks where to keep your memory, connects the agents it finds and offers to bind a project. It takes a few minutes and needs no pip packages.
+You install Agentic Living Memory (ALM) with one command. It checks for git and Python, downloads ALM, asks where to keep your memory, connects the agents it finds and offers to bind a project. It takes a few minutes and needs no pip packages.
 
 The diagram shows what the installer does, in order.
 
@@ -121,7 +121,7 @@ When folders nest, the longest matching path wins. An unbound folder gets no mem
 
 ## Check with doctor
 
-`alm doctor --cwd PATH` checks the interpreter, FTS5, the store, the binding, the index, pending recovery and each wired harness. This run is from a new store with one bound project (store path shortened):
+`alm doctor --cwd PATH` checks the interpreter, FTS5, the store, the binding, the index, pending recovery and each wired agent. This run is from a new store with one bound project (store path shortened):
 
 ```text title="alm doctor --cwd C:/Projects/MyProject"
 Living Memory doctor: OK
@@ -134,7 +134,7 @@ Notes: my-project=0
 Hooks: antigravity (ok), claude (ok), codex (ok)
 ```
 
-The `Hooks` line names each wired harness and says `needs attention` when a hook points at a missing interpreter or script. `alm --json doctor` gives the details under `hooks.wiring`.
+The `Hooks` line names each wired agent and says `needs attention` when a hook points at a missing interpreter or script. `alm --json doctor` gives the details under `hooks.wiring`.
 
 ## Update
 
@@ -144,7 +144,7 @@ Update and reinstall in one command:
 alm upgrade --rewire
 ```
 
-`alm upgrade` refuses while the checkout you installed from has uncommitted changes or sits on another branch. A checkout from the quick install sits on a release tag: upgrade fetches tags and moves it to the newest release. A checkout on the default branch gets `git pull --ff-only`. Then it runs that checkout's `install.py` with the recorded Python, and lists the harnesses whose wiring the new copy changes. `--rewire` runs those wiring commands too. When there is nothing new and the installed copy is current, it reports `status: current` and installs nothing. Running the quick install again also updates and installs; it asks only about PDF text, while that is off.
+`alm upgrade` refuses while the checkout you installed from has uncommitted changes or sits on another branch. A checkout from the quick install sits on a release tag: upgrade fetches tags and moves it to the newest release. A checkout on the default branch gets `git pull --ff-only`. Then it runs that checkout's `install.py` with the recorded Python, and lists the agents whose wiring the new copy changes. `--rewire` runs those wiring commands too. When there is nothing new and the installed copy is current, it reports `status: current` and installs nothing. Running the quick install again also updates and installs; it asks only about PDF text, while that is off.
 
 Restart running agent sessions afterwards. A store schema change is a separate step, `alm migrate --schema`.
 
@@ -157,6 +157,6 @@ See [Troubleshooting the install](../reference/installation.md#troubleshooting-t
 
 ## Next
 
-- [Connect a harness](connect.md) explains what wiring writes and how to check it.
+- [Connect your agent](connect.md) explains what wiring writes and how to check it.
 - [Your first session](first-session.md) tries capture, read, update and undo.
 - The [installation reference](../reference/installation.md) covers relocation, proxies and uninstalling.

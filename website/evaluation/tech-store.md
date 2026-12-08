@@ -28,9 +28,9 @@ The three settings chosen on the bank, each switched off on all tech cases:
 
 | Setting | Effect on the tech store |
 | --- | --- |
-| Two-word title matches need a meaning score (TITLE-PAIR-1) | Off raises hook hit@3 from 0.682 to 0.745 with the same false injection: it does not carry over. |
-| Named code chunks get a lower meaning bar (CODE-NAME-1) | Off halves source prompt recall, 0.094 to 0.047, with no false injection either way: it carries over. |
-| Question words no file holds count against an excerpt (ASK-NEG-1) | Off raises negatives with excerpts from 0.417 to 0.867 but also file hit@5 from 0.466 to 0.492: it helps with a cost the bank did not show. |
+| Two-word title matches need a meaning score | Off raises hook hit@3 from 0.682 to 0.745 with the same false injection: it does not carry over. |
+| Named code chunks get a lower meaning bar | Off halves source prompt recall, 0.094 to 0.047, with no false injection either way: it carries over. |
+| Question words no file holds count against an excerpt | Off raises negatives with excerpts from 0.417 to 0.867 but also file hit@5 from 0.466 to 0.492: it helps with a cost the bank did not show. |
 
 ### Re-tuning the two that cost something
 

@@ -4,7 +4,7 @@ Codex gets the same seven events as Claude Code, written to `~/.codex/hooks.json
 
 ## Wire it
 
-The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
+The installer does this for you when the agent's folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
 
 === "Windows"
 
@@ -38,7 +38,7 @@ The Codex adapter never sends `allow`, so Codex applies its own approval rules t
 
 ## Compaction and transcripts
 
-Codex ignores PreCompact stdout, so ALM cannot steer the summary. The PreCompact hook still records the compaction, and SessionStart with source `compact` puts the handoff in front of the usual context.
+Codex ignores PreCompact stdout, so Agentic Living Memory (ALM) cannot steer the summary. The PreCompact hook still records the compaction, and SessionStart with source `compact` puts the handoff in front of the usual context.
 
 ALM reads the Codex rollout file, so these work as in Claude Code:
 
@@ -69,6 +69,6 @@ Codex runs `commandWindows` through PowerShell or `cmd.exe`, and which one is no
 
 ## Next
 
-- [Harness guides](index.md) compares all five harnesses.
+- [Agent guides](index.md) compares all five agents.
 - [Claude Code](claude-code.md) has the same events with PreCompact steering.
-- [Connect a harness](../getting-started/connect.md) covers undo and unwiring.
+- [Connect your agent](../getting-started/connect.md) covers undo and unwiring.

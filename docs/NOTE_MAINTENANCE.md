@@ -11,7 +11,7 @@ Maintenance does not:
 - delete any note. Retired notes move to `archive/` (or are resolved or superseded) and can be brought back.
 - touch preference or policy notes, or retire a pinned note (a pinned note can still be confirmed or get a factual update). The one exception to reading them is a queued pair (see Possible replacements): the reviewer may read such an older note and record the pair as distinct, but never change or supersede it.
 - retire maps, briefs or runbooks. These can be kept, deferred, confirmed or updated.
-- merge, retag, remap, change the taxonomy or edit configuration. Merge and retag are bulk writes the harness asks the user about; they, remap, taxonomy and configuration changes are commands for the main agent, never maintenance's.
+- merge, retag, remap, change the taxonomy or edit configuration. Merge and retag are bulk writes the coding agent asks the user about. They, remap, taxonomy and configuration changes are commands for the main agent, never maintenance's.
 - retire a note only because it is noisy (retrieved often but never used). Usage, age and review dates are signals, never proof.
 - run when it is disabled, except a manual dry run.
 
@@ -46,7 +46,17 @@ A run reserves its notes and money before the model starts, and an unknown cost 
 
 ## What is sent to the model
 
-One packet on standard input to a single `claude -p` call: for each candidate a short key (C1, C2, ...), its title, type, tags, dates, the full note body (up to 24 KB), the review signals, the actions the policy allows, up to five of the files and sources the note cites (a file of 16000 characters or less whole; a larger one as an outline of its definitions or headings plus a 1200 character window), for a changed file the diff since the note was last verified (from the re-baselining cache or the file's git history, when it is under 24000 characters; with a diff, a file of up to 26000 characters is sent whole), a digest flag for notes written from source files, and any active successor note it might be superseded by. A file is sent once per packet: a later note citing the same version, with the same verified version, points at the first copy (`shown_in`). The packet is redacted (credentials are replaced) and is capped at 128 KB. A note over 24 KB is deferred; notes that do not fit in the packet are left for a later run and cost no allowance.
+Maintenance sends one packet on standard input to a single `claude -p` call. For each candidate the packet holds:
+
+- a short key (C1, C2, ...), the note's title, type, tags and dates;
+- the full note body (up to 24 KB);
+- the review signals and the actions the policy allows;
+- up to five of the files and sources the note cites: a file of 16000 characters or less whole, a larger one as an outline of its definitions or headings plus a 1200 character window;
+- for a changed file, the diff since the note was last verified (from the re-baselining cache or the file's git history), when the diff is under 24000 characters; with a diff, a file of up to 26000 characters is sent whole;
+- a digest flag for notes written from source files;
+- any active successor note it might be superseded by.
+
+A file is sent once per packet: a later note citing the same version, with the same verified version, points at the first copy (`shown_in`). The script redacts the packet (credentials are replaced) and caps it at 128 KB. A note over 24 KB is deferred. Notes that do not fit in the packet are left for a later run and cost no allowance.
 
 Not sent: file contents beyond those, the repository tree, environment variables, other notes, and session history. The call runs with no tools, no MCP servers, no hooks and no session, in a fresh temporary directory, so the model cannot read files or run commands; it can only return a structured answer. Text inside notes that tries to give the model orders is treated as data. The packet is deleted after the run; run records keep metadata, refs, hashes and short reasons, not note bodies or prompts.
 
@@ -60,16 +70,22 @@ Not sent: file contents beyond those, the repository tree, environment variables
 - Every archive, supersede, distinct, confirm and update must cite evidence from the packet.
 - The model names each candidate by its key, never by ref and revision, so the two cannot disagree; the script maps the key to the note and the revision it sent. A report that breaks the output contract (unknown key, run id or evidence id, bad patch shape) applies nothing. A caller that names a note by ref and revision (scripts, tests) gets a mismatched revision deferred for that note only (`revision_mismatch`, no hold).
 - **Grouped by file.** After the run picks a note by its rank, the other queued notes about a file that note's change touched join the same batch, up to the batch size, so the reviewer reads that change once.
-- **Holds.** A note the run keeps, defers or cannot act on is not picked again for 7 days; the next hold of the same note revision lasts 14 days, and every one after that 30. A change to the files the note cites does not lift a hold (a file edited daily would otherwise bring the note back daily); an edit to the note itself does, and starts the count again. An expired hold is remembered for 60 days so the count carries over. A possible-replacement review is held per pair: an edit to either note, or another successor, is reviewed on its own.
+- **Holds.** A note the run keeps, defers or cannot act on is not picked again for 7 days. The next hold of the same note revision lasts 14 days, and every one after that 30. An expired hold is remembered for 60 days so the count carries over.
+- **Lifting a hold.** A change to the files the note cites does not lift a hold (a file edited daily would otherwise bring the note back daily). An edit to the note itself does, and starts the count again.
+- **Holds on pairs.** A possible-replacement review is held per pair: an edit to either note, or another successor, is reviewed on its own.
 
 ## Possible replacements
 
 A newer decision on the same subject does not retire the older one by itself, and the capture-time check cannot tell a replacement from a sibling note (about one match in twenty is a real replacement). So the pairs go to the reviewer.
 
-- **Queue.** When a captured decision has a top related decision that passes the strict bar (rank 1, a strong match, and a title score of 0.5 or a meaning match well above the model's threshold) in the same domain, and the pair is not marked distinct, the pair `{new, old, at}` is appended to `maintenance/related-queue.json`. This happens only where maintenance is enabled for the domain, is deduplicated, never fails the capture, and changes nothing in the capture result. A note that capture already lists as `similar` (title score 0.6 to 0.8) is left out, as the related list leaves it out.
+- **Queue.** When a captured decision has a top related decision in the same domain that passes the strict bar (rank 1, a strong match, and a title score of 0.5 or a meaning match well above the model's threshold), and the pair is not marked distinct, `capture` appends the pair `{new, old, at}` to `maintenance/related-queue.json`.
+- **Queue limits.** Capture queues a pair only where maintenance is enabled for the domain. The queue is deduplicated, never fails the capture, and changes nothing in the capture result. A note that capture already lists as `similar` (title score 0.6 to 0.8) is left out, as the related list leaves it out.
 - **Backfill.** The first maintenance run on a store with no backfill mark scans the active decision notes of the enabled domains with the same check and queues their pairs (the later-created note is `new`). It stops after 45 seconds, saves its place in the queue file and finishes on the next run. It runs once; the mark is `backfill.done` in the queue file.
-- **Candidate `replaced`.** Queued pairs whose two notes are still active, in one domain, not distinct and neither a policy nor a preference (the model never reads those) become candidates of kind `replaced`: the older note is the candidate and the newer one its successor. They rank after every other kind (level 10), share the 10-a-day allowance, and are left for a later batch when another row already reviews the older note. The packet gives both notes in full with their created and updated dates.
-- **Actions.** `supersede` (rule `replaced_by_successor`) retires the older note by the newer one, only where the policy table allows a supersede: never a pinned note. `distinct` writes `distinct_from` on the newer note with the reviewer's reason (8 to 200 characters) and `by: maintenance`; the older note is not touched, and the pair is never queued or listed as a duplicate again. `keep` drops the pair without a record. `defer` keeps it, held as described under Holds. A pair that is decided leaves the queue; one whose notes were retired, edited since the packet or marked distinct by hand is dropped or skipped as for any other candidate.
+- **Candidate `replaced`.** Queued pairs whose two notes are still active, in one domain, not distinct and neither a policy nor a preference (the model never reads those) become candidates of kind `replaced`. The older note is the candidate and the newer one its successor. The packet gives both notes in full with their created and updated dates.
+- **Ranking pairs.** `replaced` candidates rank after every other kind (level 10) and share the 10-a-day allowance. A pair is left for a later batch when another row already reviews the older note.
+- **Actions.** `supersede` (rule `replaced_by_successor`) retires the older note by the newer one, only where the policy table allows a supersede: never a pinned note. `keep` drops the pair without a record. `defer` keeps it, held as described under Holds.
+- **Distinct.** `distinct` writes `distinct_from` on the newer note with the reviewer's reason (8 to 200 characters) and `by: maintenance`. The older note is not touched, and the pair is never queued or listed as a duplicate again.
+- **Leaving the queue.** A pair that is decided leaves the queue. One whose notes were retired, edited since the packet or marked distinct by hand is dropped or skipped as for any other candidate.
 - **By hand.** `update NEWER --distinct OLDER --why '...'` records a pair as distinct (`by: user`); `update NEWER --not-distinct OLDER` removes the record from whichever note holds it, so the pair can be queued again. Both are journaled and undoable. `recap` lists the pairs marked distinct in its window.
 
 ## Unavailable sources
@@ -91,15 +107,25 @@ An unreadable or unavailable file or source is not proof that a note is wrong. T
 
 ## Without claude: the session runner and no model
 
-The `model_runner` setting picks who reviews the batch. With `claude` (or `auto` while claude passes its check) it is the call above. With `session` (or `auto` after claude was refused) the run writes one job holding the same policy, schema and packet, releases its reservation as `awaiting_session` and leaves the domain cursor where it was. SessionStart names the job; when the user asks, the main agent reads it (`job show ID`), writes the report and runs `job submit ID --payload-file FILE`. The submit runs maintenance again past the interval (the note, budget and block limits still apply), picks the same notes, checks the answer against them before anything moves, and applies it like a claude report, at no cost. If a note changed in between, the old answer is never applied: a new job replaces it. A dry run (`maintenance run --dry-run --runner session`) has its own job, and its answer is shown, never applied. With `none`, a run skips with `model_runner_none` before any reservation, and SessionStart starts no worker. `maintenance run --runner claude|session|none` overrides the setting for one run.
+The `model_runner` setting picks who reviews the batch. With `claude` (or `auto` while claude passes its check) it is the call above. `maintenance run --runner claude|session|none` overrides the setting for one run.
+
+With `session` (or `auto` after claude was refused) the run writes one job holding the same policy, schema and packet, releases its reservation as `awaiting_session` and leaves the domain cursor where it was. SessionStart names the job. When the user asks, the main agent reads it (`job show ID`), writes the report and runs `job submit ID --payload-file FILE`.
+
+The submit runs maintenance again past the interval (the note, budget and block limits still apply). It picks the same notes, checks the answer against them before anything moves, and applies it like a claude report, at no cost. If a note changed in between, the old answer is never applied: a new job replaces it. A dry run (`maintenance run --dry-run --runner session`) has its own job, and its answer is shown, never applied.
+
+With `none`, a run skips with `model_runner_none` before any reservation, and SessionStart starts no worker.
 
 ## Session start
 
-When a run has finished that the session has not been told about, SessionStart adds one line: `Memory maintenance: checked N, updated U, retired R, deferred D. maintenance history shows reasons; restore REF brings archived notes back.` When maintenance is enabled but blocked (`provider_budget`, `accounting_unavailable`, or a provider that is missing or unsupported), it adds one line naming the reason once per session, until a session job takes the review over (with `auto`, the run after a refusal). Nothing is printed if maintenance was never enabled. SessionStart also starts a detached run when one is due, never from a subagent, a headless or plan-mode session, a compaction, with `LIVING_MEMORY_NO_BACKGROUND=1`, or inside the reviewer's own process, and at most every ten minutes. The worker re-checks every condition itself.
+When a run has finished that the session has not been told about, SessionStart adds one line: `Memory maintenance: checked N, updated U, retired R, deferred D. maintenance history shows reasons; restore REF brings archived notes back.`
+
+When maintenance is enabled but blocked (`provider_budget`, `accounting_unavailable`, or a provider that is missing or unsupported), SessionStart adds one line naming the reason once per session, until a session job takes the review over (with `auto`, the run after a refusal). It prints nothing if maintenance was never enabled.
+
+SessionStart also starts a detached run when one is due, at most every ten minutes. It never starts one from a subagent, a headless or plan-mode session, a compaction, with `LIVING_MEMORY_NO_BACKGROUND=1`, or inside the reviewer's own process. The worker re-checks every condition itself.
 
 ## Permissions
 
-The main agent may run `maintenance status`, `preview`, `history` and `disable` without a permission prompt; `maintenance enable` and `maintenance run` spend model budget and leave the decision to the harness's own permission prompt (like `wiki --agent --build` and remote `source-sync`), while the interval and daily limits still apply to every run. Subagents and viewers may only read: `status`, `preview` and `history`. Archiving is also a direct, undoable command for the main agent (`archive REF`); maintenance only archives within its policy and records why. Merge, delete and bulk retag are bulk writes the harness asks the user about, and maintenance never runs them.
+The main agent may run `maintenance status`, `preview`, `history` and `disable` without a permission prompt; `maintenance enable` and `maintenance run` spend model budget and leave the decision to the coding agent's own permission prompt (like `wiki --agent --build` and remote `source-sync`), while the interval and daily limits still apply to every run. Subagents and viewers may only read: `status`, `preview` and `history`. Archiving is also a direct, undoable command for the main agent (`archive REF`); maintenance only archives within its policy and records why. Merge, delete and bulk retag are bulk writes the coding agent asks the user about, and maintenance never runs them.
 
 ## Discovery by other tools
 

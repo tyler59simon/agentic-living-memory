@@ -25,7 +25,7 @@ A file in a document folder is called a page. Pages are not notes: they need no 
 
 ## Register a folder
 
-1. Pick a folder outside the store, for example a team's Markdown docs. It must not be, hold or lie inside the Obsidian vault ALM manages.
+1. Pick a folder outside the store, for example a team's Markdown docs. It must not be, hold or lie inside the Obsidian vault Agentic Living Memory (ALM) manages.
 2. Register it for the domain you are in, and choose how far agents may reach:
 
     ```text title="alm doc folder set ~/team-docs --visibility searchable --title 'Team docs' (paths shortened)"
@@ -166,7 +166,7 @@ Only text files take proposals. PDF and Word files can be read (their text is ex
 
     To turn it down instead, run `alm proposals reject ID --reason 'Wrong VPN host'`.
 
-In Claude Code, when an agent runs `proposals accept ID` itself, the hook asks you in the permission prompt and shows the start of the diff. In the other harnesses, and in Claude Code's `bypassPermissions` or `dontAsk` mode, the hook denies the agent and asks it to show you `alm proposals show ID` so you run the command. A page that changed since the agent read it is refused with `stale_revision`.
+In Claude Code, when an agent runs `proposals accept ID` itself, the hook asks you in the permission prompt and shows the start of the diff. In the other agents, and in Claude Code's `bypassPermissions` or `dontAsk` mode, the hook denies the agent and asks it to show you `alm proposals show ID` so you run the command. `proposals accept` refuses a page that changed since the agent read it, with `stale_revision`.
 
 ## Check
 

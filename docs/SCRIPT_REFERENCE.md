@@ -1,8 +1,8 @@
 # Compact script reference
 
-Use `alm COMMAND --help` (or `python living_memory.py COMMAND --help`) for exact arguments. `alm` prints text in a terminal and JSON when piped or with `--json`. Common options are `--root STORE`, `--domain DOMAIN`, `--cwd PROJECT`, and `--actor main|subagent|viewer`.
+This is the command reference for the Agentic Living Memory (ALM) script. Use `alm COMMAND --help` (or `python living_memory.py COMMAND --help`) for exact arguments. `alm` prints text in a terminal and JSON when piped or with `--json`. Common options are `--root STORE`, `--domain DOMAIN`, `--cwd PROJECT`, and `--actor main|subagent|viewer`.
 
-`--root` must name an existing store (a folder with `bindings.json`), so a mistyped path fails with `no_store` instead of creating one; `bind` may start a store in an existing empty folder, and `restore-backup`, `version` and the journal commands (`history`, `diff`, `recover`, `undo`, which also run on the install folder, harness homes and a vault; see RECOVERY.md) need only an existing folder.
+`--root` must name an existing store (a folder with `bindings.json`), so a mistyped path fails with `no_store` instead of creating one. `bind` may start a store in an existing empty folder. `restore-backup`, `version` and the journal commands (`history`, `diff`, `recover`, `undo`) need only an existing folder; the journal commands also run on the install folder, the agents' home folders and a vault (see RECOVERY.md).
 
 Outputs are compact JSON unless `alm` writes to a terminal. Stable references are `domain:id`; a REF may also be `domain:` plus a unique 8+ character ID prefix (the short form injected lines show), a bare ID or prefix in the active domain, or an active note's exact title (case-insensitive, active and parent domains; ambiguous matches fail with `ambiguous_ref`).
 
@@ -14,10 +14,10 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | --- | --- |
 | Setup/health | setup [--location PATH] [--non-interactive] [--source PATH]; upgrade [--rewire] [--pdf\|--no-pdf]; bind, unbind, config get\|set, doctor, migrate --schema\|--note-types\|--baseline\|--document-folders, taxonomy, validate, rebuild |
 | Semantic search | semantic status; semantic install [--model NAME] [--from DIR]; semantic remove; semantic rebuild; semantic native on\|off |
-| Retrieval | search QUERY [--limit 5] --scope active|fallback|all [--file PATH] [--explain]; search --file PATH; search QUERY --sources; search QUERY --pages [--all-domains] [--limit 10] (pages of document folders; at most 50); search --links [--all-domains] [--status active\|any]; search [--type T]... [--tag T]... [--status S] [--all-domains] [--with-summary] [--offset N] [--limit 200] (no query: a list of notes; at most 1000); read REF --max-chars N [--section HEADING] (the result carries `stale` when a digest's source or a hashed file changed or is missing, and `currency` for a note that tracks files or a repo: `{state, verified_at, files:[{path, state}]}`, or `{state, verified_at, changed}` for a map or brief, from the currency cache with no git; `state` is `current`, `changed`, `missing`, `unavailable` or `unchecked`); query SQL |
+| Retrieval | search QUERY [--limit 5] --scope active|fallback|all [--file PATH] [--explain]; search --file PATH; search QUERY --sources; search QUERY --pages [--all-domains] [--limit 10] (pages of document folders; at most 50); search --links [--all-domains] [--status active\|any]; search [--type T]... [--tag T]... [--status S] [--all-domains] [--with-summary] [--offset N] [--limit 200] (no query: a list of notes; at most 1000); read REF --max-chars N [--section HEADING] (see Read results below); query SQL |
 | New notes | capture TITLE BODY [--global] [--subject SUBJECT] [--concern CONCERN] [--supersedes REF@REVISION [--drop-links]] [--review-by DATE] [--pin] [--rule] [--redact] [--file PATH]... [--files auto]; capture --title TITLE --summary TEXT [--section HEADING TEXT]... [--detail TEXT]... [--link TEXT]... [--action TEXT]... [--done TEXT]... [--important TEXT] (each value needs its own flag: with --title a positional value is refused, since read as TITLE BODY it would replace the title or body); capture --payload-file FILE |
-| Keep current | update REF --expected-revision R [--title] [--body/--body-file] [--summary/--detail/--link/--action/--done/--important] [--section HEADING TEXT]... [--drop-section HEADING]... [--add-detail TEXT]... [--set-detail '**Label:** TEXT']... [--add-link TEXT]... [--add-action TEXT]... [--replace-actions] [--item TEXT | --item-index N] [--due DATE|none] [--owner NAME|none] [--priority P|none] [--tag] [--type] [--context] [--review-by] [--pin|--unpin] [--rule|--no-rule] [--distinct REF --why TEXT | --not-distinct REF] [--redact] [--file PATH]... [--files auto|none]; supersede REF --expected-revision R --by REF@REVISION [--drop-links] (the successor takes over the replaced note's links and files: `carried_links`, `carried_files`); confirm REF --expected-revision R [--session S]; review [--all-domains] [--tag TAG]... ; open [--all-domains] [--tag TAG]... [--due-by DATE] [--owner NAME] [--sort updated|due] |
-| Subagent proposals | propose (the capture flags plus `--session S`; subagents may run it): checks the type, title, content and tags and refuses credentials (or redacts them with `--redact`) and text the user marked `<private>`, then stages the draft as `.turns/proposal-ID.json` and returns `{ok, id, status: proposed, domain, title, next, quality_warnings?}`; one command, `proposals`, covers staged notes (8 hex digit IDs) and page edits (12 hex digit IDs, in document folders); proposals [list] [--kind note\|page\|all] [--status pending\|accepted\|rejected\|all] [--session S] [--domain D] [--folder-id DF] (read-only; `--folder-id` takes the `df-` or `nb-` id) returns `{ok, kind, status, proposals:[{kind: note\|page, id, status, created, ...}], next}` (note rows: domain, type, title, note_ref?, reason?; page rows: domain, folder_id, path, base_revision, size, edited?, and for a document folder `folder`, `file`, `orphaned` and `applied`); proposals show ID (read-only) returns `{ok, kind, proposal}` (a page edit's proposal adds `diff`: `{added, removed, text, truncated}`, a unified diff of at most 400 lines and 40,000 characters with a `note` when it is cut, or null `text` and counts with a `reason` for a page over 1 MiB that kept no old text); proposals accept ID saves a staged note as staged (`--rule`, `--pin`, `--session S`, `--turn T`) or writes a page edit (`--expected-revision R`; `--edited` with `--body-file` or stdin writes the user's merge instead); proposals reject ID [--reason R] (a note needs the reason). The main agent settles staged notes; page edits are settled only by the user, in a client app, from a terminal or, in Claude Code, by approving the agent's command in the permission prompt (the hook never allows an agent's page settle: it asks in Claude Code's `default`, `acceptEdits`, `plan` and `auto` modes with the start of the diff in the prompt, and denies it in other modes, in other harnesses, in a client app's agent terminal, with `--edited` and with a `--root` that names another store; `batch` refuses a page settle for every actor; see [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#who-may-do-what)); capture --from-proposal ID with a full note (title and content) saves that note instead of the draft; alone it fails and names proposals accept; an edited note keeps the draft's domain unless `--domain` or `--global` is given; settling rechecks the proposal under the store lock; either way the proposal is marked accepted with `note_ref` and the result carries `proposal: {id, status}` |
+| Keep current | update REF --expected-revision R [--title] [--body/--body-file] [--summary/--detail/--link/--action/--done/--important] [--section HEADING TEXT]... [--drop-section HEADING]... [--add-detail TEXT]... [--set-detail `'**Label:** TEXT'`]... [--add-link TEXT]... [--add-action TEXT]... [--replace-actions] [--item TEXT | --item-index N] [--due DATE|none] [--owner NAME|none] [--priority P|none] [--tag] [--type] [--context] [--review-by] [--pin|--unpin] [--rule|--no-rule] [--distinct REF --why TEXT | --not-distinct REF] [--redact] [--file PATH]... [--files auto|none]; supersede REF --expected-revision R --by REF@REVISION [--drop-links] (the successor takes over the replaced note's links and files: `carried_links`, `carried_files`); confirm REF --expected-revision R [--session S]; review [--all-domains] [--tag TAG]... ; open [--all-domains] [--tag TAG]... [--due-by DATE] [--owner NAME] [--sort updated|due] |
+| Subagent proposals | propose (the capture flags plus `--session S`); proposals [list] [--kind note\|page\|all] [--status pending\|accepted\|rejected\|all] [--session S] [--domain D] [--folder-id DF]; proposals show ID; proposals accept ID; proposals reject ID [--reason R]; capture --from-proposal ID (see Subagent proposal commands below) |
 | Open work | open (each item carries its note's `revision`); check REF 'ITEM TEXT' \| --index N --expected-revision R [--undo] [--session S]; resolve REF --expected-revision R [--session S]; reopen REF --expected-revision R [--session S]; restore REF --expected-revision R [--session S] [--turn T] |
 | Usefulness | stats [--days 30] [--limit 10] |
 | Protocol detail | help [TOPIC]: the protocol lines the shorter SessionStart fallback leaves out (the managed instruction block carries them all). Topics: capture, update, review, writes, briefs, ask, history, pages, writing. With a topic it returns `{ok, topic, markdown}`; with none, `{ok, topic: null, topics: {name: summary}, markdown}`. An unknown topic exits 2 with a `next` hint. It reads no store, so it works with no store, while memory is off and for subagents, and it is auto-allowed |
@@ -30,11 +30,11 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Before compaction | search QUERY --transcript --session SESSION [--limit 5] [--all]: excerpts from this session's own transcript, before the latest compaction (`--all`: the whole transcript) |
 | End-turn receipt | capture-finalize --session SESSION [--turn TURN] [--note DOMAIN:ID] |
 | Direct note retirement | archive REF --expected-revision R [--session S] [--turn T]: retires a note without a replacement (journaled, undoable; the result carries `operation_id` and `undo`); delete REF --expected-revision R removes a note the same way (the journal keeps its bytes, so undo brings it back) |
-| History/recovery | history [--note REF] [--limit 20] [--markdown] (a bare list of `{operation_id, kind, state, created, files, summary, actor}`, where `summary` and `actor` are those of the operation's first note or change row (a count prefixes the summary when it changed several; an operation with no row, such as one still unfinished, shows its kind and the actor its ID and kind imply); with `--note` only the operations that changed that note itself, newest first, each also with `event`, `title`, `summary` and `actor`; `--markdown` returns `{ok, rows, markdown}` instead of the bare list; an operation on document folder bookkeeping (the registry, staged page edits) shows no summary and only its other paths, with `redacted` counting the rest, unless `--include-hidden`); diff OPERATION [--include-hidden] (attachments as hashes, private document folder changes as `{redacted: true}`); undo OPERATION; recover OPERATION --direction forward|backward (backward only for unfinished operations; committed ones use undo) |
+| History/recovery | history [--note REF] [--limit 20] [--markdown]; diff OPERATION [--include-hidden]; undo OPERATION; recover OPERATION --direction forward\|backward (see History and recovery commands below) |
 | Maintenance | rebaseline [--dry-run]; maintenance status; maintenance preview [--limit N]; maintenance run [--dry-run]; maintenance enable [--all-domains] [--model NAME] [--max-notes-per-day N] [--timeout-seconds N] [--daily-budget-usd D]; maintenance disable; maintenance history [--limit N] [--run ID] |
 | Snapshots | backup [--keep 7] (result may carry `unreadable`, `retained` and `warning`; the snapshot's `manifest.json` is version 3; a snapshot from before 2026-11-24 that holds `notebooks/` folders or `notebook-privacy.json` still verifies and restores, and a restore drops those parts); restore-backup FILE (one journaled write; undo OPERATION reverses it) |
 | Housekeeping | housekeep: the daily backup plus pruning of old journals and logs (SessionStart starts it in the background) |
-| Document folder pages | doc read --file PATH [--max-chars N] [--include-hidden], doc propose --file PATH [--base-revision R] [--note T] [--body-file F] [--include-hidden], doc folder set PATH [--visibility hidden\|searchable\|injectable] [--unhide] [--title T], doc folder unset PATH [--forget], doc undo (staged page edits are settled with `proposals`). Pages are the files of document folders (registered folders outside the store, dot-folders left out), not notes; a hidden folder looks missing to every agent command, and only `doc folder set --unhide --visibility searchable|injectable` opens one (the old names `--visibility private`, `--no-private` and `--include-private` still work for one release): either flag alone leaves it hidden with a `note` (the result's `changed` says whether the level changed); agents read them, search them with `search QUERY --pages` and stage edits to text files with `doc propose --file`. `doc read` adds `format` (`text`, `rich`, `pdf`, `docx` or `binary`), `read_only`, `encoding` (`utf-8` or `cp1252`, for text and rich files) and, for a read-only file, `reason`; a PDF or Word file gives its extracted text (Word as Markdown; PDF pages joined by a form feed and a newline, which needs the optional pypdf package), or `text: null` with a `reason` that starts `pdf_off:`, `encrypted:` or `damaged:`, and a binary file gives `text: null`. `doc propose` refuses a binary, PDF, Word or rich (`.hmdoc`, `.canvas`) file, or a new file named like one, with `read_only`; a cp1252 file takes only text cp1252 can hold, and its accept writes cp1252. The hook refuses an agent's direct edit of any file in a document folder. A plain `search` and `ask` add a `pages` array. Hosted notebooks, which kept pages inside the store, were retired on 2026-11-24: their `doc` commands and `domain create --notebook-only` are gone, and `--include-hidden` is gone from `search`, `ask` and `doctor`. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md) |
+| Document folder pages | doc read --file PATH [--max-chars N] [--include-hidden]; doc propose --file PATH [--base-revision R] [--note T] [--body-file F] [--include-hidden]; doc folder set PATH [--visibility hidden\|searchable\|injectable] [--unhide] [--title T]; doc folder unset PATH [--forget]; doc undo (`proposals` settles staged page edits; see Document folder commands below) |
 | Bulk writes | merge [--payload-file FILE] (`{"target": "DOMAIN:ID@REV", "sources": ["DOMAIN:ID@REV", ...], "body": "..."}`: the target takes the body, each source is archived as superseded by it); retag [--payload-file FILE] (`{"OLD": "NEW"}` across every note and the taxonomy); remap [--payload-file FILE] (direct: moves notes between domains, journaled kind `reference_remap`; each mapping carries the `revision` its caller read); taxonomy add TAG... (direct: registers tags, kind `taxonomy_expansion`; plain `taxonomy` lists them) |
 | Prose rewrite | rewrite [--payload-file FILE]: one direct, journaled write that replaces the bodies of up to 50 notes, from a JSON list of `{"ref", "revision", "body"}`. A stale revision, a title, or a map or brief is refused; `updated` and `review_by` are kept, and `sources` and `file_hashes` are not re-hashed (nor by `check`). Result: `operation_id`, `undo`, `summary`, `notes` (each with any `quality_warnings`) and `unchanged`. See [WRITING.md](WRITING.md#rewriting-a-note). |
 | Batch | batch [--payload-file FILE]: up to 20 commands, `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`, run one at a time with one receipt each (not all-or-nothing) |
@@ -42,13 +42,82 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Projects | projects [--status active\|paused\|archived\|any] (read-only): `{ok, projects:[{slug,name,status,repos,aliases,description,charter,created,updated,tag,tag_registered}], warnings}`; project create\|update\|archive [--payload-file FILE] (payload on stdin otherwise; direct, journaled, undoable) |
 | Systems | systems [--status active\|deprecated\|retired\|any] (read-only): `{ok, systems:[{slug,name,status,description,owners,capabilities,repos,depends_on,project,architecture,passport,created,updated,tag,tag_registered,dependents}], warnings}`; system create\|update\|retire [--payload-file FILE] (payload on stdin otherwise; direct, journaled, undoable) |
 | Note types | types [--all] (read-only): `{ok, types:[{name,builtin,status,description,summary,sections,actions,review_days,concern,subject,created?,updated?}], warnings}`, built-in types first; `--all` adds retired custom types; warnings name note types in use that are not registered. type create\|update\|retire [--payload-file FILE] (payload on stdin otherwise; direct, journaled, undoable): create takes `name`, `description` and optionally `summary`, `sections`, `actions`, `review_days`, `concern`, `subject`; update takes `name` and any of those plus `status` (active\|retired); retire takes `name`. See [NOTE_TYPES.md](NOTE_TYPES.md#custom-types). |
-| Knowledge base | ask QUESTION [--limit 5] (read-only): `{ok, query, domain, notes:[...label "note"], questions?:[{question, notes, sources, relevant}] (only when the query holds several questions: three or more list items, or at least two `?` sentences; up to ten, each with its own notes and excerpts, at most three of each), sources:[{label "source excerpt", source, path, file, kind, symbol, line_start, line_end, citation "path:12-30", snippet, score, relevance}], knowledge_base:{files, chunks, sources, synced, syncing}, hint?}`, notes first; search QUERY --sources (sources only; with several questions it adds `questions:[{question, results}]` too, as plain `search` adds `questions:[{question, results, relevant}]`); sources (read-only): `{ok, domain, implicit_disabled, sources:[{name,domain,kind,path,include,exclude,implicit,files,chunks,synced,state; remote kinds add base_url, token_env, remote:{synced,pages,skipped,truncated,error:{at,message}}}], index, warnings (a failed remote sync is a warning)}`; hits of a remote source add `title` and `url`, and `citation` is `Title <url>`; source-sync [NAME] [--rebuild] [--all-remote] (writes only the derived index; one at a time per domain; NAME of a remote source or --all-remote also pulls from the network, see Live wiki connectors): `{ok, domain, rebuilt, sources:[{name, added, changed, removed, unchanged, skipped, redacted, files, chunks, truncated?, encrypted?:[path]}], files, chunks, vectors, pdf_text:{enabled, reason?}, ms}`, where a document folder's source indexes PDF and Word text and lists its `encrypted` PDFs, and `pdf_text` says whether PDF text was on (see DOCUMENT_FOLDERS.md); in a terminal it prints each source's counts, its encrypted PDFs and the PDF text state with how to turn it on; source add\|remove\|implicit [--payload-file FILE] (payload on stdin otherwise; direct, journaled, undoable) |
+| Knowledge base | ask QUESTION [--limit 5]; search QUERY --sources; sources; source-sync [NAME] [--rebuild] [--all-remote]; source add\|remove\|implicit [--payload-file FILE] (see Knowledge base commands below) |
 | Digest notes | ingest-scan [--source NAME] [--limit 50] [--changed] (`--changed`: neither current nor skipped files; read-only, subagents may run it; needs a synced index): `{ok, domain, total, counts:{new,stale,current,skipped}, shown, items:[{path, source, kind, size, status, abs, digest?, file?}]}`, ranked; capture\|update `--source PATH` (repeatable; stores `sources: [{path, sha256}]`); `scripts/ingest_run.py` (below); ingest-skip [--payload-file FILE] (`{"skipped": [{"path", "reason"}, ...], "clear": ["path", ...]}`) |
 | Views | views [--all-domains] (read-only): `{ok, views:[...]}`, one row per view with a `kind` of `note` (`{kind,note,domain,title,note_title,path,fresh,artifact_url,artifact_current,exists}`) or `query` (`{kind,id,title,spec,added}`); views add REF [--title SHORT]; views add --spec-file FILE --title T (a query view); views update ID [--spec-file FILE] [--title T]; views remove REF\|ID; views render REF\|--all [--target local\|artifact] [--format html\|json] [--out FILE]; views published REF --url URL (see Views below) |
-| Wiki | wiki [--project SLUG] [--archived] [--format html\|json] [--out FILE] [--theme purple\|emerald\|emerald-light]: html writes the page (default `<store>/.views/<domain>/wiki.html`, or `wiki-<slug>.html` for one project) and returns `{ok, domain, path, pages, format}`; `--format json` with no `--out` returns `{ok, model}` (read-only: subagents and viewers may run only this form). `wiki --agent [--project SLUG] [--format html\|json] [--out FILE] [--theme T]` reads the saved agent-written edition the same way (default `<store>/.views/<domain>/agent-wiki.html`, or `agent-wiki-<slug>.html`) and makes no model call; `wiki --agent --build [--project SLUG] [--restructure] [--model ALIAS] [--budget USD] [--dry-run] [--progress]` calls the model to write it (main actor only, costs money, never auto-allowed by the hook) (see Wiki below) |
+| Wiki | wiki [--project SLUG] [--archived] [--format html\|json] [--out FILE] [--theme purple\|emerald\|emerald-light]; `wiki --agent [--project SLUG] [--format html\|json] [--out FILE] [--theme T]`; `wiki --agent --build [--project SLUG] [--restructure] [--model ALIAS] [--budget USD] [--dry-run] [--progress]` (see Wiki commands and Wiki below) |
 | Import/export | ingest [--source DIR] [--redact] [--allow-similar]; export --out FILE [--type T]... [--tag TAG]... [--all]; import FILE [--domain D] |
 | Derived views | sync VAULT; overlay-build VAULT; overlay-teardown VAULT; overlay-sync-all [--primary DOMAIN] (every domain with a managed vault; the Claude Code SessionEnd hook runs it) |
 | App server | serve --stdio: JSON-lines requests on stdin (`{"id", "argv", "stdin"?}`), one reply line each on stdout |
+
+### Read results
+
+`read REF` carries `stale` when a digest's source or a hashed file changed or is missing. For a note that tracks files or a repo it also carries `currency`, read from the currency cache with no git:
+
+- `{state, verified_at, files:[{path, state}]}` for a note that tracks files;
+- `{state, verified_at, changed}` for a map or brief.
+
+`state` is `current`, `changed`, `missing`, `unavailable` or `unchecked`.
+
+### Subagent proposal commands
+
+One command, `proposals`, covers staged notes (8 hex digit IDs) and page edits (12 hex digit IDs, in document folders).
+
+- `propose` takes the capture flags plus `--session S`, and subagents may run it. It checks the type, title, content and tags, and refuses credentials (or redacts them with `--redact`) and text the user marked `<private>`. It then stages the draft as `.turns/proposal-ID.json` and returns `{ok, id, status: proposed, domain, title, next, quality_warnings?}`.
+- `proposals [list]` is read-only; `--folder-id` takes the `df-` or `nb-` id. It returns `{ok, kind, status, proposals:[{kind: note|page, id, status, created, ...}], next}`. Note rows add domain, type, title, note_ref? and reason?. Page rows add domain, folder_id, path, base_revision, size, edited?, and for a document folder `folder`, `file`, `orphaned` and `applied`.
+- `proposals show ID` is read-only and returns `{ok, kind, proposal}`. A page edit's proposal adds `diff`: `{added, removed, text, truncated}`, a unified diff of at most 400 lines and 40,000 characters, with a `note` when it is cut. For a page over 1 MiB that kept no old text, `text` is null and the diff has counts and a `reason`.
+- `proposals accept ID` saves a staged note as staged (`--rule`, `--pin`, `--session S`, `--turn T`) or writes a page edit (`--expected-revision R`). With a page edit, `--edited` with `--body-file` or stdin writes the user's merge instead.
+- `proposals reject ID [--reason R]` drops a proposal; a note needs the reason.
+- `capture --from-proposal ID` with a full note (title and content) saves that note instead of the draft. Alone it fails and names `proposals accept`. An edited note keeps the draft's domain unless `--domain` or `--global` is given.
+
+Settling rechecks the proposal under the store lock. Either way (`proposals accept` or `capture --from-proposal`), the command marks the proposal accepted with `note_ref`, and the result carries `proposal: {id, status}`.
+
+The main agent settles staged notes. Only the user settles page edits: in a client app, from a terminal or, in Claude Code, by approving the agent's command in the permission prompt. The hook never allows an agent's page settle:
+
+- it asks in Claude Code's `default`, `acceptEdits`, `plan` and `auto` modes, with the start of the diff in the prompt;
+- it denies the settle in other modes, in other agents, in a client app's agent terminal, with `--edited` and with a `--root` that names another store;
+- `batch` refuses a page settle for every actor.
+
+See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#who-may-do-what).
+
+### History and recovery commands
+
+- `history` returns a bare list of `{operation_id, kind, state, created, files, summary, actor}`. `summary` and `actor` are those of the operation's first note or change row, and a count prefixes the summary when the operation changed several. An operation with no row, such as one still unfinished, shows its kind and the actor its ID and kind imply.
+- `history --note REF` lists only the operations that changed that note itself, newest first, each also with `event`, `title`, `summary` and `actor`.
+- `history --markdown` returns `{ok, rows, markdown}` instead of the bare list.
+- An operation on document folder bookkeeping (the registry, staged page edits) shows no summary and only its other paths, with `redacted` counting the rest, unless `--include-hidden` is given.
+- `diff OPERATION [--include-hidden]` shows attachments as hashes and private document folder changes as `{redacted: true}`.
+- `recover OPERATION --direction forward|backward`: backward is only for unfinished operations; committed ones use `undo`.
+
+### Document folder commands
+
+Pages are the files of document folders (registered folders outside the store, dot-folders left out), not notes. Agents read them, search them with `search QUERY --pages` and stage edits to text files with `doc propose --file`. A plain `search` and `ask` add a `pages` array. The hook refuses an agent's direct edit of any file in a document folder.
+
+- A hidden folder looks missing to every agent command. Only `doc folder set --unhide --visibility searchable|injectable` opens one. Either flag alone leaves it hidden with a `note`, and the result's `changed` says whether the level changed. The old names `--visibility private`, `--no-private` and `--include-private` still work for one release.
+- `doc read` adds `format` (`text`, `rich`, `pdf`, `docx` or `binary`), `read_only`, `encoding` (`utf-8` or `cp1252`, for text and rich files) and, for a read-only file, `reason`.
+- A PDF or Word file gives its extracted text: Word as Markdown, PDF pages joined by a form feed and a newline (PDF text needs the optional pypdf package). Otherwise it gives `text: null` with a `reason` that starts `pdf_off:`, `encrypted:` or `damaged:`. A binary file gives `text: null`.
+- `doc propose` refuses a binary, PDF, Word or rich (`.hmdoc`, `.canvas`) file, or a new file named like one, with `read_only`. A cp1252 file takes only text cp1252 can hold, and its accept writes cp1252.
+
+Hosted notebooks, which kept pages inside the store, were retired on 2026-11-24. Their `doc` commands and `domain create --notebook-only` are gone, and `--include-hidden` is gone from `search`, `ask` and `doctor`. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md).
+
+### Knowledge base commands
+
+- `ask QUESTION [--limit 5]` is read-only and returns notes first: `{ok, query, domain, notes:[...label "note"], questions?:[{question, notes, sources, relevant}], sources:[{label "source excerpt", source, path, file, kind, symbol, line_start, line_end, citation "path:12-30", snippet, score, relevance}], knowledge_base:{files, chunks, sources, synced, syncing}, hint?}`.
+
+  `questions` appears only when the query holds several questions: three or more list items, or at least two `?` sentences. It holds up to ten questions, each with its own notes and excerpts, at most three of each.
+- `search QUERY --sources` returns sources only. With several questions it adds `questions:[{question, results}]` too, as plain `search` adds `questions:[{question, results, relevant}]`.
+- `sources` is read-only and returns `{ok, domain, implicit_disabled, sources:[{name,domain,kind,path,include,exclude,implicit,files,chunks,synced,state; remote kinds add base_url, token_env, remote:{synced,pages,skipped,truncated,error:{at,message}}}], index, warnings (a failed remote sync is a warning)}`. Hits of a remote source add `title` and `url`, and `citation` is `Title <url>`.
+- `source-sync [NAME] [--rebuild] [--all-remote]` writes only the derived index, one sync at a time per domain. A NAME of a remote source, or `--all-remote`, also pulls from the network (see Live wiki connectors). It returns `{ok, domain, rebuilt, sources:[{name, added, changed, removed, unchanged, skipped, redacted, files, chunks, truncated?, encrypted?:[path]}], files, chunks, vectors, pdf_text:{enabled, reason?}, ms}`.
+
+  A document folder's source indexes PDF and Word text and lists its `encrypted` PDFs, and `pdf_text` says whether PDF text was on (see DOCUMENT_FOLDERS.md). In a terminal, `source-sync` prints each source's counts, its encrypted PDFs and the PDF text state with how to turn it on.
+- `source add|remove|implicit [--payload-file FILE]` reads the payload from stdin when `--payload-file` is absent. It is a direct, journaled, undoable write.
+
+### Wiki commands
+
+- `wiki` in html format writes the page (default `<store>/.views/<domain>/wiki.html`, or `wiki-<slug>.html` for one project) and returns `{ok, domain, path, pages, format}`.
+- `wiki --format json` with no `--out` returns `{ok, model}`. This form is read-only, and it is the only form subagents and viewers may run.
+- `wiki --agent` reads the saved agent-written edition the same way (default `<store>/.views/<domain>/agent-wiki.html`, or `agent-wiki-<slug>.html`) and makes no model call.
+- `wiki --agent --build` calls the model to write the edition. Only the main actor may run it, it costs money, and the hook never auto-allows it.
 
 ## Revisions
 
@@ -94,7 +163,11 @@ PATH is absolute, or relative to a folder bound to the domain (or to `--cwd`); t
 
 With one `--source` and no `--idempotency-key`, capture uses the key `digest:<path>:<sha256>`: the same file content is digested once (a rerun answers `existing`, whatever the wording), and a digest of other content for exactly the same paths replaces the old one (`superseded`). Digests are exempt from the similar-title guard against each other, since each is about its own file.
 
-A note is a stale digest when a listed file's sha256 differs or the file is gone (a note in a domain with no bound folder is never called stale): prompt hits, file hints, SessionStart lines and `ask`/`search` results say `STALE: <path> changed since this digest` (`ask` also sets `stale` on the hit and prefixes its snippet), `review` lists stale digests (`stale_digests` count, `stale` on each row), and a `sources` path counts like a `files` entry for file hints and Stop follow-through when its file is edited (the Stop reminder names the notes about all files edited in the turn in one sentence, at most five, with the `confirm` and `update` commands once; files a shell command or git changed are looked up too, except after a pull of more than 3 commits or 30 files).
+A note is a stale digest when a listed file's sha256 differs or the file is gone. A note in a domain with no bound folder is never called stale.
+
+- Prompt hits, file hints, SessionStart lines and `ask`/`search` results say `STALE: <path> changed since this digest`. `ask` also sets `stale` on the hit and prefixes its snippet.
+- `review` lists stale digests (`stale_digests` count, `stale` on each row).
+- A `sources` path counts like a `files` entry for file hints and Stop follow-through when its file is edited. The Stop reminder names the notes about all files edited in the turn in one sentence, at most five, with the `confirm` and `update` commands once. Stop looks up files a shell command or git changed too, except after a pull of more than 3 commits or 30 files.
 
 `update` with a body change and `confirm` record the files' current hashes (the author checked them); other updates do not. `sources` is system-managed: the Obsidian vault copy keeps it but cannot edit it, and the search index stores it in a `sources` column.
 
@@ -102,15 +175,37 @@ A note is a stale digest when a listed file's sha256 differs or the file is gone
 
 A changed or missing file reads `STALE: <path> changed since this note`. The index (version 4) stores both in `file_hashes` and `checked` columns.
 
-`ingest-scan` ranks the knowledge-base index's files: decision records (`adr`; an ADR folder's README is a plain README), then READMEs and top-level docs, then wiki pages and other docs, then entry points and build files (`entry`, `build`), then modules ordered by how many other files' chunks mention their name and by size, then the rest (tiny modules `other`; tests `test`, which is anything under a `tests`, `spec`, `fixtures` or `testdata` folder, Markdown included, and which a search also ranks below code unless the query is about tests); `status` is `skipped` while the file's hash matches its skip marker (and no digest lists it), `current` when an active note's `sources` lists the path with the file's present hash, `stale` when it lists it with another one, else `new` (`digest` is that note's ref, `file` the path for `--file` when it lies in a bound folder, `abs` where to read it).
+`ingest-scan` ranks the knowledge-base index's files in this order:
+
+1. decision records (`adr`; an ADR folder's README is a plain README);
+2. READMEs and top-level docs;
+3. wiki pages and other docs;
+4. entry points and build files (`entry`, `build`);
+5. modules, ordered by how many other files' chunks mention their name and by size;
+6. the rest: tiny modules (`other`) and tests (`test`). A test is anything under a `tests`, `spec`, `fixtures` or `testdata` folder, Markdown included, and a search also ranks tests below code unless the query is about tests.
+
+Each item's `status` is:
+
+- `skipped` while the file's hash matches its skip marker (and no digest lists it);
+- `current` when an active note's `sources` lists the path with the file's present hash;
+- `stale` when it lists the path with another hash;
+- else `new`.
+
+`digest` is that note's ref, `file` the path for `--file` when it lies in a bound folder, and `abs` where to read the file.
 
 ### Ingest run script
 
-`scripts/ingest_run.py [--root R] [--domain D] [--cwd DIR] [--source NAME] [--batch 8] [--max-batches N] [--budget-usd X] [--parallel 1] [--all] [--kinds KIND,...|all] [--model sonnet] [--command-json '[...]'] [--allowed-tools ...] [--timeout 1800] [--log FILE] [--dry-run]` drives headless agents over the `ingest-scan` list, one batch of files per agent run (the agent writes its digests through this CLI; LM itself calls no model). A file of 25,000 bytes or more gets a batch of its own, and the prompt tells the agent to read every file to its end, in offset/limit chunks when Read refuses a large file, and to report a file it could not read in full as failed rather than digest part of it.
+`scripts/ingest_run.py [--root R] [--domain D] [--cwd DIR] [--source NAME] [--batch 8] [--max-batches N] [--budget-usd X] [--parallel 1] [--all] [--kinds KIND,...|all] [--model sonnet] [--command-json '[...]'] [--allowed-tools ...] [--timeout 1800] [--log FILE] [--dry-run]` drives headless agents over the `ingest-scan` list, one batch of files per agent run (the agent writes its digests through this CLI; ALM itself calls no model). A file of 25,000 bytes or more gets a batch of its own, and the prompt tells the agent to read every file to its end, in offset/limit chunks when Read refuses a large file, and to report a file it could not read in full as failed rather than digest part of it.
 
-The agent argv template takes `{prompt}` and `{model}` (default `claude -p {prompt} --model MODEL --output-format json --permission-mode acceptEdits --allowedTools Read Glob Grep` plus a rule for this CLI as the prompt tells the agent to type it with the Bash tool (`Bash("<python>" "<CLI>" *)`; Claude Code PowerShell rules did not match a quoted path, so a PowerShell call relies on the Living Memory hook's auto-allow); without `{prompt}`, or for a Windows `.cmd` shim, the prompt goes to stdin; no shell).
+The agent argv template takes `{prompt}` and `{model}`. The default is `claude -p {prompt} --model MODEL --output-format json --permission-mode acceptEdits --allowedTools Read Glob Grep`, plus a rule for this CLI as the prompt tells the agent to type it with the Bash tool (`Bash("<python>" "<CLI>" *)`). Claude Code PowerShell rules did not match a quoted path, so a PowerShell call relies on the ALM hook's auto-allow. Without `{prompt}`, or for a Windows `.cmd` shim, the prompt goes to stdin. No shell runs the command.
 
-`--dry-run` prints the batches and prompts and runs nothing; by default only `new` and `stale` files are sent (`--all` adds `current` and `skipped` ones; `--kinds KIND,...` limits the kinds sent to those of `ingest-scan` (`adr`, `readme`, `doc`, `wiki`, `entry`, `build`, `module`, `other`, `test`; `all` for every kind), and the default is every kind except `test`; `--changed-only` is an accepted no-op alias); `--budget-usd` stops starting batches once the agents' reported costs (`total_cost_usd` or `cost_usd`, their own claim) add up to it; `--parallel N` runs N batches at a time.
+The script's options:
+
+- `--dry-run` prints the batches and prompts and runs nothing.
+- By default the script sends only `new` and `stale` files; `--all` adds `current` and `skipped` ones. `--changed-only` is an accepted no-op alias.
+- `--kinds KIND,...` limits the kinds sent to those of `ingest-scan` (`adr`, `readme`, `doc`, `wiki`, `entry`, `build`, `module`, `other`, `test`; `all` for every kind). The default is every kind except `test`.
+- `--budget-usd` stops starting batches once the agents' reported costs (`total_cost_usd` or `cost_usd`, their own claim) add up to it.
+- `--parallel N` runs N batches at a time.
 
 Each agent ends with `{"digested": [paths], "confirmed": [paths], "skipped": [{"path", "reason"}], "failed": [{"path", "reason"}]}`.
 
@@ -128,7 +223,15 @@ Interactively, an agent works the same list a few files per turn.
 
 ## Knowledge base
 
-`ask` answers a question about the project (source excerpts keep the word-match order, with test files after every other file unless the question mentions test, tests, testing or spec; an excerpt that carries less than `ASK_FLOOR` (0.4) of the question's word weight is left out, and question words no indexed file holds count against it (`ASK_ABSENT`, 0.8 of a rarest word's weight), so a question about something the sources lack gets fewer excerpts; chunks found only by meaning fill in when the word matches run out; each excerpt is up to 660 characters) from notes first, then from a deterministic library of source excerpts: the docs, wiki exports and code of the domain's sources, indexed in `domains/DOMAIN/sources.sqlite3` (FTS5, porter stems, camelCase words split; optional vectors when a semantic model is installed, embedding only changed chunks within a time cap).
+`ask` answers a question about the project from notes first, then from a deterministic library of source excerpts: the docs, wiki exports and code of the domain's sources. `source-sync` indexes the library in `domains/DOMAIN/sources.sqlite3` (FTS5, porter stems, camelCase words split; optional vectors when a semantic model is installed, embedding only changed chunks within a time cap).
+
+How `ask` picks source excerpts:
+
+- Excerpts keep the word-match order, with test files after every other file unless the question mentions test, tests, testing or spec.
+- An excerpt that carries less than `ASK_FLOOR` (0.4) of the question's word weight is left out.
+- Question words that no indexed file holds count against an excerpt (`ASK_ABSENT`, 0.8 of a rarest word's weight), so a question about something the sources lack gets fewer excerpts.
+- Chunks found only by meaning fill in when the word matches run out.
+- Each excerpt is up to 660 characters.
 
 The index is derived: not canonical, not backed up, not in a relocation, rebuilt by `source-sync --rebuild`.
 
@@ -160,7 +263,7 @@ With a semantic model installed the chunk's stored vector must also be at least 
 
 Live wiki connectors (`core/connectors.py`; the only network use besides `semantic install`; opt-in, explicit, credential by environment variable): `source add` with `kind` `confluence` or `notion` registers a remote source with no folder.
 
-Payload: `name`, `domain`, `kind`, `token_env` (the NAME of an environment variable holding the credential, capital letters, digits and underscores; the token itself is never stored, and a payload that looks like a credential is refused), `base_url` (https; http only for 127.0.0.1 or localhost; no user, password or query; required for Confluence, default `https://api.notion.com` for Notion).
+Payload: `name`, `domain`, `kind`, `token_env` (the NAME of an environment variable holding the credential, made of capital letters, digits and `_`; the token itself is never stored, and a payload that looks like a credential is refused), `base_url` (https; http only for 127.0.0.1 or localhost; no user, password or query; required for Confluence, default `https://api.notion.com` for Notion).
 
 Confluence: `space` (key), `root_page` (id: the page and its descendants) and/or `page_ids`; `api_path` defaults to `/wiki/rest/api` (Cloud), use `/rest/api` for Server or Data Center; `token_env` holds a bearer token (a Data Center personal access token) sent as `Authorization: Bearer`, or `email:api_token` (Atlassian Cloud), sent as HTTP Basic.
 
@@ -246,7 +349,7 @@ A page published as a Claude artifact is a copy: nothing local can push to claud
 
 Claude's session start and prompt context therefore carry one line per view whose `artifact_url` is set and whose `published_revision` differs from the note's current revision (read from `.cache/views.json`) and whose `project` is unset or is the session's repo: run `views render REF --target artifact`, publish the printed file to the URL with the Artifact tool, then run `views published REF --url URL`.
 
-Other harnesses never see the line.
+Other agents never see the line.
 
 ## Wiki
 
@@ -279,7 +382,15 @@ The sidebar header of a wiki page and of a note view shows a name and a logo, "L
 
 `logo` is the path of a PNG, JPEG, GIF, WebP or SVG file (checked by its bytes) of at most 256 KB. It is read once and copied into the store as `brand/project-<slug>.logo` or `brand/default.logo`, a text file holding the image as a data URI, in the same journaled change as the record, so `undo` reverts both. A brand without `logo` keeps the stored one; `"logo": null` removes it. The stored record is `{"name": ..., "logo": "brand/<owner>.logo"}`. The `brand/` folder is protected config.
 
-Which brand a page shows: a page scoped to one project (`wiki --project`, `wiki --agent --project`, or a note view whose note carries exactly one registered `project/<slug>` tag) shows that project's brand when it has one, with the default logo, else the emblem, when the project brand has no logo. Every other page shows the default brand, else Living Memory. The footer still says the page was generated from Living Memory. Any write that changes `projects.json`, `bindings.json` or a logo (a brand, a project rename, an `undo` of either, `restore-backup`) re-renders the local note views at once (their cache records the brand they show); wiki pages show it at the next `wiki`. A logo file that is not a valid data URI is ignored (the page shows the emblem), and `backup` saves the logos with the registries; `verify` reports a logo member that is not one. `version` reports `capabilities.brand = 1`.
+Which brand a page shows:
+
+- A page scoped to one project (`wiki --project`, `wiki --agent --project`, or a note view whose note carries exactly one registered `project/<slug>` tag) shows that project's brand when it has one. When the project brand has no logo, the page shows the default logo, else the emblem.
+- Every other page shows the default brand, else Living Memory.
+- The footer still says the page was generated from Living Memory.
+
+Any write that changes `projects.json`, `bindings.json` or a logo (a brand, a project rename, an `undo` of either, `restore-backup`) re-renders the local note views at once; their cache records the brand they show. Wiki pages show the change at the next `wiki`.
+
+ALM ignores a logo file that is not a valid data URI, and the page shows the emblem. `backup` saves the logos with the registries, and `verify` reports a logo member that is not a valid data URI. `version` reports `capabilities.brand = 1`.
 
 ### Agent-written wiki
 
@@ -289,7 +400,7 @@ Which brand a page shows: a page scoped to one project (`wiki --project`, `wiki 
 
 `claude` is found on PATH unless `LIVING_MEMORY_CLAUDE` names the native executable (an absolute path; a `.cmd` or `.bat` shim is refused, and the `--help` flag check still applies); maintenance ignores that variable. That file is derived output: it is not a note, is not journaled, and is rewritten atomically after every finished call, so an interrupted build loses at most one call.
 
-The build refuses `--actor subagent|viewer`, `LIVING_MEMORY_CLIENT_SESSION` and `LIVING_MEMORY_MAINTENANCE_CHILD`; `runtime.wiki_write` counts any `--build` (also an abbreviation) as a write and `runtime.auto_allowed` never allows it, so the harness's own permission prompt decides. A per-scope file lock refuses a second build of the same scope.
+The build refuses `--actor subagent|viewer`, `LIVING_MEMORY_CLIENT_SESSION` and `LIVING_MEMORY_MAINTENANCE_CHILD`; `runtime.wiki_write` counts any `--build` (also an abbreviation) as a write and `runtime.auto_allowed` never allows it, so the agent's own permission prompt decides. A per-scope file lock refuses a second build of the same scope.
 
 The model sees short keys (`N1` notes, `P1` pages, `S1` sections), never a ref, path or revision; validation refuses an unknown or repeated key, a repeated page title and any text over its limit, and a failing call changes nothing (an outline or place failure stops the build with `stopped: "error"`, a page failure keeps the page's previous version and is listed in `failed`).
 
@@ -337,13 +448,20 @@ There is one pseudo-project `wiki`, and the agent's sections are keyed `a1`, `a2
 
 `review` lists the notes that need a decision, each once, with `kinds`, a `reason` and an `action`.
 
-Kinds, in this order: `stale` (a digest source or a hashed file changed or is missing, worded `STALE: <path> is missing` for a missing one; a map or brief whose cited files changed, read from the currency cache `.cache/currency.json` while the note's fingerprint (verification baseline, body, `files`, repo; not tags) and the git head still match, and, on `review` only, tracked uncommitted edits to cited files found with one bounded `git diff HEAD`), `due` (review date passed or old), `interim` (an UNCONFIRMED note unchanged and unconfirmed for 14 days), `duplicate` (a same-type note with a similar title, a title score of 0.6 or more with numbered status titles counted as similar, or a nearly identical body; the row carries `pair`, the older note, and a digest, map or brief is never paired), `warned` (the content checks of `quality_warnings`, not the style checks) and `noisy` (retrieved 3+ times in 30 days and never used).
+Kinds, in this order:
+
+- `stale`: a digest source or a hashed file changed or is missing, worded `STALE: <path> is missing` for a missing one. For a map or brief, its cited files changed. `review` reads this from the currency cache `.cache/currency.json` while the note's fingerprint (verification baseline, body, `files`, repo; not tags) and the git head still match. On `review` only, it also counts tracked uncommitted edits to cited files, found with one bounded `git diff HEAD`.
+- `due`: the review date passed, or the note is old.
+- `interim`: an UNCONFIRMED note unchanged and unconfirmed for 14 days.
+- `duplicate`: a same-type note with a similar title (a title score of 0.6 or more, with numbered status titles counted as similar) or a nearly identical body. The row carries `pair`, the older note. A digest, map or brief is never paired.
+- `warned`: the content checks of `quality_warnings`, not the style checks.
+- `noisy`: retrieved 3+ times in 30 days and never used.
 
 Actions: `confirm`, `update`, `supersede`, `resolve`, `merge` and `archive` (the command `archive REF`); a noisy note gets a sharper title or summary, or a confirm, never an archive. A `confirm` on or after a note's last update dismisses its `warned` and `duplicate` rows (a pair: the later confirm on or after the later update).
 
 The result keeps `due` (now the number of rows in all kinds), `stale_digests` (all stale rows) and `notes` (the rows, at most `--limit`, up to 100), and adds `kinds` (the kind order), `counts` per kind and a `hint`; each row of a note that tracks files or a repo also has `currency` (as on `read`; a map whose cache entry is missing or obsolete is `unchecked`, never `current`); `--kind` (repeatable) computes only those kinds.
 
-The worklist only proposes: archive REF and merge are direct and undoable; the harness asks the user before a merge. It writes no note and no usage rows, so a `--actor viewer` run leaves the diary alone; its only write is the derived quality cache (see MAINTENANCE.md).
+The worklist only proposes: archive REF and merge are direct and undoable; the agent's permission prompt asks the user before a merge. It writes no note and no usage rows, so a `--actor viewer` run leaves the diary alone; its only write is the derived quality cache (see MAINTENANCE.md).
 
 SessionStart shows one line from it (counts by kind and two notes, without the duplicate scan) and the Obsidian `Stale Notes` page lists the same rows.
 
@@ -381,7 +499,33 @@ The default type is knowledge. Bug resolve/reopen changes status and moves betwe
 
 ### Document folder migration
 
-`migrate --document-folders` brings data written before document folders (folder notebooks) to the document folder layout in one journaled write (kind `document_folder_migration`); `install.py` runs it after each install and reports it under `migration` (`{status, operation_id, summary}`, or `{error}` as a warning while the install still succeeds; records it cannot move add a warning and, when nothing changed, a `skipped` list), and `upgrade` relays that `migration`. When `notebook-folders.json` still holds the registry, it writes `document-folders.json` with the strictest entry per folder of both registry files, puts the marker at the old name, and in that same run folds the client app's folder settings into each registered entry: the strictest level of the `notebook.json` sidecar that a client app kept in a dot-folder at the folder and at every folder above it, as Living Memory judged them before it stopped reading them (stricter only, tombstones too; a hidden or unreadable or unparsable file counts as private; the title of the folder's own sidecar only when the entry has none; the files are read, never written). After that move the registry alone decides: a later run folds no sidecar, so a folder loosened with `doc folder set` stays as the user set it. A `document-folders.json` in an older shape (version 1 from before PRIV-1, with `visibility: hidden` or a `private` flag; version 2, with `visibility: private`) is rewritten as version 3 in the same write, with all of these as `visibility: hidden` (`summary.registry_rewritten`); `doctor` notes such a file under `document_folders.note` (not a warning) until it or the next `doc folder set` or `unset` rewrites it. It also moves each `domains/D/folder-proposals/nb-X/ID.json` to `df-X/ID.json` as `schema: 2` with `folder_id` in place of `notebook`, deleting the old path in the same write. `summary` has `registry_moved`, `registry_rewritten`, `folders`, `folded` (`folder`, `level`, `now`, `title_added`), `proposals_moved`, `moved` and `skipped` (`path`, `reason`: a link or junction, cannot be read, not UTF-8 JSON, not a folder proposal record, or a different record at the `df-` path). A `df-` path holding the same record only loses the `nb-` copy. Journals, the derived indexes (a background `source-sync` follows for each domain with registered folders), notes, `views.json` and sidecars are not touched. Nothing to do returns `status: unchanged` with `operation_id: null` and writes nothing. A user source named `df-` and ten hex digits gives a warning. `undo OPERATION` restores the old layout and needs `--include-hidden` when the migration made a folder stricter or moved a hidden folder's records. Undoing an operation made before the migration that wrote a moved record is refused with `Undo conflicts with later edits: migrate --document-folders moved its record ...; undo that migration first (undo OPERATION)`. `doctor` warns while `notebook-folders.json` holds the registry or records remain under `nb-` folders, and separately about records the migration cannot move. `scripts/rehearse_store.py --document-folders` rehearses it on a copy after the schema migration and checks that no folder's policy loosens, the registry is version 3 (`registry_current`), the proposal rows stay equal and doctor's warning is gone.
+`migrate --document-folders` brings data written before document folders (folder notebooks) to the document folder layout in one journaled write (kind `document_folder_migration`).
+
+`install.py` runs it after each install and reports it under `migration`: `{status, operation_id, summary}`, or `{error}` as a warning while the install still succeeds. Records the migration cannot move add a warning and, when nothing changed, a `skipped` list. `upgrade` relays that `migration`.
+
+What the migration changes:
+
+- Registry move. When `notebook-folders.json` still holds the registry, the migration writes `document-folders.json` with the strictest entry per folder of both registry files, and puts the marker at the old name.
+- Sidecar fold. In that same run it folds the client app's folder settings into each registered entry: the strictest level of the `notebook.json` sidecar that a client app kept in a dot-folder at the folder and at every folder above it, as ALM judged them before it stopped reading them.
+
+  The fold only makes a folder stricter, and counts tombstones too. A hidden, unreadable or unparsable file counts as private. It takes the title of the folder's own sidecar only when the entry has none. It reads the sidecar files and never writes them.
+
+  After that move the registry alone decides: a later run folds no sidecar, so a folder loosened with `doc folder set` stays as the user set it.
+
+- Registry rewrite. A `document-folders.json` in an older shape is rewritten as version 3 in the same write, with every hidden or private entry as `visibility: hidden` (`summary.registry_rewritten`). The older shapes are version 1, from before the three visibility levels (with `visibility: hidden` or a `private` flag), and version 2 (with `visibility: private`). `doctor` notes such a file under `document_folders.note` (not a warning) until the migration or the next `doc folder set` or `unset` rewrites it.
+
+- Proposal records. It moves each `domains/D/folder-proposals/nb-X/ID.json` to `df-X/ID.json` as `schema: 2`, with `folder_id` in place of `notebook`, and deletes the old path in the same write. A `df-` path holding the same record only loses the `nb-` copy.
+
+`summary` has `registry_moved`, `registry_rewritten`, `folders`, `folded` (`folder`, `level`, `now`, `title_added`), `proposals_moved`, `moved` and `skipped`. Each `skipped` entry has `path` and `reason`: a link or junction, cannot be read, not UTF-8 JSON, not a folder proposal record, or a different record at the `df-` path.
+
+The migration does not touch journals, the derived indexes, notes, `views.json` or sidecars; a background `source-sync` follows for each domain with registered folders. With nothing to do it returns `status: unchanged` with `operation_id: null` and writes nothing. A user source named `df-` and ten hex digits gives a warning.
+
+Undo and checks:
+
+- `undo OPERATION` restores the old layout. It needs `--include-hidden` when the migration made a folder stricter or moved a hidden folder's records.
+- Undoing an operation made before the migration that wrote a moved record is refused with `Undo conflicts with later edits: migrate --document-folders moved its record ...; undo that migration first (undo OPERATION)`.
+- `doctor` warns while `notebook-folders.json` holds the registry or records remain under `nb-` folders, and warns separately about records the migration cannot move.
+- `scripts/rehearse_store.py --document-folders` rehearses the migration on a copy after the schema migration. It checks that no folder's policy loosens, the registry is version 3 (`registry_current`), the proposal rows stay equal and doctor's warning is gone.
 
 `migrate --note-types` converts existing notes in one journaled write (undo OPERATION reverses it). Legacy BUG/RESOLVED prefixes become type bug; progress becomes status and correction becomes knowledge. Other notes retain their type. IDs, created timestamps, tags, lifecycle statuses and history are preserved. It updates local Markdown links for renamed files.
 
@@ -443,7 +587,80 @@ Capture, the first maintenance run (a one-time backfill with the same check over
 
 ## Settings
 
-`config get [KEY]` (read-only; subagents and viewers may run it) returns `{ok, settings:{KEY:{value, default}}}` for the store-wide settings at the top level of `bindings.json`, where `value` is what applies now and `default` is true when nothing is stored: `search_scope` (`{"global_domains": [...], "foreign_domains": [...]}`, default `["_global"]` and `[]`), `repo_aliases` (`{"REPO_FOLDER_NAME": ["alias", ...]}`, other names a prompt may use for a repo), `suggest_bind`, `auto_resolve`, `auto_rebaseline` and `cross_project` (each `true` by default; `false` turns off the unbound-repo bind hint, SessionStart auto-resolve, re-baselining and the sibling-domain lookup), `brand` (the default brand of wiki and dashboard pages, `{"name": "Acme Docs", "logo": "C:/path/logo.svg"}`; see Brand under Wiki), `model_runner` (`auto` by default, or `claude`, `session` or `none`: how note maintenance, the digest refresh, retrieval learning and the agent wiki and PDF builds reach a model; `auto` uses `claude -p` while its check passes and, after claude is refused, hands the work to the session as jobs; `none` uses no model; core/runner.py, see ARCHITECTURE.md, Model runner and session jobs), and `digest_refresh` (off by default; `{"daily_budget_usd": "1.00", "model": "haiku"}` turns on the daily digest refresh: SessionStart starts `scripts/ingest_run.py --every-domain --stale-only` detached at most once a day, marker `hooks/last-digest-refresh.json`, not from a subagent, a headless or plan-mode run, a compaction or with `LIVING_MEMORY_NO_BACKGROUND=1`; it refreshes only digests whose files changed (confirming, updating or replacing each, as above), never digests files that have none, and stops starting batches once the agents' reported cost reaches the budget, so a day can go over by one batch; the budget is above 0 and at most 50), and `retrieval_learning` (off by default; `{"mode": "auto"|"review", "daily_budget_usd": "0.25", "model": "haiku"}`, budget from 0.01 to 5 dollars) turns the trace journal on and starts `scripts/learn_retrieval.py` from SessionStart at most once a day (core/learning.py): a judge labels up to 40 traced prompts not yet labeled (through the model runner: a tool-free `claude -p` within the day's budget, a `retrieval-labels` session job, or none, when only the notes a session read after its prompt label it), a note the session read that the judge left out marks the label disputed and keeps it out of tuning, and once 30 undisputed positive and 30 negative labels of one domain exist the tuner runs at most weekly, changing one `retrieval_tuning` key when the held-back prompts gain at least two cases and `evaluation/fixtures/eval_hard.json` gets no worse; `auto` applies it and names it once at session start with its undo, `review` keeps it for `learning accept` or `learning reject`. Restore and relocate drop it, as they drop `digest_refresh`. Labels are kept owner-only in `.eval/learning/labels.jsonl`, pruned on every run once 90 days old, and never backed up; a label naming a note that is gone, replaced or withheld is left out of tuning, and a note withheld for a hidden document folder never goes to the judge. A `retrieval-labels` job holds past prompts, so only the main agent can `job show` it. An `auto` change is applied only if the setting is still `auto` and `retrieval_tuning` is unchanged when the tuner finishes; `learning accept` refuses a proposal tested against values that changed since. `retrieval_traces` (off by default; `true` keeps the retrieval trace journal: for each prompt the prompt hook searched, the prompt with `<private>` spans replaced by `<private/>`, credentials redacted (a quoted value after a password, secret, token or API-key label as a whole) and the text capped at 4000 characters, the notes it injected or skipped as already shown, and up to 30 candidates with their gate verdict, similarity, body coverage, rarity-weighted coverage, title overlap, query-term count and coverage scope (note, or block for a long note judged on its best block), one file per day at `.turns/traces-YYYY-MM-DD.jsonl`, pruned after 30 days with the rest of `.turns` and never put in a backup, in files created owner-only; machine messages, subagent prompts and prompts that never reached the relevance gate, such as acknowledgments, are left out). `retrieval_tuning` (none by default) holds per-store values for retrieval constants, each within its range: `STRONG_COVERAGE` 0.5 to 0.95, `STRONG_MARGIN` 0 to 0.25, `COVERAGE_FLOOR_MARGIN` 0 to 0.2, `min_similarity` 0.3 to 0.7, `STRENGTH_NUDGE` 0 to 0.1 `LEXICAL_BODY_COVERAGE` 0.5 to 1 (the share of a prompt's words a note's body must hold when no model is installed) and `LEXICAL_IDF_COVERAGE` 0 to 1 (default 0.7: the same share with each word weighted by how few notes hold it, also only without a model; 0 turns it off) and `LEXICAL_TITLE_RANK` 0 to 4 (default 1: with no model, a kept note's ranking score is multiplied by 1 plus this times the share of the prompt's words in its title, so a note named for the prompt outranks a long note whose body holds every word; 0 turns it off), `LEXICAL_BLOCK_WORDS` 0 to 20000 (default 3000: with no model, a note whose body is longer than this many words is judged on its best block, one top-level bullet or paragraph with the title, instead of its whole body, and its excerpt comes from that block; 0 turns it off); other keys are refused, a key not set keeps the code default, the first three and `min_similarity` act only with a semantic model, and `null` or `{}` goes back to the defaults. `evaluation/tune_retrieval.py` proposes the values (VALIDATION.md). `eval sample` draws from it, skipping follow-ups and prompts cut at 4000 characters, which do not replay on their own; subagents may not run it. `document_max_mb` (default 50, a whole number from 1 to 2048) is the largest PDF or Word file of a document folder, in MB, whose text `doc read` and the source index read; a larger file, or a Word part that unpacks to more, reports `too_large`.
+`config get [KEY]` returns `{ok, settings:{KEY:{value, default}}}` for the store-wide settings at the top level of `bindings.json`. `value` is what applies now, and `default` is true when nothing is stored. The command is read-only, and subagents and viewers may run it.
+
+The settings:
+
+- `search_scope`: `{"global_domains": [...], "foreign_domains": [...]}`, default `["_global"]` and `[]`.
+- `repo_aliases`: `{"REPO_FOLDER_NAME": ["alias", ...]}`, other names a prompt may use for a repo.
+- `suggest_bind`, `auto_resolve`, `auto_rebaseline` and `cross_project`: each `true` by default. `false` turns off, in the same order, the unbound-repo bind hint, SessionStart auto-resolve, re-baselining and the sibling-domain lookup.
+- `brand`: the default brand of wiki and dashboard pages, `{"name": "Acme Docs", "logo": "C:/path/logo.svg"}` (see Brand under Wiki).
+- `model_runner`: how note maintenance, the digest refresh, retrieval learning and the agent wiki and PDF builds reach a model (see `model_runner` below).
+- `digest_refresh`: off by default; turns on the daily digest refresh (see `digest_refresh` below).
+- `retrieval_learning`: off by default; turns on retrieval learning (see `retrieval_learning` below).
+- `retrieval_traces`: off by default; `true` keeps the retrieval trace journal (see `retrieval_traces` below).
+- `retrieval_tuning`: none by default; per-store values for retrieval constants (see `retrieval_tuning` below).
+- `document_max_mb`: default 50, a whole number from 1 to 2048. It is the largest PDF or Word file of a document folder, in MB, whose text `doc read` and the source index read. A larger file, or a Word part that unpacks to more, reports `too_large`.
+
+### model_runner
+
+`model_runner` is `auto` by default, or `claude`, `session` or `none`. `auto` uses `claude -p` while its check passes and, after claude is refused, hands the work to the session as jobs. `none` uses no model. The code is in core/runner.py; see ARCHITECTURE.md, Model runner and session jobs.
+
+### digest_refresh
+
+`{"daily_budget_usd": "1.00", "model": "haiku"}` turns on the daily digest refresh. The budget is above 0 and at most 50.
+
+- SessionStart starts `scripts/ingest_run.py --every-domain --stale-only` detached at most once a day (marker `hooks/last-digest-refresh.json`). It does not start it from a subagent, a headless or plan-mode run, a compaction or with `LIVING_MEMORY_NO_BACKGROUND=1`.
+- The refresh covers only digests whose files changed, confirming, updating or replacing each as described under Ingest run script. It never digests files that have no digest.
+- It stops starting batches once the agents' reported cost reaches the budget, so a day can go over by one batch.
+
+### retrieval_learning
+
+`{"mode": "auto"|"review", "daily_budget_usd": "0.25", "model": "haiku"}` turns on retrieval learning, with a budget from 0.01 to 5 dollars. It turns the trace journal on and starts `scripts/learn_retrieval.py` from SessionStart at most once a day (core/learning.py).
+
+- Labelling. A judge labels up to 40 traced prompts not yet labeled, through the model runner: a tool-free `claude -p` within the day's budget, a `retrieval-labels` session job, or none, when only the notes a session read after its prompt label it.
+- Disputes. A note the session read that the judge left out marks the label disputed and keeps it out of tuning.
+- Tuning. Once 30 undisputed positive and 30 negative labels of one domain exist, the tuner runs at most weekly. It changes one `retrieval_tuning` key when the held-back prompts gain at least two cases and `evaluation/fixtures/eval_hard.json` gets no worse.
+- Modes. `auto` applies the change and names it once at session start with its undo. `review` keeps it for `learning accept` or `learning reject`.
+- Guards. An `auto` change is applied only if the setting is still `auto` and `retrieval_tuning` is unchanged when the tuner finishes. `learning accept` refuses a proposal tested against values that changed since.
+
+Restore and relocate drop `retrieval_learning`, as they drop `digest_refresh`.
+
+Labels are kept owner-only in `.eval/learning/labels.jsonl`, pruned on every run once 90 days old, and never backed up. A label naming a note that is gone, replaced or withheld is left out of tuning, and a note withheld for a hidden document folder never goes to the judge. A `retrieval-labels` job holds past prompts, so only the main agent can `job show` it.
+
+### retrieval_traces
+
+`true` keeps the retrieval trace journal. For each prompt the prompt hook searched, it records:
+
+- the prompt, with `<private>` spans replaced by `<private/>`, credentials redacted (a quoted value after a password, secret, token or API-key label as a whole) and the text capped at 4000 characters;
+- the notes the hook injected or skipped as already shown;
+- up to 30 candidates with their gate verdict, similarity, body coverage, rarity-weighted coverage, title overlap, query-term count and coverage scope (note, or block for a long note judged on its best block).
+
+The journal is one file per day at `.turns/traces-YYYY-MM-DD.jsonl`, in files created owner-only. It is pruned after 30 days with the rest of `.turns` and never put in a backup. It leaves out machine messages, subagent prompts and prompts that never reached the relevance gate, such as acknowledgments.
+
+`eval sample` draws from the journal, skipping follow-ups and prompts cut at 4000 characters, which do not replay on their own; subagents may not run it.
+
+### retrieval_tuning
+
+`retrieval_tuning` holds per-store values for retrieval constants, each within its range:
+
+| Key | Range | Notes |
+| --- | --- | --- |
+| `STRONG_COVERAGE` | 0.5 to 0.95 | acts only with a semantic model |
+| `STRONG_MARGIN` | 0 to 0.25 | acts only with a semantic model |
+| `COVERAGE_FLOOR_MARGIN` | 0 to 0.2 | acts only with a semantic model |
+| `min_similarity` | 0.3 to 0.7 | acts only with a semantic model |
+| `STRENGTH_NUDGE` | 0 to 0.1 | |
+| `LEXICAL_BODY_COVERAGE` | 0.5 to 1 | the share of a prompt's words a note's body must hold when no model is installed |
+| `LEXICAL_IDF_COVERAGE` | 0 to 1 (default 0.7) | the same share with each word weighted by how few notes hold it, also only without a model; 0 turns it off |
+| `LEXICAL_TITLE_RANK` | 0 to 4 (default 1) | with no model, a kept note's ranking score is multiplied by 1 plus this times the share of the prompt's words in its title; 0 turns it off |
+| `LEXICAL_BLOCK_WORDS` | 0 to 20000 (default 3000) | with no model, a note whose body is longer than this many words is judged on its best block; 0 turns it off |
+
+With `LEXICAL_TITLE_RANK`, a note named for the prompt outranks a long note whose body holds every word. With `LEXICAL_BLOCK_WORDS`, the best block is one top-level bullet or paragraph with the title, used instead of the whole body, and the note's excerpt comes from that block.
+
+`config set` refuses other keys. A key not set keeps the code default, and `null` or `{}` goes back to the defaults. `evaluation/tune_retrieval.py` proposes the values (VALIDATION.md).
+
+### Changing a setting
 
 `config set KEY VALUE` takes VALUE as JSON (`false`, `["_global"]`, `{"agentic-living-memory": ["LM"]}`; `null` removes the key so the default applies), validates it (`invalid_value`: booleans must be JSON booleans, domain names must be valid, `global_domains` cannot be empty, `search_scope` takes no other keys; `unknown_setting` for any other KEY), and writes `bindings.json` in one journaled change (kind `config_set`), so `undo OPERATION_ID` reverts it.
 
@@ -525,17 +742,24 @@ The PreToolUse hook records the paths, never the content, of files the main agen
 
 `stats` summarises the local usage diary (see [MAINTENANCE.md](MAINTENANCE.md)) for the active, parent and global domains.
 
-It returns `noisy` (retrieved for a prompt or a file 3+ times and never read, updated, checked, superseded, confirmed, resolved or re-captured; session-start guidance and codebase maps are standing context and are counted apart as `standing`), `used` (most used first), `reminders` by kind (`nudge-preference`, `nudge-correction`, `nudge-decision`, `nudge-choice` and `nudge-remember` for the line a prompt adds to its own context; `remember`, `decision`, `directive` (only before 2026-12-03, when directives stopped blocking), `fix`, `doc`, `follow`, `stale`, `unbriefed`, `brief`, `explored`, `grown` and `proposals` for a Stop continuation; the prompt nudges are `nudge-remember`, `nudge-correction`, `nudge-preference`, `nudge-decision`, `nudge-choice` and `nudge-directive`) `proposals` (`{proposed, accepted, accepted_edited, rejected}` from the `propose`, `proposal-accept` and `proposal-reject` diary events), `signal_captures` per ISO week, and `capture_coverage` (`{days, mutating, covered, ratio}`: of the sessions in the window whose last ledger row changed files, how many saved a note or left a receipt, from `ledger/sessions-YYYY.jsonl`; `ratio` is null with no such session; a read-only PowerShell command counted as an edit inflates `mutating`).
+It returns:
+
+- `noisy`: notes retrieved for a prompt or a file 3+ times and never read, updated, checked, superseded, confirmed, resolved or re-captured. Session-start guidance and codebase maps are standing context and are counted apart as `standing`.
+- `used`: most used first.
+- `reminders` by kind. A Stop continuation counts as `remember`, `decision`, `directive` (only before 2026-12-03, when directives stopped blocking), `fix`, `doc`, `follow`, `stale`, `unbriefed`, `brief`, `explored`, `grown` or `proposals`. The line a prompt adds to its own context counts as a prompt nudge: `nudge-remember`, `nudge-correction`, `nudge-preference`, `nudge-decision`, `nudge-choice` or `nudge-directive`.
+- `proposals`: `{proposed, accepted, accepted_edited, rejected}` from the `propose`, `proposal-accept` and `proposal-reject` diary events.
+- `signal_captures` per ISO week.
+- `capture_coverage`: `{days, mutating, covered, ratio}`. Of the sessions in the window whose last ledger row changed files, it counts how many saved a note or left a receipt, from `ledger/sessions-YYYY.jsonl`. `ratio` is null with no such session. A read-only PowerShell command counted as an edit inflates `mutating`.
 
 Each note entry has `ref`, `short_ref`, `title`, `status` (`missing` once a note is gone) and its non-zero `counts`. It is read-only and auto-allowed, and subagents may run it. SessionStart adds `Capture coverage: N of M sessions that changed files in the last 14 days left a note or receipt.` when M is at least 5 and N/M is under 0.30, at most once a day (a date in `.cache/coverage-told`).
 
 ## Session off switch
 
-`off` turns Living Memory off for one session, `on` turns it back on and `status` reports it, each as `{ok, session (12-character hash), memory on|off, reason switch|env|null}` (`status` adds `known`: whether a hook has seen the session).
+`off` turns ALM off for one session, `on` turns it back on and `status` reports it, each as `{ok, session (12-character hash), memory on|off, reason switch|env|null}` (`status` adds `known`: whether a hook has seen the session).
 
-The session is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets for every shell command, so `! alm off` inside a Claude Code session needs no flag; Codex and other harnesses pass `--session`. Without either the command fails with `no_session`. The flag lives in the session's hook state (`.turns/<sha256>.current.json`).
+The session is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets for every shell command, so `! alm off` inside a Claude Code session needs no flag; Codex and the other agents pass `--session`. Without either the command fails with `no_session`. The flag lives in the session's hook state (`.turns/<sha256>.current.json`).
 
-`LIVING_MEMORY_OFF=1` in the environment that starts the harness turns the whole session off from its first hook, and `on` then fails with `env_off`.
+`LIVING_MEMORY_OFF=1` in the environment that starts the agent turns the whole session off from its first hook, and `on` then fails with `env_off`.
 
 While off, hooks inject nothing (one notice on the first prompt after `off`, and after a compaction, tells the agent memory is off), write no session state, usage diary rows or ledger entries, and raise no Stop reminders; session-end housekeeping (vault sync, daily backup, journal prune) still runs and direct edits of store files are still denied.
 
@@ -585,7 +809,17 @@ Summaries quote titles, tags, the first sentence of a new note, checklist items 
 
 `recap` summarizes the last `--days` days (1 to 90, default 7) of one domain (the bound domain, or `--all-domains`), optionally for one `--project`.
 
-It returns `since`, `until`, `days`, `domains`, `counts` (rows per event), `changes` (per event created, updated, resolved, superseded, archived, restored and deleted: one entry per note with the latest `summary`, its `actor`, `time` and how many rows it had in `count`), `maintenance` (`runs`, `reviewed`, `kept`, `deferred`, `updated`, `confirmed`, `retired`, `charged_usd` and `retired_notes` with `title`, `action`, `rule` and `reason`; only runs that reviewed a note in scope count, and only those notes, but `charged_usd` is each such run's whole charge, which cannot be split by domain), `distinct` (pairs marked distinct in the window, newest first: `new`, `new_title`, `old`, `old_title`, `why`, `by`, `at`, and a Marked distinct section in `markdown` when there are any), `sessions` (`count`, `by_harness`, `notes_saved`), `open_work` (`notes`, `items`, the `top` five), `review` (`due` and `by_kind`, the cheap worklist without the duplicate scan) and `markdown`, a readable page that lists at most 15 notes per group.
+It returns:
+
+- `since`, `until`, `days`, `domains`;
+- `counts`: rows per event;
+- `changes`: per event (created, updated, resolved, superseded, archived, restored and deleted), one entry per note with the latest `summary`, its `actor`, `time` and how many rows it had in `count`;
+- `maintenance`: `runs`, `reviewed`, `kept`, `deferred`, `updated`, `confirmed`, `retired`, `charged_usd` and `retired_notes` with `title`, `action`, `rule` and `reason`. Only runs that reviewed a note in scope count, and only those notes, but `charged_usd` is each such run's whole charge, which cannot be split by domain;
+- `distinct`: pairs marked distinct in the window, newest first (`new`, `new_title`, `old`, `old_title`, `why`, `by`, `at`), and a Marked distinct section in `markdown` when there are any;
+- `sessions`: `count`, `by_harness`, `notes_saved`;
+- `open_work`: `notes`, `items`, the `top` five;
+- `review`: `due` and `by_kind`, the cheap worklist without the duplicate scan;
+- `markdown`: a readable page that lists at most 15 notes per group.
 
 It reads the activity log, the maintenance run records, `open` and `review`, writes nothing, and is open to subagents and viewers.
 
@@ -646,13 +880,34 @@ These commands serve a desktop app or other human-facing tool.
 ### Domains, upgrade and version
 
 - `domains` lists bound domains and any domain folder on disk. Each has `bound`, `prefixes`, `active` and `archived` note counts. The result also includes `aliases`, `global_domains` and `foreign_domains`.
-- `upgrade` updates the installed copy from the git checkout it was installed from (`install.source` in `version`). It refuses unless that checkout has no uncommitted changes and is on the branch `origin/HEAD` names (else `main`), runs `git pull --ff-only` there, then runs the checkout's `install.py` with the Python recorded in the install (one journaled write in the install folder). `--pdf` passes `--pdf` to `install.py`, which installs the optional pypdf package (PDF text in document folders), and with a current copy installs it through the installed copy's `install.py`, run with the recorded Python; `--no-pdf` passes `--no-pdf`. Without either, `install.py` runs without a terminal and does not ask.
+- `upgrade` updates the installed copy from the git checkout it was installed from (`install.source` in `version`). It refuses unless that checkout has no uncommitted changes and is on the branch `origin/HEAD` names (else `main`). It runs `git pull --ff-only` there, then runs the checkout's `install.py` with the Python recorded in the install (one journaled write in the install folder).
+
+  `--pdf` passes `--pdf` to `install.py`, which installs the optional pypdf package (PDF text in document folders). With a current copy, `--pdf` installs pypdf through the installed copy's `install.py`, run with the recorded Python. `--no-pdf` passes `--no-pdf`. Without either, `install.py` runs without a terminal and does not ask.
 
   It returns `{ok, status, source, branch, from, to, commits, files, next_steps, wiring_current, operation_id, undo, warnings?, notice?, migration?, pdf_text?, restart}` (`pdf_text` is install.py's `{enabled, version?, reason?}`): `status` is `upgraded` or `current` (the checkout is at the installed commit, so nothing is installed). `undo i-...` puts the previous package files back.
 
-  `next_steps` are the `setup.py HARNESS --hooks` commands for harnesses whose wiring the new copy changes. `--hooks` matters only for Factory, which gets only the instruction block without it; setup writes the hooks for the other harnesses with or without the flag. It needs no store, is not auto-allowed for agents (it reaches the network), and subagents, viewers and client app agent terminals are refused.
+  `next_steps` are the `setup.py HARNESS --hooks` commands for the agents whose wiring the new copy changes. `--hooks` matters only for Factory, which gets only the instruction block without it; setup writes the hooks for the other agents with or without the flag. It needs no store, is not auto-allowed for agents (it reaches the network), and subagents, viewers and client app agent terminals are refused.
 
-- `version` returns `api` (bumped when the app surface changes incompatibly; 2 adds `open`/`review` `--all-domains` and `--tag`, `list --with-summary`, `review` rows with `revision` and `domain`, and project auto-attribution; 3 folds `list`, `links`, `recall` and `doc search` into `search` and renames `plan delete` to `delete-plan` (since removed: `delete`); 4 removes hosted notebooks: the `doc` commands other than `read --file`, `propose --file`, `undo` and `folder`, `domain`, and `--include-private` on `search`, `ask` and `doctor`), `release` (the `CORE_RELEASE` constant), `install` (`release`, `commit`, `dirty` and `source` from the installed copy's ownership record, or null outside an installed copy), `python`, `commands` and `capabilities` (`items.fields` is 1 when action items carry due, owner and priority fields; `systems.project` is 1 when a system takes a project; `docs` is `{version, max_page_bytes, folder_policy, accept_edited, folder_proposals, files, extract}`, where `folder_policy` is 5 since 2026-12-03 (`doc folder set --visibility hidden|searchable|injectable`; 2: `set` keeps what it is not given, 3: the registry alone decides and `set` takes `--title`, 4: PRIV-1's three levels with the strict one named private), `folder_proposals` is 1 when `proposals` covers document folder pages, `files` is 1 when every file of a document folder is a page (text files take proposals; binary, PDF, Word and rich files are read-only) and `extract` is `{docx: true, pdf: BOOL}`, whether `doc read` and `source-sync` give the text of Word and PDF files here (`pdf` needs the optional pypdf package; the top-level `pdf` capability is PDF output); `views` is `{version: 2, kinds: ['note', 'query']}`).
+- `version` returns `api`, `release`, `install`, `python`, `commands` and `capabilities`.
+
+  `api` is bumped when the app surface changes incompatibly:
+  - 2 adds `open`/`review` `--all-domains` and `--tag`, `list --with-summary`, `review` rows with `revision` and `domain`, and project auto-attribution;
+  - 3 folds `list`, `links`, `recall` and `doc search` into `search` and renames `plan delete` to `delete-plan` (since removed: `delete`);
+  - 4 removes hosted notebooks: the `doc` commands other than `read --file`, `propose --file`, `undo` and `folder`, `domain`, and `--include-private` on `search`, `ask` and `doctor`.
+
+  `release` is the `CORE_RELEASE` constant. `install` holds `release`, `commit`, `dirty` and `source` from the installed copy's ownership record, or null outside an installed copy.
+
+  `capabilities`:
+  - `items.fields` is 1 when action items carry due, owner and priority fields.
+  - `systems.project` is 1 when a system takes a project.
+  - `docs` is `{version, max_page_bytes, folder_policy, accept_edited, folder_proposals, files, extract}` (see below).
+  - `views` is `{version: 2, kinds: ['note', 'query']}`.
+
+  In `capabilities.docs`:
+  - `folder_policy` is 5 since 2026-12-03 (`doc folder set --visibility hidden|searchable|injectable`). Earlier values were 2 (`set` keeps what it is not given), 3 (the registry alone decides and `set` takes `--title`) and 4 (the three visibility levels, with the strict one named private).
+  - `folder_proposals` is 1 when `proposals` covers document folder pages.
+  - `files` is 1 when every file of a document folder is a page (text files take proposals; binary, PDF, Word and rich files are read-only).
+  - `extract` is `{docx: true, pdf: BOOL}`, whether `doc read` and `source-sync` give the text of Word and PDF files here. `pdf` needs the optional pypdf package; the top-level `pdf` capability is PDF output.
 
   `doctor` returns the same `release` and `install`, and warns when the source checkout's HEAD is newer than the installed commit. Its `pdf_text` (`{enabled, version?, reason?}`) says whether PDF text in document folders is on; off is not a warning, and `reason` says how to turn it on.
 
@@ -667,7 +922,7 @@ These commands serve a desktop app or other human-facing tool.
 
 - `--actor viewer` is read-only. It allows every subagent command plus `taxonomy` (listing only; `taxonomy add` is refused), `review` and `diff`. Its `read` writes no usage-diary event, so browsing does not change `stats` or note strength.
 - `search` in every form, `domains` and `version` are read-only, and subagents may run them.
-- `propose` is the one command that writes for a subagent: a draft in `.turns/`, never a note. `proposals list` and `proposals show` are read-only for every actor; `proposals accept`, `proposals reject` and `capture --from-proposal` are main-agent only, and settling a page edit (12 hex digit ID) is refused in a client app's agent terminal (`LIVING_MEMORY_CLIENT_SESSION`); elsewhere the hook asks the user in Claude Code and refuses it in other modes and harnesses.
+- `propose` is the one command that writes for a subagent: a draft in `.turns/`, never a note. `proposals list` and `proposals show` are read-only for every actor; `proposals accept`, `proposals reject` and `capture --from-proposal` are main-agent only, and settling a page edit (12 hex digit ID) is refused in a client app's agent terminal (`LIVING_MEMORY_CLIENT_SESSION`); elsewhere the hook asks the user in Claude Code and refuses it in other modes and other agents.
 
 ## Search
 
@@ -683,7 +938,7 @@ Every hit has `backend` (`native`, `python`, `notes` or `lexical`) and, when the
 
 `--explain` adds `explain:{model, native, native_enabled, semantic:{domain: {backend, reason, vectors, semantic_candidates, lexical_candidates, ms}}, candidates:[{ref, rank, engine, engine_score, relevance, similarity, gate}], prompt_hook:{ref: {level, section}}}`: why each note was found, the gate's verdict, and what the prompt hook would deliver for this text (no note text).
 
-The prompt hook additionally offers resolved bug and risk notes (`[resolved] `) and, when this project answers weakly, one strong portable note (knowledge, bug or runbook with no `project/` tag) from another bound project (`[from DOMAIN] `, at most `SIBLING_DOMAINS` = 4 siblings, read from their indexes only); `"cross_project": false` at the top level of `bindings.json` turns the sibling lookup off (like `"auto_resolve": false` for auto-resolve).
+The prompt hook also offers resolved bug and risk notes (`[resolved] `) and, when this project answers weakly, one strong portable note (knowledge, bug or runbook with no `project/` tag) from another bound project (`[from DOMAIN] `, at most `SIBLING_DOMAINS` = 4 siblings, read from their indexes only); `"cross_project": false` at the top level of `bindings.json` turns the sibling lookup off (like `"auto_resolve": false` for auto-resolve).
 
 The `search` command is unchanged.
 
@@ -699,7 +954,7 @@ A prompt injects a note found by meaning alone only when its similarity reaches 
 
 The model is read with the standard library: no pip package, and no network after install. Section-level units (`domains/D/vectors.sqlite3`) are kept by every index rebuild; `semantic rebuild` discards and rebuilds them for every domain.
 
-Native vector search is optional: `pip install sqlite-vec==0.1.9` (any 0.1.x from 0.1.6) into the Python the hooks run, then `semantic rebuild`; nothing is downloaded by Living Memory itself, and without the package everything works with the same results in Python.
+Native vector search is optional: `pip install sqlite-vec==0.1.9` (any 0.1.x from 0.1.6) into the Python the hooks run, then `semantic rebuild`; ALM itself downloads nothing, and without the package everything works with the same results in Python.
 
 `semantic native off` (stored in `<store>/.models/native.json`; `LIVING_MEMORY_NATIVE=0` for one process) keeps the extension unloaded; `semantic native on` allows it again; `semantic native` alone reports. None of these is auto-allowed. Neither install nor remove is auto-allowed, and subagents may run none of the three.
 
@@ -707,11 +962,11 @@ SQL is read-only, one statement, at most 100 rows, five-second execution budget.
 
 ## Journaled changes and undo
 
-There are no plans (the user removed them on 2026-11-26). Every change is one direct, journaled step that records each file's before-bytes, with the same revision and guard checks.
+There are no plans (the maintainer removed them on 2026-11-26). Every change is one direct, journaled step that records each file's before-bytes, with the same revision and guard checks.
 
-The bulk writes (delete, merge, retag, migrate, restore-backup, import, ingest, overlay-teardown) are left out of the harness auto-allow list, so the harness asks the user before each; subagents, viewers and client app agent terminals are refused. `undo OPERATION` reverses any operation and rejects later conflicting edits (`Undo conflicts with later edits`).
+The bulk writes (delete, merge, retag, migrate, restore-backup, import, ingest, overlay-teardown) are left out of the hook's auto-allow list, so the agent's permission prompt asks the user before each; subagents, viewers and client app agent terminals are refused. `undo OPERATION` reverses any operation and rejects later conflicting edits (`Undo conflicts with later edits`).
 
-Overlay teardown journals in the vault: undo it with `--root VAULT`. The package install journals in the install folder (the parent of `app/`, operation IDs `i-...`), adapter setup in each harness home (`s-HARNESS-...`) and the legacy-copy retirement in CODEX_HOME; `undo` finds `i-` and `s-` operations there by itself.
+Overlay teardown journals in the vault: undo it with `--root VAULT`. The package install journals in the install folder (the parent of `app/`, operation IDs `i-...`), adapter setup in each agent's home folder (`s-HARNESS-...`) and the legacy-copy retirement in CODEX_HOME; `undo` finds `i-` and `s-` operations there by itself.
 
 ## Private spans
 

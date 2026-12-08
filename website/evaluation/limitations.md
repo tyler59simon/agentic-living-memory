@@ -1,14 +1,14 @@
 # Limitations
 
-ALM is a single-user, local store whose rules agents follow by cooperation, not by force. Its retrieval is good at notes that share words with the prompt and weaker at paraphrases and at staying quiet, and some harnesses give hooks less to work with. The lists below group the known limits by area, with the reference page that states each.
+Agentic Living Memory (ALM) is a single-user, local store whose rules agents follow by cooperation, not by force. Its retrieval is good at notes that share words with the prompt and weaker at paraphrases and at staying quiet, and some agents give hooks less to work with. The lists below group the limits by area, each with its reference page.
 
 ## Governance and security
 
 - **Cooperative, not enforced:** agents change memory through the `alm` command, and hooks steer them there, but any process running as your user can still edit the store's files. ALM is not a sandbox against a hostile agent or local malware.
-- **Subagent guard is per harness:** the hook tells a subagent apart by what the harness sends (`agent_id` in Claude Code and Codex). Factory sends none, so the adapter marks the child session by its `calling_session_id`, and that path is not verified.
+- **Subagent guard differs by agent:** the hook tells a subagent apart by what the coding agent sends (`agent_id` in Claude Code and Codex). Factory sends none, so the adapter marks the child session by its `calling_session_id`, and that path is not verified.
 - **Secret check is a pattern match:** `capture` refuses text that looks like a vendor credential, but it can miss one. Do not store secrets in notes.
 - **Nothing is erased automatically:** journals, undoable deletes and backups keep old note text. A note you delete is still in the journal and in older snapshots.
-- **`<private>` check needs a session:** a capture that repeats a private span is refused only when it carries `--session`. Vault edits and commands without it are not checked.
+- **`<private>` check needs a session:** `capture` refuses a note that repeats a private span only when the command carries `--session`. Nothing checks vault edits or commands without it.
 - **Hidden folder guard is best effort:** it does not see commands built at run time, `git show` or `git log -p`, archivers such as `tar`, or tool calls the hook never receives.
 
 See [Trust and data handling](trust.md) and the [security reference](../reference/security.md).
@@ -34,15 +34,15 @@ See [Trust and data handling](trust.md) and the [security reference](../referenc
 - **`ask` rarely says "nothing":** most questions no source answers still get excerpts, because the relevance floor does not separate them on a large corpus. Many of those excerpts come from files that only mention the question's subject in passing, so read them as leads, not answers.
 - **Speed is not guaranteed:** each hook is a Python process start (about 100 to 150 ms) plus retrieval. CLI `search` reads every note to confirm the index is fresh, so it slows as a domain grows.
 
-## Harnesses
+## Agents
 
 What a hook can do depends on what the host lets it do. The [integration reference](../reference/integration.md) has the full table, checked against each host's hook reference on 2026-12-02.
 
 - **Hints:** Factory and Antigravity CLI get no file, map or command hints, because their hosts give PreToolUse no way to add context.
 - **Compaction:** only Claude Code lets the hook steer the compaction summary. Antigravity CLI has no compaction, subagent or SessionEnd hook.
 - **Transcript reminders:** the Stop reminders that read the transcript (a verified fix, an approved plan) work only in Claude Code and Codex, the two transcript formats ALM reads.
-- **Live testing:** Claude Code and Codex are used live by the maintainer, and Antigravity CLI was verified live with agy 1.5.15. Factory and Copilot are checked against fixtures and vendor documentation only.
-- **Wiring is not proof:** hook configuration alone does not show that the harness trusts and runs the hooks. Check the harness's `/hooks` view, then the last observed invocation in `alm doctor`.
+- **Live testing:** The maintainer uses Claude Code and Codex live and verified Antigravity CLI live with agy 1.5.15. The tests check Factory and Copilot against fixtures and vendor documentation only.
+- **Wiring is not proof:** hook configuration alone does not show that the agent trusts and runs the hooks. Check the agent's `/hooks` view, then the last observed invocation in `alm doctor`.
 
 ## Model-backed features
 

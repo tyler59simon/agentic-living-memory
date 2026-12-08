@@ -1,6 +1,6 @@
 # Google Antigravity CLI adapter
 
-`hooks/antigravity_hooks.py` connects the Antigravity CLI (`agy`) to the shared Living Memory runtime. Event names and output fields were checked against the [Antigravity hooks reference](https://antigravity.google/docs/hooks) and the [rules reference](https://antigravity.google/docs/rules) on 2026-11-24.
+`hooks/antigravity_hooks.py` connects the Antigravity CLI (`agy`) to the shared runtime of Agentic Living Memory (ALM). Event names and output fields match the [Antigravity hooks reference](https://antigravity.google/docs/hooks) and the [rules reference](https://antigravity.google/docs/rules) as checked on 2026-11-24.
 
 The installer wires Antigravity CLI for you when `~/.gemini/config` exists (see INSTALLATION.md). By hand, run setup from the installed package. It writes directly, as one journaled write in `~/.gemini/config` (operation ID `s-antigravity-...`; `alm undo s-antigravity-...` restores the previous files):
 
@@ -8,15 +8,15 @@ The installer wires Antigravity CLI for you when `~/.gemini/config` exists (see 
 py -3 $env:LOCALAPPDATA/agentic-living-memory/app/integrations/setup.py antigravity --hooks
 ```
 
-On macOS and Linux: `python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py antigravity --hooks`. `--hooks` changes nothing for Antigravity CLI (it always gets its hooks), and the installer passes it to every harness. Add `--home PATH` to wire a folder other than `$ANTIGRAVITY_HOME` or `~/.gemini/config`.
+On macOS and Linux: `python3 ~/.local/lib/agentic-living-memory/app/integrations/setup.py antigravity --hooks`. `--hooks` changes nothing for Antigravity CLI (it always gets its hooks), and the installer passes it to every agent. Add `--home PATH` to wire a folder other than `$ANTIGRAVITY_HOME` or `~/.gemini/config`.
 
 Setup owns three things in `~/.gemini/config` (or `$ANTIGRAVITY_HOME`):
 
 - the `agentic-living-memory` hook group in `hooks.json`. Antigravity shares this file across the CLI, App and IDE; other groups in it are kept through reruns, `--adopt` and uninstall.
-- the managed Living Memory block in `GEMINI.md`, the same gated protocol the other harnesses get in `CLAUDE.md` or `AGENTS.md`. The CLI and App read this file; the IDE reads only `~/.gemini/GEMINI.md`. Text outside the block is kept.
+- the managed ALM block in `GEMINI.md`, the same gated protocol the other agents get in `CLAUDE.md` or `AGENTS.md`. The CLI and App read this file; the IDE reads only `~/.gemini/GEMINI.md`. Text outside the block is kept.
 - `.living-memory-antigravity-ownership.json`, which records the digests of the group and the block so an edit to either stops the next setup run (`--adopt` takes ownership and prints the difference it replaced).
 
-Start a new `agy` conversation in a project bound to Living Memory after setup. Use `/hooks` in `agy` to see the group, and `alm doctor --cwd PATH` to check the handler paths and the instruction block.
+Start a new `agy` conversation in a project bound to ALM after setup. Use `/hooks` in `agy` to see the group, and `alm doctor --cwd PATH` to check the handler paths and the instruction block.
 
 ## Events
 
@@ -25,7 +25,7 @@ Start a new `agy` conversation in a project bound to Living Memory after setup. 
 - `PreToolUse` applies the protected-path and subagent guards to the file, search and shell tools in `TOOLS`. It returns `deny` for a guarded write, `auto_approve` for an exact `alm` read or capture command (`ALLOWED_SUBCOMMANDS` in `core/runtime.py`, the same rule Claude, Factory and Copilot use) and the neutral `allow` otherwise, which leaves the decision to Antigravity's policy. `auto_approve` still honors rules the user configured.
 - `Stop` asks for at most one capture continuation per turn with `decision: continue`; Antigravity injects the `reason` as a system message.
 
-The adapter passes `permissionMode` to the runtime, so plan mode and a prompt that leaves it are handled as on other harnesses. A native subagent starts a separate conversation with no user input and zero trajectory steps; the adapter treats that start as a subagent and applies the read-only write guard. The payload carries no parent conversation ID.
+The adapter passes `permissionMode` to the runtime, so plan mode and a prompt that leaves it are handled as in the other agents. A native subagent starts a separate conversation with no user input and zero trajectory steps; the adapter treats that start as a subagent and applies the read-only write guard. The payload carries no parent conversation ID.
 
 ## Not supported
 
@@ -37,6 +37,6 @@ The adapter passes `permissionMode` to the runtime, so plan mode and a prompt th
 
 ## Windows and status
 
-Use `agy` 1.5.8 or later on Windows: earlier releases did not pass quoted hook commands to `cmd.exe` verbatim. The wire format was verified live with `agy` 1.5.15 on Windows. `scripts/simulate.py --harness antigravity` drives the adapter through the shared scenarios.
+Use `agy` 1.5.8 or later on Windows: earlier releases did not pass quoted hook commands to `cmd.exe` verbatim. A live run with `agy` 1.5.15 on Windows verified the wire format. `scripts/simulate.py --harness antigravity` drives the adapter through the shared scenarios.
 
 Remove the adapter with `setup.py antigravity --uninstall`. It removes the group, the block (and `GEMINI.md` if nothing else is left in it) and the ownership file, and keeps your other hooks and the memory store. See INTEGRATION.md.

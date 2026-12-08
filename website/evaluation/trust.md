@@ -1,6 +1,6 @@
 # Trust and data handling
 
-ALM keeps its notes as files on your machine and uploads nothing by default. Only three commands reach the network (`semantic install`, a sync of a Confluence or Notion source, and `alm upgrade`), and only five opt-in features call a model, through the `claude` CLI or a job for your session's agent.
+Agentic Living Memory (ALM) keeps its notes as files on your machine and uploads nothing by default. Only three commands reach the network (`semantic install`, a sync of a Confluence or Notion source, and `alm upgrade`), and only five opt-in features call a model, through the `claude` CLI or a job for your session's agent.
 
 ## What leaves the machine
 
@@ -19,11 +19,11 @@ flowchart LR
   Runner -->|none| Nothing["no model"]
 ```
 
-The hooks' own output is the one flow that is always on: the notes they inject become part of the agent's context, so they reach whatever model provider your harness uses, like any file the agent reads.
+The hooks' own output is the one flow that is always on: the notes they inject become part of the agent's context, so they reach whatever model provider your coding agent uses, like any file the agent reads.
 
 ## What is stored and where
 
-`alm setup` suggests `~/LivingMemory` and records the folder you choose in `~/.config/agentic-living-memory/config.json`. Every harness adapter reads that pointer, so all of them share one store.
+`alm setup` suggests `~/LivingMemory` and records the folder you choose in `~/.config/agentic-living-memory/config.json`. Every agent's adapter reads that pointer, so all of them share one store.
 
 - **Notes:** Markdown files under `domains/DOMAIN/notes` and `archive`. These are the source of truth; the SQLite indexes beside them are rebuilt from them.
 - **Journals:** each write records the files' bytes before and after under `.operations/`. They hold old note text, so keep them private.
@@ -37,7 +37,7 @@ The hooks' own output is the one flow that is always on: the notes they inject b
 - **SessionStart** reads the store and injects the brief, rules, a title index and open work, within 3,500 characters.
 - **The prompt hook** searches your prompt and injects matching notes, within 9,000 characters. It does not store the prompt; it keeps salted hashes of a few words when it needs to check a later capture.
 - **PreToolUse** records the paths of files the main agent writes, never their content. To tell text from binary in a document folder, it reads at most the first 8 KiB of a file.
-- **Recall** keeps only the path of the harness transcript and reads the file on demand. Its excerpts mask `<private>` spans and redact credentials.
+- **Recall** keeps only the path of the agent's transcript and reads the file on demand. Its excerpts mask `<private>` spans and redact credentials.
 
 ## Network and model calls
 

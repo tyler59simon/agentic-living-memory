@@ -4,7 +4,7 @@ GitHub Copilot CLI gets seven camelCase hooks in their own file, `~/.copilot/hoo
 
 ## Wire it
 
-The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
+The installer does this for you when the agent's folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
 
 === "Windows"
 
@@ -39,8 +39,8 @@ A runtime `ask` (settling a page edit in a document folder) becomes `deny`. Suba
 ## Limits
 
 - **Hints are unconfirmed:** the Copilot CLI changelog (1.0.24) says preToolUse honours `additionalContext`, but the [hooks reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference) does not list the field yet, and no live session has confirmed that file hints arrive.
-- **Compaction:** preCompact is notification-only and sessionStart never reports a compaction. The hook records the compaction, and the next prompt carries the handoff. ALM cannot steer the summary.
-- **No transcript reminders:** Copilot does not document its transcript format, so the Stop reminders for a verified fix or an approved plan are not raised. Transcript search reads only Claude Code and Codex transcripts.
+- **Compaction:** preCompact is notification-only and sessionStart never reports a compaction. The hook records the compaction, and the next prompt carries the handoff. Agentic Living Memory (ALM) cannot steer the summary.
+- **No transcript reminders:** Copilot does not document its transcript format, so the Stop hook raises no reminder for a verified fix or an approved plan. Transcript search reads only Claude Code and Codex transcripts.
 - **Short exit hook:** Copilot gives exit hooks a few seconds, so vault sync runs at sessionStart (at most every 15 minutes), which also covers a session closed before its first prompt.
 - **Session of read and search:** Copilot sets no session variable for shell commands. `read` and `search` use the one session active in that folder in the last 10 minutes; writes never use a guessed session.
 - **Failures:** a hook that fails returns `{}` and, on sessionStart and userPromptTransformed, writes a one-line reason to stderr.
@@ -57,6 +57,6 @@ The optional alm-read MCP server goes to `mcp-config.json` with `setup.py copilo
 
 ## Next
 
-- [Harness guides](index.md) compares all five harnesses.
-- [Connect a harness](../getting-started/connect.md) covers undo and unwiring.
+- [Agent guides](index.md) compares all five agents.
+- [Connect your agent](../getting-started/connect.md) covers undo and unwiring.
 - The [integration reference](../reference/integration.md#feature-support) has the feature table with its sources.

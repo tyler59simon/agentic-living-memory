@@ -44,7 +44,7 @@ Factory has no SubagentStart event and sends no `agent_id`. A Task subagent runs
 
 - **No hints:** Factory's [hooks reference](https://docs.factory.com/reference/hooks-reference) says PreToolUse `additionalContext` does not reach the model, so Factory gets no file, map or command hints.
 - **No PreCompact:** its stdout appears only in transcript views and cannot block, so setup does not register it. The handoff after a compaction has no transcript search line.
-- **No transcript reminders:** Factory's transcript format is undocumented, so the Stop reminders for a verified fix or an approved plan are not raised.
+- **No transcript reminders:** Factory's transcript format is undocumented, so the Stop hook raises no reminder for a verified fix or an approved plan.
 - **Tools outside the matcher:** PreToolUse sees only tools whose names match, so the hidden document folder guard covers only those tools.
 - **Session of read and search:** Factory sets no session variable for shell commands. `read` and `search` use the one session active in that folder in the last 10 minutes.
 
@@ -60,6 +60,6 @@ If you have no `~/.factory/AGENTS.md` yet, copy `templates/AGENTS.md` there befo
 
 ## Next
 
-- [Harness guides](index.md) compares all five harnesses.
+- [Agent guides](index.md) compares all five agents.
 - [Claude Code](claude-code.md) shares this adapter's output format.
-- [Connect a harness](../getting-started/connect.md) covers undo and unwiring.
+- [Connect your agent](../getting-started/connect.md) covers undo and unwiring.

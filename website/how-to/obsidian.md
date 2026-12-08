@@ -56,7 +56,7 @@ flowchart TD
 
 - **After an agent write:** a background process syncs that domain once writes pause for 2 seconds.
 - **Claude Code:** the SessionEnd hook runs `overlay-sync-all`, which syncs every domain that has a vault.
-- **Other harnesses:** a session start runs the same sync when the last one is more than 15 minutes old.
+- **Other agents:** a session start runs the same sync when the last one is more than 15 minutes old.
 - **By hand:** after editing in Obsidian without an agent session, run `alm overlay-sync-all`. `--primary DOMAIN` picks the domain the shared dashboards describe.
 
 ```text title="alm overlay-sync-all (path shortened)"
@@ -65,7 +65,7 @@ flowchart TD
 
 ## Edit in the vault
 
-Your vault edits need no approval. At the next sync, ALM applies:
+Your vault edits need no approval. At the next sync, Agentic Living Memory (ALM) applies:
 
 - edits to an active note's title, body, tags, type, context or `review_by`;
 - valid new notes in `Domains/DOMAIN/`, including ones made from `Templates/` once their text replaces the template prompt;
@@ -91,7 +91,7 @@ An edited dashboard or canvas is kept and no longer regenerated. Delete the file
 
 ## Remove the overlay
 
-`alm overlay-teardown ~/Vault` deletes only the managed files you did not change, in one write journaled in the vault. The harness asks you first. To bring the overlay back, run `alm --root ~/Vault undo OPERATION` with the operation the teardown returned, or build it again.
+`alm overlay-teardown ~/Vault` deletes only the managed files you did not change, in one write journaled in the vault. Your coding agent asks you first. To bring the overlay back, run `alm --root ~/Vault undo OPERATION` with the operation the teardown returned, or build it again.
 
 ## Next
 

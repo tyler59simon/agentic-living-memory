@@ -20,7 +20,7 @@ sequenceDiagram
 
 ## Wire it
 
-The installer does this for you when the harness folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
+The installer does this for you when the agent's folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:
 
 === "Windows"
 
@@ -82,6 +82,6 @@ To remove the adapter, run `setup.py antigravity --uninstall`. It removes the gr
 
 ## Next
 
-- [Harness guides](index.md) compares all five harnesses.
-- [Connect a harness](../getting-started/connect.md) covers the instruction block and undo.
+- [Agent guides](index.md) compares all five agents.
+- [Connect your agent](../getting-started/connect.md) covers the instruction block and undo.
 - [Hooks and injection](../how-it-works/hooks.md) explains what the briefing holds.

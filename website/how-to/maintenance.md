@@ -40,7 +40,7 @@ The `model_runner` setting changes who reviews. With `session`, a run writes a j
 
 ## Steps
 
-These commands ran against a throwaway store. The harness asks you before an agent runs `enable` or `run`, since both spend model budget.
+These commands ran against a throwaway store. Your coding agent asks you before it runs `enable` or `run`, since both spend model budget.
 
 1. Preview the next batch. Nothing is sent and nothing is reserved:
 

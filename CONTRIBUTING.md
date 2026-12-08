@@ -6,7 +6,7 @@ Python 3.11 to 3.15 with SQLite FTS5. There are no required runtime dependencies
 
 ## Dependencies
 
-Hooks and the core store use the standard library only. A hook starts a Python process on every event, and every third-party import measured for DEPS-1 added 45 to 920 ms to that start.
+Hooks and the core store use the standard library only. A hook starts a Python process on every event, and every third-party import measured for this rule added 45 to 920 ms to that start.
 
 A feature outside the hook path may use an optional extra (a `[project.optional-dependencies]` entry in `pyproject.toml`). An extra must:
 
@@ -17,7 +17,7 @@ A feature outside the hook path may use an optional extra (a `[project.optional-
 
 `core/vectors.py` shows the probe and fallback: it finds `sqlite-vec` with `find_spec` and reports why native search is off (`vectors.probe()`, `search --explain`). It is also the one exception to the hook rule: the prompt hook may load sqlite-vec's native SQLite extension (`vec0`) from the path `find_spec` gives, but it never imports the `sqlite_vec` Python package. A new extra gets no such exception. `core/extract.py` follows the same pattern for `pypdf` (`pdf_available`, `probe`), and a test checks that no hook module imports it.
 
-Run from the checkout with `py -3 living_memory.py ...` (Windows) or `python3 living_memory.py ...`. `install.py` installs the copy that harness hooks use; see [INSTALLATION.md](docs/INSTALLATION.md). `pip install -e .` puts an `alm` command on PATH that runs this checkout, which is handy for development but does not wire any hooks.
+Run from the checkout with `py -3 living_memory.py ...` (Windows) or `python3 living_memory.py ...`. `install.py` installs the copy that the agents' hooks use; see [INSTALLATION.md](docs/INSTALLATION.md). `pip install -e .` puts an `alm` command on PATH that runs this checkout, which is handy for development but does not wire any hooks.
 
 ## Tests
 

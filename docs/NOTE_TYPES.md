@@ -1,6 +1,6 @@
 # Note types and use cases
 
-Living Memory has thirteen note types. Each note has one primary type, selected by what the note is meant to preserve. The lowercase `type` value determines the uppercase filename prefix: `type: "decision"` produces `DECISION - ...`. New canonical notes do not store an independent prefix field.
+Agentic Living Memory (ALM) has thirteen note types. Each note has one primary type, chosen by what the note is meant to preserve. The lowercase `type` value determines the uppercase filename prefix: `type: "decision"` produces `DECISION - ...`. New canonical notes do not store an independent prefix field.
 
 `STATUS` includes progress, completed milestones and meaningful current-state snapshots. `PROGRESS` is no longer a separate type. Corrections belong in `KNOWLEDGE`, with the existing `concern/correction` tag.
 
@@ -8,21 +8,43 @@ Living Memory has thirteen note types. Each note has one primary type, selected 
 
 | Type / prefix | What it records | Use case and example |
 | --- | --- | --- |
-| **KNOWLEDGE** | Established facts, explanations, reusable findings and corrected understandings. | Preserve something future work can rely on: “The search index is disposable and can be rebuilt from Markdown.” For a correction, record the accurate fact and what it replaces. |
-| **DECISION** | A choice that has been made, its rationale and relevant tradeoffs. | Preserve why an approach was selected: “Use one shared local store so every harness reads the same notes.” |
-| **PREFERENCE** | A person's desired approach or default, allowing exceptions when appropriate. | Avoid repeatedly asking how someone likes work done: “Prefer concise explanations and Python 3.15 examples.” Record whose preference it is and its scope. |
-| **CONTEXT** | Background and circumstances needed to interpret a particular project or situation. | Establish the setting: “This project is a local Windows implementation used by one person across several harnesses.” |
-| **STATUS** | Meaningful current state, progress, completed milestones, blockers and outcomes, as of a stated time. | Preserve a useful checkpoint: “As of November 3, migration is complete, retrieval works, and the original folder remains a backup.” Keep durable milestones; skip routine narration of work in flight. |
-| **BUG** | An observed defect: actual behavior that differs from expected behavior. | Support diagnosis and verification: “The migration rejects a destination containing only its own lock file.” Include reproduction conditions, expected/actual behavior and evidence where available. |
-| **PLAN** | Intended future steps toward a goal, including dependencies and how success will be checked. | Make agreed or proposed work resumable: “Copy and verify the store, rebuild indexes, then switch the shared pointer.” State whether the plan is proposed or approved; the type alone does not grant approval. |
-| **RISK** | A possible future problem, its consequences and potential mitigation. | Preserve an uncertainty before it becomes an incident: “An older harness could keep writing to the retired store; upgrade clients before migration.” Describe the trigger, impact and mitigation, and the owner if known. |
-| **RESEARCH** | Investigations, sources, experiments, competing explanations and open questions. | Preserve evidence and uncertainty: “Compare shared configuration files and environment variables for root discovery.” Cite the sources or experiments, separate observations from inference, and state unresolved questions. |
-| **MAP** | One repo's codebase orientation: purpose, layout, entry points, key modules, data flow, build/test/run, conventions. | Spare the next session a re-exploration: “runtime/ holds the CLI; skills/ is generated from it by build.py.” One per repo, keyed by `--file REPO`; Details bullets labelled **Purpose**, **Layout**, **Entry points**, **Key modules**, **Data flow**, **Build/test/run** and **Conventions**, plus links to the repo's gotcha and decision notes; at most about 3,000 characters. Synthesize, don't copy code. A map may add a `Data flow` section with a small Mermaid flowchart ([WRITING.md](WRITING.md#diagrams)); it counts toward the 3,000 characters. Reviewed every 90 days. |
-| **BRIEF** | The living project brief: what the project is, who owns what, where it stands and what was decided. | Give a new session or a new owner the project in one read: “Phase 2 of 3, blocked on the CFO sign-off; Priya owns billing, Marcus took over ledger on Nov 3; money is BigDecimal (docs/adr/ADR-004).” One per project folder, keyed by `--file DIR` (the folder relative to the bound folder, `.` for the bound folder itself); Details bullets labelled **Goals and scope**, **Stakeholders and decision-makers**, **Team and ownership**, **Current phase, status and blockers**, **Key decisions** (one line each, pointing to the ADR, ticket, doc path or note that records it), **Active risks** and **Glossary**; about 2,500 characters. Update it in place; don't append history. Reviewed every 30 days. The one exception to the folder key is the user brief: a brief with no `files` in a global domain (`capture --global --type brief`, no `--file`), one per store, with Details bullets labelled **Working style**, **Preferences**, **Tools and machine** and **Current focus** (about 600 characters shown at SessionStart). |
-| **RUNBOOK** | An operational procedure for a system: when to use it, preconditions, steps, verification and rollback. | Let the next person (or agent) carry out a known operation safely: “Restart the billing worker: drain the queue, restart, confirm the lag metric recovers.” Tag it with the system (`--system SLUG`). Number the steps, say how to check each worked and how to back out. Reviewed every 90 days. |
-| **POLICY** | A mandatory rule or constraint, its authority and where it applies. | Preserve a requirement: “Every write to an existing note passes the revision the caller read.” Record the authoritative source and scope. A retrieved policy note remains historical evidence; verify that the rule is current and applicable. |
+| KNOWLEDGE | Established facts, explanations, reusable findings and corrected understandings. | Preserve something future work can rely on: "The search index is disposable and can be rebuilt from Markdown." For a correction, record the accurate fact and what it replaces. |
+| DECISION | A choice that has been made, its rationale and relevant tradeoffs. | Preserve why an approach was selected: "Use one shared local store so every agent reads the same notes." |
+| PREFERENCE | A person's desired approach or default, allowing exceptions when appropriate. | Avoid repeatedly asking how someone likes work done: "Prefer concise explanations and Python 3.15 examples." Record whose preference it is and its scope. |
+| CONTEXT | Background and circumstances needed to interpret a particular project or situation. | Establish the setting: "This project is a local Windows implementation used by one person across several agents." |
+| STATUS | Meaningful current state, progress, completed milestones, blockers and outcomes, as of a stated time. | Preserve a useful checkpoint: "As of November 3, migration is complete, retrieval works, and the original folder remains a backup." Keep durable milestones; skip routine narration of work in flight. |
+| BUG | An observed defect: actual behavior that differs from expected behavior. | Support diagnosis and verification: "The migration rejects a destination containing only its own lock file." Include reproduction conditions, expected/actual behavior and evidence where available. |
+| PLAN | Intended future steps toward a goal, including dependencies and how success will be checked. | Make agreed or proposed work resumable: "Copy and verify the store, rebuild indexes, then switch the shared pointer." State whether the plan is proposed or approved; the type alone does not grant approval. |
+| RISK | A possible future problem, its consequences and potential mitigation. | Preserve an uncertainty before it becomes an incident: "An older agent could keep writing to the retired store; upgrade clients before migration." Describe the trigger, impact and mitigation, and the owner if known. |
+| RESEARCH | Investigations, sources, experiments, competing explanations and open questions. | Preserve evidence and uncertainty: "Compare shared configuration files and environment variables for root discovery." Cite the sources or experiments, separate observations from inference, and state unresolved questions. |
+| MAP | One repo's codebase orientation: purpose, layout, entry points, key modules, data flow, build/test/run, conventions. | Spare the next session a re-exploration: "runtime/ holds the CLI; skills/ is generated from it by build.py." See [Map notes](#map-notes). |
+| BRIEF | The living project brief: what the project is, who owns what, where it stands and what was decided. | Give a new session or a new owner the project in one read: "Phase 2 of 3, blocked on the CFO sign-off; Priya owns billing, Marcus took over ledger on Nov 3; money is BigDecimal (docs/adr/ADR-004)." See [Brief notes](#brief-notes). |
+| RUNBOOK | An operational procedure for a system: when to use it, preconditions, steps, verification and rollback. | Let the next person (or agent) carry out a known operation safely: "Restart the billing worker: drain the queue, restart, confirm the lag metric recovers." Tag it with the system (`--system SLUG`). Number the steps, say how to check each worked and how to back out. Reviewed every 90 days. |
+| POLICY | A mandatory rule or constraint, its authority and where it applies. | Preserve a requirement: "Every write to an existing note passes the revision the caller read." Record the authoritative source and scope. A retrieved policy note remains historical evidence; verify that the rule is current and applicable. |
 
 The suggested contents above guide authoring; they are not additional required metadata fields or automatic workflow engines.
+
+### Map notes
+
+There is one map per repo, keyed by `--file REPO`. Its Details bullets are labelled `Purpose`, `Layout`, `Entry points`, `Key modules`, `Data flow`, `Build/test/run` and `Conventions`, plus links to the repo's gotcha and decision notes. A map is at most about 3,000 characters. Synthesize, don't copy code.
+
+A map may add a `Data flow` section with a small Mermaid flowchart ([WRITING.md](WRITING.md#diagrams)); it counts toward the 3,000 characters. A map is reviewed every 90 days.
+
+### Brief notes
+
+There is one brief per project folder, keyed by `--file DIR`: the folder relative to the bound folder, `.` for the bound folder itself. A brief is about 2,500 characters, and its Details bullets are labelled:
+
+- `Goals and scope`
+- `Stakeholders and decision-makers`
+- `Team and ownership`
+- `Current phase, status and blockers`
+- `Key decisions`: one line each, pointing to the ADR, ticket, doc path or note that records it
+- `Active risks`
+- `Glossary`
+
+Update a brief in place; don't append history. A brief is reviewed every 30 days.
+
+The user brief is the one exception to the folder key. It is a brief with no `files` in a global domain (`capture --global --type brief`, no `--file`), one per store. Its Details bullets are labelled `Working style`, `Preferences`, `Tools and machine` and `Current focus` (about 600 characters, shown at SessionStart).
 
 ## Custom types
 
@@ -48,11 +70,15 @@ Example payload:
  "actions": true, "review_days": 60, "concern": "concern/bug"}
 ```
 
-`type update` takes `name` and any of the other fields, plus `status` (`active` or `retired`). `type retire NAME` stops new notes of the type; its existing notes keep working and can still be updated, and `type update` with `"status": "active"` brings it back. Types are never deleted. `actions` cannot be turned off while a note of the type has an Action items section or is resolved, and `undo` refuses to drop a type, or its action items, that notes use (judged on the store as the undo leaves it). Restoring an older backup keeps the current definition of any type that notes left after the restore still need. A change to `review_days` applies to notes as they are next captured, updated or confirmed; a note keeps the review date it already has until then, and changing `review_days` to `null` leaves existing dates in place, since a generated date cannot be told apart from one set with `--review-by`.
+`type update` takes `name` and any of the other fields, plus `status` (`active` or `retired`). `type retire NAME` stops new notes of the type; its existing notes keep working and can still be updated, and `type update` with `"status": "active"` brings it back. Types are never deleted.
+
+`type update` refuses to turn `actions` off while a note of the type has an Action items section or is resolved. `undo` refuses to drop a type, or its action items, that notes use (judged on the store as the undo leaves it). Restoring an older backup keeps the current definition of any type that notes left after the restore still need.
+
+A change to `review_days` applies to notes as they are next captured, updated or confirmed; a note keeps the review date it already has until then. Changing `review_days` to `null` leaves existing dates in place, since a generated date cannot be told apart from one set with `--review-by`.
 
 A custom type gets only what its definition states. Built-in rules tied to a type name stay with that name: one map per repo and one brief per project folder, rule notes (policy and preference), the maintenance exclusions for preferences, policies, maps, briefs and runbooks, and session-start priorities. In those, a custom type behaves like knowledge. A resolved note of a custom type leaves search the way a resolved plan does (resolved bugs and risks stay searchable).
 
-A note whose type is not registered (its registry entry was removed by hand, or the store was copied without `note_types.json`) still loads and is searchable; `doctor` and `types` warn about it, and writes to it are refused until the type is registered again with `type create`.
+A note whose type is not registered (someone removed its registry entry by hand, or copied the store without `note_types.json`) still loads and is searchable. `doctor` and `types` warn about it, and ALM refuses writes to it until `type create` registers the type again.
 
 ## Choosing between related types
 
@@ -111,7 +137,7 @@ The Camera app shows a picture.
 - [x] A finished step
 ```
 
-- The frontmatter lists `title, type, status, tags, context` first and bookkeeping after them. Optional bookkeeping appears only when set: `files` (after `context`), and after `updated`: `review_by`, `confirmed` (the dates `confirm` recorded, at most 8, newest last), `supersedes`, `superseded_by`, then `origin` after `capture_key`, then `file_hashes` (knowledge, runbook, policy, bug, risk and research notes that list files: the hashes of up to five of them, so the note reads STALE when one changes) and `checked` (the verification baseline: when the note's facts were last checked, set by `confirm` and by a body rewrite of a note that has it; a map or brief is current from it. A note without it is verified as of `updated`. An edit that moves `updated` without checking the facts, such as a title, type or context change, a link rewrite or a lifecycle move, first writes the old baseline into `checked` for a map, a brief or a note with `sources` or `file_hashes`, so it does not reset the age), then `pinned` (`true` after `capture --pin`, `update --pin` or a restore; it only blocks automatic retirement, so manual archive, resolve and supersede, factual updates and review reminders still apply) then `rule` (`true` after `capture --rule` or `update --rule`, on policy and preference notes only: every SessionStart shows the note's title and summary in full; see SCRIPT_REFERENCE.md) then `distinct_from` (the pairs of same-domain notes judged to be different subjects, at most 20 `{ref, why, by, at}` entries; set by `update --distinct` or by maintenance, and a change to it does not move `updated`) and `last_retirement` (written by the system when a note is archived, resolved or superseded: action, actor, time and successor; not editable), then `repo` on maps and briefs: the git identity of the folder `files[0]` names (its `origin` remote normalized to `host/owner/repo`, or `file:` plus the resolved local path), set by capture and update and not editable. Clones and worktrees of one origin share one map and one brief; a map or brief matches by identity first, then by folder. A note whose folder has no origin carries no `repo`.
+- The frontmatter lists `title, type, status, tags, context` first and bookkeeping after them. Optional bookkeeping appears only when set (see [Frontmatter bookkeeping](#frontmatter-bookkeeping)).
 - The `# ` heading always comes from the `title` property. It is not stored in the body, so to rename a note, change `title`.
 - The summary is the text before the first heading, and it is required. Every other section is optional, and empty sections are dropped.
 - An `> **Important:**` caveat always sits right after the summary.
@@ -124,9 +150,30 @@ The Camera app shows a picture.
 - Search and session-start snippets show the text without headings or list markup.
 - Notes written before this layout used `# 🎯 Title`, `## 📌 Executive Summary`, a `---` rule, `## 📝 Key Details`, `## 🗂️ Resource Links`, `## 🟩 Action Items` and a closing `> ℹ️ **Important Note:**` callout. They still read correctly, and a note takes the current layout the next time it is written. `rewrite` rewrites several notes at once in one direct, journaled step (see [WRITING.md](WRITING.md#rewriting-a-note)).
 
+### Frontmatter bookkeeping
+
+Optional bookkeeping fields appear only when set, in this order:
+
+1. `files`, after `context`.
+2. After `updated`: `review_by`, `confirmed` (the dates `confirm` recorded, at most 8, newest last), `supersedes` and `superseded_by`.
+3. `origin`, after `capture_key`.
+4. `file_hashes`: on knowledge, runbook, policy, bug, risk and research notes that list files, the hashes of up to five of them, so the note reads STALE when one changes.
+5. `checked`: the verification baseline (see below).
+6. `pinned`: `true` after `capture --pin`, `update --pin` or a restore. It only blocks automatic retirement, so manual archive, resolve and supersede, factual updates and review reminders still apply.
+7. `rule`: `true` after `capture --rule` or `update --rule`, on policy and preference notes only. Every SessionStart shows the note's title and summary in full; see SCRIPT_REFERENCE.md.
+8. `distinct_from`: the pairs of same-domain notes judged to be different subjects, at most 20 `{ref, why, by, at}` entries. `update --distinct` or maintenance sets it, and a change to it does not move `updated`.
+9. `last_retirement`: action, actor, time and successor. ALM writes it when a note is archived, resolved or superseded, and it is not editable.
+10. `repo`, on maps and briefs (see below).
+
+`checked` records when the note's facts were last checked. `confirm` sets it, and so does a body rewrite of a note that has it. A map or brief is current from it; a note without it is verified as of `updated`. Some edits move `updated` without checking the facts: a title, type or context change, a link rewrite or a lifecycle move. For a map, a brief or a note with `sources` or `file_hashes`, such an edit first writes the old baseline into `checked`, so it does not reset the age.
+
+`repo` is the git identity of the folder `files[0]` names: its `origin` remote normalized to `host/owner/repo`, or `file:` plus the resolved local path. Capture and update set it, and it is not editable. Clones and worktrees of one origin share one map and one brief; a map or brief matches by identity first, then by folder. A note whose folder has no origin carries no `repo`.
+
 ## Type, lifecycle status and tags
 
-Type answers “what kind of information is this?” Lifecycle `status` answers “is this note active, resolved, archived or superseded?” They are independent. For example, `type: "status"` with `status: "active"` means an active current-state note. Notes that track work (plan, bug and risk) are resolved when the work is finished: `resolve REF` moves the note to the archive in one journaled, undoable step, and `reopen REF` brings it back. A note retired with `archive REF` returns with `restore REF`, which also pins it. A resolved bug remains `type: "bug"`, with a `BUG` filename prefix and `status: "resolved"`; the same holds for plan and risk notes. Other types leave the active set through `archive REF`, which is journaled and undoable.
+Type answers "what kind of information is this?" Lifecycle `status` answers "is this note active, resolved, archived or superseded?" They are independent. For example, `type: "status"` with `status: "active"` means an active current-state note.
+
+Notes that track work (plan, bug and risk) are resolved when the work is finished: `resolve REF` moves the note to the archive in one journaled, undoable step, and `reopen REF` brings it back. A note retired with `archive REF` returns with `restore REF`, which also pins it. A resolved bug remains `type: "bug"`, with a `BUG` filename prefix and `status: "resolved"`; the same holds for plan and risk notes. Other types leave the active set through `archive REF`, which is journaled and undoable.
 
 Tags describe the subject and concern, optionally the platform and technology. Every new note still requires registered `subject/` and `concern/` tags. Type names do not automatically become tags; use `taxonomy` to inspect the existing vocabulary. A knowledge note correcting an earlier misunderstanding can use `subject/project` and `concern/correction`.
 
@@ -136,7 +183,7 @@ A system's passport is a `context` note tagged `system/<slug>` (with `subject/pr
 
 Titles that differ only by a number ("Sprint 3 status", "Sprint 4 status") are not refused as duplicates for status notes: `capture` saves the note and lists the earlier one under `similar`, and `review` offers the pair as a `duplicate` row. Plan titles keep the number as a difference ("Phase 1 plan" and "Phase 2 plan" are distinct). A bug, knowledge or decision note that reads as an unconfirmed belief (UNCONFIRMED) and has not been updated or confirmed for 14 days is listed by `review` as `interim`.
 
-Date status snapshots in the body and preserve the information needed to interpret them later. When a snapshot becomes misleading, use `update`, `archive` or `supersede`. The system does not automatically expire status notes or treat a plan, risk or policy as an executable instruction.
+Date status snapshots in the body and preserve the information needed to interpret them later. When a snapshot becomes misleading, use `update`, `archive` or `supersede`. ALM does not automatically expire status notes or treat a plan, risk or policy as an executable instruction.
 
 ## Capture and existing-note conversion
 
@@ -155,4 +202,4 @@ Existing `progress` and `correction` notes remain readable. New captures must us
 | Legacy prefix `BUG` or `RESOLVED` | Type `bug`, prefix `BUG`; preserve lifecycle status |
 | Other supported types | Keep the type and derive its uppercase prefix |
 
-The conversion is one journaled write (the harness asks the user first), and `undo OPERATION` reverses it. It preserves stable IDs, creation timestamps, lifecycle statuses and tags, updates filenames and affected local Markdown links, and rebuilds derived indexes. It does not rewrite historical transaction journals. Existing notes are converted only when someone runs `migrate --note-types`; changing the software does not silently migrate notes.
+The conversion is one journaled write (the coding agent asks the user first), and `undo OPERATION` reverses it. It preserves stable IDs, creation timestamps, lifecycle statuses and tags, updates filenames and affected local Markdown links, and rebuilds derived indexes. It does not rewrite historical transaction journals. Existing notes are converted only when someone runs `migrate --note-types`; changing the software does not silently migrate notes.

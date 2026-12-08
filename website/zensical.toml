@@ -29,7 +29,7 @@ nav = [
     { "Search, ask and recall" = "concepts/recall.md" },
     { "Document folders" = "concepts/document-folders.md" },
   ] },
-  { "Harness guides" = [
+  { "Agent guides" = [
     "harnesses/index.md",
     { "Claude Code" = "harnesses/claude-code.md" },
     { "Codex" = "harnesses/codex.md" },

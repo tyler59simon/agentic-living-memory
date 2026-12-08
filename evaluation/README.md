@@ -1,6 +1,6 @@
 # Evaluation
 
-Measurement scripts for Living Memory and the fixtures they score. Each script works on a temporary store or on a copy unless its usage line says otherwise, and none writes to the user's store. Run them from the repository root; `docs/VALIDATION.md` gives the full options and the recorded results.
+Measurement scripts for Agentic Living Memory (ALM) and the fixtures they score. Each script works on a temporary store or on a copy unless its usage line says otherwise, and none writes to the user's store. Run them from the repository root; `docs/VALIDATION.md` gives the full options and the recorded results.
 
 | Script | Measures |
 | --- | --- |

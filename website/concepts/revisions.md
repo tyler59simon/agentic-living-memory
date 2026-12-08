@@ -1,6 +1,6 @@
 # Revisions, journal and undo
 
-Every write to an existing note must name the revision the writer read, so two agents never overwrite each other's edits unseen. Every change is recorded in a journal as one operation, and `alm undo OPERATION` reverses it.
+Every write to an existing note must name the revision the writer read, so two agents never overwrite each other's edits unseen. ALM records every change in a journal as one operation, and `alm undo OPERATION` reverses it.
 
 The diagram shows two agents editing the same note. The second one read the note before the first one's write, so `update` refuses its change.
 

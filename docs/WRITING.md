@@ -123,7 +123,7 @@ Each of these makes a note longer without adding a fact. The section numbers poi
 | Sales language (§16) | "a world-class, cutting-edge search engine" | "search ranks with FTS5 and a small embedding model" | warns |
 | Unnamed authority (§17) | "Studies show agents forget context." | Name the study, or link it with `--link`. | warns |
 | Avoiding is, are and has (§18) | "The CLI serves as the entry point." | "The CLI is the entry point." | warns |
-| Bold for emphasis (§19) | "the **single local store** is shared" | No bold. A leading label (`**Cause:**`) is fine. | warns |
+| Bold for emphasis (§19) | `the **single local store** is shared` | No bold. A leading label (`**Cause:**`) is fine. | warns |
 | Emoji, Title Case headings, rules (§20) | "## 🚀 Next Steps", `---`, a top heading that repeats the title | "## Next steps". No rules, no title heading. | warns on emoji |
 | Chat residue (§22) | "Let me know if ...", "I hope this helps" | Leave it out. | warns |
 | Knowledge-limit disclaimer (§23) | "As of my last update, the API had no limit." | Check the source, or say plainly what is not known. | warns |

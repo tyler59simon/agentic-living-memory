@@ -1,6 +1,6 @@
 # Tag notes
 
-Every note carries at least one `subject/` tag and one `concern/` tag from the store's taxonomy, a fixed list in `tag_taxonomy.json`. A capture that uses a tag the taxonomy does not list is refused until you register the tag with `alm taxonomy add`, and `alm retag` renames a tag across every note.
+Every note carries at least one `subject/` tag and one `concern/` tag from the store's taxonomy, a fixed list in `tag_taxonomy.json`. `alm capture` refuses a tag the taxonomy does not list until you register the tag with `alm taxonomy add`, and `alm retag` renames a tag across every note.
 
 The diagram shows how `capture` settles a new note's tags.
 
@@ -88,7 +88,7 @@ The starting taxonomy has no `concern/bug`, so a bug note captured without `--co
 
     The result lists `alternatives`: existing tags close to each new one, in case one of them already fits.
 
-3. Capture with the new tags. A tag the taxonomy does not list is refused, and nothing is written:
+3. Capture with the new tags. `alm capture` refuses a tag the taxonomy does not list and writes nothing:
 
     ```text title="alm capture --type knowledge --subject project --concern architecture --technology redis --title 'Webhook dedupe keys expire after 24 hours' --summary 'Webhook dedupe keys expire after 24 hours, so a partner retry after a day is processed again.'"
     alm: error (invalid): Unknown tags must be added to the taxonomy first (taxonomy add): technology/redis
@@ -102,7 +102,7 @@ The starting taxonomy has no `concern/bug`, so a bug note captured without `--co
 
     A tag-only update leaves the note's `updated` date alone, so retagging does not reorder recency lists or reset the review clock.
 
-5. Rename a tag across every note with `retag`. It takes a JSON object of old to new tags, updates the notes and the taxonomy in one operation, and the harness asks you first:
+5. Rename a tag across every note with `retag`. It takes a JSON object of old to new tags, updates the notes and the taxonomy in one operation, and your coding agent asks you first:
 
     ```text title="retag.json"
     {"technology/postgres": "technology/postgresql"}

@@ -27,7 +27,7 @@ A project brief (type `brief`) is the living summary of one project folder: what
 - **Active risks:** what could go wrong.
 - **Glossary:** project words a newcomer would not know.
 
-A brief is keyed by folder: `capture --type brief --file DIR`, where `DIR` is relative to the bound folder (`.` for the bound folder itself). A folder has at most one active brief, so a second capture is refused with `brief_exists` and the command to update the first.
+A brief is keyed by folder: `capture --type brief --file DIR`, where `DIR` is relative to the bound folder (`.` for the bound folder itself). A folder has at most one active brief, so `capture` refuses a second one with `brief_exists` and the command to update the first.
 
 ```text title="alm read 'Payments service brief'"
 Payments service brief

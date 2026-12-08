@@ -1,6 +1,6 @@
 # Hooks and injection
 
-Each harness event starts a short Python process: an adapter in `hooks/` reads the event's JSON, calls `core/runtime.py` `process`, and writes the answer in the harness's format. SessionStart and the prompt hook inject notes within fixed character budgets, PreToolUse guards the store, and Stop asks for a capture when the turn holds knowledge that is easily lost.
+Each hook event an agent sends starts a short Python process: an adapter in `hooks/` reads the event's JSON, calls `core/runtime.py` `process`, and writes the answer in the agent's format. SessionStart and the prompt hook inject notes within fixed character budgets, PreToolUse guards the store, and Stop asks for a capture when the turn holds knowledge that is easily lost.
 
 The diagram follows one prompt turn in Claude Code.
 
@@ -26,7 +26,7 @@ sequenceDiagram
 
 ## Events
 
-[`integrations/setup.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/integrations/setup.py) wires these events for Claude Code and Codex. ALM wires no PostToolUse hook.
+[`integrations/setup.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/integrations/setup.py) wires these events for Claude Code and Codex, and no PostToolUse hook.
 
 | Event | Runtime event | What the runtime does |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ sequenceDiagram
 | PreCompact | `pre-compact` | Records the compaction; Claude Code also gets summarizer instructions. |
 | SessionEnd | `session-end` | Starts the housekeeping worker; Claude Code also syncs managed Obsidian vaults. |
 
-Other harnesses differ: Copilot uses `userPromptTransformed` and `agentStop`, Factory has no SubagentStart or PreCompact, and the Antigravity CLI adapter handles `SessionStart`, `PreInvocation`, `PreToolUse` and `Stop`. [INTEGRATION.md](../reference/integration.md) has each wire format.
+Other agents differ: Copilot uses `userPromptTransformed` and `agentStop`, Factory has no SubagentStart or PreCompact, and the Antigravity CLI adapter handles `SessionStart`, `PreInvocation`, `PreToolUse` and `Stop`. [INTEGRATION.md](../reference/integration.md) has each wire format.
 
 An adapter catches every exception. SessionStart and the prompt hook then show `Living Memory unavailable: ...`; other events return nothing, and a failing PreCompact prints nothing, because its stdout becomes summarizer instructions.
 
@@ -70,7 +70,7 @@ A prompt of three or more list items is searched item by item, up to `LIST_QUERI
 3. **Client app agent terminals:** when `LIVING_MEMORY_CLIENT_SESSION` is set, undo, setup, upgrade, direct and bulk writes and document folder writes are denied; the user does them in the client app.
 4. **Hidden folders and servers:** `--include-hidden`, `alm serve` and `alm mcp` are denied, as are edits of files in a document folder and reads that reach a hidden one.
 5. **Subagents:** any write command is denied with the hint to use `propose`, and so is a remote `source-sync`.
-6. **Page settles:** a main agent's `alm proposals accept|reject` of a page edit asks the user in Claude Code, with up to `SETTLE_DIFF_LINES` (40) lines of diff in the prompt; every other host denies it.
+6. **Page settles:** a main agent's `alm proposals accept|reject` of a page edit asks the user in Claude Code, with up to `SETTLE_DIFF_LINES` (40) lines of diff in the prompt; other agents get `deny`.
 
 A memory command that passes is auto-allowed when `shell_guard.auto_allowed` finds it confined to this store and project. Read, Glob and Grep calls take a fast path through `core/hookfast.py` when they only need a map pointer from the session state.
 
@@ -78,7 +78,7 @@ A memory command that passes is auto-allowed when `shell_guard.auto_allowed` fin
 
 `stop_pending` collects what the turn owes: an explicit "remember" or a decision in the user's own words, a changed decision document (`core/triggers.py`), an edit to a file a surfaced note covers, a repo explored without a codebase map (`EXPLORE_READS`, 3 reads, or a subagent spawn), a stale map or brief, and pending proposals.
 
-A capture receipt for the turn, or a note that covers the statement, settles it. `stop_text` writes the reminder within `STOP_TEXT_CAP` (700 characters), once per turn (a `.reminded` marker in `.turns/`). Claude Code receives it as Stop `additionalContext`; other harnesses receive `decision: block`.
+A capture receipt for the turn, or a note that covers the statement, settles it. `stop_text` writes the reminder within `STOP_TEXT_CAP` (700 characters), once per turn (a `.reminded` marker in `.turns/`). Claude Code receives it as Stop `additionalContext`; other agents receive `decision: block`.
 
 ## Compaction handoff
 
@@ -89,5 +89,5 @@ A capture receipt for the turn, or a note that covers the statement, settles it.
 ## Next
 
 - [Indexes and retrieval](retrieval.md) explains how the hits are ranked and gated.
-- [What all harnesses share](../harnesses/index.md) covers setup per harness.
+- [What all agents share](../harnesses/index.md) covers setup per agent.
 - [INTEGRATION.md](../reference/integration.md) has the event payloads.

@@ -29,14 +29,14 @@ The vault is your own editing surface, so edits there need no approval:
 - **Applied at sync:** edits to an active note's title, body, tags, type, context or review_by, and valid new notes in `Domains/DOMAIN/`. Each is one journaled transaction (`overlay_auto_update` / `overlay_capture`) listed under "Recently applied" with its undo command. A title or type change renames the canonical file and rewrites Markdown links that point to it.
 - **Still being edited:** a file saved in the last 30 seconds is left alone and picked up at the next sync, so a sync never races an open editor.
 - **Deleted, archived or resolved:** deleting an active note's file, or setting `status` to `archived` or `resolved`, is applied at the next sync directly, as one journaled transaction, and listed under "Recently applied" on `Dashboards/Sync Status - DOMAIN.md` with its undo command. Restoring a deleted file before that sync cancels the deletion; afterwards the undo command brings the note back.
-- **Renaming a file** in Obsidian is followed by its `id`: it is not treated as a deletion and the file gets its memory name back. To rename a note, change its `title` property.
+- **Renaming a file** in Obsidian does not delete the note: sync follows the file by its `id` and gives it its memory name back. To rename a note, change its `title` property.
 - **Properties memory does not store** (`aliases`, `cssclasses`, your own keys) stay in the vault copy and are carried over when memory updates the note.
 - **New notes from a template** are captured once their text replaces the template prompt. A note inserted from a template needs no `id`: sync assigns one, takes the domain from the folder, captures it, and replaces the vault file with the canonically named copy. Frontmatter may use Obsidian's YAML block lists for tags.
 - **Not from the vault:** supersede, restoring an archived note, taxonomy expansion and bulk changes. Use the script or ask an agent.
 
 ## Notebooks
 
-Living Memory no longer mirrors hosted notebook pages into the vault (hosted notebooks were retired on 2026-11-24). Copies an earlier version left in `Notebooks/<domain>/<notebook>/` are plain files now: they stay, agents may not write them, and they are never indexed as a source. A leftover `domains/<domain>/notebook-sync.json` is ignored and removed by the next sync. Document folders are folders you keep yourself, outside the vault. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#obsidian).
+Agentic Living Memory (ALM) no longer mirrors hosted notebook pages into the vault (hosted notebooks were retired on 2026-11-24). Copies an earlier version left in `Notebooks/<domain>/<notebook>/` are plain files now: they stay, agents may not write them, and ALM never indexes them as a source. ALM ignores a leftover `domains/<domain>/notebook-sync.json`, and the next sync removes it. Document folders are folders you keep yourself, outside the vault. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#obsidian).
 
 ## Conflicts and recovery
 
@@ -47,10 +47,10 @@ Living Memory no longer mirrors hosted notebook pages into the vault (hosted not
 - **Edited dashboards or canvases** are preserved and no longer regenerated; the status page lists them. Delete the file to get a fresh copy. A dashboard edit never stops a sync.
 - **Edits that fail validation** (unknown tags, credentials, a changed `id`, missing frontmatter) leave canonical memory untouched and are reported under "Couldn't save" until the file changes again. Edits to archived copies are saved aside and the copy is restored.
 - **A new, moved or rebuilt vault** is recognised by its `.living-memory/vault.json` identity: notes are copied in and nothing is deleted. If many managed copies disappear at once (for example a deleted `Domains/DOMAIN` folder), they are restored instead of deleted.
-- `overlay-teardown VAULT` deletes only unchanged managed files, including the vault identity, in one write journaled in the vault (the harness asks the user first); undo it with `undo OPERATION` and `--root VAULT`. After teardown, agent writes no longer rebuild the vault until you run `overlay-build` again.
+- `overlay-teardown VAULT` deletes only unchanged managed files, including the vault identity, in one write journaled in the vault (the coding agent asks the user first); undo it with `undo OPERATION` and `--root VAULT`. After teardown, agent writes no longer rebuild the vault until you run `overlay-build` again.
 
 Every vault edit is also kept under the canonical store's staged directory. The PreToolUse hook denies agent file edits under the vault's `Domains/`, `Archive/`, `Dashboards/` and `Notebooks/` folders, so agent changes go through scripts. Overlay ownership is logical, not enforced by OS permissions. Vaults built with the earlier single `Living Memory/` folder migrate on the next sync or build.
 
 The global domain gets its own folder once you run `overlay-build VAULT --domain _global`; from then on it syncs like any other domain. When a note is promoted to the global domain, the next sync of its old domain removes the old copy if you had not edited it (an edited copy is kept and reported as a conflict), and the global domain's sync writes the new copy under `Domains/_global/`.
 
-A vault's seven shared dashboards describe the most recently built domain, and each domain also has its own Sync Status page; per-domain notes and canvases coexist. Sync across the canonical store and vault uses separate durable transactions; a failed second phase is repaired by rerunning sync.
+A vault's seven shared dashboards describe the most recently built domain, and each domain also has its own Sync Status page; per-domain notes and canvases coexist. Sync across the canonical store and vault uses separate durable transactions; rerunning sync repairs a failed second phase.
