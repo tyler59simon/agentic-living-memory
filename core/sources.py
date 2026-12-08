@@ -758,12 +758,12 @@ def _read(base,rel,size):
 
 LATER=object()   # a batch's slot for a PDF or Word document, read on its own by _document
 
-def _document(base,rel):
-    """(sha256, bytes) of a PDF or Word document, read whole; a PDF while PDF text is off is only hashed as it streams (bytes None).
-    (None, None) when it cannot be read."""
+def _document(base,rel,size,limit):
+    """(sha256, bytes) of a PDF or Word document, read whole; one over `limit` bytes, or a PDF while PDF text is off, is only hashed
+    as it streams (bytes None). (None, None) when it cannot be read."""
     from .extract import pdf_available
     try:
-        if rel.lower().endswith('.pdf') and not pdf_available():
+        if size>limit or (rel.lower().endswith('.pdf') and not pdf_available()):
             with open(base/rel,'rb') as f:return hashlib.file_digest(f,'sha256').hexdigest(),None
         data=(base/rel).read_bytes()
         return hashlib.sha256(data).hexdigest(),data
@@ -788,7 +788,7 @@ def moved(reals,name,root_now):
     return bool(then) and key(then)!=key(root_now)
 
 
-def _sync_source(db,spec,delta,force=False,policy=None):
+def _sync_source(db,spec,delta,force=False,policy=None,limit=None):
     """Bring one source's rows up to date; returns its counts. Only files whose (mtime, size) differ are read, and only
     those whose sha256 differs are re-chunked."""
     name=spec['name']
@@ -809,6 +809,10 @@ def _sync_source(db,spec,delta,force=False,policy=None):
         from .extract import pdf_available
         retry=pdf_available()
     else:retry=False
+    from .extract import MAX_MB
+    limit=limit or MAX_MB*1024*1024
+    # A document skipped as too large is read again once the limit (document_max_mb) lets it in.
+    again=lambda old,size:bool(old) and ((retry and old[4]=='pdf_off') or (old[4]=='too_large' and size<=limit))
     seen=set()
     todo=[]
     pages={p.get('path'):(p.get('url') or None,p.get('title')) for p in (_pages(base) if spec['kind'] in REMOTE else {}).values() if isinstance(p,dict)}   # a page's URL and title, for its citation
@@ -819,11 +823,11 @@ def _sync_source(db,spec,delta,force=False,policy=None):
             break
         seen.add(rel)
         old=have.get(rel)
-        if old and (old[1],old[2])==(mtime,size) and not (retry and old[4]=='pdf_off'):count['unchanged']+=1
+        if old and (old[1],old[2])==(mtime,size) and not again(old,size):count['unchanged']+=1
         else:todo.append((rel,size,mtime,old))
     def extracted(rel):return folder and os.path.splitext(rel)[1].lower() in EXTRACTED
     # Opening a file is the slow part (virus scanners, network drives) and waits without the GIL, so a batch is read by several threads.
-    # A PDF or Word document has no size cap, so it is not read with its batch but alone, when its turn comes, and dropped after.
+    # A PDF or Word document may be large (up to document_max_mb), so it is not read with its batch but alone, when its turn comes, and dropped after.
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(READERS) as pool:
         for start in range(0,len(todo),READ_BATCH):
@@ -835,22 +839,22 @@ def _sync_source(db,spec,delta,force=False,policy=None):
                 chunks=[]
                 redacted=0
                 if data is LATER:
-                    digest,data=_document(base,rel)
+                    digest,data=_document(base,rel,size,limit)
                     if digest is None:continue   # unreadable now: left as it was
                 if data is False:continue   # unreadable now: left as it was
                 encoding=None
                 if data is None and digest is None:reason='large'
                 elif extracted(rel):   # a PDF or Word document: its text, whatever its size; a skipped one keeps its hash, so only a change or pypdf arriving reads it again
-                    if old and old[3]==digest and not (retry and old[4]=='pdf_off'):
+                    if old and old[3]==digest and not again(old,size):
                         db.execute('UPDATE file SET mtime_ns=?,size=? WHERE id=?',(mtime,size,old[0]))
                         count['unchanged']+=1
                         continue
-                    from .extract import text as extract_text,pdf_off
+                    from .extract import text as extract_text,pdf_off,too_large
                     try:
-                        if data is None:raise ValueError(pdf_off())
-                        text,redacted=redact_text(extract_text(rel,data))
+                        if data is None:raise ValueError(too_large(size,limit) if size>limit else pdf_off())
+                        text,redacted=redact_text(extract_text(rel,data,limit))
                         chunks=chunk_file(rel,text,spec['kind'])
-                    except ValueError as exc:reason=str(exc).partition(':')[0]   # pdf_off, encrypted or damaged
+                    except ValueError as exc:reason=str(exc).partition(':')[0]   # pdf_off, encrypted, damaged or too_large
                     except Exception:reason='damaged'   # anything else one document raises costs that document only
                     data=text=None
                 elif b'\0' in data[:8192]:reason='binary'
@@ -975,10 +979,12 @@ def _sync(root,domain,name,rebuild):
         delta=Counter()
         results=[]
         from .folder_policy import REGISTRY,Policy
+        from .extract import max_bytes
         policy=Policy(root)
+        document_limit=max_bytes(root)
         if policy.broken:raise ValueError(f'{REGISTRY} is damaged, so document folders cannot be told apart and nothing is indexed until it is repaired; run doctor')
         for spec in specs:
-            results.append(_sync_source(db,spec,delta,force=bool(rebuild and name),policy=policy))
+            results.append(_sync_source(db,spec,delta,force=bool(rebuild and name),policy=policy,limit=document_limit))
             _apply_vocab(db,delta)
             db.commit()
         if not name:

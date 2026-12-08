@@ -116,7 +116,8 @@ def read_file(root,file,cwd=None,max_chars=None,include_private=False):
     hit=resolve(root,file,cwd,include_private)
     full=hit['full']
     try:
-        updated=full.stat().st_mtime
+        stat=full.stat()
+        updated=stat.st_mtime
         with open(full,'rb') as f:
             sha=hashlib.sha256()
             head=f.read(SNIFF_BYTES)
@@ -125,6 +126,10 @@ def read_file(root,file,cwd=None,max_chars=None,include_private=False):
             if kind=='pdf':
                 from .extract import pdf_available,pdf_off
                 if not pdf_available():failed=pdf_off()   # no extraction: the file is hashed as it streams, like a binary one
+            if kind in ('pdf','docx') and not failed:
+                from .extract import max_bytes,too_large
+                limit=max_bytes(root)
+                if stat.st_size>limit:failed=too_large(stat.st_size,limit)   # not read into memory: hashed as it streams
             whole=head+f.read() if kind in ('pdf','docx') and not failed else None
             keep=head+f.read(max(0,docs.MAX_PAGE_BYTES-len(head))) if kind not in ('pdf','docx') and b'\0' not in head else None
             held=whole if whole is not None else head if keep is None else keep
@@ -139,7 +144,7 @@ def read_file(root,file,cwd=None,max_chars=None,include_private=False):
     if failed:text=None
     elif whole is not None:
         from .extract import text as extracted
-        try:text=extracted(hit['rel'],whole)
+        try:text=extracted(hit['rel'],whole,limit)
         except ValueError as exc:text,failed=None,str(exc)
     else:
         if keep is None:kind='binary'

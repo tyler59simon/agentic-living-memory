@@ -164,6 +164,17 @@ class Docx(unittest.TestCase):
             with self.subTest(why=why or data[:12]),self.assertRaisesRegex(ValueError,r'^damaged: .*'+why):extract.text('a.docx',data)
 
 
+    def test_a_file_or_a_part_over_the_limit_is_too_large_and_never_unpacked(self):
+        packed=io.BytesIO()   # deflated, as Word writes it: the part unpacks to more than the file holds
+        with zipfile.ZipFile(io.BytesIO(docx(body=para('x'*4000)))) as src,zipfile.ZipFile(packed,'w',zipfile.ZIP_DEFLATED) as z:
+            for name in src.namelist():z.writestr(name,src.read(name))
+        data=packed.getvalue()
+        with self.assertRaisesRegex(ValueError,r'^too_large: the file is .*document_max_mb'):extract.text('a.docx',data,limit=len(data)-1)
+        with self.assertRaisesRegex(ValueError,r'^too_large: word/document.xml unpacks to'):extract.text('a.docx',data,limit=len(data)+1)   # a zip bomb
+        with patch.object(zipfile.ZipFile,'read',side_effect=AssertionError('read')),self.assertRaises(ValueError):extract.text('a.docx',data,limit=len(data)+1)
+        with self.assertRaisesRegex(ValueError,r'^too_large: '):extract.text('a.pdf',b'%PDF-1.4 '+b'x'*100,limit=50)
+
+
 class PdfUnits(unittest.TestCase):
     def test_a_pdf_is_chunked_by_page(self):
         text='\f\n'.join('\n'.join(p) for p in PAGES)
@@ -200,6 +211,20 @@ class ReadAndIndex(Folder):
         self.assertGreater(path.stat().st_size,sources.MAX_BYTES)
         self.assertTrue(self.read('big.docx')['text'].startswith('pangolin'))
         self.sync();self.assertEqual(self.rows()['big.docx'][0],None)
+
+    def test_a_document_over_document_max_mb_is_named_and_read_once_the_limit_lets_it_in(self):
+        out=io.BytesIO(docx(body=para('pangolin')))
+        with zipfile.ZipFile(out,'a') as z:z.writestr(zipfile.ZipInfo('word/media/image1.bin'),os.urandom(1024*1024+10))   # stored: over 1 MB
+        data=out.getvalue();self.put('big.docx',data)
+        self.ok('config','set','document_max_mb','1')
+        read=self.read('big.docx')
+        self.assertEqual((read['read_only'],read['text'],read['revision'],read['size']),(True,None,digest(data),len(data)))   # hashed, never unpacked
+        self.assertRegex(read['reason'],r'^too_large: the file is 1 MB, over the 1 MB limit .*document_max_mb')
+        self.sync();self.assertEqual(self.rows()['big.docx'],('too_large',0))
+        self.assertEqual(self.own(self.sync())['changed'],0)   # not read again while the limit stands
+        self.ok('config','set','document_max_mb','2')
+        self.assertEqual(self.own(self.sync())['changed'],1);self.assertEqual(self.rows()['big.docx'][0],None)
+        self.assertTrue(self.read('big.docx')['text'].startswith('pangolin'))
 
     def test_without_pypdf_a_pdf_reads_pdf_off_and_is_read_again_once_pypdf_arrives(self):
         self.put('report.pdf',pdf(PAGES))
@@ -439,12 +464,12 @@ class ReviewIndex(ReadAndIndex):
         self.put('notes.md',b'# Notes\n\nocelot notes\n')
         events=[]
         real_document,real_text=sources._document,extract.text
-        def document(base,rel):
-            events.append('read '+rel);return real_document(base,rel)
-        def text(name,data):
+        def document(base,rel,*limits):
+            events.append('read '+rel);return real_document(base,rel,*limits)
+        def text(name,data,*limit):
             events.append('text '+name)
             if name=='b.docx':raise RuntimeError('unexpected')
-            return real_text(name,data)
+            return real_text(name,data,*limit)
         with patch.object(sources,'_document',side_effect=document),patch.object(extract,'text',side_effect=text):result=self.sync()
         order=[e.split()[1] for e in events[::2]]   # walk order; each document is read, then extracted, before the next is read
         self.assertEqual(sorted(order),['a.docx','b.docx','c.docx']);self.assertEqual(events,[f'{verb} {n}' for n in order for verb in ('read','text')])

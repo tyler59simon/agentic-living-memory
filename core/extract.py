@@ -3,11 +3,14 @@
 PDF text comes from pypdf, an optional extra (`pip install pypdf`, or `install.py --pdf`): it is probed with find_spec and imported
 only inside _pdf, never by a hook or a module a hook imports. Without it PDF text is off and every PDF reads `pdf_off`. Word text
 (.docx) uses only zipfile and xml.etree and comes out as Markdown (headings, list items, pipe tables) so the md chunker finds its
-headings. text() raises ValueError whose message starts with a code: `pdf_off:`, `encrypted:` or `damaged:`."""
+headings. text() raises ValueError whose message starts with a code: `pdf_off:`, `encrypted:`, `damaged:` or `too_large:`.
+A file over the store's document_max_mb setting (default 50 MB) is not read, and neither is a Word part that unpacks to more:
+the text of a huge or hostile file is never held in memory."""
 from __future__ import annotations
 import importlib.util,io,os,re,sys
 
 PDF_REQUIREMENT='pypdf>=6,<8'
+MAX_MB=50   # settings.DEFAULTS['document_max_mb']
 SUPPORTED=((6,),(8,))   # pypdf versions read: at least the first, below the second
 _found={}
 
@@ -76,11 +79,26 @@ def probe(fresh=False,load=False):
     if not on:pdf['reason']=f'PDF text is off: {reason}; {pdf_hint()}'
     return {'pdf':pdf,'docx':{'enabled':True}}
 
-def text(name,data):
-    """The text of a PDF (pages joined by a form feed and a newline) or a Word document (Markdown), by its extension."""
+def max_bytes(root):
+    """The store's document_max_mb setting in bytes; the default when it is unset or bindings.json cannot be read."""
+    try:
+        from .common import load_bindings
+        value=load_bindings(root).get('document_max_mb')
+    except (OSError,ValueError):value=None
+    return (value if isinstance(value,int) and not isinstance(value,bool) and value>0 else MAX_MB)*1024*1024
+
+def too_large(size,limit,what='the file is'):
+    """The too_large reason for a document over the limit (bytes)."""
+    return (f'too_large: {what} {size/1048576:.0f} MB, over the {limit//1048576} MB limit for PDF and Word documents; '
+            'alm config set document_max_mb N raises it')
+
+def text(name,data,limit=MAX_MB*1024*1024):
+    """The text of a PDF (pages joined by a form feed and a newline) or a Word document (Markdown), by its extension.
+    limit: the largest file, and the largest unpacked Word part, read (bytes)."""
     ext=os.path.splitext(str(name))[1].casefold()
+    if len(data)>limit:raise ValueError(too_large(len(data),limit))
     if ext=='.pdf':return _pdf(data)
-    if ext=='.docx':return _docx(data)
+    if ext=='.docx':return _docx(data,limit)
     raise ValueError(f'damaged: {name} is neither a PDF nor a Word document')
 
 # ---- PDF ----------------------------------------------------------------------------------------------------------------
@@ -128,10 +146,13 @@ def _decoded(name,data):
     try:return data.decode(encoding)
     except UnicodeDecodeError:raise ValueError(f'damaged: {name} is not valid {encoding.upper()} XML') from None
 
-def _xml(zf,name):
+def _xml(zf,name,limit=MAX_MB*1024*1024):
     """A part of the package parsed, refusing a DTD (checked on the decoded text): no entity can expand, and no external one is
-    fetched. Strict OOXML names are read as Transitional ones."""
+    fetched. Strict OOXML names are read as Transitional ones. A part that unpacks past `limit` bytes is refused unread (zipfile
+    stops at the size the archive declares, so the check holds)."""
     import xml.etree.ElementTree as ET
+    size=zf.getinfo(name).file_size
+    if size>limit:raise ValueError(too_large(size,limit,f'{name} unpacks to'))
     text=_decoded(name,zf.read(name))
     if '\0' in text or '<!DOCTYPE' in text:raise ValueError(f'damaged: {name} holds a document type declaration or a NUL character, which a Word document never does')
     root=ET.fromstring(text)
@@ -140,9 +161,9 @@ def _xml(zf,name):
         if any(k.startswith(STRICT) for k in el.attrib):el.attrib={(W+k[len(STRICT):] if k.startswith(STRICT) else k):v for k,v in el.attrib.items()}
     return root
 
-def _styles(zf):
+def _styles(zf,limit=MAX_MB*1024*1024):
     """{style id: heading level} from word/styles.xml: Title is 1, `heading N` is N. A missing or unreadable part gives {}."""
-    try:root=_xml(zf,'word/styles.xml')
+    try:root=_xml(zf,'word/styles.xml',limit)
     except (KeyError,SyntaxError):return {}   # SyntaxError: ElementTree's ParseError
     out={}
     for style in root.iter(W+'style'):
@@ -205,15 +226,15 @@ def _blocks(node,styles,out):
         elif child.tag in (W+'sdt',W+'sdtContent',W+'customXml'):_blocks(child,styles,out)   # content controls hold paragraphs and tables
     return out
 
-def _docx(data):
+def _docx(data,limit=MAX_MB*1024*1024):
     import zipfile
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            try:document=_xml(zf,'word/document.xml')
+            try:document=_xml(zf,'word/document.xml',limit)
             except KeyError:raise ValueError('damaged: the Word document has no word/document.xml') from None
-            styles=_styles(zf)
+            styles=_styles(zf,limit)
     except ValueError as exc:
-        if str(exc).startswith('damaged:'):raise
+        if str(exc).startswith(('damaged:','too_large:')):raise
         raise ValueError(f'damaged: the Word document cannot be read ({type(exc).__name__}: {str(exc)[:200]})') from None
     except zipfile.BadZipFile:raise ValueError('damaged: the Word document is not a zip package') from None
     except Exception as exc:raise ValueError(f'damaged: the Word document cannot be read ({type(exc).__name__}: {str(exc)[:200]})') from None
