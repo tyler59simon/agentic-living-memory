@@ -84,6 +84,7 @@ First versioned release. Earlier work was not versioned; `git log` has the full 
 
 ### Fixed
 
+- A document folder inside a source with include globs now keeps to them: its own source takes only the files those globs match, as it already kept to the source's exclude globs and `.gitignore`.
 - The setup wizard's `Memory folder` prompt goes to stderr, so `install.py`'s stdout holds only its JSON result. On Windows, where stdin redirected from NUL counts as a terminal, the wizard and `install.py`'s questions now take the missing answer as unattended (or no) instead of failing with `EOFError`. The pypdf offer asks when stdin and stderr are a terminal, as the other questions do, so it still asks when the quick-install scripts discard stdout.
 - The PreToolUse hook refuses the common shell writes into the store, as it already refused editor-tool edits: a redirect, `rm`, `mv`, a copy's destination, `sed -i`, `Set-Content`, `Out-File`, `Remove-Item` and similar commands, and `python -c`, `node -e`, `bash -c` or `pwsh -Command` code that names a store path (`deny:protected-shell:RULE` in the hook log). `alm` commands are not affected. A path built at run time or a script that writes is still covered only by the instruction block.
 - A subagent's `propose` whose note text contains a command word (for example "run migrate first") is no longer refused as that command. The hook now skips the quoted arguments of an `alm` command when it scans a command line it cannot parse exactly; a command run inside `$( )`, backticks or a shell wrapper is still scanned.

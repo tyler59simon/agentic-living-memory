@@ -91,6 +91,15 @@ class Notebooks(Kb):
         time.sleep(0.05);self.sidecar(self.nb,visibility='hidden',private=True);self.assertFalse(sources.stale(self.root,'demo'))
         self.set(self.nb,'hidden');self.assertTrue(sources.stale(self.root,'demo'))
 
+    def test_a_document_folder_inside_a_source_with_include_globs_keeps_to_them(self):
+        # DOCF1G-ALM1: the folder gets a source of its own, but the files the covering source's include globs left out stay out.
+        (self.nb/'keys.txt').write_text('wombat cluster admin password list\n')
+        self.register(name='mdonly',kind='folder',path=str(self.repo),include=['*.md'])
+        code,result=self.cli('source','implicit',stdin='{"enabled": false}');self.assertEqual(code,0,result)
+        self.set(self.nb,'searchable');self.sync()
+        self.assertIn('Runbook.md',self.indexed());self.assertNotIn('keys.txt',self.indexed())
+        self.assertEqual(self.pages(),['Runbook.md'])
+
     def test_a_registered_folder_outside_every_source_is_a_source_of_its_own(self):
         outside=self.base/'journal';outside.mkdir();(outside/'Day.md').write_text('# Day\n\nWalked the wombat cluster dog.\n')
         hidden_repo=self.repo/'.private-stuff';hidden_repo.mkdir();(hidden_repo/'In dot.md').write_text('# Dot\n\nwombat cluster inside a dot folder\n')

@@ -229,17 +229,18 @@ def _folder_sources(root,domain,specs):
     for path,_ in sorted(policy.registered_sources(domain),key=lambda e:len(key(e[0]))):   # outer folders first: a document folder inside one is walked by it
         if _covered(path,out) or not Path(path).is_dir():continue
         k=key(real(path))
-        parents=[{'path':Path(s['path']).as_posix(),'exclude':list(s.get('exclude') or [])} for s in specs
-                 if s.get('kind') not in REMOTE and isinstance(s.get('path'),str) and not s.get('include') and key(real(s['path']))!=k
-                 and k.startswith(key(real(s['path'])).rstrip(os.sep)+os.sep)]   # the sources it was split out of: their ignore rules still hold inside it
+        parents=[{'path':Path(s['path']).as_posix(),'exclude':list(s.get('exclude') or []),**({'include':list(s['include'])} if s.get('include') else {})}
+                 for s in specs if s.get('kind') not in REMOTE and isinstance(s.get('path'),str) and key(real(s['path']))!=k
+                 and k.startswith(key(real(s['path'])).rstrip(os.sep)+os.sep)]   # the sources it was split out of: their ignore rules and include globs still hold inside it
         out.append({'name':'df-'+hashlib.sha256(k.encode()).hexdigest()[:10],'domain':domain,'kind':'folder','path':Path(path).as_posix(),
                     'include':[],'exclude':[],'implicit':False,'document_folder':True,'walk':FOLDER_WALK,'parents':parents})
     return out
 
 def _outer_rules(base,spec):
-    """[(prefix, gitignore rules, exclude regexes)] that a document folder's walk applies besides its own .gitignore: those of each
-    source it was split out of (its top-level .gitignore and exclude globs) and the .gitignore of every folder between that
-    source's root and the document folder, each matched against the path from its own folder."""
+    """[(prefix, gitignore rules, exclude regexes, include regexes)] that a document folder's walk applies besides its own .gitignore:
+    those of each source it was split out of (its top-level .gitignore, exclude globs and include globs: a file must match one of
+    them) and the .gitignore of every folder between that source's root and the document folder, each matched against the path
+    from its own folder."""
     out=[]
     base=Path(os.path.realpath(base))
     for parent in spec.get('parents') or []:
@@ -247,11 +248,11 @@ def _outer_rules(base,spec):
         try:rel=base.relative_to(top)
         except ValueError:continue
         parts=rel.parts
-        out.append((rel.as_posix()+'/',gitignore(top),_patterns(parent.get('exclude') or [])))
+        out.append((rel.as_posix()+'/',gitignore(top),_patterns(parent.get('exclude') or []),_patterns(parent.get('include') or [])))
         for i in range(1,len(parts)):
             folder=top.joinpath(*parts[:i])
             rules=gitignore(folder)
-            if rules:out.append(('/'.join(parts[i:])+'/',rules,[]))
+            if rules:out.append(('/'.join(parts[i:])+'/',rules,[],[]))
     return out
 
 def _gitignores(base,spec):
@@ -344,7 +345,8 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
     folder=bool(spec.get('document_folder'))
     outer=_outer_rules(base,spec) if folder else []
     def skipped(path,is_dir):
-        return ignored(rules,path,is_dir) or _any(exclude,path) or any(ignored(r,prefix+path,is_dir) or _any(x,prefix+path) for prefix,r,x in outer)
+        return ignored(rules,path,is_dir) or _any(exclude,path) or any(ignored(r,prefix+path,is_dir) or _any(x,prefix+path)
+                                                                       or (not is_dir and inc and not _any(inc,prefix+path)) for prefix,r,x,inc in outer)
     extensions=None if folder else DOC_EXT|(HTML_EXT if spec.get('kind','folder') in {'html-export','git-wiki','confluence','notion'} else CODE_EXT)
     from .folder_policy import no_dot_parts,stricter
     real=policy.real(base) if policy is not None else None   # policy is judged on the folder itself, never on an alias of it

@@ -8,7 +8,6 @@ ALM is a single-user, local store whose rules agents follow by cooperation, not 
 - **Subagent guard is per harness:** the hook tells a subagent apart by what the harness sends (`agent_id` in Claude Code and Codex). Factory sends none, so the adapter marks the child session by its `calling_session_id`, and that path is not verified.
 - **Secret check is a pattern match:** `capture` refuses text that looks like a vendor credential, but it can miss one. Do not store secrets in notes.
 - **Nothing is erased automatically:** journals, undoable deletes and backups keep old note text. A note you delete is still in the journal and in older snapshots.
-- **Document folder filters do not carry over:** a document folder registered inside a source that limits itself with `include` globs is indexed in full, including files those globs left out. Register such a folder only when all of its files may be searched.
 - **`<private>` check needs a session:** a capture that repeats a private span is refused only when it carries `--session`. Vault edits and commands without it are not checked.
 - **Hidden folder guard is best effort:** it does not see commands built at run time, `git show` or `git log -p`, archivers such as `tar`, or tool calls the hook never receives.
 
