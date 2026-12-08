@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parent.parent
 
 class NoteTypeLists(unittest.TestCase):
     def test_each_doc_lists_every_note_type(self):
-        for name in ('README.md','ARCHITECTURE.md','SCRIPT_REFERENCE.md'):
+        for name in ('README.md','docs/ARCHITECTURE.md','docs/SCRIPT_REFERENCE.md'):
             with self.subTest(doc=name):
                 lines=[l for l in (ROOT/name).read_text(encoding='utf-8').splitlines() if 'knowledge, decision, preference' in l]
                 self.assertEqual(len(lines),1,'expected one line listing the note types')
@@ -17,12 +17,12 @@ class NoteTypeLists(unittest.TestCase):
 class MaintenanceDocs(unittest.TestCase):
     def test_the_maintenance_clause_is_stated_where_writes_are_described_and_the_reference_ships(self):
         from core.instructions import PROTOCOL,TOPICS
-        from core.installer_lifecycle import ROOT_DOCUMENTS
+        from core.installer_lifecycle import SOFTWARE_ROOTS
         for part in ('maintenance the user enabled','records why','restore REF'):self.assertIn(part,TOPICS['writes'][1])
         self.assertIn('asks the user before delete, merge and retag',PROTOCOL)
-        for name in ('AGENTS.md','PROTOCOL.md'):
+        for name in ('AGENTS.md','docs/PROTOCOL.md'):
             self.assertIn('maintenance the user enabled'.lower(),(ROOT/name).read_text(encoding='utf-8').lower(),name)
-        self.assertIn('NOTE_MAINTENANCE.md',ROOT_DOCUMENTS);self.assertTrue((ROOT/'NOTE_MAINTENANCE.md').is_file())
+        self.assertIn('docs',SOFTWARE_ROOTS);self.assertTrue((ROOT/'docs'/'NOTE_MAINTENANCE.md').is_file())
 
 class ReleaseGates(unittest.TestCase):   # REL-R4
     def test_every_file_the_installer_ships_exists(self):
@@ -34,7 +34,7 @@ class ReleaseGates(unittest.TestCase):   # REL-R4
         found=[str(p.relative_to(ROOT)) for p in ROOT.rglob('*.py') if not skip&set(p.relative_to(ROOT).parts) and p.read_bytes()[:3]==b'\xef\xbb\xbf']
         self.assertFalse(found,'remove the UTF-8 BOM from: '+', '.join(found))
 
-USER_DOCS=sorted([*ROOT.glob('*.md'),*ROOT.glob('adapters/**/*.md'),*ROOT.glob('templates/*.md')])
+USER_DOCS=sorted([*ROOT.glob('*.md'),*ROOT.glob('docs/**/*.md'),*ROOT.glob('templates/*.md')])
 
 def anchors(doc):
     """The GitHub anchors of a Markdown file's headings."""
@@ -53,14 +53,14 @@ class DocLinks(unittest.TestCase):   # REL-R2
                     self.assertTrue(linked.exists(),f'{doc.relative_to(ROOT)} links to missing {target}')
                     if anchor and linked.suffix=='.md':self.assertIn(anchor,anchors(linked),f'{doc.relative_to(ROOT)} links to a missing heading: {target}')
 
-    def test_the_readme_indexes_every_root_doc(self):
+    def test_the_readme_indexes_every_doc(self):
         readme=(ROOT/'README.md').read_text(encoding='utf-8')
-        for doc in ROOT.glob('*.md'):
+        for doc in [*ROOT.glob('*.md'),*ROOT.glob('docs/*.md')]:
             if doc.name in ('README.md','AGENTS.md'):continue   # AGENTS.md is the repo's own agent instructions
-            with self.subTest(doc=doc.name):self.assertIn(f']({doc.name})',readme)
+            with self.subTest(doc=doc.name):self.assertIn(f']({doc.relative_to(ROOT).as_posix()})',readme)
 
     def test_install_docs_do_not_pin_one_python_version(self):
-        for doc in [ROOT/'README.md',ROOT/'INSTALLATION.md',ROOT/'INTEGRATION.md',*ROOT.glob('adapters/**/*.md')]:
+        for doc in [ROOT/'README.md',ROOT/'docs'/'INSTALLATION.md',ROOT/'docs'/'INTEGRATION.md',*ROOT.glob('docs/adapters/**/*.md')]:
             with self.subTest(doc=doc.name):self.assertNotIn('py -3.15',doc.read_text(encoding='utf-8'))
 
 if __name__=='__main__':unittest.main()

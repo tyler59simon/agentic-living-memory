@@ -8,7 +8,7 @@ gen=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(gen)
 
 class FlagTable(unittest.TestCase):
     def test_the_reference_lists_every_flag_of_the_parser(self):
-        table=gen.render_table();text=(ROOT/'SCRIPT_REFERENCE.md').read_text(encoding='utf-8')
+        table=gen.render_table();text=(ROOT/'docs'/'SCRIPT_REFERENCE.md').read_text(encoding='utf-8')
         current=gen.block_of(text)
         self.assertIsNotNone(current,f'SCRIPT_REFERENCE.md has no {gen.BEGIN} ... {gen.END} block; run: {gen.COMMAND}')
         missing=sorted(gen.documented(table)-gen.documented(current))

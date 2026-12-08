@@ -18,4 +18,4 @@ Living Memory is a single-user, local store. It runs only when a hook or a CLI c
 - **Bound repositories are copied into the store.** Their text files are indexed into `sources.sqlite3`, and files that notes cite are cached in `.cache/baselines/`, unencrypted. `source implicit` (`{"domain":"D","enabled":false}`) and `config set auto_rebaseline false` turn that off.
 - **Nothing is erased automatically.** Journals, undoable deletes and backups keep note text. Do not store secrets in notes; capture refuses text that looks like a vendor credential, but that check is a pattern match.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the stated limits.
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the stated limits.

@@ -184,7 +184,7 @@ def undo(root,operation_id,include_private=False,revert_files=True):
     journal=root/'.operations'/operation_id/'journal.json'
     try:value=read_json(journal)
     except ValueError:
-        if journal.exists():raise ValueError(f'corrupt_journal {operation_id}: this operation cannot be undone; see RECOVERY.md') from None
+        if journal.exists():raise ValueError(f'corrupt_journal {operation_id}: this operation cannot be undone; see docs/RECOVERY.md') from None
         raise
     if not value:raise ValueError('Operation unavailable')
     import base64

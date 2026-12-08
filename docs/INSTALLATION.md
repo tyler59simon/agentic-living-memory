@@ -2,7 +2,7 @@
 
 You need git and Python 3.11 to 3.15 with SQLite FTS5. On Windows, building the `alm.exe` launcher also needs pip, which python.org and winget installs include. Commands in this guide are written for Windows, where `py` picks your newest Python 3 (`py -3.13` picks a version); on macOS and Linux see below.
 
-The quickest install is one command, which clones the repository and runs `install.py` from it (see [Install](website/getting-started/install.md)):
+The quickest install is one command, which clones the repository and runs `install.py` from it (see [Install](../website/getting-started/install.md)):
 - Windows: `irm https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.ps1 | iex`
 - macOS and Linux: `curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh | sh`
 
@@ -70,7 +70,7 @@ A change that breaks something in the first list waits for 2.0.0 and comes with 
 
 ## Starter instruction file
 
-[templates/CLAUDE.md](templates/CLAUDE.md), [templates/AGENTS.md](templates/AGENTS.md) and [templates/GEMINI.md](templates/GEMINI.md) are a starting point for the harness's global instruction file. All three have the same layout: an empty `## Agentic Living Memory` section that setup fills, then Behavior (coding guidelines) and Writing style (plain writing for replies, commits, docs and notes, matching [WRITING.md](WRITING.md)). Living Memory notes follow the Writing style rules too.
+[templates/CLAUDE.md](../templates/CLAUDE.md), [templates/AGENTS.md](../templates/AGENTS.md) and [templates/GEMINI.md](../templates/GEMINI.md) are a starting point for the harness's global instruction file. All three have the same layout: an empty `## Agentic Living Memory` section that setup fills, then Behavior (coding guidelines) and Writing style (plain writing for replies, commits, docs and notes, matching [WRITING.md](WRITING.md)). Living Memory notes follow the Writing style rules too.
 
 - With no instruction file yet, copy the template before running `integrations/setup.py HARNESS --hooks`: `templates/CLAUDE.md` to `~/.claude/CLAUDE.md`, `templates/AGENTS.md` to `~/.codex/AGENTS.md` or `~/.factory/AGENTS.md`, and `templates/GEMINI.md` to `~/.gemini/config/GEMINI.md` (Antigravity CLI). Setup replaces the placeholder comment under the template's first heading, `## Agentic Living Memory`, with the Living Memory block. In a file with no such heading, setup adds the block at the end.
 - With an existing file, paste the sections you want into it. Keep them outside the `agentic-living-memory:begin` and `:end` markers: setup owns the text between them.

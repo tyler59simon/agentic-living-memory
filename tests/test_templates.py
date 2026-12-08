@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 
-from core.installer_lifecycle import ROOT_DOCUMENTS
+from core.installer_lifecycle import ROOT_DOCUMENTS, SOFTWARE_ROOTS
 from core.instructions import BLOCK, PLACEHOLDER, instruction_block, merge_block
 from core.repository import digest
 
@@ -58,9 +58,11 @@ class Templates(unittest.TestCase):
         self.assertEqual(merge_block(heading_last, block, None, digest), heading_last + '\n' + block + '\n')
 
     def test_the_package_ships_the_templates_and_writing_guide(self):
-        for rel in TEMPLATES + ('WRITING.md',):
+        for rel in TEMPLATES:
             self.assertIn(rel, ROOT_DOCUMENTS)
             self.assertTrue((ROOT / rel).is_file(), rel)
+        self.assertIn('docs', SOFTWARE_ROOTS)
+        self.assertTrue((ROOT / 'docs' / 'WRITING.md').is_file())
 
 
 if __name__ == '__main__':

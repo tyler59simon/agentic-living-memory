@@ -146,7 +146,7 @@ def check(harness,setup):
             result['problems'].append(f'the Living Memory hook group is disabled in {path}; {fix}')
     if harness=='claude':
         # Claude Code skips these handlers (without a word) under managed allowManagedHooksOnly or disableAllHooks, or the user's own disableAllHooks.
-        ask='ask whoever manages this computer to deploy the hooks through managed settings (INTEGRATION.md, Managed Claude Code) or to lift the setting'
+        ask='ask whoever manages this computer to deploy the hooks through managed settings (docs/INTEGRATION.md, Managed Claude Code) or to lift the setting'
         blocked=[{'source':label,'setting':'allowManagedHooksOnly'} for label in setup._managed_hooks_lock()]+[{'source':label,'setting':'disableAllHooks'} for label in setup._hooks_disabled()]
         if isinstance(config,dict) and config.get('disableAllHooks') is True:blocked.append({'source':str(path),'setting':'disableAllHooks'})
         result['blocked']=blocked

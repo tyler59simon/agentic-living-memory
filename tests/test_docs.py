@@ -79,19 +79,19 @@ class Assembly(unittest.TestCase):
 
     def test_links_to_site_pages_stay_relative_and_the_rest_go_to_github(self):
         resolve = self.site.resolve
-        self.assertEqual(resolve('PROTOCOL.md#hooks', 'SCRIPT_REFERENCE.md', 'reference/command-line.md'), 'protocol.md#hooks')
+        self.assertEqual(resolve('PROTOCOL.md#hooks', 'docs/SCRIPT_REFERENCE.md', 'reference/command-line.md'), 'protocol.md#hooks')
         self.assertEqual(resolve('../reference/protocol.md', 'website/concepts/notes.md', 'concepts/notes.md'), '../reference/protocol.md')
-        self.assertEqual(resolve('core/cli.py', 'ARCHITECTURE.md', 'reference/architecture.md'),
+        self.assertEqual(resolve('../core/cli.py', 'docs/ARCHITECTURE.md', 'reference/architecture.md'),
                          'https://github.com/tyler59simon/agentic-living-memory/blob/main/core/cli.py')
-        self.assertEqual(resolve('templates', 'INSTALLATION.md', 'reference/installation.md'),
+        self.assertEqual(resolve('../templates', 'docs/INSTALLATION.md', 'reference/installation.md'),
                          'https://github.com/tyler59simon/agentic-living-memory/tree/main/templates')
         for target in ('https://example.com/x', '#local', 'mailto:a@example.com'):
-            self.assertEqual(resolve(target, 'PROTOCOL.md', 'reference/protocol.md'), target)
+            self.assertEqual(resolve(target, 'docs/PROTOCOL.md', 'reference/protocol.md'), target)
         self.assertEqual(docs.Site('v1.0.0').github('README.md'), 'https://github.com/tyler59simon/agentic-living-memory/blob/v1.0.0/README.md')
 
     def test_rewrite_leaves_code_fences_alone(self):
         text = '[a](PROTOCOL.md)\n```\n[b](PROTOCOL.md)\n```\n'
-        out = self.site.rewrite(text, 'SCRIPT_REFERENCE.md', 'reference/command-line.md')
+        out = self.site.rewrite(text, 'docs/SCRIPT_REFERENCE.md', 'reference/command-line.md')
         self.assertEqual(out, '[a](protocol.md)\n```\n[b](PROTOCOL.md)\n```\n')
 
     def test_no_page_names_the_companion_app(self):

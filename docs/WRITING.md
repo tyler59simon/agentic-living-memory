@@ -4,7 +4,7 @@ A note is read cold, often months later, by an agent or a person who was not the
 
 The rules below adapt two sources to memory notes: [humanizer](https://github.com/blader/humanizer) v4.0.0 (MIT) and Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing). Both describe how model text drifts toward the most likely phrasing for the widest audience, so it comes out generic and inflated. Notes are reference text, so they stay neutral and plain: no humor, no opinions, no asides.
 
-Notes also follow any writing rules in the user's instruction files (`CLAUDE.md`, `AGENTS.md`, `copilot-instructions.md`). Where those rules differ from this page, the user's rules win, the way humanizer lets a writing sample override its patterns. [templates/](templates/) has a starter instruction file whose Writing style section matches this page.
+Notes also follow any writing rules in the user's instruction files (`CLAUDE.md`, `AGENTS.md`, `copilot-instructions.md`). Where those rules differ from this page, the user's rules win, the way humanizer lets a writing sample override its patterns. [templates/](../templates/) has a starter instruction file whose Writing style section matches this page.
 
 `capture` and `update` check for most of these habits and return `style:` and `shape:` lines in `quality_warnings`. The warnings are advisory: the note is saved either way. A runbook without a "When not to use" section gets a `shape:` warning, because a runbook without one gets applied where it does not fit; say there what to do instead.
 

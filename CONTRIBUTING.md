@@ -17,7 +17,7 @@ A feature outside the hook path may use an optional extra (a `[project.optional-
 
 `core/vectors.py` shows the probe and fallback: it finds `sqlite-vec` with `find_spec` and reports why native search is off (`vectors.probe()`, `search --explain`). It is also the one exception to the hook rule: the prompt hook may load sqlite-vec's native SQLite extension (`vec0`) from the path `find_spec` gives, but it never imports the `sqlite_vec` Python package. A new extra gets no such exception. `core/extract.py` follows the same pattern for `pypdf` (`pdf_available`, `probe`), and a test checks that no hook module imports it.
 
-Run from the checkout with `py -3 living_memory.py ...` (Windows) or `python3 living_memory.py ...`. `install.py` installs the copy that harness hooks use; see [INSTALLATION.md](INSTALLATION.md). `pip install -e .` puts an `alm` command on PATH that runs this checkout, which is handy for development but does not wire any hooks.
+Run from the checkout with `py -3 living_memory.py ...` (Windows) or `python3 living_memory.py ...`. `install.py` installs the copy that harness hooks use; see [INSTALLATION.md](docs/INSTALLATION.md). `pip install -e .` puts an `alm` command on PATH that runs this checkout, which is handy for development but does not wire any hooks.
 
 ## Tests
 
@@ -27,11 +27,11 @@ The suite uses the standard library's `unittest`. Run it from the repository roo
 python scripts/run_tests.py
 ```
 
-It runs the same tests as `python -m unittest discover -s tests`, split across worker processes (`-j N`, default 8). One file or class: `python scripts/run_tests.py test_delivery` or `test_delivery.Delivery`; `--durations 20` lists the slowest tests, and `--record` (whole suite only) refreshes `tests/timings.json`, which the runner uses to balance the workers. Tests use temporary stores and never read your configured store. [VALIDATION.md](VALIDATION.md) covers the benchmarks, the retrieval evaluation and the functionality simulator (`scripts/simulate.py`), which drives scripted sessions through the real hook adapters.
+It runs the same tests as `python -m unittest discover -s tests`, split across worker processes (`-j N`, default 8). One file or class: `python scripts/run_tests.py test_delivery` or `test_delivery.Delivery`; `--durations 20` lists the slowest tests, and `--record` (whole suite only) refreshes `tests/timings.json`, which the runner uses to balance the workers. Tests use temporary stores and never read your configured store. [VALIDATION.md](docs/VALIDATION.md) covers the benchmarks, the retrieval evaluation and the functionality simulator (`scripts/simulate.py`), which drives scripted sessions through the real hook adapters.
 
 ## Writing
 
-Docs, comments, commit messages and notes follow [WRITING.md](WRITING.md): plain verbs, no filler or significance claims, exact commands and paths.
+Docs, comments, commit messages and notes follow [WRITING.md](docs/WRITING.md): plain verbs, no filler or significance claims, exact commands and paths.
 
 ## Pull request checklist
 

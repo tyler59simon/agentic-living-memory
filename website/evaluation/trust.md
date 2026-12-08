@@ -1,6 +1,6 @@
 # Trust and data handling
 
-ALM keeps its notes as files on your machine and uploads nothing by default. Only three commands reach the network (`semantic install`, a sync of a Confluence or Notion source, and `alm upgrade`), and only six opt-in features call a model, through the `claude` CLI or a job for your session's agent.
+ALM keeps its notes as files on your machine and uploads nothing by default. Only three commands reach the network (`semantic install`, a sync of a Confluence or Notion source, and `alm upgrade`), and only five opt-in features call a model, through the `claude` CLI or a job for your session's agent.
 
 ## What leaves the machine
 

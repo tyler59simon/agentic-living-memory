@@ -915,7 +915,7 @@ def roll_forward_pending(root):
             journal = read_json(journal_path)  # a damaged journal is reported below, not raised: it must not block every write
             if not isinstance(journal, dict) or not isinstance(journal.get("effects"), list):
                 # A journal that is there but damaged keeps its folder.
-                results.append({"ok": False, "operation_id": operation_id, "error": f"corrupt_journal {operation_id}: see RECOVERY.md"})
+                results.append({"ok": False, "operation_id": operation_id, "error": f"corrupt_journal {operation_id}: see docs/RECOVERY.md"})
                 continue
             if journal.get("state") in {"rolled_back", "abandoned"}:
                 _clear_pending(root, operation_id)  # a reversed journal has nothing to finish

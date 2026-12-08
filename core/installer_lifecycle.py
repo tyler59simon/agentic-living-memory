@@ -34,15 +34,11 @@ OWNERSHIP_SCHEMA = "living-memory-core-ownership-v1"
 PLAN_SCHEMA = "living-memory-core-plan-v1"
 RECEIPT_SCHEMA = "living-memory-core-install-receipt-v1"
 OPERATION_RE = re.compile(r"^[0-9a-f]{32}$")
-SOFTWARE_ROOTS = ("core", "scripts", "evaluation", "hooks", "integrations", "adapters", "assets")
+SOFTWARE_ROOTS = ("core", "scripts", "evaluation", "hooks", "integrations", "docs", "assets")
 ROOT_DOCUMENTS = (
-    "README.md", "INSTALLATION.md", "INTEGRATION.md", "MAINTENANCE.md",
-    "OBSIDIAN.md", "TAGGING.md", "VALIDATION.md", "AGENTS.md",
-    "bindings.example.json", "tag_taxonomy.example.json", "install.py",
-    "living_memory.py", "PROTOCOL.md",
-    "ARCHITECTURE.md", "SCRIPT_REFERENCE.md", "RECOVERY.md", "NOTE_TYPES.md", "NOTE_MAINTENANCE.md", "DOCUMENT_FOLDERS.md",
-    "WRITING.md", "templates/CLAUDE.md", "templates/AGENTS.md", "templates/GEMINI.md",
-    "LICENSE", "NOTICE", "SECURITY.md",
+    "README.md", "AGENTS.md", "SECURITY.md", "LICENSE", "NOTICE",
+    "bindings.example.json", "tag_taxonomy.example.json", "install.py", "living_memory.py",
+    "templates/CLAUDE.md", "templates/AGENTS.md", "templates/GEMINI.md",
 )
 SKIP_NAMES = {".git", ".agents", ".codex-plugin", "__pycache__", ".DS_Store"}
 SKIP_SUFFIXES = {".pyc", ".db", ".sqlite", ".sqlite3", ".lock"}

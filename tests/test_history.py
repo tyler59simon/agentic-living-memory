@@ -153,7 +153,7 @@ class CorruptJournals(Cli):
 
     def test_undo_corrupt_journal_raises(self):
         bad = self.corrupt()
-        with self.assertRaisesRegex(ValueError, f'corrupt_journal {bad}: this operation cannot be undone; see RECOVERY.md'):
+        with self.assertRaisesRegex(ValueError, f'corrupt_journal {bad}: this operation cannot be undone; see docs/RECOVERY.md'):
             undo(self.root, bad)
         with self.assertRaisesRegex(ValueError, 'Operation unavailable'):
             undo(self.root, 'nosuchop')
