@@ -12,6 +12,8 @@ flowchart LR
   Q -- "a new note<br>replaces it" --> S["alm capture ...<br>--supersedes REF@REV"]
   Q -- "the work is finished" --> V["alm resolve REF"]
   Q -- "no longer relevant" --> A["alm archive REF"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  class R,C,U,S,V,A alm
 ```
 
 In practice the agent runs these commands; the hooks remind it at Stop when it edited a file a note covers. You can run them yourself the same way. Every command below writes an existing note, so each needs the revision you read (see [Revisions, journal and undo](../concepts/revisions.md)).

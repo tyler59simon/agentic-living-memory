@@ -14,6 +14,12 @@ flowchart LR
   R --> V["vectors.sqlite3 (units)"]
   F["project files, document folders"] --> K["sources.sqlite3"]
   O[".operations/ID/journal.json"] --> U["alm undo, alm log"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class N,A,T,X,S,V,K,O store
+  class R,U alm
+  class F ext
 ```
 
 ## Finding the store

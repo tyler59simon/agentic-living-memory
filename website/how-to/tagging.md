@@ -12,6 +12,10 @@ flowchart TD
   D --> K
   K -- yes --> S["Note saved"]
   K -- no --> R["Refused: Unknown tags must be added to the taxonomy first (taxonomy add)"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  class C,D alm
+  class S store
 ```
 
 ## The facets

@@ -51,7 +51,7 @@ REFERENCE = {
     "CHANGELOG.md": "changelog.md",
 }
 # Files the site serves besides the pages: website folder -> site folder.
-STATIC = ("stylesheets", "fonts", "javascripts")
+STATIC = ("stylesheets", "fonts", "javascripts", "images")
 # ALM's own copy of Mermaid, so diagrams render without a request to a CDN.
 MERMAID = (("assets/mermaid-12.3.0.min.js", "javascripts/mermaid.min.js"),
            ("assets/LICENSE-mermaid.txt", "javascripts/LICENSE-mermaid.txt"))

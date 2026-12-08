@@ -41,6 +41,22 @@ ALM is the other shape: one user, one computer, no server. Nothing is uploaded u
 
 ## When another approach fits better
 
+The diagram turns the list below into questions, asked in order.
+
+```mermaid
+flowchart TD
+  q1{"Must a team<br>share it?"} -->|yes| team["Committed AGENTS.md<br>or Copilot Memory"]:::ext
+  q1 -->|no| q2{"Must the rule<br>hold every time?"}
+  q2 -->|yes| instr["Instruction file"]:::ext
+  q2 -->|no| q3{"Several machines?"}
+  q3 -->|yes| hosted["Copilot Memory or<br>a hosted service"]:::ext
+  q3 -->|no| q4{"Several agents, or<br>review and undo?"}
+  q4 -->|no| builtin["The agent's<br>built-in memory"]:::ext
+  q4 -->|yes| alm["ALM"]:::alm
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+```
+
 - **A team shares the knowledge:** a committed `AGENTS.md` or Copilot Memory reaches everyone. An ALM store is one person's.
 - **You work across several machines:** Copilot Memory and hosted services keep memory off your machine, so it is there wherever you sign in. An ALM store stays in one folder, though you can move it with `alm setup --location NEW`.
 - **You use one agent and want nothing to install:** that agent's built-in memory is already there.

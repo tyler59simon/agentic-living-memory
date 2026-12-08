@@ -13,7 +13,19 @@ flowchart LR
   UP2["UserPromptSubmit,<br>prompt names a repo"] --> MB["Map body<br>(up to 3,000 characters)"]
   PT["PreToolUse, first read<br>in a mapped repo"] --> MP2["Pointer to the map"]
   SA["SubagentStart"] --> ML["Maps of the repos<br>this session worked in"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  class SS,UP,UP2,PT,SA alm
 ```
+
+## At a glance
+
+| | Project brief | User brief | Codebase map |
+| --- | --- | --- | --- |
+| Holds | What the project is and where it stands | How you work | How one repo is organized |
+| One per | Project folder | Store | Repo |
+| Captured with | `capture --type brief --file DIR` | `capture --global --type brief`, no `--file` | `capture --type map --file REPO` |
+| Injected | Pointer at SessionStart, body on the first prompt | At SessionStart, up to 600 characters | Body when a prompt names the repo or the session works in it |
+| Review due | Every 30 days | | Every 90 days |
 
 ## The project brief
 
@@ -43,21 +55,25 @@ The payments service takes card payments and delivers partner webhooks.
 - **Key decisions:** Webhook backoff capped at 10 minutes ([[Payments service: webhook backoff capped at 10 minutes]]).
 ```
 
-SessionStart adds a pointer line for the brief, and the first prompt of each session injects its body (once per revision). A brief is updated in place rather than appended to, and it is due for review every 30 days.
+The body is injected once per revision. A brief is updated in place rather than appended to.
 
 ## The user brief
 
-The user brief is the one brief in a global domain with no `files`: how you work, in four labelled bullets: Working style, Preferences, Tools and machine, and Current focus. A store has one. SessionStart shows it right after the project line, up to 600 characters; when space is short it falls back to the summary, then to a one-line pointer.
+The user brief is the one brief in a global domain with no `files`. It has four labelled bullets: Working style, Preferences, Tools and machine, and Current focus.
 
-The agent captures it with `capture --global --type brief --title 'User brief' --summary '...' --detail '**Working style:** ...'` and no `--file`. After that, `capture` and `update` return a `user_brief` hint whenever a new preference or global note might change it. The hint is advice: nothing blocks.
+- **Where it shows:** SessionStart puts it right after the project line, up to 600 characters. When space is short it falls back to the summary, then to a one-line pointer.
+- **How it is made:** `capture --global --type brief --title 'User brief' --summary '...' --detail '**Working style:** ...'`, with no `--file`.
+- **How it stays current:** `capture` and `update` return a `user_brief` hint when a new preference or global note might change it. The hint is advice; nothing blocks.
 
 ## The codebase map
 
-A map (type `map`) is one repo's orientation, so the next session does not have to explore the code again. Its Details bullets are labelled Purpose, Layout, Entry points, Key modules, Data flow, Build/test/run and Conventions, with links to the repo's gotcha and decision notes, in at most about 3,000 characters. A `Data flow` section may hold a small Mermaid flowchart.
+A map (type `map`) is one repo's orientation, so the next session does not have to explore the code again.
 
-The agent reads a repo's map before exploring it and captures one with `capture --type map --file REPO` after exploring a repo that has none. A repo has at most one active map. Maps and briefs are keyed by the repo's git `origin` remote where it has one, so clones and worktrees of one origin share them.
-
-The prompt hook injects a map's body when a prompt names the repo (its folder name, two of its name words in a row, or an alias in `bindings.json`) or when the session works inside it, at most two maps per prompt. When a file the map cites has changed since the map was written, the injected line says `STALE: a, b changed since DATE`. Maps are due for review every 90 days.
+- **What it holds:** Details bullets labelled Purpose, Layout, Entry points, Key modules, Data flow, Build/test/run and Conventions, with links to the repo's gotcha and decision notes, in about 3,000 characters at most. `Data flow` may hold a small Mermaid flowchart.
+- **When the agent uses it:** it reads a repo's map before exploring it, and captures one after exploring a repo that has none.
+- **How it is keyed:** by the repo's git `origin` remote where there is one, so clones and worktrees of one origin share a map (and a brief).
+- **When it is injected:** when a prompt names the repo (its folder name, two of its name words in a row, or an alias in `bindings.json`), or when the session works inside it. At most two maps per prompt.
+- **When it goes stale:** if a file the map cites changed since the map was written, the injected line says `STALE: a, b changed since DATE`.
 
 ## How agents keep them current
 

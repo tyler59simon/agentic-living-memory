@@ -15,6 +15,8 @@ flowchart LR
   P -->|"index or views look wrong"| B["alm rebuild DOMAIN"]
   P -->|"many notes lost or damaged"| S["alm restore-backup FILE"]
   P -->|"the store must move"| L["alm setup --location NEW"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  class U,R,D,B,S,L alm
 ```
 
 ## Take a backup
@@ -32,9 +34,14 @@ flowchart LR
 
 2. Copy the `backups/` folder somewhere else, or keep the store under git. Backups live inside the store, so they do not survive losing the whole folder.
 
-A snapshot holds the canonical set: notes and archives, bindings, the tag taxonomy, the schema version, registries, brand logos, maintenance settings and the session ledger. It leaves out indexes, journals and session files, which are rebuilt or not needed. A file that is not a readable note is saved byte for byte and listed under `unreadable`.
+| In a snapshot | Left out |
+| --- | --- |
+| Notes and archives, bindings, the tag taxonomy, the schema version, registries, brand logos, maintenance settings, the session ledger | Indexes, journals and session files, which are rebuilt or not needed |
 
-Session housekeeping takes a snapshot at most once a day (from SessionEnd in Claude Code, and from session start or end in the other agents). Rotation never deletes an older snapshot that holds at least twice the notes of the new one; it is listed under `retained` with a warning, because the store may have lost a folder.
+A file that is not a readable note is saved byte for byte and listed under `unreadable`.
+
+- **Automatic snapshots:** session housekeeping takes one at most once a day, from SessionEnd in Claude Code and from session start or end in the other agents.
+- **Safe rotation:** rotation never deletes an older snapshot that holds at least twice the notes of the new one. It lists it under `retained` with a warning, because the store may have lost a folder.
 
 ## Check
 
@@ -74,7 +81,9 @@ Done (restore), operation d-a970db62588c4334970ec019e4697562
 Undo it with: alm undo d-a970db62588c4334970ec019e4697562
 ```
 
-It restores the domains the snapshot holds in one journaled write, and your coding agent asks you first. `alm undo OPERATION` with the operation it returns reverses the restore. When nothing differs it returns `status: unchanged`. A restore leaves note maintenance disabled and never lowers the day's spent allowance, so run `alm maintenance enable` again if you used it.
+- **One write:** it restores the domains the snapshot holds in one journaled write, and your coding agent asks you first.
+- **Undoable:** `alm undo OPERATION` with the operation it returns reverses the restore. When nothing differs it returns `status: unchanged`.
+- **Maintenance stays off:** a restore leaves note maintenance disabled and never lowers the day's spent allowance, so run `alm maintenance enable` again if you used it.
 
 ## Finish an interrupted write
 
@@ -92,7 +101,11 @@ Notes are the source of truth. If an index or view looks wrong after a repair, `
 alm setup --location D:/LivingMemory
 ```
 
-Agentic Living Memory (ALM) copies the store, verifies the copy, then switches the shared pointer in `~/.config/agentic-living-memory/config.json`, so every agent follows. The old folder stays as a backup and refuses writes. If the move is interrupted, run the same command again and it resumes. The command refuses to run while a maintenance run is unfinished.
+1. Agentic Living Memory (ALM) copies the store and verifies the copy.
+2. It switches the shared pointer in `~/.config/agentic-living-memory/config.json`, so every agent follows.
+3. The old folder stays as a backup and refuses writes.
+
+If the move is interrupted, run the same command again and it resumes. The command refuses to run while a maintenance run is unfinished.
 
 !!! warning "Journals and backups keep old text"
     Journals and snapshots hold earlier versions of notes and settings, including notes you deleted. Keep them private, and do not rely on deleting a note to remove a secret from the store.

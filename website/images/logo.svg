@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>Agentic Living Memory</title>
+  <path d="M8 3h12l7 7v17a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" stroke="#c884f4" stroke-width="2"/>
+  <path d="M20 3v7h7" stroke="#c884f4" stroke-width="2"/>
+  <path d="M12 15l7 3M12 15l1 8M19 18l-6 5" stroke="#d2aee7" stroke-width="1.5"/>
+  <circle cx="12" cy="15" r="2.2" fill="#01e4a1"/>
+  <circle cx="19" cy="18" r="2.2" fill="#c884f4"/>
+  <circle cx="13" cy="23" r="2.2" fill="#c884f4"/>
+</svg>

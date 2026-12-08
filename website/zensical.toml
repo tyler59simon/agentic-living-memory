@@ -22,6 +22,7 @@ nav = [
     { "Your first session" = "getting-started/first-session.md" },
   ] },
   { "Concepts" = [
+    "concepts/index.md",
     { "Notes and note types" = "concepts/notes.md" },
     { "Domains and projects" = "concepts/domains.md" },
     { "Revisions, journal and undo" = "concepts/revisions.md" },
@@ -38,6 +39,7 @@ nav = [
     { "Antigravity CLI" = "harnesses/antigravity.md" },
   ] },
   { "How-to" = [
+    "how-to/index.md",
     { "Keep notes current" = "how-to/keep-current.md" },
     { "Run maintenance" = "how-to/maintenance.md" },
     { "Use document folders" = "how-to/document-folders.md" },
@@ -48,6 +50,7 @@ nav = [
   ] },
   { "How it works" = [
     "how-it-works/index.md",
+    { "Architecture in C4" = "how-it-works/c4.md" },
     { "Storage" = "how-it-works/storage.md" },
     { "Write path" = "how-it-works/write-path.md" },
     { "Indexes and retrieval" = "how-it-works/retrieval.md" },
@@ -56,6 +59,7 @@ nav = [
     { "Design decisions and limits" = "how-it-works/decisions.md" },
   ] },
   { "Evaluation" = [
+    "evaluation/index.md",
     { "Retrieval measurements" = "evaluation/retrieval.md" },
     { "A second store: the tech company" = "evaluation/tech-store.md" },
     { "Compared with other approaches" = "evaluation/comparison.md" },
@@ -63,6 +67,7 @@ nav = [
     { "Limitations" = "evaluation/limitations.md" },
   ] },
   { "Reference" = [
+    "reference/index.md",
     { "Command line" = "reference/command-line.md" },
     { "Protocol" = "reference/protocol.md" },
     { "Note types" = "reference/note-types.md" },
@@ -87,18 +92,23 @@ nav = [
 language = "en"
 # The fonts are self-hosted (website/fonts), so the site makes no font requests.
 font = false
+logo = "images/logo.svg"
+favicon = "images/logo.svg"
 features = [
+  "content.code.annotate",
   "content.code.copy",
   "content.tabs.link",
   "navigation.footer",
   "navigation.indexes",
   "navigation.instant",
+  "navigation.instant.progress",
   "navigation.path",
   "navigation.sections",
   "navigation.tabs",
   "navigation.top",
   "navigation.tracking",
   "search.highlight",
+  "search.suggest",
   "toc.follow",
 ]
 

@@ -12,6 +12,10 @@ flowchart LR
   S --> I["CLAUDE.md: managed block"]
   S --> O[".living-memory-ownership.json"]
   S --> J[".operations: journal for undo"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  class S alm
+  class C,I,O,J store
 ```
 
 ## Run the wiring command
@@ -35,7 +39,8 @@ Run setup from the installed package, not from your Git checkout, so live hooks 
 - **`--location PATH`:** pick the store on a first run when setup has not chosen one yet.
 - **`--mcp`:** only register the optional MCP servers (alm-read, plus alm-write in Claude Code). Nothing needs them.
 
-The handlers hold the absolute path of the Python that ran setup. After you upgrade, move or remove that Python, every hooked event fails until you wire the agent again.
+!!! warning "Rewire after changing Python"
+    The handlers hold the absolute path of the Python that ran setup. After you upgrade, move or remove that Python, every hooked event fails until you wire the agent again.
 
 ## What wiring changes
 
@@ -49,15 +54,20 @@ Setup merges ALM's handlers into the agent's own files and keeps every unrelated
 | Factory | `~/.factory/hooks.json` (with `--hooks`) | `~/.factory/AGENTS.md` |
 | Antigravity CLI | `~/.gemini/config/hooks.json` (group `agentic-living-memory`) | `~/.gemini/config/GEMINI.md` |
 
-Setup also writes an ownership record (`.living-memory-ownership.json`, or `.living-memory-antigravity-ownership.json` for Antigravity CLI) with digests of what it wrote. Its journal sits in the agent's home folder, and its operation IDs start `s-HARNESS-`. `alm undo s-HARNESS-...` restores the previous settings and instruction files byte for byte.
+Setup also keeps a record, so the change can be checked and undone:
 
-When you edit a managed handler or the managed block by hand, the next setup run stops before writing and names the file. Undo the edit, or add `--adopt`: setup then takes ownership, replaces your edit and prints the diff it replaced on stderr.
+- **Ownership record:** `.living-memory-ownership.json` (`.living-memory-antigravity-ownership.json` for Antigravity CLI) holds digests of what setup wrote.
+- **Undo:** the journal sits in the agent's home folder, with operation IDs that start `s-HARNESS-`. `alm undo s-HARNESS-...` restores the previous settings and instruction files byte for byte.
+- **Your own edits:** when you edit a managed handler or the managed block by hand, the next setup run stops before writing and names the file. Undo the edit, or add `--adopt`: setup then takes ownership, replaces your edit and prints the diff it replaced on stderr.
 
 ## The instruction block
 
-The managed block sits between `<!-- agentic-living-memory:begin -->` and `<!-- agentic-living-memory:end -->`. It holds the static protocol: when to save, the brief and map rules, and the command shapes. It applies only when the session's context has a `Living Memory session=` line with a domain, which the session start hook adds in bound projects; unbound projects ignore it.
+The managed block sits between `<!-- agentic-living-memory:begin -->` and `<!-- agentic-living-memory:end -->`.
 
-The hooks add only per-session data, such as the domain, the exact command and the tag list. When the block is missing or out of date, the session start hook injects a shorter fallback protocol instead, so an agent never sees two different copies of the rules.
+- **What it holds:** the static protocol: when to save, the brief and map rules, and the command shapes.
+- **When it applies:** only when the session's context has a `Living Memory session=` line with a domain, which the session start hook adds in bound projects. Unbound projects ignore it.
+- **What the hooks add:** only per-session data, such as the domain, the exact command and the tag list.
+- **When it is missing or out of date:** the session start hook injects a shorter fallback protocol instead, so an agent never sees two different copies of the rules.
 
 ## Start from the template
 
@@ -77,9 +87,10 @@ Restart the agent, or review the new hooks where it asks you to (Codex and Antig
 alm doctor --cwd ~/Projects/MyProject
 ```
 
-The `Hooks:` line lists each wired agent as `ok` or `needs attention`. `alm --json doctor` shows each check under `hooks.wiring`: the config file, the script and interpreter the handlers run, and any `problems`, such as a missing interpreter, an out-of-date instruction block or (Claude Code) a setting that blocks hooks. `doctor` reports hook trust as `unknown`, because trust is the agent's own decision.
-
-After a session in the bound project, `hooks.last_delivery` names the agent and event of the last hook call ALM received.
+- **`Hooks:` line:** each wired agent as `ok` or `needs attention`.
+- **`alm --json doctor`, under `hooks.wiring`:** the config file, the script and interpreter the handlers run, and any `problems`, such as a missing interpreter, an out-of-date instruction block or (Claude Code) a setting that blocks hooks.
+- **Hook trust:** reported as `unknown`, because trust is the agent's own decision.
+- **`hooks.last_delivery`:** after a session in the bound project, the agent and event of the last hook call ALM received.
 
 ## Unwire
 

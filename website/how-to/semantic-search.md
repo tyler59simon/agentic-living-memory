@@ -17,6 +17,12 @@ flowchart TD
   Query --> Vec["meaning match<br>per section"]
   FTS --> Fuse["reciprocal rank fusion"]
   Vec --> Fuse
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class Install,Rebuild,FTS,Vec,Fuse alm
+  class HF,Query ext
+  class Models store
 ```
 
 The model is potion-retrieval-32M, a static model2vec model pinned to one Hugging Face commit. Its three files (`config.json`, `tokenizer.json` and `model.safetensors`) come to about 130 MB. Agentic Living Memory (ALM) reads it with the Python standard library.

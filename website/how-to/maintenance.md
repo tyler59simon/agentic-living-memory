@@ -12,6 +12,10 @@ flowchart TD
   M --> V["Script re-checks each recommendation against the current note"]
   V --> J["Each accepted change: one journaled, undoable operation"]
   J --> L["Next SessionStart: Memory maintenance: checked N, updated U, ..."]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class S,B,P,V,J,L alm
+  class M ext
 ```
 
 ## What it changes and what it never touches

@@ -17,6 +17,12 @@ flowchart LR
   Runner -->|claude| Claude["claude -p"]
   Runner -->|session| Job["job for the main agent"]
   Runner -->|none| Nothing["no model"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class Store store
+  class Hooks,Install,Sync,Features,Job alm
+  class Agent,HF,Wiki,Claude ext
 ```
 
 The hooks' own output is the one flow that is always on: the notes they inject become part of the agent's context, so they reach whatever model provider your coding agent uses, like any file the agent reads.

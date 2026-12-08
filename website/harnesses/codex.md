@@ -2,6 +2,24 @@
 
 Codex gets the same seven events as Claude Code, written to `~/.codex/hooks.json`, and the managed block in `~/.codex/AGENTS.md`. The differences come from Codex itself: it shows a status message per hook, caps the context a hook can add, ignores PreCompact output and gives SessionEnd at most 3 seconds.
 
+The diagram shows when each hook fires in a Codex session and what Codex does with the answer.
+
+```mermaid
+sequenceDiagram
+  participant CX as Codex
+  participant H as codex_hooks.py
+  CX->>H: SessionStart
+  H-->>CX: session line, brief, rules, index
+  CX->>H: UserPromptSubmit
+  H-->>CX: matching notes, maps
+  CX->>H: PreToolUse (every tool)
+  H-->>CX: deny or a hint, never allow
+  CX->>H: Stop
+  H-->>CX: decision: block, at most once
+  CX->>H: PreCompact (output ignored)
+  CX->>H: SessionEnd (3 seconds)
+```
+
 ## Wire it
 
 The installer does this for you when the agent's folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:

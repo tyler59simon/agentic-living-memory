@@ -11,11 +11,21 @@ flowchart TD
   B -- yes --> D["Longest bound folder wins: domain payments"]
   D --> E["SessionStart pins the domain for the session"]
   E --> F["Search: payments, its parent and child domains, _global"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class A ext
+  class D,E,F alm
 ```
 
 ## What a domain is
 
-Each domain is a folder under `domains/` in the store. It holds `notes/` for active notes, `archive/` for resolved, archived and superseded notes, and derived SQLite indexes such as `search.sqlite3` that `rebuild` can regenerate from the Markdown. Note IDs are unique across the whole store, so a reference such as `payments:e65d0763` still finds a note after it moves to another domain.
+Each domain is a folder under `domains/` in the store:
+
+- **`notes/`:** active notes.
+- **`archive/`:** resolved, archived and superseded notes.
+- **Indexes:** derived SQLite files such as `search.sqlite3`, which `rebuild` regenerates from the Markdown.
+
+Note IDs are unique across the whole store, so a reference such as `payments:e65d0763` still finds a note after it moves to another domain.
 
 ## Binding a project folder
 
@@ -35,13 +45,15 @@ Domains:
 - payments  (bound, 7 active, 2 archived)
 ```
 
-Nothing is ever bound automatically. When a session starts in a git repository that no binding covers, SessionStart adds one line with the `bind` command and asks the agent to check with you first. `"suggest_bind": false` at the top level of `bindings.json` turns that line off.
-
-`alm unbind NAME` removes a binding, but only while the domain holds no notes; `remap` moves notes to another domain first. When you rename a bound folder, run `bind NAME NEW_PATH`, then `unbind NAME --prefix OLD_PATH`.
+- **Never automatic:** when a session starts in a git repository that no binding covers, SessionStart adds one line with the `bind` command and asks the agent to check with you first. `"suggest_bind": false` at the top level of `bindings.json` turns that line off.
+- **Unbind:** `alm unbind NAME` works only while the domain holds no notes; `remap` moves notes to another domain first.
+- **Renamed folder:** run `bind NAME NEW_PATH`, then `unbind NAME --prefix OLD_PATH`.
 
 ## How a session picks its domain
 
-The domain is the binding whose folder contains the working folder; when several do, the longest folder path wins (`resolve_domain` in [core/common.py](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/common.py)). SessionStart pins that domain for the whole session, so changing directories later does not switch it. On the command line, `--domain NAME` or `--cwd FOLDER` picks one explicitly.
+- **Longest folder wins:** the domain is the binding whose folder contains the working folder; when several do, the longest path wins (`resolve_domain` in [core/common.py](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/common.py)).
+- **Pinned for the session:** SessionStart fixes that domain, so changing directories later does not switch it.
+- **Explicit on the command line:** `--domain NAME` or `--cwd FOLDER` picks one.
 
 A folder bound inside another bound folder makes a parent and a child domain. The run above bound `ledger` inside `payments`, and a search from `ledger` found the parent's notes:
 
@@ -70,7 +82,15 @@ Which domains count as global is the `search_scope` setting (`alm config get sea
 
 ## Projects and systems
 
-A project is a finer label than a domain: a `project/<slug>` tag, an entry in `projects.json` and a charter note. `alm project create --payload-file FILE` writes all three in one journaled step. The payload names the slug, a display name, the repo folders and the charter text.
+Projects and systems are finer labels than a domain: tags that group notes across the domain's folders.
+
+| | Domain | Project | System |
+| --- | --- | --- | --- |
+| Is | A folder of notes | A tag, a `projects.json` entry and a charter note | A tag, a `systems.json` entry and a passport note |
+| Made with | `alm bind` | `alm project create` | `alm system create` |
+| A note joins it | By where it is saved | `capture --project SLUG`, or inferred | `capture --system SLUG` |
+
+`alm project create --payload-file FILE` writes all three parts in one journaled step. The payload names the slug, a display name, the repo folders and the charter text.
 
 ```text title="alm project create --payload-file project.json"
 Done (project_create), operation d-9b9f7cea3d3b4822894e3608973c4069
@@ -88,7 +108,7 @@ Undo it with: alm undo d-9b9f7cea3d3b4822894e3608973c4069
 
 `capture --project webhooks` tags a note with the project. Without the flag, `capture` infers the tag from the note's files and, in a hook session (`--session`), from the files the turn touched or the working folder. SessionStart names the project and its charter when the session starts in one of its repos.
 
-Systems work the same way for the things a team runs: `system create` writes a `system/<slug>` tag, a `systems.json` entry and a passport note, and `capture --system SLUG` tags a runbook, decision or risk with it. `alm projects` and `alm systems` list the registries.
+Systems work the same way for the things a team runs, such as a runbook, decision or risk about one service. `alm projects` and `alm systems` list the registries.
 
 ## Next
 

@@ -14,6 +14,12 @@ flowchart TD
   J --> M["Markdown notes"]
   E["Editor or script outside hooks"] --> M
   M --> R["inventory reports unreadable or duplicate files"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class A,E ext
+  class P,C,V,J,R alm
+  class M store
 ```
 
 ## Main decisions

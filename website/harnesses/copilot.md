@@ -2,6 +2,23 @@
 
 GitHub Copilot CLI gets seven camelCase hooks in their own file, `~/.copilot/hooks/agentic-living-memory.json`, and the managed block in `~/.copilot/copilot-instructions.md`. The adapter is experimental: its event names and output keys were checked against the Copilot CLI hooks reference, but it has not run in a live Copilot session.
 
+The diagram shows when each hook fires in a Copilot CLI session. Notes reach the model inside the transformed prompt, not as separate context.
+
+```mermaid
+sequenceDiagram
+  participant CP as Copilot CLI
+  participant H as copilot_hooks.py
+  CP->>H: sessionStart
+  H-->>CP: additionalContext: brief, rules, index
+  CP->>H: userPromptTransformed
+  H-->>CP: prompt with matching notes appended
+  CP->>H: preToolUse (every tool)
+  H-->>CP: allow, deny or a hint
+  CP->>H: agentStop
+  H-->>CP: decision: block, at most once
+  CP->>H: preCompact / sessionEnd
+```
+
 ## Wire it
 
 The installer does this for you when the agent's folder exists ([Install](../getting-started/install.md)). By hand, from the installed copy:

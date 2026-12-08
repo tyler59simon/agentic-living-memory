@@ -4,6 +4,22 @@ Agentic Living Memory (ALM) is a single-user, local store whose rules agents fol
 
 ## Governance and security
 
+The diagram shows which writes to the store each check sees, and which reach the files unchecked.
+
+```mermaid
+flowchart LR
+  call["Agent tool call"]:::ext --> hook{"PreToolUse hook"}
+  hook -->|editor edit, common<br>shell write| deny["Denied"]:::alm
+  hook -->|alm command| cli["alm validates<br>and journals"]:::alm
+  hook -->|path built at run time,<br>a script that writes| unseen["Instruction block only"]:::ext
+  other["Your editor,<br>other programs"]:::ext --> files[("Store files")]:::store
+  cli --> files
+  unseen --> files
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+```
+
 - **Cooperative, not enforced:** agents change memory through the `alm` command, and hooks steer them there, but any process running as your user can still edit the store's files. ALM is not a sandbox against a hostile agent or local malware.
 - **Subagent guard differs by agent:** the hook tells a subagent apart by what the coding agent sends (`agent_id` in Claude Code and Codex). Factory sends none, so the adapter marks the child session by its `calling_session_id`, and that path is not verified.
 - **Secret check is a pattern match:** `capture` refuses text that looks like a vendor credential, but it can miss one. Do not store secrets in notes.

@@ -6,6 +6,21 @@ A retrieval setting chosen on the bank is kept only when it also holds on this s
 
 The bank's holdout questions come from the same generator and writer as its tuning questions, so they cannot catch a setting that fits the bank's wording. `evaluation/tech_store.py` builds a fictional SaaS company that differs on purpose: 4,866 files in 16 repos (Go services with protobuf, Python pipelines, a Kotlin app, a TypeScript monorepo, Terraform and a handbook), 2,324 notes with superseded chains of two and three, and questions written blind by a second model (Codex) from the facts a first model (Sonnet) planted.
 
+The diagram shows how a setting is chosen on one store and kept only if it holds on both.
+
+```mermaid
+flowchart LR
+  change["Setting to try"]:::alm -->|tuned on| dev[("Bank dev split")]:::store
+  dev -->|checked on| bh[("Bank holdout")]:::store
+  dev -->|checked on| th[("Tech holdout,<br>written blind")]:::store
+  bh & th --> both{"Holds on both?"}
+  both -->|yes| keep["Keep it"]:::alm
+  both -->|no| drop["Drop or re-tune"]:::ext
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+```
+
 ## Results
 
 On 2026-12-06, holdout split, default settings, after the fixes below:

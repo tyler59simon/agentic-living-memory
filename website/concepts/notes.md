@@ -11,6 +11,10 @@ flowchart TD
   C --> D["Journal the write in .operations/"]
   D --> E["domains/payments/notes/DECISION - ....md"]
   E --> F["Update search.sqlite3"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  class A,B,C,D,F alm
+  class E store
 ```
 
 ## What a note file holds

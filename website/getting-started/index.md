@@ -39,6 +39,12 @@ flowchart TD
   S --> N["domains/DOMAIN/notes/*.md"]
   S --> I["search.sqlite3 (FTS5)"]
   N -. "rebuild" .-> I
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class H,G ext
+  class A,R,C alm
+  class S,N,I store
 ```
 
 - **Store:** the folder that holds your notes, indexes, journals and `bindings.json`. Setup suggests `~/LivingMemory` and records the choice in `~/.config/agentic-living-memory/config.json`.

@@ -16,23 +16,29 @@ flowchart TD
   M --> R
   R --> G["relevance_gate"]
   G --> D["search_domains: domain weights, strength nudge"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class Q ext
+  class T,F,L,E,M,R,G,D alm
+  class U store
 ```
 
 ## Lexical search
 
-`query_terms` lowercases the text and drops stop words and conversational filler (`STOP`). A prompt with more than `MAX_TERMS` (32) distinct terms keeps its 16 most informative ones by `log(N/df)` from the domain's `vocab` table.
-
-`search_domain` runs an FTS5 `MATCH` over `notes_fts(title, tags, body, aliases)` with the `porter unicode61` tokenizer, ranked by `bm25(notes_fts,5.0,3.0,1.0,ALIAS_WEIGHT)`: title 5.0, tags 3.0, body 1.0 and learned aliases 2.0 (`ALIAS_WEIGHT`). It asks for notes with every term first and adds notes with some terms only when those do not fill the limit.
-
-The CLI's `search` takes the store lock and checks the index against the notes. A stale index falls back to BM25 over the parsed notes (`_fallback`), and a filtered search on a stale index needs `--rebuild`. Hooks call `_search_index_readonly` instead: no lock, and only the shortlisted hits are checked against their files.
+- **Terms:** `query_terms` lowercases the text and drops stop words and conversational filler (`STOP`). A prompt with more than `MAX_TERMS` (32) distinct terms keeps its 16 most informative ones by `log(N/df)` from the domain's `vocab` table.
+- **Match:** `search_domain` runs an FTS5 `MATCH` over `notes_fts(title, tags, body, aliases)` with the `porter unicode61` tokenizer. It asks for notes with every term first and adds notes with some terms only when those do not fill the limit.
+- **Rank:** `bm25(notes_fts,5.0,3.0,1.0,ALIAS_WEIGHT)`, so a title word counts 5.0, a tag 3.0, the body 1.0 and a learned alias 2.0.
+- **Freshness, CLI:** `search` takes the store lock and checks the index against the notes. A stale index falls back to BM25 over the parsed notes (`_fallback`); a filtered search on a stale index needs `--rebuild`.
+- **Freshness, hooks:** `_search_index_readonly` takes no lock and checks only the shortlisted hits against their files.
 
 ## Semantic search
 
-Semantic search is off until `alm semantic install`. That command downloads the pinned model `potion-retrieval-32M` from Hugging Face into `STORE/.models/`, checks every file's SHA-256 against the value in `semantic.MODELS`, and rebuilds the indexes; `--from DIR` installs from a local folder. Nothing else in search reaches the network.
+The meaning channel is off until `alm semantic install`.
 
-[`core/semantic.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/semantic.py) reads the model with the standard library: BERT normalization, greedy WordPiece, rows from a memory-mapped safetensors file, mean, then unit length. It is a static model, so it averages word meanings and ignores word order.
-
-[`core/units.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/units.py) cuts each note into units: an overview (title plus summary), the `> **Important:**` caveat, and one unit per `##` to `####` section, split between paragraphs above `MAX_WORDS` (360). A note is scored by its best unit, so length earns nothing.
+- **Install:** downloads the pinned model `potion-retrieval-32M` from Hugging Face into `STORE/.models/`, checks every file's SHA-256 against `semantic.MODELS`, and rebuilds the indexes. `--from DIR` installs from a local folder. Nothing else in search reaches the network.
+- **Model:** [`core/semantic.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/semantic.py) reads it with the standard library: BERT normalization, greedy WordPiece, rows from a memory-mapped safetensors file, mean, then unit length. It is static, so it averages word meanings and ignores word order.
+- **Units:** [`core/units.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/units.py) cuts each note into an overview (title plus summary), the `> **Important:**` caveat, and one unit per `##` to `####` section, split between paragraphs above `MAX_WORDS` (360). A note scores by its best unit, so length earns nothing.
 
 [`core/vectors.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/vectors.py) stores the units in `vectors.sqlite3` and picks a backend per query:
 
@@ -47,7 +53,14 @@ Native and Python rank identically on the same embeddings; the native table chan
 
 `_fuse` adds `1/(RRF_K + lexical rank)` and `1/(RRF_K + semantic rank)` with `RRF_K = 60`, over the semantic `SEMANTIC_TOP` (20). A note found by both channels wins; ties keep the lexical order.
 
-`search_domains` merges domains after each domain's own gate. The first domain counts double unless the caller sets weights; the prompt hook gives the active and global domains 2 and parent domains 1. Resolved bug and risk notes score at `RESOLVED_FACTOR` (0.5). Notes in recent use rise by at most `usage.STRENGTH_NUDGE` (0.05, so 5 percent). Without a model, `LEXICAL_TITLE_RANK` (1.0) boosts kept notes whose title holds the prompt's words.
+`search_domains` merges domains after each domain's own gate, then adjusts scores:
+
+| Adjustment | Effect |
+| --- | --- |
+| Domain weight | The first domain counts double unless the caller sets weights; the prompt hook gives the active and global domains 2 and parent domains 1 |
+| `RESOLVED_FACTOR` (0.5) | Resolved bug and risk notes score at half |
+| `usage.STRENGTH_NUDGE` (0.05) | Notes in recent use rise by at most 5 percent |
+| `LEXICAL_TITLE_RANK` (1.0) | Without a model, kept notes whose title holds the prompt's words move up |
 
 ## Relevance gate
 
@@ -58,9 +71,10 @@ Native and Python rank identically on the same embeddings; the native table chan
 - **`kept:alias`:** a learned alias whose every word is in the query.
 - **`kept:semantic`:** similarity at least the model threshold plus `STRONG_MARGIN` (0.1). The threshold is the model's `min_similarity`, 0.45 for `potion-retrieval-32M`.
 
-A one-word prompt injects only on a title or alias hit. `search.strong` marks a kept hit as strong on a title or alias match, on `STRONG_COVERAGE` (0.75), or on similarity above threshold plus `STRONG_MARGIN`; with no strong hit, the prompt hook may add one portable note from a sibling domain.
-
-`core/tuning.py` `TUNABLE` lists which of these constants a store may override through its `retrieval_tuning` setting, with the allowed range of each. `alm search --explain` prints the backend, scores, gate verdict and injection level for each hit.
+- **One-word prompts:** inject only on a title or alias hit.
+- **Strong hits:** `search.strong` marks a kept hit as strong on a title or alias match, on `STRONG_COVERAGE` (0.75), or on similarity above threshold plus `STRONG_MARGIN`. With no strong hit, the prompt hook may add one portable note from a sibling domain.
+- **Tuning:** `core/tuning.py` `TUNABLE` lists which of these constants a store may override through its `retrieval_tuning` setting, with the allowed range of each.
+- **Explain:** `alm search --explain` prints the backend, scores, gate verdict and injection level for each hit.
 
 ## Knowledge base and ask
 

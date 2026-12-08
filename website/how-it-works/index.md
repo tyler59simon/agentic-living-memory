@@ -16,6 +16,12 @@ flowchart TD
   P --> J[".operations/ID/journal.json"]
   P --> I["search.sqlite3,<br>vectors.sqlite3"]
   S --> I
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class H,G ext
+  class A,R,S,C,N,P alm
+  class M,J,I store
 ```
 
 ## Goals
@@ -66,6 +72,7 @@ A write starts only from the CLI. `core/notes.py` builds the note, `core/reposit
 
 ## The other pages
 
+- [Architecture in C4](c4.md): the system, its processes and their parts, drawn at three zoom levels.
 - [Storage](storage.md): the store layout, what is canonical and what is derived.
 - [Write path](write-path.md): validation, revisions, locks, the journal and undo.
 - [Indexes and retrieval](retrieval.md): FTS5, semantic search, fusion and the relevance gate.

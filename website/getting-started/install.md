@@ -13,6 +13,10 @@ flowchart LR
   B -->|"puts on PATH"| L["alm launcher"]
   B -->|"runs"| W["integrations/setup.py<br>HARNESS --hooks"]
   B -->|"offers"| E["alm bind"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  class A,B,L,W,E alm
+  class S,P,D store
 ```
 
 ## Quick install

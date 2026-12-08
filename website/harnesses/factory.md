@@ -2,6 +2,23 @@
 
 Factory (Droid) has two modes. By default setup writes only the managed block to `~/.factory/AGENTS.md`; with `--hooks` it also writes five native hooks to `~/.factory/hooks.json`. The hook adapter is experimental: its wire format was checked against Factory's documentation but has not run in a live Droid session.
 
+The diagram shows the five hooks in a Droid session wired with `--hooks`. Without `--hooks`, only the instruction block is written and none of these fire.
+
+```mermaid
+sequenceDiagram
+  participant D as Droid
+  participant H as factory_hooks.py
+  D->>H: SessionStart
+  H-->>D: brief, rules, index (subagent rules for a Task subagent)
+  D->>H: UserPromptSubmit
+  H-->>D: matching notes, maps
+  D->>H: PreToolUse
+  H-->>D: allow or deny, no hints
+  D->>H: Stop
+  H-->>D: decision: block, at most once
+  D->>H: SessionEnd
+```
+
 ## Wire it
 
 The installer wires Factory with `--hooks` when `~/.factory` exists ([Install](../getting-started/install.md)). By hand, from the installed copy:

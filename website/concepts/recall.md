@@ -13,11 +13,19 @@ flowchart TD
   G -- "fewer than two answers" --> X["Up to two cited source excerpts"]
   N --> A["Agent"]
   X --> A
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class P,A ext
+  class T,S,N,X alm
 ```
 
 ## Search
 
-`search` ranks notes with SQLite FTS5: BM25 with the title weighted above the body, stemmed words (webcams finds webcam), and a relevance check per domain before the results are merged. It returns five results by default and covers the active domain, its parent and child domains and the global domains. Each hit carries its revision, so the agent can write to it next.
+`search` ranks notes with SQLite FTS5.
+
+- **Ranking:** BM25 with the title weighted above the body, and stemmed words (webcams finds webcam).
+- **Scope:** the active domain, its parent and child domains and the global domains, each checked for relevance before the results are merged.
+- **Results:** five by default. Each hit carries its revision, so the agent can write to it next.
 
 ```text title="alm search 'why did the webhook backoff change' --limit 3 (trimmed: document folder pages left out)"
 1. Payments service: webhook backoff capped at 10 minutes  [decision, 2026-12-05, active]  payments:72bae23c  rev d40093102b91
@@ -59,7 +67,10 @@ The partner asked for longer gaps during its maintenance windows.
 
 ## Ask
 
-`ask` answers a broad question about the project from two places: notes first, then cited excerpts from the domain's sources. Sources are every git repo under a bound folder, plus folders registered with `source add`. `source-sync` indexes them into `sources.sqlite3`, and SessionStart starts a background sync when a source has changed.
+`ask` answers a broad question about the project from two places: notes first, then cited excerpts from the domain's sources.
+
+- **Sources:** every git repo under a bound folder, plus folders registered with `source add`.
+- **Index:** `source-sync` indexes them into `sources.sqlite3`, and SessionStart starts a background sync when a source has changed.
 
 ```text title="alm ask 'where is the webhook retry limit set?'"
 1. Webhook retry limits live in retry.py  [knowledge, 2026-12-05, active]  payments:ef2f9ddf  rev 1274be0daf07
@@ -76,7 +87,9 @@ Sources:
    The retry limit and cap are in retry.py.
 ```
 
-The JSON form gives each excerpt a citation such as `README.md:1-5`. Excerpts are source text, not notes: the agent checks them against the current files and saves the answer as a note if it will be needed again. A question list (three or more items, or two or more questions) gets its own results per question.
+- **Citations:** the JSON form gives each excerpt one, such as `README.md:1-5`.
+- **Excerpts are leads:** they are source text, not notes. The agent checks them against the current files and saves the answer as a note if it will be needed again.
+- **Several questions:** a question list (three or more items, or two or more questions) gets its own results per question.
 
 ## Open work
 

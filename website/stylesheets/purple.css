@@ -167,13 +167,15 @@
   opacity: 1;
   color: var(--pu-link);
 }
-.md-header__button.md-logo,
+.md-header__button.md-logo img {
+  height: 1.5rem;
+}
 .md-nav__button.md-logo {
   display: none;
 }
 .md-header__title {
   font-weight: 700;
-  margin-left: .8rem;
+  margin-left: .4rem;
 }
 
 /* A wider page than the theme's 61rem, so code, cards and diagrams have room; prose keeps its own measure below */
@@ -230,6 +232,15 @@
   font-size: 1.1em;
   margin-top: 1.8em;
   margin-bottom: .5em;
+}
+/* The opening paragraph is each page's summary (the tests keep it to 60 words), so it reads as a lead */
+.md-typeset h1 + p {
+  font-size: 1.12em;
+  line-height: 1.6;
+  color: var(--pu-text);
+  border-left: 3px solid var(--pu-link);
+  padding-left: .9em;
+  margin-bottom: 1.6em;
 }
 .md-typeset h1,
 .md-typeset h2,
@@ -339,6 +350,50 @@
 .md-typeset .grid > .card:hover {
   border-color: var(--pu-node-border);
   box-shadow: none;
+}
+/* A card's first line is its title: an icon, then the name */
+.md-typeset .grid.cards:not(.stats) > ul > li > p:first-child {
+  font-weight: 700;
+  font-size: 1.05em;
+}
+.md-typeset .grid.cards > ul > li > p:first-child a {
+  text-decoration: none;
+}
+.md-typeset .grid.cards .lg {
+  color: var(--pu-link);
+  height: 1.6em;
+  width: 1.6em;
+  margin-right: .3em;
+}
+.md-typeset .grid.cards > ul > li > ul {
+  margin: .4em 0 0;
+}
+/* Four cards sit in one row on a wide screen and two on a narrower one, never three and one */
+.md-typeset .grid.four {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+@media screen and (max-width: 76.1875em) {
+  .md-typeset .grid.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media screen and (max-width: 44.9375em) {
+  .md-typeset .grid.four {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Measured numbers on the home page */
+.md-typeset .grid.stats > ul > li {
+  text-align: left;
+}
+.md-typeset .grid.stats .stat {
+  display: block;
+  font-size: 2.1em;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  color: var(--pu-link);
+  margin-bottom: .2em;
 }
 
 /* Navigation sidebar */

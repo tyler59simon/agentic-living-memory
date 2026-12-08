@@ -16,6 +16,10 @@ flowchart LR
   D --> R
   L --> R
   R --> C["claude -p,<br>a session job,<br>or none"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class G,H,B,K,M,D,L,R alm
+  class C ext
 ```
 
 ## Detached workers
@@ -69,6 +73,12 @@ flowchart TD
   U --> A["alm job show ID"]
   A --> B["alm job submit ID --payload-file FILE"]
   B --> R["resume_session: same validators, then apply"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
+  class F,S,A,B,R alm
+  class J store
+  class U ext
 ```
 
 A job's key hashes its kind, owner, packet, policy, schema and, for maintenance, the notes' revisions and evidence, so an answer is applied only to the exact work it was written for. If a note changed in between, a new job replaces the old one.

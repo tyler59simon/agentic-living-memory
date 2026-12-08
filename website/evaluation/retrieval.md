@@ -13,6 +13,10 @@ flowchart LR
   Build --> Store["store: 4,988 notes"]
   Store --> Ask["eval_ask.py --split holdout"]
   Store --> Ret["eval_retrieval.py --copy --split holdout"]
+  classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
+  classDef store fill:#183834,stroke:#01e4a1,stroke-width:1.5px,color:#f6f1fa
+  class Data,Corpus,Store store
+  class Build,Ask,Ret alm
 ```
 
 `evaluation/bank_store.py` generates a fictional bank's code and documents from a fixed seed, then splices in 424 planted facts, each with an anchor string that occurs once in the corpus. The store holds 4,745 templated notes plus 243 answer notes. A model (Sonnet) wrote the facts, answer notes and questions; the question writers saw only each fact's one-line statement.

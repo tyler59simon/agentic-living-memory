@@ -27,9 +27,15 @@ sequenceDiagram
 
 ## Who may write
 
-The CLI is the only write path. Each command runs as `--actor main`, `subagent` or `viewer` (default from `LIVING_MEMORY_ACTOR`, else `main`), and [`core/cli.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/cli.py) refuses every write for the other two.
+The CLI is the only write path. Each command runs as an actor, `--actor` or `LIVING_MEMORY_ACTOR`, else `main`, and [`core/cli.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/cli.py) checks it:
 
-A subagent may run read commands plus `propose`. [`core/proposals.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/proposals.py) stores the draft as `.turns/proposal-ID.json`: not a note, not indexed, not journaled. Only the main agent turns it into a note (`alm proposals accept ID`, or `alm capture --from-proposal ID` with an edited note) or drops it (`alm proposals reject ID --reason R`).
+| Actor | May run | Writes |
+| --- | --- | --- |
+| `main` | Every command | Yes |
+| `subagent` | Read commands and `propose` | No: a draft in `.turns/proposal-ID.json`, not a note, not indexed, not journaled |
+| `viewer` | Read commands | No |
+
+Only the main agent turns a draft into a note (`alm proposals accept ID`, or `alm capture --from-proposal ID` with an edited note) or drops it (`alm proposals reject ID --reason R`). [`core/proposals.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/proposals.py) stores the drafts.
 
 The PreToolUse hook backs this up: it refuses a subagent's write commands and any agent's editor-tool edit or common shell write of store files ([Hooks and injection](hooks.md#pretooluse-guards)).
 
@@ -49,15 +55,19 @@ Quality warnings come after the write and never block it. `QUALITY_CHECKS` flags
 
 ## Revisions
 
-A revision is the SHA-256 of the note file's bytes. `update`, `confirm`, `supersede` and the other edits need the revision the agent read (`--expected-revision REV`, or `REF@REV` for other notes the command names), at least 12 hex characters (`REVISION_PREFIX`). Without one the CLI answers `revision_required`.
+A revision is the SHA-256 of the note file's bytes.
 
-The check runs twice: `notes.check_revision` raises `stale_revision` against the parsed note, and `repository.transaction` compares each file's current hash under the lock (`Stale revision: PATH`). Each receipt returns the new revisions under `revisions`, so a follow-up write needs no second read.
+- **Required on every edit:** `update`, `confirm`, `supersede` and the other edits need the revision the agent read (`--expected-revision REV`, or `REF@REV` for other notes the command names), at least 12 hex characters (`REVISION_PREFIX`). Without one the CLI answers `revision_required`.
+- **Checked twice:** `notes.check_revision` raises `stale_revision` against the parsed note, and `repository.transaction` compares each file's current hash under the lock (`Stale revision: PATH`).
+- **Returned on every write:** each receipt lists the new revisions under `revisions`, so a follow-up write needs no second read.
 
 ## Locks
 
-`repository.store_lock` takes an OS file lock on `STORE/.store.lock` (`msvcrt.locking` on Windows, `fcntl.flock` elsewhere, from `common.file_lock`). It is re-entrant within one process and times out after `LOCK_TIMEOUT` (30 s); hooks lower it to `HOOK_LOCK_TIMEOUT` (5 s). A timeout returns the error code `busy`.
+`repository.store_lock` takes an OS file lock on `STORE/.store.lock` through `common.file_lock`.
 
-Prompt retrieval reads the index without the lock, so concurrent sessions do not queue behind a writer.
+- **Mechanism:** `msvcrt.locking` on Windows, `fcntl.flock` elsewhere. Re-entrant within one process.
+- **Timeouts:** `LOCK_TIMEOUT` (30 s); hooks lower it to `HOOK_LOCK_TIMEOUT` (5 s). A timeout returns the error code `busy`.
+- **Readers do not wait:** prompt retrieval reads the index without the lock, so concurrent sessions do not queue behind a writer.
 
 ## The journal and operation IDs
 
@@ -80,7 +90,13 @@ stateDiagram-v2
   committed --> [*]
 ```
 
-The next transaction rolls forward anything still pending and reports it under `recovered`, or under `warnings` when it conflicts. Operation IDs are a UUID in hex for note writes, `d-` plus a UUID for direct writes through `governance.commit` (archive, merge, retag, undo), and `doc-` for document folder operations.
+The next transaction rolls forward anything still pending and reports it under `recovered`, or under `warnings` when it conflicts.
+
+| Operation ID | Written by |
+| --- | --- |
+| A UUID in hex | Note writes |
+| `d-` plus a UUID | Direct writes through `governance.commit`: archive, merge, retag, undo |
+| `doc-` plus an ID | Document folder operations |
 
 ```json title="STORE/.operations/b1d3ee6dacd845009e2c70b15ecc4a4c/journal.json (base64 and os_user trimmed)"
 {"completed":"2026-12-05T22:53:58.202982+00:00","created":"2026-12-05T22:53:58.158977+00:00",
@@ -103,7 +119,14 @@ The note's `after_hash` is its revision.
 
 ## After the write
 
-`repository.reconcile` rewrites `INDEX.md` and `ARCHIVE.md`, runs `search.update_index`, marks `.derived-dirty` clean, schedules an Obsidian overlay sync when a vault is managed, and refreshes note views. A failure there leaves the note committed and adds `canonical_committed_index_dirty` to the receipt.
+`repository.reconcile` brings the derived files up to date:
+
+1. Rewrites `INDEX.md` and `ARCHIVE.md`.
+2. Runs `search.update_index`.
+3. Marks `.derived-dirty` clean.
+4. Schedules an Obsidian overlay sync when a vault is managed, and refreshes note views.
+
+A failure there leaves the note committed and adds `canonical_committed_index_dirty` to the receipt.
 
 ## Next
 
