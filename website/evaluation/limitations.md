@@ -31,7 +31,7 @@ See [Trust and data handling](trust.md) and the [security reference](../referenc
 - **Lexical by default:** without `semantic install`, a prompt finds a note only through shared words (after stemming). A paraphrase that shares no content word with the note is missed.
 - **The model is static:** potion-retrieval-32M averages word meanings and does not read word order, so it cannot tell "A replaced B" from "B replaced A".
 - **False injections remain:** on the synthetic bank holdout, a note was injected for 5 of 20 prompts that should get none with the semantic model, and 7 of 20 without it. See [Retrieval measurements](retrieval.md).
-- **`ask` rarely says "nothing":** most questions no source answers still get excerpts, because the relevance floor does not separate them on a large corpus.
+- **`ask` rarely says "nothing":** most questions no source answers still get excerpts, because the relevance floor does not separate them on a large corpus. Many of those excerpts come from files that only mention the question's subject in passing, so read them as leads, not answers.
 - **Speed is not guaranteed:** each hook is a Python process start (about 100 to 150 ms) plus retrieval. CLI `search` reads every note to confirm the index is fresh, so it slows as a domain grows.
 
 ## Harnesses
