@@ -16,7 +16,7 @@ from .shell_guard import (
     SHELL_WRAPPERS,PREFIX_COMMANDS,INTERPRETER,ASSIGNMENT,PAGE_ID,FILE_OPTIONS,
     READONLY_SIMPLE,READONLY_GIT,VARIABLE_PARAMETER,FOREACH_PROPERTIES,FIND_WRITERS,NULL_SINKS,
     SHELL_KEYWORDS,SHELL_CLOSERS,SED_FLAGS,SED_SAFE,AWK_UNSAFE,XARGS_VALUED,UNIQ_VALUED,
-    active,_norm,shell_command,shell_grammar,_words,_parsed,_option_width,_subcommand,memory_subcommand,
+    active,_norm,shell_command,shell_grammar,argv_grammar,_words,_parsed,_option_width,_subcommand,memory_subcommand,
     _names_memory,_doc_action,doc_write,serve_command,_command_words,_memory_option_words,include_private,
     _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,client_governed,_option_values,remote_sync,
     views_write,_json_format,wiki_build,wiki_write,pdf_build,pdf_prompted,pdf_write,maintenance_write,maintenance_paid,rebaseline_write,
@@ -1168,7 +1168,7 @@ def _parse_tool(payload):
         try:args=json.loads(args)
         except json.JSONDecodeError:pass
     text=shell_command(args) if name in SHELL_TOOLS else ''
-    return name,args,text,shell_grammar(name)
+    return name,args,text,shell_grammar(name) or argv_grammar(args)
 
 # Claude Code permission modes in which a hook's ask shows the user a prompt. bypassPermissions may skip it (undocumented) and
 # dontAsk denies it, so those, any other mode and a missing one are refused instead (the user's decision of 2026-12-01).

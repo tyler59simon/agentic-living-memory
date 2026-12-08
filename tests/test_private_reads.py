@@ -71,6 +71,8 @@ class PrivateReads(StoreFixture):
             with self.subTest(command=command):self.assertIn('agents may not read',self.denied(self.shell(command,tool)))
         self.denied(self.shell('cat a.md',cwd=self.diary))   # relative to the working folder
         self.denied(self.hook('shell',{'command':['bash','-lc','cat a.md'],'workdir':str(self.diary)},'codex'))
+        # PRIVC-E2: Codex runs bash -lc SCRIPT on macOS and Linux; the script is POSIX, so a ( ) subshell's cd ends with it.
+        self.denied(self.hook('shell',{'command':['bash','-lc','(cd src); cat diary/a.md'],'workdir':str(self.repo)},'codex'))
         for command in ('cat src/b.py','cd src && cat b.py','git status','echo diary is private'):
             with self.subTest(command=command):self.assertNotIn('deny',self.shell(command))
 

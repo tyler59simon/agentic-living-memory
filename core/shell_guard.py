@@ -113,6 +113,20 @@ def shell_grammar(tool):
     return 'posix' if tool == 'bash' else 'powershell' if tool == 'powershell' else None
 
 
+# A shell tool that takes an argument array (Codex: ["bash", "-lc", SCRIPT]) names its shell in the first word.
+ARGV_SHELLS = {'bash': 'posix', 'sh': 'posix', 'zsh': 'posix', 'dash': 'posix', 'ksh': 'posix',
+               'pwsh': 'powershell', 'powershell': 'powershell'}
+
+
+def argv_grammar(args):
+    """The grammar of an argument-array command's script, by the shell it starts ('posix', 'powershell'), else None."""
+    value = args.get('command', args.get('cmd')) if isinstance(args, dict) else None
+    if not isinstance(value, list) or len(value) < 2 or not isinstance(value[0], str):
+        return None
+    name = re.split(r'[\\/]', value[0])[-1].lower().removesuffix('.exe')
+    return ARGV_SHELLS.get(name)
+
+
 def _words(rest, grammar):
     """The argument words of a command line that cannot run or expand anything, else None."""
     words = []
