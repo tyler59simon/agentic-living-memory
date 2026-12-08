@@ -1,5 +1,6 @@
 """setup.py --mcp (MCP-1): the alm-read entry in each harness's MCP config, added and removed only on request, other servers kept."""
 import json,tomllib,unittest
+from pathlib import Path
 from unittest.mock import patch
 from test_core import StoreFixture
 from integrations import setup
@@ -216,3 +217,22 @@ class McpSetup(StoreFixture):
         self.assertIn('Claude Code only',result['summary']['write'])
 
 if __name__=='__main__':unittest.main()
+
+
+class ClaudeProfile(StoreFixture):
+    def test_the_default_home_is_set_up_in_the_default_profile_when_another_is_in_the_environment(self):
+        # MCP2-P5: setup reads ~/.claude.json for ~/.claude, so `claude mcp` must not follow an inherited CLAUDE_CONFIG_DIR elsewhere.
+        import os
+        user=self.base/'user';other=self.base/'other-profile';(user/'.claude').mkdir(parents=True);other.mkdir()
+        def cli(args,env=None):
+            config=Path(env['CLAUDE_CONFIG_DIR'])/'.claude.json' if env and env.get('CLAUDE_CONFIG_DIR') else user/'.claude.json'
+            data=json.loads(config.read_text()) if config.exists() else {}
+            servers=data.setdefault('mcpServers',{})
+            if args[:2]==['mcp','remove']:servers.pop(args[2],None)
+            else:servers[args[4]]=json.loads(args[5])
+            config.write_text(json.dumps(data));return 0,''
+        with patch.dict(os.environ,{'CLAUDE_CONFIG_DIR':str(other)}),patch('pathlib.Path.home',return_value=user),patch.object(setup,'_claude_cli',side_effect=cli):
+            self.assertEqual(setup.setup_mcp('claude',user/'.claude')['status'],'installed')
+            self.assertEqual(setup.setup_mcp('claude',user/'.claude')['status'],'current')
+        self.assertIn(setup.MCP_NAME,json.loads((user/'.claude.json').read_text())['mcpServers'])
+        self.assertFalse((other/'.claude.json').exists())

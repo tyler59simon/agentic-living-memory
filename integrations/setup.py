@@ -476,7 +476,10 @@ def _claude_mcp(home,uninstall,adopt,kind='read'):
     session. An entry setup did not write is refused before anything changes; a refused add puts the previous entry back."""
     name=MCP_KINDS[kind]
     env=dict(os.environ)
+    # `claude mcp` must edit the profile this setup reads (_claude_json): an inherited CLAUDE_CONFIG_DIR would send the default
+    # ~/.claude home's entry to another profile.
     if Path(home).resolve()!=(Path.home()/'.claude').resolve():env['CLAUDE_CONFIG_DIR']=str(home)
+    else:env.pop('CLAUDE_CONFIG_DIR',None)
     existing=mcp_registered('claude',home,name)
     wanted=mcp_entry('claude',kind=kind)
     summary={'harness':'claude','mcp':name,'installed':not uninstall,'config':str(_claude_json(home)),'command':mcp_command(kind=kind)}
