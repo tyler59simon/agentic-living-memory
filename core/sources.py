@@ -238,8 +238,8 @@ def _folder_sources(root,domain,specs):
 
 def _outer_rules(base,spec):
     """[(prefix, gitignore rules, exclude regexes, include regexes)] that a document folder's walk applies besides its own .gitignore:
-    those of each source it was split out of (its top-level .gitignore, exclude globs and include globs: a file must match one of
-    them) and the .gitignore of every folder between that source's root and the document folder, each matched against the path
+    those of each source it was split out of (its top-level .gitignore, exclude globs and include globs, [] for none) and the
+    .gitignore of every folder between that source's root and the document folder (include None), each matched against the path
     from its own folder."""
     out=[]
     base=Path(os.path.realpath(base))
@@ -252,7 +252,7 @@ def _outer_rules(base,spec):
         for i in range(1,len(parts)):
             folder=top.joinpath(*parts[:i])
             rules=gitignore(folder)
-            if rules:out.append(('/'.join(parts[i:])+'/',rules,[],[]))
+            if rules:out.append(('/'.join(parts[i:])+'/',rules,[],None))
     return out
 
 def _gitignores(base,spec):
@@ -344,9 +344,12 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
     exclude=_patterns(spec.get('exclude') or [])
     folder=bool(spec.get('document_folder'))
     outer=_outer_rules(base,spec) if folder else []
+    # The sources a document folder was split out of: a file is taken when one of them would take it (no include globs, or one
+    # matches), while any one's exclude globs or .gitignore leave it out.
+    scopes=[(prefix,inc) for prefix,_,_,inc in outer if inc is not None]
     def skipped(path,is_dir):
-        return ignored(rules,path,is_dir) or _any(exclude,path) or any(ignored(r,prefix+path,is_dir) or _any(x,prefix+path)
-                                                                       or (not is_dir and inc and not _any(inc,prefix+path)) for prefix,r,x,inc in outer)
+        return (ignored(rules,path,is_dir) or _any(exclude,path) or any(ignored(r,prefix+path,is_dir) or _any(x,prefix+path) for prefix,r,x,_ in outer)
+                or (not is_dir and bool(scopes) and all(inc and not _any(inc,prefix+path) for prefix,inc in scopes)))
     extensions=None if folder else DOC_EXT|(HTML_EXT if spec.get('kind','folder') in {'html-export','git-wiki','confluence','notion'} else CODE_EXT)
     from .folder_policy import no_dot_parts,stricter
     real=policy.real(base) if policy is not None else None   # policy is judged on the folder itself, never on an alias of it

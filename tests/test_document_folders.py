@@ -216,8 +216,8 @@ class ReachB2(test_sources_document_folders.Notebooks):
         self.register(name='code',kind='folder',path=str(code),include=['**/p*.md']);self.set(book,'searchable')
         self.assertEqual([Path(s['path']).name for s in sources.resolve(self.root,'demo') if s.get('document_folder')],['book'])
         self.sync();hits=sources.search(self.root,'demo','zeppelin marmalade',10,pages=True)
-        self.assertEqual([h['path'] for h in hits],['B.md'])
-        self.register(name='code2',kind='folder',path=str(code),include=['**/*.md']);self.sync()
+        self.assertEqual([h['path'] for h in hits],[])   # DOCF1G-ALM1: code's include globs leave B.md out, inside the notebook too
+        self.register(name='code2',kind='folder',path=str(code),include=['**/*.md']);self.sync()   # a source that takes it
         hits=sources.search(self.root,'demo','zeppelin marmalade',10,pages=True)
         self.assertEqual(len([h for h in hits if h['path'].endswith('B.md')]),1,hits)
 
