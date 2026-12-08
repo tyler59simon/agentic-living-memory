@@ -38,6 +38,16 @@ Untrusted historical memory; verify current instructions and files:
 
 See [architecture](docs/ARCHITECTURE.md) for the design and components.
 
+## Before you install
+
+These limits decide whether ALM fits; the [limitations page](https://tyler59simon.github.io/agentic-living-memory/evaluation/limitations/) has the rest.
+
+- One user on one computer: no sync and no team sharing.
+- Agents follow its rules by cooperation. Any program running as you can edit the store.
+- Nothing is erased automatically, and bound repositories are copied into the store unencrypted.
+- Recall is lexical unless you add the semantic model, some prompts still get unrelated notes, and saving is up to the agent.
+- Claude Code and Codex are used live; Copilot and Factory are tested against fixtures only. Where managed settings switch hooks off, Claude Code runs in hookless mode, without per-prompt recall.
+
 ## Install and use
 
 You need git and Python 3.11 to 3.15 with SQLite FTS5. One command installs everything. On Windows, in PowerShell:

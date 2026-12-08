@@ -1,6 +1,6 @@
 # Limitations
 
-Agentic Living Memory (ALM) is a single-user, local store whose rules agents follow by cooperation, not by force. Its retrieval is good at notes that share words with the prompt and weaker at paraphrases and at staying quiet, and some agents give hooks less to work with. The lists below group the limits by area, each with its reference page.
+Agentic Living Memory (ALM) is a single-user, local store whose rules agents follow by cooperation, not by force. Its retrieval is good at notes that share words with the prompt and weaker at paraphrases and at staying quiet, and some agents give hooks less to work with. The lists below group the limits by area.
 
 ## Governance and security
 
@@ -48,16 +48,17 @@ See [Trust and data handling](trust.md) and the [security reference](../referenc
 - **The model is static:** potion-retrieval-32M averages word meanings and does not read word order, so it cannot tell "A replaced B" from "B replaced A".
 - **False injections remain:** on the synthetic bank holdout, a note was injected for 5 of 20 prompts that should get none with the semantic model, and 7 of 20 without it. See [Retrieval measurements](retrieval.md).
 - **`ask` rarely says "nothing":** most questions no source answers still get excerpts, because the relevance floor does not separate them on a large corpus. Many of those excerpts come from files that only mention the question's subject in passing, so read them as leads, not answers.
-- **Speed is not guaranteed:** each hook is a Python process start (about 100 to 150 ms) plus retrieval. CLI `search` reads every note to confirm the index is fresh, so it slows as a domain grows.
+- **Speed is not guaranteed:** each hook is a Python process start (about 100 to 150 ms) plus retrieval. CLI `search` reads every note to check the index, so it slows as a domain grows.
 
 ## Agents
 
-What a hook can do depends on what the host lets it do. The [integration reference](../reference/integration.md) has the full table, checked against each host's hook reference on 2026-12-02.
+What a hook can do depends on the host. The [integration reference](../reference/integration.md) has the full table.
 
 - **Hints:** Factory and Antigravity CLI get no file, map or command hints, because their hosts give PreToolUse no way to add context.
 - **Compaction:** only Claude Code lets the hook steer the compaction summary. Antigravity CLI has no compaction, subagent or SessionEnd hook.
 - **Transcript reminders:** the Stop reminders that read the transcript (a verified fix, an approved plan) work only in Claude Code and Codex, the two transcript formats ALM reads.
-- **Live testing:** The maintainer uses Claude Code and Codex live and verified Antigravity CLI live with agy 1.5.15. The tests check Factory and Copilot against fixtures and vendor documentation only.
+- **Live testing:** Claude Code and Codex are used live, and Antigravity CLI was checked live with agy 1.5.15. Factory and Copilot are tested against fixtures and vendor documents only.
+- **Managed hook locks:** where managed settings switch hooks off, Claude Code gets [hookless mode](../harnesses/claude-code.md#limits): the agent runs `alm start`, with no per-prompt recall or Stop reminder.
 - **Wiring is not proof:** hook configuration alone does not show that the agent trusts and runs the hooks. Check the agent's `/hooks` view, then the last observed invocation in `alm doctor`.
 
 ## Model-backed features

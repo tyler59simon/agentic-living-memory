@@ -74,13 +74,17 @@ An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs t
 ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags. Within 1.x these stay compatible:
 
 - **Notes:** the Markdown note files, their front matter fields and their body sections. New notes are written with `schema_version: 3`; notes from earlier versions (schema 1 and 2) are still read, and `alm migrate --note-types` rewrites them.
-- **Store configuration:** `bindings.json`, `sources.json` and `~/.config/agentic-living-memory/config.json` keep their fields. A release that needs to change them does it as a journaled migration you can undo, such as `alm migrate --schema`.
-- **The command line:** command names and options, and the fields of each command's `--json` result that [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md) documents. New fields can appear; `ok` and `error.code` keep their meaning. The plain-text output is for people and can change in any release.
+- **Store configuration:** `bindings.json` (`version` 2), `sources.json` and `~/.config/agentic-living-memory/config.json` (`version` 1) keep their fields. A release that needs to change them does it as a journaled migration you can undo, such as `alm migrate --schema`.
+- **The command line:** command names and options, and the fields of each command's `--json` result that [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md) documents. New fields can appear, and `ok` keeps its meaning. The plain-text output is for people and can change in any release.
+- **Errors and exit codes:** an error prints `{"ok": false, "error": {"code", "message", "next"}}` on stderr. The codes `invalid`, `busy`, `revision_required`, `stale` and `conflict` keep their meaning, and so do the exit codes: 0 for success, 1 for a `wiki` or `pdf` build that stopped or a crash, 2 for `invalid`, `busy` and `revision_required`, 5 for `conflict` and 6 for `stale`. The words that start a message, such as `stale_revision`, are text for the reader and can change.
+- **`alm version`:** the fields `release`, `install` (`release`, `commit`, `dirty`, `source` and `interpreter`), `python` and `commands`. `alm --version` prints `alm X.Y.Z`.
+- **MCP tools:** the alm-read tools (`search`, `read`, `ask`, `open`, `log`, `help`) and the alm-write tools (`capture`, `update`, `check`, `confirm`, `resolve`) keep their names and arguments. New optional arguments can appear.
 
 These can change in any release:
 
-- **Hook wiring and the instruction block:** `integrations/setup.py` writes them, and `alm upgrade` lists the agents whose wiring a new copy changes (`--rewire` rewires them).
-- **Derived files:** the SQLite indexes, `.cache/` and the views are rebuilt from the notes.
+- **Hook wiring and the instruction block:** `integrations/setup.py` writes them, including what Claude Code hookless mode adds (the `CLAUDE.local.md` block and the store's `hookless/` folder). `alm upgrade` lists the agents whose wiring a new copy changes; `alm upgrade --rewire`, or running the listed `integrations/setup.py HARNESS --hooks` commands, brings it up to date.
+- **Derived files:** the SQLite indexes and their format version, `.cache/` and the views are rebuilt from the notes.
+- **MCP protocol revisions:** the revisions the servers speak follow the MCP specification; new ones are added as it changes.
 - **Python versions:** the supported range (now 3.11 to 3.15) follows the Python release cycle; `CHANGELOG.md` names each change.
 
 A change that breaks something in the first list waits for 2.0.0 and comes with a migration and a `CHANGELOG.md` entry.
@@ -190,4 +194,4 @@ For an existing store, run `migrate --schema` (one journaled write; `undo OPERAT
 
 No skill, marketplace registration, sandbox weakening, or additional model service is required. This release does not automatically remove unrelated or policy-protected residue from earlier experiments. See RECOVERY.md before manually restoring an older installation.
 
-**Automatic note maintenance** is installed but off. `maintenance.json` is absent or `enabled: false` until someone runs `maintenance enable`, and neither `install.py`, an upgrade, `restore-backup` nor a relocation turns it on. Enabling it lets a detached worker send redacted notes to the configured model (Sonnet by default, within 10 notes and 1 USD a day); see `NOTE_MAINTENANCE.md`. After an install, `version` lists `maintenance` under `capabilities` and `maintenance status` reports `enabled: false`. Because the generated instruction block changed, run the `integrations/setup.py HARNESS --hooks` steps the install lists for each agent.
+**Automatic note maintenance** is installed but off. `maintenance.json` is absent or `enabled: false` until someone runs `maintenance enable`, and neither `install.py`, an upgrade, `restore-backup` nor a relocation turns it on. Enabling it lets a detached worker send redacted notes to the configured model (Sonnet by default, within 10 notes and 1 USD a day); see `NOTE_MAINTENANCE.md`. After an install, `maintenance status` reports `enabled: false`. Because the generated instruction block changed, run the `integrations/setup.py HARNESS --hooks` steps the install lists for each agent.

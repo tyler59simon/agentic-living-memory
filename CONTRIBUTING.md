@@ -35,6 +35,10 @@ Docs, comments, commit messages and notes follow [WRITING.md](docs/WRITING.md): 
 
 Flowcharts on the documentation site and in `architecture/` use the shared node classes in [architecture/README.md](architecture/README.md#diagram-style), so ALM's parts, files on disk and outside systems look the same in every diagram. When the code's structure changes, update `architecture/plan.md` and the diagrams as that page describes.
 
+## Compatibility
+
+[Versions and compatibility](docs/INSTALLATION.md#versions-and-compatibility) lists what 1.x keeps stable: notes, store configuration, command names and options, documented `--json` fields, error codes and exit codes, `alm version` and the MCP tools. A change that breaks one of those waits for 2.0.0 and comes with a migration. A change to something on its other list, such as hook wiring, needs a `CHANGELOG.md` entry.
+
 ## Pull request checklist
 
 - The full test suite passes on your platform.

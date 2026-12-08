@@ -829,17 +829,17 @@ Generic batch payload: `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`.
 ### Domains, upgrade and version
 
 - `domains` lists bound domains and any domain folder on disk. Each has `bound`, `prefixes`, `active` and `archived` note counts. The result also includes `aliases`, `global_domains` and `foreign_domains`.
-- `upgrade` updates the installed copy from the git checkout it was installed from (`install.source` in `version`). It refuses unless that checkout has no uncommitted changes and is on the branch `origin/HEAD` names (else `main`). It runs `git pull --ff-only` there, then runs the checkout's `install.py` with the Python recorded in the install (one journaled write in the install folder).
+- `upgrade` updates the installed copy from the git checkout it was installed from (`install.source` in `version`). It refuses unless that checkout has no uncommitted changes and is either on the branch `origin/HEAD` names (else `main`) or detached at a release tag. On a release it runs `git fetch --tags` and checks out the newest stable `vX.Y.Z` tag (`channel: release`); on the branch it runs `git pull --ff-only` (`channel: branch`). Then it runs the checkout's `install.py` with the Python recorded in the install (one journaled write in the install folder).
 
   `--pdf` passes `--pdf` to `install.py`, which installs the optional pypdf package (PDF text in document folders). With a current copy, `--pdf` installs pypdf through the installed copy's `install.py`, run with the recorded Python. `--no-pdf` passes `--no-pdf`. Without either, `install.py` runs without a terminal and does not ask.
 
-  It returns `{ok, status, source, branch, from, to, commits, files, next_steps, wiring_current, operation_id, undo, warnings?, notice?, pdf_text?, restart}` (`pdf_text` is install.py's `{enabled, version?, reason?}`): `status` is `upgraded` or `current` (the checkout is at the installed commit, so nothing is installed). `undo i-...` puts the previous package files back.
+  It returns `{ok, status, source, branch, channel, tag?, from, to, commits, files, next_steps, wiring_current, operation_id, undo, warnings?, notice?, pdf_text?, restart}` (`pdf_text` is install.py's `{enabled, version?, reason?}`): `status` is `upgraded` or `current` (the checkout is at the installed commit, so nothing is installed). `undo i-...` puts the previous package files back.
 
   `next_steps` are the `setup.py HARNESS --hooks` commands for the agents whose wiring the new copy changes. `--hooks` matters only for Factory, which gets only the instruction block without it; setup writes the hooks for the other agents with or without the flag. It needs no store, is not auto-allowed for agents (it reaches the network), and subagents are refused.
 
 - `version` returns `ok`, `release`, `install`, `python` and `commands` (the sorted command names).
 
-  `release` is the `CORE_RELEASE` constant. `install` holds `release`, `commit`, `dirty` and `source` from the installed copy's ownership record, or null outside an installed copy.
+  `release` is the `CORE_RELEASE` constant. `install` holds `release`, `commit`, `dirty`, `source` and `interpreter` from the installed copy's ownership record, or null outside an installed copy.
 
   `doctor` returns the same `release` and `install`, and warns when the source checkout's HEAD is newer than the installed commit. Its `pdf_text` (`{enabled, version?, reason?}`) says whether PDF text in document folders is on; off is not a warning, and `reason` says how to turn it on.
 
@@ -907,7 +907,7 @@ With `--session`, capture and update refuse text that repeats a `<private>` span
 
 Errors print `{"ok":false,"error":{"code","message","next"}}` on stderr (at a terminal without `--json`: one `alm: error (CODE): MESSAGE` line and, when there is one, a `next: ...` line).
 
-`next` is a plain next step and appears only where there is one: binding or `--domain` for `unbound_project`, the `--root` check and `bind` for `no_store`, `COMMAND --help` for `bad_arguments` (an unknown flag or value, also reported as JSON), `history` for `not_found: no operation`, `search` for an unknown note, reading the note and passing its revision for `revision_required`, reading it again and redoing the change for `stale` (`stale_revision: ...`), `--type policy` or `--type preference` (or no `--rule`) for `rule_type`, and a retry for `busy`. Error exit codes: invalid=2, busy=2 (the store lock timed out; retry), conflict=5, stale=6.
+`next` is a plain next step and appears only where there is one: binding or `--domain` for `unbound_project`, the `--root` check and `bind` for `no_store`, `COMMAND --help` for `bad_arguments` (an unknown flag or value, also reported as JSON), `history` for `not_found: no operation`, `search` for an unknown note, reading the note and passing its revision for `revision_required`, reading it again and redoing the change for `stale` (`stale_revision: ...`), `--type policy` or `--type preference` (or no `--rule`) for `rule_type`, and a retry for `busy`. Error exit codes: invalid=2, busy=2 (the store lock timed out; retry), revision_required=2, conflict=5, stale=6. Exit 1 means a `wiki` or `pdf` build stopped on an error (the result has `ok: false`) or the command crashed.
 
 The code comes from the message's own wording, the text before any quoted value or `: detail`. A note title, tag or path quoted in a message never changes it. Native host event wrappers fail with their adapter's bounded output contract.
 

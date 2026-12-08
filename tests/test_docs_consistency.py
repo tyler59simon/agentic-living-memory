@@ -63,4 +63,44 @@ class DocLinks(unittest.TestCase):   # REL-R2
         for doc in [ROOT/'README.md',ROOT/'docs'/'INSTALLATION.md',ROOT/'docs'/'INTEGRATION.md',*ROOT.glob('docs/adapters/**/*.md')]:
             with self.subTest(doc=doc.name):self.assertNotIn('py -3.15',doc.read_text(encoding='utf-8'))
 
+class CompatibilityPromise(unittest.TestCase):   # REL-COMPAT: what INSTALLATION.md says 1.x keeps stable matches the code
+    def setUp(self):
+        text=(ROOT/'docs'/'INSTALLATION.md').read_text(encoding='utf-8')
+        self.section=text.split('## Versions and compatibility',1)[1].split('\n## ',1)[0]
+
+    def bullet(self,label):
+        found=re.search(r'^- \*\*'+re.escape(label)+r':\*\*(.*)$',self.section,re.M)
+        self.assertIsNotNone(found,f'no {label} bullet in Versions and compatibility')
+        return found.group(1)
+
+    def test_error_codes_and_exit_codes(self):
+        import io,contextlib
+        from core.cli import error_code,report_error
+        line=self.bullet('Errors and exit codes')
+        named=set(re.findall(r'`([a-z_]+)`',line.split('keep their meaning')[0]))-{'ok','error','code','message','next'}
+        samples={'busy':error_code('timed out locking store',TimeoutError()),'revision_required':error_code('revision_required: pass it'),
+                 'stale':error_code('stale_revision: changed'),'conflict':error_code('conflict: two notes'),'invalid':error_code('bad_arguments: x')}
+        self.assertEqual(named,set(samples.values()))
+        for code in named:
+            with contextlib.redirect_stderr(io.StringIO()):exit_code=report_error('x',code,True)
+            with self.subTest(code=code):self.assertRegex(line,rf'{exit_code} for [^.]*`{code}`')
+
+    def test_mcp_tool_names(self):
+        from core.mcp_server import _tools
+        line=self.bullet('MCP tools')
+        read,write=line.split('alm-write')
+        self.assertEqual(set(re.findall(r'`([a-z]+)`',read)),set(_tools('read')))
+        self.assertEqual(set(re.findall(r'`([a-z]+)`',write)),set(_tools('write')))
+
+    def test_version_fields(self):
+        from types import SimpleNamespace
+        from core.cli import _cmd_version
+        from core.installer_lifecycle import installed_stamp
+        result=_cmd_version(None,None,None,None,None,SimpleNamespace(choices={'version':None}))
+        line=self.bullet('`alm version`')
+        top,install=line.split('(',1)[0]+line.split(')',1)[1],line.split('(',1)[1].split(')',1)[0]
+        self.assertEqual(set(re.findall(r'`([a-z_]+)`',top)),set(result)-{'ok'})
+        stamp=installed_stamp(ROOT) or {'release':0,'commit':0,'dirty':0,'source':0,'interpreter':0}
+        self.assertEqual(set(re.findall(r'`([a-z_]+)`',install)),set(stamp))
+
 if __name__=='__main__':unittest.main()

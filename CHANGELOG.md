@@ -6,6 +6,17 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 First versioned release. Earlier work was not versioned; `git log` has the full history.
 
+### Known limits
+
+The [limitations page](https://tyler59simon.github.io/agentic-living-memory/evaluation/limitations/) lists them all. Before installing, know that:
+
+- ALM serves one user on one computer, with no sync and no team sharing.
+- Agents follow its rules by cooperation; any program running as you can edit the store.
+- Nothing is erased automatically, and bound repositories are copied into the store unencrypted.
+- Recall is lexical unless you add the semantic model, some prompts still get unrelated notes, and saving is up to the agent.
+- Claude Code and Codex are used live; Copilot and Factory are tested against fixtures only. Under managed hook locks Claude Code runs in hookless mode, without per-prompt recall.
+- It needs Python 3.11 to 3.15 with SQLite FTS5.
+
 ### Added
 
 - Hookless mode for Claude Code. When managed settings set `allowManagedHooksOnly` or `disableAllHooks`, or your own `settings.json` sets `disableAllHooks`, `integrations/setup.py claude` no longer only warns. It installs a hookless block in `CLAUDE.md`, a deny rule on the store, and a `CLAUDE.local.md` import of a per-folder context file that every memory write renders again. The agent opens its session with the new `alm start`.
