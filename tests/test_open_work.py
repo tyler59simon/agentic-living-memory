@@ -21,6 +21,13 @@ def junction(link,target):
 
 
 class OpenWork(StoreFixture):
+    def setUp(self):
+        super().setUp()
+        # open serves what the page index reached within its budgets (0.2 s walk, 0.5 s index) and says pages_stale; a busy CI
+        # runner can miss them. These tests check what open serves, so they get the whole index (budgets: test_folder_index).
+        from unittest.mock import patch
+        for name in ('WALK_SECONDS','INDEX_SECONDS'):
+            budget=patch.object(docs_index,name,60);budget.start();self.addCleanup(budget.stop)
     def plan(self,title,actions,done=(),kind='plan',**kw):
         return self.note(title,render('A plan.',actions=actions,done=done),type=kind,**kw)
     def cli(self,*argv):

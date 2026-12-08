@@ -56,6 +56,8 @@ class Provenance(StoreFixture):
         # PowerShell takes -Name:Value; only a slash after ':' or '/' is a URL.
         target=(self.project/'core'/'cli.py').as_posix()
         self.assertEqual(runtime.raw_paths(f'Set-Content -LiteralPath:{target} -Value x'),[target])
+        self.assertEqual(runtime.raw_paths('Set-Content -LiteralPath:/srv/app/cli.py -Value x'),['/srv/app/cli.py'])   # pwsh on macOS and Linux
+        self.assertEqual(runtime.raw_paths('Invoke-WebRequest -Uri:https://example.com/x'),[])
     def test_files_a_read_only_command_names_are_not_edits(self):
         # PROV-1: one opaque command made the whole PowerShell line mutating, and the Select-String targets were recorded as edited.
         a,b=self.project/'core'/'a.md',self.project/'core'/'b.md'

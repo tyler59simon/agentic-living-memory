@@ -81,8 +81,11 @@ class McpServer(StoreFixture):
                          {'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':['search']}},
                          {'jsonrpc':'2.0','id':4,'result':{}},                            # a response: no reply
                          ping)
-        self.assertEqual([(r['id'],r.get('error',{}).get('code')) for r in replies],
-                         [(None,-32700),(None,-32700),('\ud800',-32601),(None,-32600),(2,-32600),(3,-32602),(9,None)])
+        # The deep nesting is a parse error where the decoder runs out of stack, and valid JSON that is no request (-32600)
+        # where it does not (Python 3.15 on Linux and macOS).
+        self.assertIn(replies[0]['error']['code'],(-32700,-32600))
+        self.assertEqual([(r['id'],r.get('error',{}).get('code')) for r in replies[1:]],
+                         [(None,-32700),('\ud800',-32601),(None,-32600),(2,-32600),(3,-32602),(9,None)])
 
     def test_a_line_over_the_limit_is_skipped_without_reading_it_whole(self):
         with patch.object(mcp_server,'LIMIT',64):

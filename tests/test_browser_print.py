@@ -52,7 +52,10 @@ class Fake(unittest.TestCase):
 
 class Print(Fake):
     def test_argv_page_profile_and_no_budget_without_diagrams(self):
-        out=self.run_fake(html='<h1>T</h1>');log=self.log();folder=Path(log['cwd'])
+        out=self.run_fake(html='<h1>T</h1>');log=self.log()
+        # The browser runs in the temp folder; on macOS its cwd reads /private/var/... for the /var/... the argv names.
+        folder=Path(next(a.split('=',1)[1] for a in log['argv'] if a.startswith('--user-data-dir='))).parent
+        self.assertEqual(Path(log['cwd']).resolve(),folder.resolve())
         self.assertEqual(log['argv'],['--headless','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking',
                                       '--disable-sync','--disable-component-update','--host-resolver-rules=MAP * ~NOTFOUND',f'--user-data-dir={folder/"profile"}',
                                       '--no-pdf-header-footer','--generate-pdf-document-outline',f'--print-to-pdf={folder/"out.pdf"}',(folder/'page.html').resolve().as_uri()])
@@ -123,7 +126,7 @@ class Print(Fake):
     def test_cleanup_runs_when_the_job_object_fails_or_an_interrupt_comes(self):
         # The browser hangs; the job object raises (or the wait is interrupted): the browser and its child are still killed.
         def boom(process):raise KeyboardInterrupt
-        for target in ('_Job','wait'):
+        for target in ('_Job','wait') if os.name=='nt' else ('wait',):   # the job object exists only on Windows
             with self.subTest(target=target):
                 for name in ('parent.pid','child.pid'):(self.dir/name).unlink(missing_ok=True)
                 real_popen=bp.subprocess.Popen

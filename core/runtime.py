@@ -286,7 +286,9 @@ def raw_paths(value):
         # A slash after ':' or '/' is part of a URL (https://host/x), not the start of a path; a drive path after ':' is a
         # PowerShell -Name:Value argument (-LiteralPath:C:/x).
         absolute=re.findall(r'(?:(?<![\w])[A-Za-z]:[\\/]|(?<![\w:/])/)[^\s\"\x27;|<>]+',value)
-        return patch+quoted+absolute
+        # The POSIX form of that argument (pwsh on macOS and Linux): -LiteralPath:/x, one slash.
+        named=re.findall(r'(?<![\w-])-[A-Za-z]+:(/(?!/)[^\s\"\x27;|<>]+)',value)
+        return patch+quoted+absolute+named
     return []
 
 def _sync_vaults(root,trigger,min_interval=0):

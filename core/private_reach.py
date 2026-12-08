@@ -416,6 +416,7 @@ def shell_reach(text,grammar,cwd,found,depth=0):
         return None
     commands,nested=scanned
     state={'cwd':str(cwd)}
+    posix_ps=grammar=='powershell' and os.sep=='/'   # pwsh on macOS and Linux takes \ as a path separator (its escape is `)
 
     def judge(words,depth):
         i=0
@@ -445,12 +446,14 @@ def shell_reach(text,grammar,cwd,found,depth=0):
         logical=prog in CD and '-P' not in args   # cd link/.. goes to the link's own folder, not its target's parent
         for word in [head[0][0]]*bool(SEPARATORS.search(head[0][0]))+(args if prog not in TEXT_ONLY else []):
             for value in _candidates(word):
+                if posix_ps:value=value.replace('\\','/')
                 path=_absolute(value,here)
                 if not (os.path.isabs(os.path.expanduser(os.path.expandvars(value))) or SEPARATORS.search(value) or os.path.lexists(path)):continue
                 hit=inside(os.path.normpath(path) if logical else path,found)
                 if hit:return 'read',hit,value
         if prog in CD:
             target=next((a for a in args if not a.startswith('-')),None)
+            if target and posix_ps:target=target.replace('\\','/')
             if target:state['cwd']=os.path.normpath(_absolute(target,here))   # cd is logical: cd link/.. is the link's folder
             return None
         roots=_roots(prog,args,grammar,here)
