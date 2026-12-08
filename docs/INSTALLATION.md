@@ -11,7 +11,7 @@ The scripts check for git and a Python and print the command that installs a mis
 
 They clone into `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere (`ALM_SOURCE_DIR` overrides; `ALM_REPO` names another repository), or update an existing clone there, then run its `install.py --wire-all` with the options you pass. A folder there that is not a git clone stops them. For a person at a terminal they discard `install.py`'s JSON result; a scripted run keeps it on stdout.
 
-The scripts install the newest release. They check out a new clone, or one that sits on a release, at the newest `vX.Y.Z` tag (skipping pre-releases such as `v1.1.0-rc1`), and pull a clone on a branch with `git pull --ff-only`. Before the first release there is no tag, and a new clone stays on the default branch. `ALM_REF` names a branch or tag to install instead.
+The scripts install the newest release. They check out a new clone, or one that sits on a release, at the newest `vX.Y.Z` tag (skipping pre-releases such as `v1.1.0-rc1`), and pull a clone on a branch with `git pull --ff-only`. When the repository has no release tag, a new clone stays on the default branch. `ALM_REF` names a branch or tag to install instead.
 
 From a clone, run `py install.py`. Before it imports anything, it checks the Python that runs it: it refuses a Python older than 3.11, or a SQLite without FTS5, with `python_version` or `sqlite_fts5`. It then looks for one that works (the `py -0p` list on Windows; `python3.15` to `python3.11` on PATH, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` and python.org builds elsewhere). At a terminal it asks whether to use the newest one found and reruns itself with it; otherwise the error names the command to run, or how to install Python when none was found.
 
@@ -71,7 +71,7 @@ An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs t
 
 ## Versions and compatibility
 
-ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags. Within 1.x these stay compatible:
+ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags, which the installers and `alm upgrade` follow. Each release also has a branch, `agentic-living-memory-X.Y.Z`, and the `latest` branch points at the newest release; both hold the tagged commit. Within 1.x these stay compatible:
 
 - **Notes:** the Markdown note files, their front matter fields and their body sections. New notes are written with `schema_version: 3`; notes from earlier versions (schema 1 and 2) are still read, and `alm migrate --note-types` rewrites them.
 - **Store configuration:** `bindings.json` (`version` 2), `sources.json` and `~/.config/agentic-living-memory/config.json` (`version` 1) keep their fields. A release that needs to change them does it as a journaled migration you can undo, such as `alm migrate --schema`.

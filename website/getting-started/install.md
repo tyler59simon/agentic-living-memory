@@ -50,7 +50,7 @@ These limits decide whether ALM fits; the [limitations page](../evaluation/limit
 
 The script checks for git and Python 3.11 or later. When one is missing, it prints the command that installs it (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`) and stops; run that, then run the installer again. The scripts never install git or Python themselves.
 
-The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere, checked out at the newest release (a `vX.Y.Z` tag; the default branch until the first release). A second run updates that clone to the newest release. `ALM_SOURCE_DIR` chooses another folder, and `ALM_REF` names a branch or tag to install instead.
+The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere, checked out at the newest release (a `vX.Y.Z` tag; the default branch when there is no release tag). A second run updates that clone to the newest release. `ALM_SOURCE_DIR` chooses another folder, and `ALM_REF` names a branch or tag to install instead.
 
 ## From a clone
 

@@ -39,6 +39,10 @@ Flowcharts on the documentation site and in `architecture/` use the shared node 
 
 [Versions and compatibility](docs/INSTALLATION.md#versions-and-compatibility) lists what 1.x keeps stable: notes, store configuration, command names and options, documented `--json` fields, error codes and exit codes, `alm version` and the MCP tools. A change that breaks one of those waits for 2.0.0 and comes with a migration. A change to something on its other list, such as hook wiring, needs a `CHANGELOG.md` entry.
 
+## Releasing
+
+Set `__version__` in `core/__init__.py`, date the version's `CHANGELOG.md` entry, and optionally write the release page text in `.github/release-notes/vX.Y.Z.md`. Then push a `vX.Y.Z` tag on a commit of `main`. `.github/workflows/release.yml` runs the full test matrix, then creates the `agentic-living-memory-X.Y.Z` branch, the GitHub release and moves `latest` to the release, and deploys the documentation site from the tag. Tags with a suffix, such as `v1.1.0-rc1`, start no release.
+
 ## Pull request checklist
 
 - The full test suite passes on your platform.

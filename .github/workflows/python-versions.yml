@@ -1,11 +1,13 @@
 # Runs the full unittest suite on Python 3.11 and 3.15 on Windows, Linux and macOS, then installs the
 # package on each OS and drives the installed copy (CLI, every hook adapter, the `alm` launcher).
-# Manual only (Actions > Python versions > Run workflow, or `gh workflow run python-versions.yml --ref BRANCH`):
+# Run by hand (Actions > Python versions > Run workflow, or `gh workflow run python-versions.yml --ref BRANCH`), and by
+# release.yml before it publishes a release:
 # a Windows test job takes about 40 minutes, Linux about 8, and jobs run in parallel.
 name: Python versions
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

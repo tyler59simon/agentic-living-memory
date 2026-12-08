@@ -8,7 +8,7 @@
 # It checks for git and Python and only says how to get them; it installs neither. It clones the repository into
 # %LOCALAPPDATA%\agentic-living-memory-src (ALM_SOURCE_DIR overrides; ALM_REPO overrides the repository), or updates that
 # clone, and runs its install.py, which asks for the memory folder, wires the agents it finds and offers to bind a project.
-# It installs the newest release (a v1.2.3 tag; the default branch until the first release), and `alm upgrade` later moves
+# It installs the newest release (a v1.2.3 tag; the default branch when there is no release tag), and `alm upgrade` later moves
 # the clone to newer releases. ALM_REF names a branch or tag to install instead. Runs on Windows PowerShell 5.1 and
 # PowerShell 7.
 

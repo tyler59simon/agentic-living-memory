@@ -1,9 +1,11 @@
 name: Documentation site
 # Builds the site with scripts/build_docs.py (Zensical, strict: a broken link fails the build) and deploys it to
-# GitHub Pages. Runs only by hand: Actions > Documentation site > Run workflow, or `gh workflow run docs.yml`.
+# GitHub Pages. release.yml runs it from each release tag, so the site matches the release and its links to repository
+# files point at the tag. Run it by hand to redeploy: Actions > Documentation site > Run workflow, or `gh workflow run docs.yml`.
 # Needs Settings > Pages > Source: GitHub Actions.
 on:
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:

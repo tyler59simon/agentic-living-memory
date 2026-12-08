@@ -2,7 +2,7 @@
 
 This file lists the notable changes to Agentic Living Memory (ALM). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); the version lives in `core/__init__.py`. [Versions and compatibility](docs/INSTALLATION.md#versions-and-compatibility) says what 1.x keeps stable.
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-08
 
 First versioned release. Earlier work was not versioned; `git log` has the full history.
 
@@ -15,6 +15,7 @@ The [limitations page](https://tyler59simon.github.io/agentic-living-memory/eval
 - Nothing is erased automatically, and bound repositories are copied into the store unencrypted.
 - Recall is lexical unless you add the semantic model, some prompts still get unrelated notes, and saving is up to the agent.
 - Claude Code and Codex are used live; Copilot and Factory are tested against fixtures only. Under managed hook locks Claude Code runs in hookless mode, without per-prompt recall.
+- macOS installs are tested in CI, including runs that answer the installer's questions at a terminal, but no person has installed it on a Mac yet.
 - It needs Python 3.11 to 3.15 with SQLite FTS5.
 
 ### Added

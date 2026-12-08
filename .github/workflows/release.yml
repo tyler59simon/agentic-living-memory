@@ -1,0 +1,107 @@
+name: Release
+# Push a tag vX.Y.Z (matching __version__ in core/__init__.py) on a commit of main to publish that release:
+# the full test matrix runs first, then this workflow creates the agentic-living-memory-X.Y.Z branch and the GitHub
+# release, moves latest forward to the release, and deploys the documentation site from the tag. Tags with a suffix
+# (v1.1.0-rc1) start nothing, matching the installers, which skip them too.
+# latest and agentic-living-memory-* are covered by the "Release branches" ruleset (no deletion, no force-push), so
+# latest only ever moves forward. Every publish step can be rerun after a late failure: it accepts what an earlier
+# attempt made and refuses to replace anything different.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/python-versions.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      newest: ${{ steps.check.outputs.newest }}
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check the tag, the version and the changelog
+        id: check
+        run: |
+          version=${TAG#v}
+          code=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' core/__init__.py)
+          test "$code" = "$version" || { echo "Tag $TAG does not match __version__ $code in core/__init__.py"; exit 1; }
+          grep -qE "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}\$" CHANGELOG.md || { echo "CHANGELOG.md has no dated ## [$version] heading"; exit 1; }
+          commit=$(git rev-parse "$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" origin/main || { echo "$TAG ($commit) is not on main"; exit 1; }
+          newest=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "BRANCH=agentic-living-memory-$version" >> "$GITHUB_ENV"
+          if [ "$newest" = "$TAG" ]; then echo "newest=true"; else echo "newest=false"; fi >> "$GITHUB_OUTPUT"
+      - name: Publish the version branch
+        run: |
+          held=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [ -z "$held" ]; then
+            git push origin "$COMMIT:refs/heads/$BRANCH"
+          elif [ "$held" = "$COMMIT" ]; then
+            echo "$BRANCH already points at $COMMIT."
+          else
+            echo "$BRANCH already exists at $held, not at $COMMIT; each version branch is published once."; exit 1
+          fi
+      - name: GitHub release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it."
+            exit 0
+          fi
+          if [ -f ".github/release-notes/$TAG.md" ]; then
+            cp ".github/release-notes/$TAG.md" notes.md
+          else
+            awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {found=1; next} found && /^## \[/ {exit} found' CHANGELOG.md > notes.md
+          fi
+          test -s notes.md || { echo "No release notes for $TAG"; exit 1; }
+          gh release create "$TAG" --title "Agentic Living Memory $VERSION" --notes-file notes.md --verify-tag
+      - name: Move latest forward
+        run: |
+          held=$(git ls-remote origin refs/heads/latest | cut -f1)
+          if [ -z "$held" ]; then
+            git push origin "$COMMIT:refs/heads/latest"
+            echo "Created latest at $TAG."
+          elif [ "$held" = "$COMMIT" ]; then
+            echo "latest already holds $TAG."
+          else
+            git fetch -q origin latest
+            if git merge-base --is-ancestor "$held" "$COMMIT"; then
+              git push origin "$COMMIT:refs/heads/latest"
+              echo "Moved latest forward to $TAG."
+            elif git merge-base --is-ancestor "$COMMIT" "$held"; then
+              echo "latest is already past $TAG; leaving it."
+            else
+              echo "latest ($held) and $TAG ($COMMIT) have diverged; move latest by hand."; exit 1
+            fi
+          fi
+
+  # The site is rebuilt from the tag, so it matches the release. A rerun of an older release does not deploy.
+  # The github-pages environment must allow v* tags to deploy.
+  docs:
+    needs: publish
+    if: needs.publish.outputs.newest == 'true'
+    uses: ./.github/workflows/docs.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
