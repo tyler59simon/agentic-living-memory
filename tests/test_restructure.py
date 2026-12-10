@@ -185,6 +185,17 @@ class Runs(Base):
         self.assertIn('## History\n- NOTES-2 Layout\n  - Shipped 2026-12-10.', body)
         self.assertNotIn('[x]', body)
 
+    def test_a_second_run_skips_notes_an_unapplied_run_holds(self):
+        self.make('Cache layer', LEGACY)
+        self.make('Lock layer', LEGACY.replace('cache', 'lock'))
+        first = self.build(limit=1)
+        second = self.build()
+        self.assertEqual(len(first['notes']) + len(second['notes']), 2)
+        self.assertNotEqual(first['notes'][0]['ref'], second['notes'][0]['ref'])
+        self.assertEqual(self.build()['notes'], [])
+        rs.apply(self.root, 'demo', first['run'])
+        self.assertEqual(self.build(dry_run=True)['notes'], [])
+
     def test_list_and_show_through_the_cli(self):
         self.make('Cache layer', LEGACY)
         result = self.build()

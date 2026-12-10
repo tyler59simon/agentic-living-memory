@@ -125,10 +125,27 @@ def _has_done(note):
     return any(done for done, _ in nf.action_items(note.get('body') or ''))
 
 
+def pending(root, domain):
+    """{note id: revision} of the notes another run already holds (todo, failed or ready) or has applied, so a later run picks
+    different notes. A note that changed since (its revision moved) is free again."""
+    held = {}
+    for path in run_dir(root, domain).glob('r-*.json'):
+        try:
+            record = load_run(root, domain, path.stem)
+        except ValueError:
+            continue
+        for e in record['notes']:
+            if e['status'] in ('todo', 'failed', 'ready'):
+                held[e['id']] = e['revision']
+            elif e['status'] == 'applied' and e.get('applied_revision'):
+                held[e['id']] = e['applied_revision']
+    return held
+
+
 def select(domain, root, refs=(), types=(), project=None, limit=LIMIT_DEFAULT, archive=False):
     """The notes a run covers: the named refs (any layout), else the active notes of the domain that need a restructure (with
-    `archive`: that have finished action items), of the given types and project, digests (notes with sources) left out, oldest
-    update first, at most `limit`."""
+    `archive`: that have finished action items), of the given types and project, digests (notes with sources) and notes another
+    unapplied run holds left out, oldest update first, at most `limit`."""
     from .notes import find_note, inventory, resolve_ref
     if not 1 <= int(limit) <= LIMIT_MAX:
         raise ValueError(f'--limit must be 1 to {LIMIT_MAX}')
@@ -148,7 +165,9 @@ def select(domain, root, refs=(), types=(), project=None, limit=LIMIT_DEFAULT, a
             if note['id'] not in {n['id'] for n in picked}:
                 picked.append(note)
         return picked
+    held = pending(root, domain)
     found = [n for n in inventory(domain, root) if n.get('status', 'active') == 'active' and not n.get('sources')
+             and held.get(n['id']) != n.get('revision')
              and (not types or n.get('type') in types) and (not project or _project_of(n) == project)
              and (_has_done(n) if archive else needs_restructure(n))]
     found.sort(key=lambda n: str(n.get('updated') or ''))
@@ -564,7 +583,8 @@ def apply(root, domain, run, refs=()):
             if e['children']:
                 result = rewrite_with_children({'ref': e['ref'], 'revision': e['revision'], 'body': e['after']}, e['children'], domain, root)
                 operations.append(result['operation_id'])
-                e.update(status='applied', reason=None, operation=result['operation_id'], created=result['created'])
+                e.update(status='applied', reason=None, operation=result['operation_id'], created=result['created'],
+                         applied_revision=find_note(e['id'], domain, root)[1].get('revision'))
                 applied.append(e['ref'])
             else:
                 plain.append(e)
@@ -572,7 +592,8 @@ def apply(root, domain, run, refs=()):
             chunk = plain[i:i + REWRITE_MAX]
             result = rewrite([{'ref': e['ref'], 'revision': e['revision'], 'body': e['after']} for e in chunk], domain, root)
             for e in chunk:
-                e.update(status='applied', reason=None, operation=result.get('operation_id'))
+                e.update(status='applied', reason=None, operation=result.get('operation_id'),
+                         applied_revision=find_note(e['id'], domain, root)[1].get('revision'))
                 applied.append(e['ref'])
             if result.get('operation_id'):
                 operations.append(result['operation_id'])
