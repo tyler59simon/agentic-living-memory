@@ -776,7 +776,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Update the so
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
  'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip file','import':'Import an exported zip','confirm':'Mark a note still true',
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
- 'rewrite':'Rewrite several note bodies','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
+ 'rewrite':'Rewrite several note bodies','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
  'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types or --baseline)','rebuild':'Rebuild search indexes',
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
@@ -790,7 +790,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Update the so
 HELP_GROUPS=(
  ('Everyday',('help','start','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
  ('Maintenance',('review','maintenance','job','learning','aliases','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
- ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','remap','promote','source','project','system','type')),
+ ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','restructure','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
  ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','mcp','version')))
 
@@ -1347,6 +1347,22 @@ def build_parser():
     p.add_argument('--dry-run',action='store_true',help='--build: print the calls it would make, packet sizes and the budget; spends nothing')
     p.add_argument('--progress',action='store_true',help='--build: one JSON line per finished call on stderr')
     p.add_argument('--runner',choices=['claude','session','none'],help='--build: the model runner (default: the model_runner setting; session writes jobs for this session)')
+    p=sub('restructure')
+    p.add_argument('action',nargs='?',choices=['build','show','apply','list'],default='build',
+                   help='build (default): ask the model and save a preview, writing no note; show RUN: the diffs; apply RUN: write the ready notes; list: the runs')
+    p.add_argument('run_id',nargs='?',metavar='RUN',help='show, apply: the run (restructure list names them)')
+    p.add_argument('--ref',action='append',default=[],help='A note to restructure (REF, ID prefix or exact title), in any layout; repeatable. show and apply: only these notes of the run')
+    p.add_argument('--type',dest='types',action='append',default=[],help='Only notes of this type; repeatable')
+    p.add_argument('--project',help='Only notes tagged project/SLUG')
+    p.add_argument('--limit',type=int,default=20,help='Most notes in a run (default 20, at most 200); the oldest updated go first')
+    p.add_argument('--split',action='store_true',help='Let the model move whole topics of a long note into new linked notes (created on apply)')
+    p.add_argument('--archive-done',action='store_true',help='No model: move finished action items of plan, bug and risk notes into History, one line each')
+    p.add_argument('--run',dest='continue_run',metavar='RUN',help='build: continue a run, asking again for notes left todo or failed')
+    p.add_argument('--model',help='The Claude model alias (default sonnet)')
+    p.add_argument('--budget',help='Most to spend, in USD (default 5.00)')
+    p.add_argument('--dry-run',action='store_true',help='Print the notes, the calls and packet sizes; spends nothing and saves nothing')
+    p.add_argument('--progress',action='store_true',help='One JSON line per finished call on stderr')
+    p.add_argument('--runner',choices=['claude','session','none'],help='The model runner (default: the model_runner setting; session writes jobs for this session)')
     p=sub('pdf')
     ps=p.add_subparsers(dest='action',required=True,metavar='ACTION')
     def pdf_output(q):
@@ -1604,6 +1620,8 @@ def main(argv=None):
             reads=args.action=='browser' or sub_action in {'list','show'} or (
                 (args.action=='export' or sub_action=='export') and args.format=='json' and not args.out)
             if not reads:raise ValueError('Subagents are read-only: pdf export --format json (no --out), pdf agent list and show, and pdf browser are allowed; run the rest as --actor main')
+        if cmd=='restructure' and args.action=='build' and not args.archive_done and os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):
+            raise ValueError('Notes cannot be restructured from inside a model call')
         if cmd=='pdf' and getattr(args,'agent_action',None)=='build':
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('An agent PDF document cannot be built from inside a model call')
         if cmd=='config' and args.action=='set' and args.actor=='subagent':
@@ -2559,6 +2577,22 @@ def _cmd_pdf(args,root,domain,cwd,session,subs):
     except browser_print.PrintError as exc:
         raise ValueError(f'{exc.reason_code}: {exc.detail}') from None
 
+def _cmd_restructure(args,root,domain,cwd,session,subs):
+    if not domain:
+        raise ValueError(UNBOUND)
+    from . import restructure
+    if args.action=='list':
+        return {'ok':True,'runs':restructure.list_runs(root,domain)}
+    if args.action in ('show','apply'):
+        if not args.run_id:raise ValueError(f'restructure {args.action} needs RUN: restructure list names the runs')
+        return (restructure.show if args.action=='show' else restructure.apply)(root,domain,args.run_id,args.ref)
+    if args.run_id:raise ValueError('build takes no RUN; to continue a run pass --run RUN')
+    def progress(event):
+        print(json.dumps(event,separators=(',',':')),file=sys.stderr,flush=True)
+    return restructure.build(root,domain,args.ref,args.types,args.project,args.limit,args.split,args.archive_done,
+                             args.model or restructure.DEFAULT_MODEL,restructure.DEFAULT_BUDGET if args.budget is None else args.budget,
+                             args.dry_run,args.continue_run,progress if args.progress else None,runner=args.runner)
+
 def _cmd_batch(args,root,domain,cwd,session,subs):
     import contextlib,io
     batch=_payload(args)
@@ -2840,7 +2874,7 @@ _COMMAND_HANDLERS={
     'version':_cmd_version,'update':_cmd_update,'supersede':_cmd_supersede,'review':_cmd_review,
     'open':_cmd_open,'check':_cmd_check,'timeline':_cmd_timeline,'merge':_cmd_merge,
     'history':_cmd_history,'log':_cmd_log,'recover':_cmd_recover,'diff':_cmd_diff,
-    'maintenance':_cmd_maintenance,'semantic':_cmd_semantic,'views':_cmd_views,'wiki':_cmd_wiki,'pdf':_cmd_pdf,'batch':_cmd_batch,
+    'maintenance':_cmd_maintenance,'semantic':_cmd_semantic,'views':_cmd_views,'wiki':_cmd_wiki,'pdf':_cmd_pdf,'restructure':_cmd_restructure,'batch':_cmd_batch,
     'confirm':_cmd_state_change,'resolve':_cmd_state_change,'reopen':_cmd_state_change,
     'restore':_cmd_state_change,'delete':_cmd_state_change,'archive':_cmd_state_change,
     'project':_cmd_registry,'projects':_cmd_registry,'type':_cmd_registry,'types':_cmd_registry,

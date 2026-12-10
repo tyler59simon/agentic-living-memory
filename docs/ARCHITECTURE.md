@@ -254,6 +254,7 @@ The user brief is the one personal-memory note: a `brief` in a global domain wit
 - Active/resolved/archived/superseded states. Plan, bug and risk notes keep their prefix through the direct, journaled resolve/reopen.
 - Stable IDs, direct journaled update/supersede, and review dates by type.
 - Direct journaled archive/rewrite/remap/promote, registry writes and merge/delete/bulk retag (`governance.commit`, which records each file's before-bytes).
+- `restructure` (`core/restructure.py`) asks the model for each note's parts as JSON through `wiki_agent.Build` (or a `note-restructure` session job), assembles the body in Python and checks it with the deterministic fact gate (`core/fact_check.py`). Runs are previews in `.views/<domain>/restructure/`; apply goes through `notes.rewrite`, and a split through `notes.rewrite_with_children`, one journaled operation that creates the new notes and rewrites the parent.
 - Undo, direct for every kind.
 
 ### SQLite FTS5

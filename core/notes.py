@@ -340,8 +340,10 @@ INTERIM=re.compile(r'(?i)\b(?:'+_STRONG+'|'+_WEAK+r'|not reproduced)\b')   # bot
 INTERIM_TYPES=('bug','knowledge','decision')
 # A hypothesis said to be one: a **Hypothesis:** label, a line or bullet that starts "Hypothesis:", or a Hypothesis section.
 HYPOTHESIS=re.compile(r'(?im)\*\*hypothesis|^[ \t]*(?:[-*+][ \t]+)?hypothesis:|^##[ \t]+hypothesis\b')
-# A labelled cause, fix or outcome, or a section with that heading: when its text is not itself hedged, the note stopped being interim.
-RESOLUTION=re.compile(r'(?im)^(?:\s*[-*+]?\s*\*\*(?:root cause|fix|resolution|outcome|confirmed):?\*\*:?[ \t]*|##[ \t]+(?:root cause|fix|resolution|outcome)[ \t]*\n+[ \t]*)(\S[^\n]*)')
+# A labelled cause, fix or outcome, or a section whose heading names one ("## Fix", or since 1.1.0 "## How it was fixed",
+# "## What caused the crash"): when its text is not itself hedged, the note stopped being interim.
+RESOLUTION=re.compile(r'(?im)^(?:\s*[-*+]?\s*\*\*(?:root cause|fix|resolution|outcome|confirmed):?\*\*:?[ \t]*|'
+                      r'##[ \t]+[^\n]*?\b(?:root cause|caused?|fix(?:e[sd])?|resolution|resolved|outcome)\b[^\n]*\n+[ \t]*)(\S[^\n]*)')
 
 # A backtick fence's info string has no backtick (CommonMark), so ```mermaid x``` opening a line is an inline span.
 _FENCE_OPEN=re.compile(r' {0,3}(`{3,}(?=[^`]*$)|~{3,})[ \t]*(\S*)')
@@ -1293,14 +1295,40 @@ def change(note_id,domain,action,root=None,expected_revision=None,rehash=True,ac
         return result
 
 REWRITE_MAX=50
-# Maps and briefs keep fixed labelled bullets (`--set-detail` targets them), so a prose rewrite leaves them alone.
-REWRITE_FIXED_TYPES=('map','brief')
+def _rewrite_step(item,domain,root,changes,seen):
+    """(ref, domain, the note as it is, path relative to the store, new file text or None when unchanged, result entry) for one
+    rewrite item. The note keeps its
+    `updated`, `checked` and `review_by`: its facts did not change."""
+    if not isinstance(item,dict):raise ValueError('Each item is an object with ref, revision and body')
+    if 'title' in item:raise ValueError('rewrite never changes titles: [[links]] and filenames depend on them')
+    if set(item)-{'ref','revision','body'} or not all(isinstance(item.get(k),str) and item[k].strip() for k in ('ref','revision','body')):
+        raise ValueError('Each item needs ref, revision and body as non-empty strings, and nothing else')
+    d,note_id=resolve_ref(item['ref'],domain,root)
+    ref=f'{d}:{note_id}'
+    if note_id in seen:raise ValueError(f'{ref} appears twice')
+    seen.add(note_id)
+    path,note=find_note(note_id,d,root)
+    if note.get('status','active')!='active':raise ValueError(f'{ref} is not active')
+    step,_,_=_change_set(note_id,d,'update',root,item['revision'],pending=changes,rehash=False,body=item['body'])
+    rel=path.relative_to(root).as_posix()
+    after=parse_changed(step[rel],note)
+    after['updated']=note.get('updated')
+    if note.get('checked'):after['checked']=note['checked']
+    else:after.pop('checked',None)
+    if note.get('review_by'):after['review_by']=note['review_by']
+    else:after.pop('review_by',None)
+    text=serialize(after)
+    entry={'ref':ref,'title':note['title'],'type':note['type']}
+    warnings=quality_warnings(after)
+    if warnings:entry['quality_warnings']=warnings
+    return ref,d,note,rel,(None if text==path.read_bytes().decode('utf-8') else text),entry
 
 def rewrite(items,domain=None,root=None):
     """One direct, journaled write that replaces the bodies of several notes, for a rewrite of their prose. Each item is
     {"ref", "revision", "body"}; `revision` is the one the new body was written from, so a note changed since is
     refused. Titles never change here: [[links]] and filenames depend on them. The rewrite keeps each note's
-    `updated` and `review_by`, because its facts did not change."""
+    `updated` and `review_by`, because its facts did not change. Maps and briefs may be rewritten too (since 1.1.0
+    they are headed by content like any other note)."""
     root=Path(root or memory_root()).resolve()
     if not isinstance(items,list) or not items:raise ValueError('rewrite needs a JSON list of {"ref", "revision", "body"}')
     if len(items)>REWRITE_MAX:raise ValueError(f'rewrite takes at most {REWRITE_MAX} notes; split the batch')
@@ -1311,40 +1339,43 @@ def rewrite(items,domain=None,root=None):
         unchanged=[]
         seen=set()
         for item in items:
-            if not isinstance(item,dict):raise ValueError('Each item is an object with ref, revision and body')
-            if 'title' in item:raise ValueError('rewrite never changes titles: [[links]] and filenames depend on them')
-            if set(item)-{'ref','revision','body'} or not all(isinstance(item.get(k),str) and item[k].strip() for k in ('ref','revision','body')):
-                raise ValueError('Each item needs ref, revision and body as non-empty strings, and nothing else')
-            d,note_id=resolve_ref(item['ref'],domain,root)
-            ref=f'{d}:{note_id}'
-            if note_id in seen:raise ValueError(f'{ref} appears twice')
-            seen.add(note_id)
-            path,note=find_note(note_id,d,root)
-            if note.get('status','active')!='active':raise ValueError(f'{ref} is not active')
-            if note.get('type') in REWRITE_FIXED_TYPES:
-                raise ValueError(f"{ref} is a {note['type']} note; it keeps its labelled layout, so update it with --set-detail")
-            step,_,_=_change_set(note_id,d,'update',root,item['revision'],pending=changes,rehash=False,body=item['body'])
-            rel=path.relative_to(root).as_posix()
-            after=parse_changed(step[rel],note)
-            after['updated']=note.get('updated')
-            if note.get('checked'):after['checked']=note['checked']
-            else:after.pop('checked',None)
-            if note.get('review_by'):after['review_by']=note['review_by']
-            else:after.pop('review_by',None)
-            text=serialize(after)
-            if text==path.read_bytes().decode('utf-8'):
+            ref,d,_,rel,text,entry=_rewrite_step(item,domain,root,changes,seen)
+            if text is None:
                 unchanged.append(ref)
                 continue
             changes[rel]=text
             domains.add(d)
-            entry={'ref':ref,'title':note['title'],'type':note['type']}
-            warnings=quality_warnings(after)
-            if warnings:entry['quality_warnings']=warnings
             rewritten.append(entry)
         if not changes:return {'ok':True,'notes':[],'unchanged':unchanged,'hint':'Nothing to rewrite: every body is already as given'}
         from .governance import commit
         result=commit(root,changes,'rewrite',sorted(domains),{'notes':len(rewritten),'titles_unchanged':True})
         result.update(notes=rewritten,unchanged=unchanged)
+        return result
+
+def rewrite_with_children(item,children,domain=None,root=None):
+    """One journaled operation that rewrites a note's body (as `rewrite` does) and creates the notes split out of it (`alm restructure
+    --split`): children are [{title, type, archived, body}], with the parent's tags. An archived child (a plan's history) is created in
+    the archive. One `undo` reverses the whole split."""
+    root=Path(root or memory_root()).resolve()
+    with store_lock(root):
+        changes={}
+        ref,d,parent,rel,text,entry=_rewrite_step(item,domain,root,changes,set())
+        if text is not None:changes[rel]=text
+        created=[]
+        for child in children:
+            path,note,ctext=build_note(child['title'],child['body'],parent.get('tags') or [],d,root,child['type'])
+            if child.get('archived'):
+                note['status']='archived'
+                note['last_retirement']=retirement_record('archive','agent',reason=f"history split out of {parent['title'][:200]} by restructure")
+                path=root/'domains'/d/'archive'/path.name
+                note['path']=str(path)
+                validate(note,d,root)
+                ctext=serialize(note)
+            changes[path.relative_to(root).as_posix()]=ctext
+            created.append(f"{d}:{note['id']}")
+        from .governance import commit
+        result=commit(root,changes,'restructure_split',[d],{'notes':1,'created':len(created)})
+        result.update(notes=[entry],created=created)
         return result
 
 def open_work(domains,root=None,tags=()):
@@ -1362,14 +1393,21 @@ def open_work(domains,root=None,tags=()):
     return sorted(found,key=lambda f:str(f[1].get('updated') or ''),reverse=True)
 
 CAUSE_LABEL=re.compile(r'(?im)^\s*[-*+]?\s*\*\*(?:root cause|fix):?\*\*:?\s*\S')
+# Since 1.1.0 a bug names its sections by content ("Why the camera is blocked", "How it was fixed").
+CAUSE_HEADING=re.compile(r'(?i)\b(?:cause[sd]?|fix|fixe[sd]|workaround|hypothesis|why)\b')
+
+def _explained(body):
+    from .note_format import named_sections
+    return bool(CAUSE_LABEL.search(body)) or any(CAUSE_HEADING.search(h) and text.strip() for h,text in named_sections(body))
 
 def unresolved_bugs(domains,root=None):
-    """[(domain, note)] for active bug notes with no `**Root cause:**` or `**Fix:**` detail, newest first: a bug whose cause nobody has recorded."""
+    """[(domain, note)] for active bug notes with no `**Root cause:**` or `**Fix:**` detail and no section about the
+    cause or fix, newest first: a bug whose cause nobody has recorded."""
     found=[]
     for domain in dict.fromkeys(domains):
         try:notes=inventory(domain,root)
         except (OSError,ValueError):continue
-        found+=[(domain,n) for n in notes if n.get('type')=='bug' and not CAUSE_LABEL.search(n.get('body',''))]
+        found+=[(domain,n) for n in notes if n.get('type')=='bug' and not _explained(n.get('body',''))]
     return sorted(found,key=lambda f:str(f[1].get('updated') or ''),reverse=True)
 
 CONFIRM_KEEP=8

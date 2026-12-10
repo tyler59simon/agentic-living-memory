@@ -184,9 +184,9 @@ class Rewrite(StoreFixture):
         for payload, message in cases:
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 rewrite(payload, 'demo', self.root)
+        # Since 1.1.0 maps and briefs are headed by content too, so a rewrite may change them.
         m = self.made('Repo map', 'What the repo is for.', type='map', files=[str(self.base)])
-        with self.assertRaisesRegex(ValueError, 'labelled layout'):
-            rewrite([{'ref': m['id'], 'revision': m['revision'], 'body': 'New.'}], 'demo', self.root)
+        self.assertEqual(rewrite([{'ref': m['id'], 'revision': m['revision'], 'body': 'What the repo is for, in one place.'}], 'demo', self.root)['notes'][0]['type'], 'map')
 
     def test_cli_rewrite_from_a_payload_file(self):
         a = self.made('Index choice', 'We chose SQLite.', type='decision')

@@ -26,7 +26,7 @@ MUTATING_SUBCOMMANDS = {
     'learning',   # run, accept, reject and resolve write labels and settings, and status prints past prompts
     'aliases',   # remove writes the domain's aliases.json
     'capture', 'capture-finalize', 'update', 'supersede', 'backup', 'check', 'confirm', 'resolve', 'reopen', 'restore',
-    'off', 'on', 'undo', 'archive', 'rewrite', 'remap', 'promote', 'source', 'project', 'system', 'type',
+    'off', 'on', 'undo', 'archive', 'rewrite', 'restructure', 'remap', 'promote', 'source', 'project', 'system', 'type',
     'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',
     'sync', 'overlay-build', 'overlay-sync-all',
 }

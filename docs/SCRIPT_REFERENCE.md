@@ -37,7 +37,8 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Housekeeping | housekeep: the daily backup plus pruning of old journals and logs (SessionStart starts it in the background) |
 | Document folder pages | doc read --file PATH [--max-chars N] [--include-hidden]; doc propose --file PATH [--base-revision R] [--note T] [--body-file F] [--include-hidden]; doc folder set PATH [--visibility hidden\|searchable\|injectable] [--title T]; doc folder unset PATH [--forget]; doc undo (`proposals` settles staged page edits; see Document folder commands below) |
 | Bulk writes | merge [--payload-file FILE] (`{"target": "DOMAIN:ID@REV", "sources": ["DOMAIN:ID@REV", ...], "body": "..."}`: the target takes the body, each source is archived as superseded by it); retag [--payload-file FILE] (`{"OLD": "NEW"}` across every note and the taxonomy); remap [--payload-file FILE] (direct: moves notes between domains, journaled kind `reference_remap`; each mapping carries the `revision` its caller read); taxonomy add TAG... (direct: registers tags, kind `taxonomy_expansion`; plain `taxonomy` lists them) |
-| Prose rewrite | rewrite [--payload-file FILE]: one direct, journaled write that replaces the bodies of up to 50 notes, from a JSON list of `{"ref", "revision", "body"}`. A stale revision, a title, or a map or brief is refused; `updated` and `review_by` are kept, and `sources` and `file_hashes` are not re-hashed (nor by `check`). Result: `operation_id`, `undo`, `summary`, `notes` (each with any `quality_warnings`) and `unchanged`. See [WRITING.md](WRITING.md#rewriting-a-note). |
+| Prose rewrite | rewrite [--payload-file FILE]: one direct, journaled write that replaces the bodies of up to 50 notes, from a JSON list of `{"ref", "revision", "body"}`. A stale revision or a title is refused; `updated` and `review_by` are kept, and `sources` and `file_hashes` are not re-hashed (nor by `check`). Result: `operation_id`, `undo`, `summary`, `notes` (each with any `quality_warnings`) and `unchanged`. See [WRITING.md](WRITING.md#rewriting-a-note). |
+| Restructure | restructure [--ref REF]... [--type TYPE]... [--project SLUG] [--limit N] [--split] [--archive-done] [--model M] [--budget USD] [--runner R] [--dry-run] [--run RUN]; restructure show RUN [--ref REF]...; restructure apply RUN [--ref REF]...; restructure list. Rewrites notes into the current layout with a model, after a preview the user reads. See [Restructure](#restructure). |
 | Batch | batch [--payload-file FILE]: up to 20 commands, `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`, run one at a time with one receipt each (not all-or-nothing) |
 | Global domain | promote --suggest [--only DOMAIN] (writes nothing); promote REF@REVISION... (direct and journaled, so `undo OPERATION` reverses it; drops project tags and files, refuses digests, maps, briefs and notes naming a project path, like the automatic move); see [PROTOCOL.md](PROTOCOL.md) for `capture --global` and duplicates across domains |
 | Projects | projects [--status active\|paused\|archived\|any] (read-only): `{ok, projects:[{slug,name,status,repos,aliases,description,charter,created,updated,tag,tag_registered}], warnings}`; project create\|update\|archive [--payload-file FILE] (payload on stdin otherwise; direct, journaled, undoable) |
@@ -498,6 +499,21 @@ Facet flags accept `--subject x` or `--subject subject/x`. When a capture names 
 A default is used only if the tag is in the taxonomy, and the result reports it as `inferred_tags`. With `--session` and no `--domain`, capture, update and capture-finalize use the domain the hooks pinned for that session. Credentials are rejected by default.
 
 `--redact` on capture or update replaces each one with `<redacted type='KIND'/>` (an assignment keeps its key name) and reports `redacted: [{kind, field}]`.
+
+## Restructure
+
+`restructure` brings notes written before 1.1.0 into the current layout. A build writes no note: it asks the model to rewrite each selected note (one tool-free call per note, or a `note-restructure` session job) and saves a preview in `.views/<domain>/restructure/RUN.json`.
+
+- **Selection:** by default the oldest-updated active notes, at most 20 (`--limit`, up to 200), that still have a Details section, the old emoji layout, or a style or shape warning. Digest notes (with `sources`) are left out. `--ref` picks notes in any layout; `--type` and `--project` filter.
+- **The answer:** the model returns the note's parts as JSON (summary, important, sections, questions, actions, references, history, dropped, children) and Python assembles the body. A heading the layout reserves (Summary, Details, Open questions, Action items, References, History) or one that names no content fails the note.
+- **The fact gate** (`core/fact_check.py`): each code span, fenced line, date, hash, pull request, ID, URL, `[[link]]`, path and number with a unit of the old body must appear in the new text, and the open action items must stay the same items, word for word. Text the model reports under `dropped`, with a reason, excuses the tokens it holds. A failed answer is asked once more with what it lost; a second failure leaves the note `refused`.
+- **`--split`:** the model may move whole topics into new linked notes (children) with the parent's tags. The parent links each one under References. An archived child (a plan's history) is created in the archive.
+- **`--archive-done`:** no model. Finished action items of plan, bug and risk notes move into History, one line each with their indented detail.
+- **`show RUN`:** a unified diff per note, with any children, dropped passages and missing facts.
+- **`apply RUN`:** writes the `ready` notes through `rewrite` in chunks of 50, one operation each, keeping `updated` and `review_by`. A split is one operation that creates its notes and rewrites the parent. A note whose revision moved since the preview is skipped.
+- **`--run RUN`:** continues a run, asking again for notes left `todo` (a session job that waits) or `failed`.
+
+Statuses: `todo`, `ready`, `refused`, `failed`, `applied`, `skipped`. A build returns `run`, `counts`, `notes` and `cost_usd`; apply returns `applied`, `skipped`, `operations` and `undo`. Main agent only; the harness asks before each run.
 
 ## Re-baselining
 
@@ -1030,6 +1046,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `resolve` | `--expected-revision`, `--session`, `--turn` |
 | `restore` | `--expected-revision`, `--session`, `--turn` |
 | `restore-backup` | none |
+| `restructure build/show/apply/list` | `--archive-done`, `--budget`, `--dry-run`, `--limit`, `--model`, `--progress`, `--project`, `--ref`, `--run`, `--runner`, `--split`, `--type` |
 | `retag` | `--payload-file` |
 | `review` | `--all-domains`, `--kind`, `--limit`, `--tag` |
 | `rewrite` | `--payload-file` |

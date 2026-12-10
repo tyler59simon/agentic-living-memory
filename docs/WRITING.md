@@ -170,7 +170,19 @@ living_memory.py undo OPERATION
 
 The second command is only for reversing it.
 
-`rewrite.json` is a list of `{"ref": "domain:id", "revision": "...", "body": "..."}`, with the revision each new body was written from. A rewrite keeps each note's `updated` and `review_by`, because the facts did not change. Maps and briefs are refused, because they keep their labels.
+`rewrite.json` is a list of `{"ref": "domain:id", "revision": "...", "body": "..."}`, with the revision each new body was written from. A rewrite keeps each note's `updated` and `review_by`, because the facts did not change.
+
+To bring notes written before 1.1.0 into the current layout, `restructure` does this with a model and a fact check. It saves a preview and writes nothing until you apply it:
+
+```
+living_memory.py restructure --archive-done --type plan
+living_memory.py restructure --dry-run
+living_memory.py restructure
+living_memory.py restructure show RUN
+living_memory.py restructure apply RUN
+```
+
+The first command (no model) moves finished action items into History, so a long plan gets shorter before the model reads it. The dry run lists the notes and the size of each call. A run's answers must keep every code span, fenced line, date, hash, pull request, ID, URL, `[[link]]`, path and number with a unit of the old text; a note that loses one is asked again once, then refused. Add `--split` to let a long map or plan move whole topics into new linked notes. `undo OPERATION` reverses each applied chunk.
 
 ## What counts as checking a note
 

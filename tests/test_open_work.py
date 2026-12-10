@@ -211,9 +211,21 @@ class OpenWork(StoreFixture):
         self.bug('Cause known','Rows go missing.','**Root cause:** an off-by-one in the pager.')
         self.bug('Fixed already','Rows went missing.','**Fix:** pad the pager.')
         self.bug('Label without text','Rows went missing.','**Root cause:**')
+        self.note('Content headed cause','Rows went missing.\n\n## Why the pager drops a row\nAn off-by-one.',type='bug')
+        self.note('Content headed fix','Rows went missing.\n\n## How it was fixed\nThe pager pads.',type='bug')
+        self.note('Unrelated section','Rows went missing.\n\n## Where it shows up\nThe sync page.',type='bug')
         resolved=self.bug('Resolved bug','Old.');self.cli('resolve','demo:'+resolved['id'])
         self.note('A decision','We chose X.',type='decision')
-        self.assertEqual(sorted(n['title'] for _,n in unresolved_bugs(['demo'],self.root)),['Label without text','Sync drops the last row'])
+        self.assertEqual(sorted(n['title'] for _,n in unresolved_bugs(['demo'],self.root)),['Label without text','Sync drops the last row','Unrelated section'])
+
+    def test_a_content_headed_fix_settles_an_interim_bug(self):
+        from core.notes import is_interim
+        hedged={'type':'bug','title':'Crash on start','body':'The app probably crashes on an empty config.'}
+        self.assertTrue(is_interim(hedged))
+        for heading in ('How it was fixed','What caused the crash','Fix'):
+            with self.subTest(heading):
+                self.assertFalse(is_interim({**hedged,'body':hedged['body']+f'\n\n## {heading}\nThe loader now checks for an empty file.'}))
+        self.assertTrue(is_interim({**hedged,'body':hedged['body']+'\n\n## How it was fixed\nProbably the loader check.'}))
 
     def test_session_start_lists_unresolved_bugs_in_open_work(self):
         bug=self.bug('Sync drops the last row','Rows go missing after a sync.')
