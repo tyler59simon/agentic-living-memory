@@ -352,7 +352,8 @@ def sections_args(p,update=False):
         p.add_argument('--add-detail',action='append',help='Append a Details bullet; the others are kept (repeatable)')
         p.add_argument('--set-detail',action='append',help='Replace the bullet that starts with the same bold label, e.g. "**Cause:** new text", in any section; a section whose heading is the label gets the text instead; else it is added to Details (repeatable)')
         p.add_argument('--add-link',action='append',help='Append a References bullet; the others are kept (repeatable)')
-        p.add_argument('--add-action',action='append',help='Append an open action item; the others are kept (repeatable)')
+        p.add_argument('--add-action',nargs='+',action='append',metavar=('TEXT','DETAIL'),help="Append an open action item; the others are kept. "
+                       "Lines after the text become its indented detail bullets, e.g. --add-action '[P2] FIX-9 Title' 'Where it fails' 'How to check' (repeatable)")
         p.add_argument('--replace-actions',action='store_true',help='Let --action/--done drop action items the note already has')
         p.add_argument('--item',help="Change the fields of one action item, named by its text (exact, or a unique part of it); with --due, --owner or --priority")
         p.add_argument('--item-index',type=int,help="Change the fields of one action item by its 1-based position, as open lists it")

@@ -55,7 +55,7 @@ Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.
 - https://example.com/adr/0007
 ```
 
-- **Title and heading:** the `# ` heading always comes from `title`. To rename a note, change `title` with `update --title`.
+- **Title and heading:** the `# ` heading always comes from `title`. To rename a note, change `title` with `update --title`: the `[[Old title]]` links that lead to it, in every domain, are rewritten in the same undoable write.
 - **Type and status:** `type` is what kind of note it is; `status` is where it is in its life (`active`, `resolved`, `archived` or `superseded`).
 - **ID and references:** `id` never changes. Commands take `domain:id`, the short form `payments:e65d0763`, or an active note's exact title.
 - **Dates:** `created` and `updated` are UTC timestamps. `updated` moves only when the content changes, so tag and review-date edits leave it alone.

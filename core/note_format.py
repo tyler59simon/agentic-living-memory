@@ -428,7 +428,7 @@ def _append(found, heading, text, note_type=None, root=None):
     if key == 'summary':
         raise ValueError('--add cannot add to the summary; replace it with --summary')
     if key == 'actions':
-        text = text if _ACTION.match(text) else f'- [ ] {text}'
+        text = text if _ACTION.match(text.split('\n', 1)[0]) else f'- [ ] {text}'
     elif not re.match(r'^(?:[-*+]\s|\d+\.\s)', text):
         text = _bullets([text])
     for part in found:
@@ -441,7 +441,8 @@ def _append(found, heading, text, note_type=None, root=None):
 def amend(body, details=(), links=(), actions=(), set_details=(), adds=(), note_type=None, root=None):
     """The body with bullets added rather than sections replaced: `details` and `links` are appended to
     Details and References, `actions` become new open Action items, each (heading, text) of `adds` appends to
-    that section (creating it), and each of `set_details` replaces the bullet that starts with the same bold label."""
+    that section (creating it), and each of `set_details` replaces the bullet that starts with the same bold label.
+    An action is its text, or a list of its text then detail lines, which go under the checkbox as indented bullets."""
     if not (details or links or actions or set_details or adds):
         return format_body(body)
     found = [list(part) for part in parts(body)]
@@ -449,9 +450,12 @@ def amend(body, details=(), links=(), actions=(), set_details=(), adds=(), note_
         _set_labelled(found, item)
     for heading, text in [('Details', d) for d in details] + [('References', link) for link in links] + list(adds):
         found = _append(found, heading, text, note_type, root)
-    added = [a for a in actions if str(a).strip()]
-    for action in added:
-        found = _append(found, 'Action items', str(action).strip(), note_type, root)
+    for action in actions:
+        lines = [str(line).strip() for line in ([action] if isinstance(action, str) else action)]
+        if not lines or not lines[0]:
+            continue
+        detail = [re.sub(r'^[-*+]\s+', '', line) for line in lines[1:] if line]
+        found = _append(found, 'Action items', lines[0] + ''.join(f'\n  - {line}' for line in detail), note_type, root)
     return _join(found)
 
 

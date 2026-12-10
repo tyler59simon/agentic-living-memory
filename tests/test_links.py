@@ -119,4 +119,39 @@ class SelfLinks(StoreFixture):
         _, note = find_note(a['id'], 'demo', self.root)
         self.assertIn(f'({quote(name)}#details)', note['body'])
 
+class RetitleLinks(Links):
+    """A title change rewrites the [[links]] that resolve to the note, in one undoable write (fix backlog LINK-RENAME)."""
+    def body(self,note_id,domain='demo'):return find_note(note_id,domain,self.root)[1]['body']
+
+    def test_links_follow_a_new_title_and_undo_restores_them(self):
+        cache=self.add('Cache','The cache is rebuildable. See [[Cache]].')
+        user=self.add('Uses cache','Depends on [[cache|the cache]], [[CACHE#why]] and [[Cachet]].')
+        child=self.add('Child note','See [[Cache]].',domain='child')
+        result=change(cache,'demo','update',self.root,title='Index cache')
+        self.assertEqual(self.body(user),'Depends on [[Index cache|the cache]], [[Index cache#why]] and [[Cachet]].')
+        self.assertEqual(self.body(child,'child'),'See [[Index cache]].')
+        self.assertIn('See [[Index cache]].',self.body(cache))
+        code,undone=self.cli('undo',result['operation_id'])
+        self.assertEqual(code,0,undone)
+        self.assertEqual(self.body(user),'Depends on [[cache|the cache]], [[CACHE#why]] and [[Cachet]].')
+        self.assertEqual(self.body(child,'child'),'See [[Cache]].')
+
+    def test_a_link_another_note_answers_is_left_alone(self):
+        cache=self.add('Cache','The demo cache.')
+        self.add('Cache','The child domain cache.',domain='child',allow_similar=True)
+        child=self.add('Child note','See [[Cache]].',domain='child')
+        demo=self.add('Demo note','See [[Cache]].')
+        change(cache,'demo','update',self.root,title='Demo cache')
+        self.assertEqual(self.body(child,'child'),'See [[Cache]].')   # resolves to the child domain's own Cache
+        self.assertEqual(self.body(demo),'See [[Demo cache]].')
+
+    def test_a_case_only_change_and_an_archived_note(self):
+        cache=self.add('Cache','The cache.')
+        user=self.add('Uses cache','See [[cache]].')
+        change(cache,'demo','update',self.root,title='cache')
+        self.assertEqual(self.body(user),'See [[cache]].')
+        change(cache,'demo','archive',self.root)
+        change(cache,'demo','update',self.root,title='Old cache')
+        self.assertEqual(self.body(user),'See [[Old cache]].')
+
 if __name__=='__main__':unittest.main()

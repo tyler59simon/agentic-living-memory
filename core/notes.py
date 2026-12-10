@@ -1101,6 +1101,7 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
     if action=='rename':action,values='update',{'title':values['title']}
     if action=='retag':action,values='update',{'tags':values['tags']}
     folder=path.parent
+    old_title=note['title']
     if action=='update':
         unknown=set(values)-set(UPDATABLE)
         if unknown:raise ValueError('Cannot update: '+', '.join(sorted(unknown)))
@@ -1109,6 +1110,7 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
             note['title']=str(values['title']).strip()
             if not note['title']:raise ValueError('Invalid title')
         if 'body' in values:note['body']=format_body(str(values['body']))
+        if _retitled(old_title,note['title']):note['body']=retitle_links(note['body'],old_title,note['title'])   # self-links follow the title
         if 'tags' in values:note['tags']=sorted(set(values['tags']))
         if 'context' in values:note['context']=str(values['context'] or '')
         if 'files' in values:
@@ -1227,7 +1229,52 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
         changes[successor_path.relative_to(root).as_posix()]=serialize(successor_note)
         expected[successor_path.relative_to(root).as_posix()]=successor_note['revision']
     if target!=path:_move_links(root,domain,note_id,path,target,changes,expected,pending)
+    if _retitled(old_title,note['title']):_retitle_others(root,domain,note_id,old_title,note['title'],changes,expected,pending)
     return changes,expected,target
+
+def _retitled(old,new):
+    """A title change that [[links]] notice: they match titles without regard to case."""
+    return old.strip().casefold()!=new.strip().casefold()
+
+_TITLE_LINK=re.compile(r'\[\[([^\]|#\n]+)((?:[|#][^\]\n]*)?)\]\]')
+def retitle_links(body,old,new):
+    """The body with every [[old]], [[old|alias]] and [[old#heading]] pointing at `new` instead (case-insensitive, like resolution)."""
+    key=old.strip().casefold()
+    return _TITLE_LINK.sub(lambda m:f'[[{new}{m[2]}]]' if m[1].strip().casefold()==key else m[0],body)
+
+def _retitle_others(root,domain,note_id,old,new,changes,expected,pending):
+    """The notes whose [[old]] links resolve to the retitled note get them rewritten, in every domain. A link resolves like links.note_links:
+    the referring note's own domain, then its parents, then the global domains, an active note winning a title over a retired one; where
+    another note answers to the old title first, the link is left alone. Edits build on `changes`; more than LINK_UPDATE_MAX is refused."""
+    from .runtime import parent_domains
+    from .common import load_bindings,global_domains
+    config=load_bindings(root)
+    globals_=global_domains(root)
+    key=old.strip().casefold()
+    domains=sorted(p.name for p in (root/'domains').iterdir() if p.is_dir()) if (root/'domains').is_dir() else []
+    notes={d:inventory(d,root,retired=True) if (root/'domains'/d/'notes').is_dir() else [] for d in domains}
+    def holder(d):
+        named=sorted((n for n in notes.get(d,[]) if n['title'].strip().casefold()==key),key=lambda n:n.get('status','active')!='active')
+        return named[0] if named else None
+    rewritten=0
+    for d in domains:
+        order=list(dict.fromkeys([d]+parent_domains(d,config)+globals_))
+        first=next(((o,h) for o in order for h in [holder(o)] if h),None)
+        if not first or first[0]!=domain or first[1]['id']!=note_id:continue
+        for referring in notes[d]:
+            if referring['id']==note_id:continue
+            rel=Path(referring['path']).relative_to(root).as_posix()
+            if rel in pending and pending[rel] is None:continue   # moved by an earlier step of this transaction
+            current=parse_changed(changes.get(rel,pending.get(rel)),referring)
+            new_body=retitle_links(current['body'],old,new)
+            if new_body==current['body']:continue
+            rewritten+=1
+            if rewritten>LINK_UPDATE_MAX:raise ValueError(f'too_many_link_updates: more than {LINK_UPDATE_MAX} notes link to this title; rename it through a reviewed operation of its own')
+            keep_baseline(current)
+            current['body']=new_body
+            current['updated']=now()
+            changes[rel]=serialize(current)
+            expected.setdefault(rel,referring['revision'])
 
 def _move_links(root,domain,note_id,path,target,changes,expected,pending):
     """The notes that link to a note moving from `path` to `target` (between notes/ and archive/) get their relative links rewritten against their

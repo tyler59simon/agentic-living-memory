@@ -160,6 +160,15 @@ class SectionUpdates(Cli):
             self.assertIn(kept, details)
         self.assertIn('https://example.com/runbook', note_format.sections(self.body(note))['links'])
 
+    def test_add_action_detail_lines_go_under_the_checkbox(self):
+        note = self.plan()
+        self.ok('update', note, '--add-action', '[P2] IMP-3 Rows over 1 MB are skipped', 'Seen in the staging run', '- Check: import a 2 MB row',
+                '--add-action', 'Tell support')
+        self.assertIn('- [ ] [P2] IMP-3 Rows over 1 MB are skipped\n  - Seen in the staging run\n  - Check: import a 2 MB row\n- [ ] Tell support',
+                      note_format.sections(self.body(note))['actions'])
+        self.assertNotIn('details', {k for k, v in note_format.sections(self.body(note)).items() if 'IMP-3' in v and k != 'actions'})
+        self.assertEqual(note_format.action_items(self.body(note))[-2:], [(False, '[P2] IMP-3 Rows over 1 MB are skipped'), (False, 'Tell support')])
+
     def test_set_detail_replaces_only_the_bullet_with_that_label(self):
         note = self.plan()
         self.ok('update', note, '--set-detail', '**Cause:** nulls in the legacy rows', '--set-detail', '**Deadline:** end of month')

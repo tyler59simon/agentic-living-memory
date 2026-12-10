@@ -27,7 +27,7 @@ In practice the agent runs these commands; the hooks remind it at Stop when it e
 | Two notes exist and one replaces the other | `supersede REF --expected-revision R --by NEW@R2` | The old one is superseded |
 | You checked it and it still holds | `confirm REF --expected-revision R` | Only the `confirmed` dates and the review date |
 
-`update` changes only what you name. `--section 'Heading' '...'` rewrites one section, so the note keeps reading as the current state; `--add 'Heading' '...'` appends a bullet to a section (Open questions or History, for example), `--set-detail '**Label:** ...'` replaces one labelled bullet, and `--add-link` and `--add-action` append. `--link` and `--action` replace their whole section.
+`update` changes only what you name. `--section 'Heading' '...'` rewrites one section, so the note keeps reading as the current state; `--add 'Heading' '...'` appends a bullet to a section (Open questions or History, for example), `--set-detail '**Label:** ...'` replaces one labelled bullet, and `--add-link` and `--add-action` append. Lines after an `--add-action` text become the item's indented detail: `--add-action '[P2] FIX-9 Title' 'Where it fails' 'How to check'`. `--link` and `--action` replace their whole section.
 
 ## Steps
 
