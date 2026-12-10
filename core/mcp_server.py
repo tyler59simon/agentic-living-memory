@@ -43,12 +43,13 @@ def _write_tools():
     strings={'type':'array','items':{'type':'string'}}
     revision={'type':'string','description':'The revision the note had when you read it (read, search and open print it)'}
     reference={'type':'string','description':'Note ref such as sandbox:037baff5, or an exact title'}
-    body={'summary':{'type':'string','description':'The fact or decision, one or two plain sentences'},
+    section={'type':'array','items':{'type':'object','properties':{'heading':{'type':'string'},'text':{'type':'string'}},
+                                     'required':['heading','text'],'additionalProperties':False}}
+    body={'summary':{'type':'string','description':'The fact or decision, 1 to 3 plain sentences'},
           'important':{'type':'string','description':'A caveat the reader must see, shown right after the summary'},
-          'section':{'type':'array','items':{'type':'object','properties':{'heading':{'type':'string'},'text':{'type':'string'}},
-                                             'required':['heading','text'],'additionalProperties':False},
-                     'description':'Sections by heading. A decision has Why and Alternatives considered; a bug Cause, Fix and How to check; '
-                                   'a runbook When to use, When not to use, Steps, Check and Roll back; research Findings, Sources and Open questions'},
+          'section':dict(section,description='Sections, each headed by what it explains (e.g. "Why browser printing won"); fixed headings: '
+                                             'Open questions, References, History, Action items. Tables for comparisons and field lists, '
+                                             'code blocks for commands, payloads and schemas, a mermaid diagram after a sentence saying what it shows'),
           'files':{'type':'string','enum':['auto'],'description':'auto: add the files changed this turn'},
           'file':dict(strings,description='Files this note is about, relative to the project folder')}
     def write(command,description,extra=None,required=('reference','expected_revision'),positional=('reference',)):
@@ -59,8 +60,8 @@ def _write_tools():
                               'type':{'type':'string','description':'Note type: knowledge, decision, preference, context, status, bug, plan, risk, research, policy, map, runbook or brief (default knowledge)'},
                               'concern':{'type':'string','description':'concern/ tag, e.g. decision or bug; omitted, it defaults from the type'},
                               'project':{'type':'string','description':'Project slug, tagged project/SLUG'},
-                              'detail':dict(strings,description='Details bullets: a fact, or "**Label:** fact"'),
-                              'link':dict(strings,description='Links bullets: [[Note]], a URL or a REF'),
+                              'detail':dict(strings,description='Details bullets (the layout before 1.1.0; prefer section)'),
+                              'link':dict(strings,description='References bullets: [[Note]], a URL, a REF, a commit or file:line'),
                               'action':dict(strings,description='Open action items (plan, bug and risk notes)'),
                               'done':dict(strings,description='Completed action items'),
                               'supersedes':dict(strings,items={'type':'string','pattern':r'^\S+@\S+$'},description='Notes this one replaces, each REF@REVISION'),
@@ -69,9 +70,10 @@ def _write_tools():
         'update':write('update','Change a note. Each given section, summary or list replaces its own part; add_* appends.',
                        dict({'title':{'type':'string'},
                              'drop_section':dict(strings,description='Remove the sections with these headings'),
-                             'set_detail':dict(strings,description='Replace the Details bullet with the same bold label, e.g. "**Cause:** new text"'),
+                             'add':dict(section,description='Append a bullet to the section with this heading, creating it (e.g. Open questions, History)'),
+                             'set_detail':dict(strings,description='Replace the bullet with the same bold label in any section, e.g. "**Cause:** new text"'),
                              'add_detail':dict(strings,description='Append Details bullets'),
-                             'add_link':dict(strings,description='Append Links bullets'),
+                             'add_link':dict(strings,description='Append References bullets'),
                              'add_action':dict(strings,description='Append open action items')},**body)),
         'check':write('check','Tick one action item of a plan, bug or risk note, named by its text or its position as open lists it.',
                       {'item':{'type':'string','description':'Text of the action item: exact, or a unique part of it'},

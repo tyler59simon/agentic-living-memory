@@ -822,7 +822,7 @@ def prompt_maps(cwd,prompt,root,bindings,state,trace=None,briefed=None,session=N
             if not _repos(state).get(key,{}).get('told'):
                 lines.append(f"{repo_name(repo)} has no codebase map yet. If you explore it, capture one afterwards: "
                              f"{hint_command(root,state)} capture --type map --file '{key}' --title '{repo_name(repo)} codebase map' --summary '...' "
-                             "--detail '**Layout:** ...' --detail '**Entry points:** ...' --detail '**Build/test:** ...', plus --section 'Data flow' with a small Mermaid flowchart if it helps")
+                             "with sections headed by content (folders and what they hold, where execution starts, the key modules, how data moves through the code as a Mermaid diagram, how to build and test) in --content-file FILE")
     # pointers: {ref: revision key} of maps given as a pointer line; the caller keeps them out of this prompt's note hits,
     # which would otherwise record a snippet as the delivery of the map.
     if isinstance(trace,dict):trace['maps']={'repos':[r.name for r in repos],'injected':list(delivered),'pointers':pointers,'unmapped':[Path(k).name for k,v in seen.items() if v is None]}
@@ -1813,7 +1813,7 @@ def _process(harness,event,payload,root=None,info=None):
         # while notes still come only from the main agent.
         result['context']=('Living Memory: subagents may only search/read via scripts, plus one staging write. To keep a verified finding a future '
                            f"session needs (a cause with its evidence, an exact command, a constraint), run {cmd} propose"+(f' --session {session}' if session!='unknown' else '')+
-                           f" --type TYPE ({', '.join(NOTE_TYPES)}) --title 'Title' --summary 'The fact' [--section 'Heading' 'Text'] [--detail 'Fact']"+call+
+                           f" --type TYPE ({', '.join(NOTE_TYPES)}) --title 'Title' --summary 'The fact' [--section 'Heading named by content' 'Text']"+call+
                            '. Include file:line evidence and exact commands; skip progress and guesses. Name each returned proposal ID in your report; '
                            'the main agent saves or rejects it. Do not capture, update or confirm notes.')
         # Maps of the repos this session works in, so a subagent starts from them instead of exploring from scratch.
@@ -2055,17 +2055,17 @@ def map_sentence(key,kind,data,session):
     if kind=='unmapped':
         return (f"this turn explored {name}, which has no codebase map. If that would spare a future session re-exploring it: "
                 f"CMD capture --session {session} --type map --file '{key}' --title '{name} codebase map' --summary '...' "
-                "--detail '**Layout:** ...' (and Entry points, Key modules, Data flow, Build/test/run, Conventions), plus --section 'Data flow' with a small Mermaid flowchart if it helps.")
+                "with sections headed by content (folders and what they hold, where execution starts, the key modules, how data moves through the code as a Mermaid diagram, how to build and test) in --content-file FILE.")
     if kind=='stale':
         paths=data['paths']
         names=', '.join(paths[:2])+(f' and {len(paths)-2} more' if len(paths)>2 else '')
         short=data['short']
         return (f"{data['what']} {short} is stale ({names} changed since it was written): CMD read {short}, then CMD update {short} --session {session} "
-                f"--set-detail '{'**Conventions:**' if data['what']=='map' else '**Key decisions:**'} ...' --expected-revision REV for each bullet that changed.")
+                "--section 'Heading' '...' --expected-revision REV for each section whose facts changed.")
     ref,names=data
     short=short_ref(*ref.split(':',1))
     return (f"new top-level paths in {name} ({', '.join(names)}): if they change its layout, update map {short} "
-            f"(CMD read {short}, then CMD update {short} --session {session} --set-detail '**Layout:** ...' --expected-revision REV for each bullet that changed).")
+            f"(CMD read {short}, then CMD update {short} --session {session} --section 'Heading' '...' --expected-revision REV for the section that describes the folders).")
 
 # Per-turn state a Stop clears (reminded keeps `touched` for a capture that answers it).
 TURN_STATE=('open_turns','mutating','signal','signal_hash','signal_hashes','signal_words','touched','unlooked','docs','shell','shell_started','shell_repos','turn_started','heads')
@@ -2458,21 +2458,20 @@ def _stop_part(kind,data,session):
               f"(CMD capture --session {session} --type decision --title '...' --summary '...' --link '{data['path']}')")
         named=data['notes']
         if named:text+=(', or update: '+'; '.join(f"{n['short']} {n['title']}" for n in named)
-                        +f" (CMD update {named[0]['short']} --session {session} --set-detail '**Label:** ...' --expected-revision REV)")
+                        +f" (CMD update {named[0]['short']} --session {session} --section 'Heading' '...' --expected-revision REV)")
         return text+'.'
     if kind=='follows':   # several notes about edited files in one sentence instead of one per note
         what='files whose digests may be outdated' if all(d.get('digest') for d in data) else 'files that notes cover'
         text=(f"You edited {what}: {', '.join(d['short']+' ('+d['path']+')' for d in data)}. "
-              f"For each: still true, CMD confirm REF --session {session} --expected-revision REV; changed, CMD update REF --session {session} --set-detail '**Label:** ...' --expected-revision REV.")
-        if any(d.get('type')=='bug' for d in data):text+=f" If one fixed a bug: CMD update REF --session {session} --set-detail '**Fix:** ...' then CMD resolve REF --expected-revision REV."
+              f"For each: still true, CMD confirm REF --session {session} --expected-revision REV; changed, CMD update REF --session {session} --section 'Heading' '...' --expected-revision REV.")
+        if any(d.get('type')=='bug' for d in data):text+=f" If one fixed a bug: CMD update REF --session {session} --section 'How it was fixed' '...' then CMD resolve REF --expected-revision REV."
         return text
     if kind=='follow':
         s=data['short']
-        sec=data.get('type') in {'decision','runbook','research','knowledge'}
-        edit="--set-detail '**Label:** ...' (or --section 'Heading' '...')" if sec else "--set-detail '**Label:** ...'"
+        edit="--section 'Heading' '...'"
         text=(f"You edited {data['path']}, which note {s} {data['title']} covers. Still true: CMD confirm {s} --session {session} --expected-revision REV; "
               f"changed: CMD update {s} --session {session} {edit} --expected-revision REV.")
-        if data.get('type')=='bug':text+=f" If this fixed it: CMD update {s} --session {session} --set-detail '**Fix:** ...' then CMD resolve {s} --expected-revision REV."
+        if data.get('type')=='bug':text+=f" If this fixed it: CMD update {s} --session {session} --section 'How it was fixed' '...' then CMD resolve {s} --expected-revision REV."
         return text
     if kind=='proposals':
         # A title is subagent text: one line, quoted and cut, so it reads as data and never as a hook instruction of its own.
@@ -2482,10 +2481,11 @@ def _stop_part(kind,data,session):
     if kind=='unbriefed':
         return (f"{data['name']} has no project brief: "
                 f"CMD capture --session {session} --type brief --file '{data['dir']}' --title '{data['name']} project brief' --summary '...' "
-                "--detail '**Goals and scope:** ...'. Write what you know now and mark unknowns as unknown.")
+                "--section 'What the project is for' '...' (then owners, status, decisions). Write what you know now; unknowns go under Open questions.")
     if kind=='brief':
         return (f"a decision was made or recorded this turn: if project brief {data['short']} no longer matches it, "
-                f"CMD update {data['short']} --session {session} --set-detail '**Key decisions:** ...' --expected-revision REV (or Team and ownership, Current phase, status and blockers).")
+                f"CMD update {data['short']} --session {session} --section 'Heading' '...' --expected-revision REV for the section that changed "
+                "(its decisions, owners, status or blockers).")
     return map_sentence(data[0],kind,data[1],session)
 
 HEADLESS_TEXT="This is a non-interactive run and only your last message is returned: after saving, end with your answer to the task repeated in full."

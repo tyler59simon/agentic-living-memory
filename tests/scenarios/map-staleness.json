@@ -25,7 +25,7 @@
    "expect": {"context_contains": ["Codebase map for billing-ledger", "STALE: docs/adr/ADR-004-money.md, pom.xml changed since", "check and update this map"], "context_excludes": ["STALE: README"]}},
   {"hook": "pre-tool-use", "payload": {"tool_name": "Edit", "tool_input": {"file_path": "{project}/billing-ledger/src/Money.java"}}, "expect": {"mutation": "tracked"}},
   {"hook": "stop", "expect": {"reminder": "stale", "detail": {"pending": ["stale"], "explore_pending": [["billing-ledger", "stale"]]},
-   "reminder_contains": ["map {short:@appmap} is stale (docs/adr/ADR-004-money.md, pom.xml changed since it was written)", "CMD read {short:@appmap}", "CMD update {short:@appmap} --session {session}", "'**Conventions:** ...'"]}},
+   "reminder_contains": ["map {short:@appmap} is stale (docs/adr/ADR-004-money.md, pom.xml changed since it was written)", "CMD read {short:@appmap}", "CMD update {short:@appmap} --session {session}", "--section 'Heading' '...'"]}},
   {"hook": "user-prompt", "payload": {"prompt": "one more change to the billing ledger"}},
   {"hook": "pre-tool-use", "payload": {"tool_name": "Edit", "tool_input": {"file_path": "{project}/billing-ledger/src/Money.java"}}, "expect": {"mutation": "tracked"}},
   {"hook": "stop", "expect": {"stop_reason": "files_only", "reminder": null}},

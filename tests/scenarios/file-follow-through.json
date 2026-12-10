@@ -17,7 +17,7 @@
   {"hook": "stop", "expect": {"stop_reason": "files_only", "reminder": null}},
   {"hook": "user-prompt", "payload": {"prompt": "fix the empty file crash"}},
   {"hook": "pre-tool-use", "payload": {"tool_name": "Edit", "tool_input": {"file_path": "{project}/src/lexer.py"}}, "expect": {"hints": ["@crash"]}},
-  {"hook": "stop", "expect": {"reminder": "follow", "reminder_contains": ["{short:@crash} Lexer crash on empty file", "'**Fix:** ...' then CMD resolve {short:@crash}"]}},
+  {"hook": "stop", "expect": {"reminder": "follow", "reminder_contains": ["{short:@crash} Lexer crash on empty file", "'How it was fixed' '...' then CMD resolve {short:@crash}"]}},
   {"hook": "user-prompt", "payload": {"prompt": "touch the resolver"}},
   {"hook": "pre-tool-use", "payload": {"tool_name": "Edit", "tool_input": {"file_path": "{project}/core/cli.py"}}, "expect": {"hints": ["@named"]}},
   {"hook": "stop", "expect": {"stop_reason": "files_only", "reminder": null}},

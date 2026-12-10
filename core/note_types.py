@@ -157,6 +157,32 @@ TEMPLATE_PROMPTS = {
     'map': 'What the repo is for, in one or two sentences.',
     'runbook': 'What the procedure does.',
     'brief': 'What the project is and where it stands.'}
+# What the body of each built-in type explains. Headings are named after their content, so a type has no fixed sections: these
+# say what a reader with no context needs from the note. The instruction block, `help`, the Obsidian templates and
+# `alm restructure` use them. Every type may also end with Open questions, References and History; plan, bug and risk take Action items.
+COVERAGE = {
+    'knowledge': ('how it works, with exact names, fields, values and paths', 'gotchas and limits', 'an example (code block or diagram)'),
+    'decision': ('the situation that forced the choice', 'the options compared, with their trade-offs (a table)',
+                 'why the chosen option won', 'what it changes'),
+    'preference': ('where it applies', 'exceptions', 'an example'),
+    'context': ('the background', 'the current situation', 'who is involved, by role', 'constraints'),
+    'status': ('what is done', 'what is in progress', 'what is blocked, by what and on whom', 'what comes next'),
+    'bug': ('the exact symptom (the error in a code block)', 'the cause, or a hypothesis said to be one', 'the fix or workaround',
+            'how to check it stays fixed (the command)'),
+    'plan': ('the goal and how success is checked', 'the approach (a diagram when it has steps or parts)', 'scope: what is in and out',
+             'dependencies and risks'),
+    'risk': ('what sets it off', 'the impact', 'how likely it is, and why', 'the mitigation', 'early warning signs'),
+    'research': ('the question', 'the findings (tables for comparisons, diagrams where they apply)', 'the method', 'the conclusion'),
+    'policy': ('the exact rule', 'where it applies', 'exceptions', 'who requires it, and why', 'how to check compliance'),
+    'map': ('folders and what they hold (a table)', 'where execution starts', 'the key modules and their jobs (a table)',
+            'how data moves through the code (a diagram)', 'how to build, test and run (commands in a code block)',
+            'conventions and gotchas', 'links to the subsystem notes'),
+    'runbook': ('when to use it', 'when not to use it, and what to do instead', 'what must be true first',
+                'numbered steps, each command in a code block', 'how to check it worked', 'how to roll back'),
+    'brief': ('the goals', 'who owns what (a table)', 'where the project stands', 'what blocks it',
+              'the decisions that shape the work (a table linking each note)', 'where code and tracking live')}
+# The user brief (type brief, --global) covers how the user works instead of a project.
+USER_BRIEF_COVERAGE = ('working style', 'preferences', 'tools and machine', 'current focus')
 # One line per built-in type, as NOTE_TYPES.md describes it (listed by `types`).
 DESCRIPTIONS = {
     'knowledge': 'Established facts, explanations, reusable findings and corrected understandings.',
@@ -208,7 +234,8 @@ def custom_types(root=None):
 def builtin_definition(name):
     from .note_format import ACTION_TYPES, TYPE_SECTIONS
     return {'name': name, 'builtin': True, 'status': 'active', 'description': DESCRIPTIONS[name], 'summary': TEMPLATE_PROMPTS[name],
-            'sections': list(TYPE_SECTIONS.get(name, ())), 'actions': name in ACTION_TYPES, 'review_days': REVIEW_DAYS.get(name),
+            'sections': list(TYPE_SECTIONS.get(name, ())), 'covers': list(COVERAGE.get(name, ())),
+            'actions': name in ACTION_TYPES, 'review_days': REVIEW_DAYS.get(name),
             'concern': CONCERN_BY_TYPE.get(name), 'subject': SUBJECT_BY_TYPE.get(name, 'subject/project')}
 
 
@@ -223,7 +250,8 @@ def definition(name, root=None):
     if entry is None:
         return None
     return {'name': name, 'builtin': False, 'status': entry.get('status', 'active'), 'description': entry.get('description', ''),
-            'summary': entry.get('summary', ''), 'sections': list(entry.get('sections') or []), 'actions': bool(entry.get('actions')),
+            'summary': entry.get('summary', ''), 'sections': list(entry.get('sections') or []), 'covers': [],
+            'actions': bool(entry.get('actions')),
             'review_days': entry.get('review_days'), 'concern': entry.get('concern'), 'subject': entry.get('subject') or 'subject/project'}
 
 

@@ -37,7 +37,7 @@ QUIET_SECONDS=30
 KEEP=object()   # carry(): leave the note's sync-state entry as it is
 # Losing this many managed copies at once is a vault reset or move, not a request to delete notes.
 MASS_MISSING=(5,0.2)
-from .note_format import sections,HEADINGS,TITLE_MARK,CALLOUT
+from .note_format import sections,HEADINGS,TITLE_MARK,CALLOUT,SUMMARY_HEADING
 from .note_types import definition,type_names,check_type
 
 def _hash(path):
@@ -648,11 +648,14 @@ def _template(note_type,root=None):
     concern='concern/knowledge' if found['builtin'] else found['concern'] or 'concern/knowledge'
     subject='subject/project' if found['builtin'] else found['subject']
     meta={'title':'{{title}}','type':note_type,'status':'active','tags':[subject,concern],'context':''}
-    parts=[TITLE_MARK+'{{title}}',_prompt(found),CALLOUT+' ']
-    parts+=['## '+heading for heading in found['sections']]
-    if not found['sections'] and note_type!='knowledge':parts.append('## '+HEADINGS['details']+'\n- ')
-    parts.append('## '+HEADINGS['links']+'\n- ')
+    parts=[TITLE_MARK+'{{title}}','## '+SUMMARY_HEADING+'\n'+_prompt(found),CALLOUT+' ']
+    # A built-in type's sections are named after their content: the template offers one heading per thing the type explains,
+    # to be renamed; a heading left with nothing under it is dropped at capture.
+    covers=[re.sub(r'\s*\([^)]*\)','',c) for c in found.get('covers') or ()]
+    parts+=['## '+heading for heading in found['sections'] or [c[:1].upper()+c[1:] for c in covers]]
+    parts.append('## '+HEADINGS['questions']+'\n1. ')
     if found['actions']:parts.append('## '+HEADINGS['actions']+'\n- [ ] ')
+    parts.append('## '+HEADINGS['links']+'\n- ')
     return '---\n'+'\n'.join(f'{k}: {json.dumps(v)}' for k,v in meta.items())+'\n---\n\n'+'\n\n'.join(parts)+'\n'
 
 WIKILINK=re.compile(r'\[\[([^\]|#]+)')

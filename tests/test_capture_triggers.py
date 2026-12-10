@@ -56,7 +56,7 @@ class DocEdits(DocFixture):
         reason=self.stop()['continue_reason']
         self.assertIn('You changed docs/adr/ADR-004-money.md',reason)
         self.assertIn("--link 'docs/adr/ADR-004-money.md'",reason);self.assertIn('--type decision',reason)
-        self.assertIn('demo:'+money['id'][:8]+' Money representation',reason);self.assertIn('CMD update demo:'+money['id'][:8]+' --session s1 --set-detail',reason)
+        self.assertIn('demo:'+money['id'][:8]+' Money representation',reason);self.assertIn('CMD update demo:'+money['id'][:8]+' --session s1 --section',reason)
         self.assertIn('Nothing durable: CMD capture-finalize --session s1',reason)
         self.assertLessEqual(len(reason),700)
         self.assertEqual(self.reminders(),['doc'])

@@ -1,6 +1,6 @@
 # Writing notes
 
-A note is read cold, often months later, by an agent or a person who was not there when it was written. Often they see only the first sentence, in a session-start line or a search snippet. Write for that reader: say the thing plainly, in the words you would use to tell a colleague, and stop.
+A note is read cold, often months later, by an agent or a person who was not there when it was written. Often they see only the summary, in a session-start line or a search snippet; when they open the note, they read it as a document. Write for that reader: say the thing plainly, in the words you would use to tell a colleague, and give them enough detail to act without asking anyone.
 
 The rules below adapt two sources to memory notes: [humanizer](https://github.com/blader/humanizer) v4.0.0 (MIT) and Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing). Both describe how model text drifts toward the most likely phrasing for the widest audience, so it comes out generic and inflated. Notes are reference text, so they stay neutral and plain: no humor, no opinions, no asides.
 
@@ -14,8 +14,9 @@ The summary is the opening paragraph, before any heading. It carries the note on
 
 - Open with the fact, the decision or the problem. The first sentence must make sense with nothing around it.
 - Say who decided and when, with an absolute date: "On 2026-11-12 the user chose ...". Never "yesterday" or "recently".
-- One or two sentences, about 60 words at most. Put the rest in sections.
+- One to three sentences. Put the rest in sections; the body has no length limit.
 - Don't restate the title, and don't announce the note ("This note records ...").
+- Once the note has other sections, the summary sits under `## Summary`, so the file opens with a visible executive summary in Obsidian and the VS Code preview. `capture` adds the heading; pass the text with `--summary`.
 
 Before:
 
@@ -25,21 +26,32 @@ After:
 
 > On 2026-11-11 the user approved a seven-phase fix of Living Memory, based on what the alm-simulation-benchmark runs found. The phases are listed under Why; the deferred work is under Alternatives considered.
 
-## Sections by type
+## Sections
 
-Every note starts with the summary and an optional caveat (`--important`, shown as `> **Important:** ...` right after the summary). After that, the type decides the shape.
+Every note starts with the summary and an optional caveat (`--important`, shown as `> **Important:** ...` right after the summary). The sections after it follow one standard, set by the user on 2026-12-10:
 
-| Type | The summary says | Sections, in this order |
-|---|---|---|
-| knowledge | the fact | short sections named after what they explain, written as paragraphs |
-| decision | the choice, who made it, when | Why; Alternatives considered |
-| bug | the symptom | Cause (or a sentence starting "Hypothesis:"); Fix; How to check |
-| runbook | what the procedure does | When to use; When not to use; Steps (numbered); Check; Roll back |
-| research | the question and the answer so far | Findings; Sources; Open questions |
-| map, brief | what the repo or project is | Details, with the fixed bold labels (see [NOTE_TYPES.md](NOTE_TYPES.md)) |
-| preference, context, status, plan, risk, policy | the point | Details |
+1. Each note has enough detail that a person with no context can understand it.
+2. Each section is headed by its content: "Why browser printing won", "How the cache stays current". Not "Details", "Notes", "Why" or "Misc".
+3. Give the concrete specifics: exact names, fields, values, commands and paths, and the rationale and trade-offs, not only the conclusion.
+4. Anything unresolved goes under `## Open questions`, as a numbered list.
+5. Use tables for comparisons, options, decision matrices and field lists.
+6. Put formulas, key formats, schemas, payloads and commands in fenced code blocks.
+7. Draw a Mermaid diagram for any flow, sequence, state change or module layout, after a sentence that says what it shows.
+8. Use bullets for related facts and numbered lists for ordered steps or questions.
 
-Write a section with `--section 'Heading' 'Text'` on `capture` or `update`. On `update` it replaces only that section. `--drop-section 'Heading'` removes one. Links go under Links (`--link`), and open steps of a plan, bug or risk go under Action items (`--action`).
+What each type should cover is listed in [NOTE_TYPES.md](NOTE_TYPES.md#what-each-type-covers) and by `alm help capture`. A decision, for example, covers the situation that forced the choice, the options compared in a table with their trade-offs, and why the chosen one won.
+
+Five headings are fixed, because tools look them up by name:
+
+| Heading | What goes there |
+|---|---|
+| `Summary` | The opening 1 to 3 sentences (added by `capture`) |
+| `Open questions` | Anything unresolved, numbered |
+| `Action items` | Open and finished steps, on plan, bug and risk notes only |
+| `References` | Links, `[[notes]]`, commits, pull requests and `file:line` citations |
+| `History` | One line per dated event or finished item, newest last |
+
+Write a section with `--section 'Heading' 'Text'` on `capture` or `update`. On `update` it replaces only that section: rewrite the section whose facts changed, so the note always reads as the current state. `--add 'Heading' 'Text'` appends a bullet (to Open questions or History, for example), `--drop-section 'Heading'` removes one, `--link` and `--add-link` write References, and `--action` writes Action items. Dated entries go only under History; a section that grows a dated bullet per change reads as a log, and `capture` warns.
 
 ## Diagrams
 
@@ -50,10 +62,12 @@ Draw a Mermaid diagram when a flow, sequence, state change or module layout is e
 | map | a `Data flow` section with a flowchart of how a request or a write moves between modules |
 | runbook | the steps when they branch, or the roll-back path |
 | knowledge | a request flow (`sequenceDiagram`), a lifecycle or a state machine (`stateDiagram-v2`) |
-| decision | the shape before and after the change, in Why or its own section |
-| bug | the failing call path, in Cause |
+| decision | the shape before and after the change, or how the chosen option works |
+| research | a comparison, a flow or a timeline of what was tried |
+| bug | the failing call path, in the section that explains the cause |
+| plan | the order of the steps, or the parts and how they connect |
 
-Leave diagrams out of preferences, policies, briefs, one-line facts and anything a short list says as well.
+Leave diagrams out of one-line facts and anything a short list says as well.
 
 - Put the diagram in a section, after a sentence that says what it shows. Search and the prompt hook read that sentence; they do not read the diagram well.
 - Use `flowchart`, `sequenceDiagram` or `stateDiagram-v2`, with about 12 nodes at most and one diagram per section.
@@ -82,7 +96,7 @@ Any plan, bug or risk note can be shown as a dashboard (`views add REF`, see [SC
 - Start the text with one or more bracket groups, each a comma-separated list of tags: `[P2] [ALM] ...` or `[ALM, HM] [approved] ...`. The dashboard turns each tag into a badge and a filter chip. `P1`, `P2` and `P3` set the priority order.
 - Next comes an ID if the item has one: capitals, digits and hyphens, with at least one hyphen or digit (`CUR-1`, `AB-P4`, `MAP-REKEY`, `UX-Q2`). A plain capitalized word such as `API` is not an ID.
 - The rest is the item's title: `- [ ] [P2] [ALM] HOOK-4 Cap the total UserPromptSubmit context below the hook-context limit`.
-- Put the longer explanation in a Details bullet whose bold label is the ID: `- **HOOK-4:** the UserPromptSubmit path in core/runtime.py ...`. Indented lines under the bullet belong to it. The dashboard shows that text when the item's card is opened, and leaves the bullet out of the Details list. Write one such bullet per ID; an item with no ID or no bullet simply has no detail.
+- Put the longer explanation as indented bullets right under the item's checkbox: what it is, who found it, why it waits. The dashboard shows them when the item's card is opened. Notes written before 1.1.0 keep it in a Details bullet whose bold label is the ID (`- **HOOK-4:** ...`), and the dashboard still reads that.
 - To date an item or give it an owner, end the text with a tail of `due`, `owner` and `priority` in any order: `- [ ] [P2] [ALM] CUR-1 Ship the release (due: 2026-12-01, owner: me, priority: high)`. `due` is a real `YYYY-MM-DD` date and `priority` is `highest`, `high`, `medium`, `low` or `lowest`. A parenthesis group that holds any other key, or is not at the very end, is plain text. A bad value is ignored and `capture` and `update` warn about it; the text is never rejected.
 - Change the fields of one item with `update REF --item TEXT --due D`, with `--owner NAME` and `--priority P` as well (`none` clears a field), or `--item-index N` to name the item by its position. `open` shows `due`, `owner`, `priority` and `overdue` for each item and takes `--due-by DATE`, `--owner NAME` and `--sort due`; SessionStart names overdue items first.
 - When the tail does not give a field, it is read from the text as it is in document folder pages: `due` from the first `📅 2026-12-01` or `due:: 2026-12-01`, `priority` from the first of `🔺⏫🔼🔽⏬` (highest to lowest); the tail wins. `update --item` writes only the tail and removes the `📅 date` or `due:: date` form when it changes `due`, and a priority emoji when it changes `priority`. `open` also lists the open `- [ ]` tasks of injectable document folders (rows with `kind: "page"`; `--pages searchable` adds searchable ones, `--pages none` leaves them out); see [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#tasks).
@@ -96,7 +110,7 @@ A knowledge note reads as a short article. Name each section after what it expla
 - **One name per thing.** If you call it "the install plan" once, don't switch to "the deployment manifest" and "the plan file". Readers take a new name as a new thing.
 - **Plain verbs.** "is", "are", "has". Not "serves as", "stands as", "functions as", "boasts", "features".
 - **Say who acts.** "The hook refuses the write", not "the write is refused". "The user chose", not "it was decided". Passive voice (§11) and hyphenated pairs in every position (§10) are weak signs alone; fix them when other habits show up nearby.
-- **One fact per bullet**, in a full sentence. Split a bullet that strings facts together with semicolons.
+- **One fact per bullet**, in a full sentence. Split a bullet that strings facts together with semicolons, and use a numbered list for ordered steps.
 - **Explain project words once**, or link to the note that does. "alm-simulation-benchmark (the simulation harness in sandbox/alm-simulation-benchmark)".
 - **Keep exact text exact.** Commands, paths, errors, IDs and quotations go in backticks and are never paraphrased.
 - **State doubt once.** A cause you haven't confirmed is a hypothesis: say so in one sentence, and update the note when you know. Don't stack qualifiers ("could potentially possibly", §9).
@@ -128,6 +142,12 @@ Each of these makes a note longer without adding a fact. The section numbers poi
 | Chat residue (§22) | "Let me know if ...", "I hope this helps" | Leave it out. | warns |
 | Knowledge-limit disclaimer (§23) | "As of my last update, the API had no limit." | Check the source, or say plainly what is not known. | warns |
 | Heading repeated in the first line (§24) | "## Release gate" then "The release gate is described below." | Start with the content. | warns |
+| Generic heading | "## Details", "## Notes" | A heading that names the content. | warns |
+| Unresolved point outside Open questions | "The owner is TBD." | List it under Open questions. | warns |
+| Command or payload in a sentence | "run alm search --rebuild" | Backticks, or a fenced code block. | warns |
+| Flow in arrows, no diagram | "hook -> runtime -> search" | A Mermaid diagram after a sentence. | warns |
+| Dated log in a section | three "- 2026-11-12: ..." bullets | The current state, with dates under History. | warns |
+| Provenance in the text | "shipped in 072e4f2 (PR #38)" | Commits and pull requests under References. | warns |
 | Writing about the note (§25) | "This note was added to replace ...", "summarized below" | Write about the subject. | |
 | Re-explaining what the reader has (§26) | restating the problem before the decision | Lead with the decision. | |
 

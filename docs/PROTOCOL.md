@@ -61,11 +61,11 @@ One `map` note per repo holds a synthesized orientation: purpose, layout, entry 
 
 The agent reads a repo's map before exploring it, captures one after exploring a repo that has none (`capture --type map --file REPO`), and updates it when the repo's structure changes.
 
-A map may carry a `Data flow` section with a small Mermaid flowchart (WRITING.md, Diagrams). When the prompt hook cuts a long map, the cut never leaves a fence open. A repo has at most one active map: `capture` refuses a second one and names the existing map's ref.
+A map may carry a section on how data moves through the code, with a Mermaid flowchart (WRITING.md, Diagrams). When the prompt hook shortens a long map, a diagram is kept whole or left out, never cut open. A repo has at most one active map: `capture` refuses a second one and names the existing map's ref.
 
 ### Project briefs
 
-One `brief` note per project folder is the living summary of the project, about 2,500 characters. It covers:
+One `brief` note per project folder is the living summary of the project. The prompt hook injects at most about 2,500 characters of it, as a digest like a map's. It covers:
 
 - goals and scope;
 - stakeholders and decision-makers;
@@ -101,7 +101,7 @@ The hooks deliver maps without a search:
 
 - **UserPromptSubmit** detects the repos a prompt names (the full folder name, two or more of its name words in a row such as "architecture suite", one distinctive word such as "ledger", or a `repo_aliases` entry in `bindings.json`), plus the repo holding cwd. Candidates are the git repos at or directly under each bound folder.
 
-  The hook injects a mapped repo's map body once per revision, outside the three-hit cap, with its update date and the commits since. A map body is cut at 3,000 characters, followed by a `(truncated; read the rest: read REF)` line, and a prompt gets at most 2 maps.
+  The hook injects a mapped repo's map body once per revision, outside the three-hit cap, with its update date and the commits since. A map body over 3,000 characters is shortened to a digest (the summary, the Important callout and the opening of each section, with the sections it left out named), followed by a `(shortened: each section opens here; read the rest: read REF)` line, and a prompt gets at most 2 maps.
 
   When a file the map cites changed after the map was written, the line says `STALE: a, b changed since DATE` instead. Cited files are the map's `files`, paths its body names, build files such as pom.xml or package.json, and decision documents such as ADRs. A Stop reminder (`stale`) then asks for `update REF --set-detail`, once per note per session, and only when the turn touched the repo and the map was not updated.
 
@@ -316,11 +316,11 @@ Stop finds a commit made through the shell in the same turn too: the first writi
 
 With `--session`, the domain is the one pinned for the session, and omitted `--subject`/`--concern` default from the type when the taxonomy has the tag (reported as `inferred_tags`; see [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md)).
 
-The flags build the note layout described in [NOTE_TYPES.md](NOTE_TYPES.md#note-layout). `--section` writes a section by heading: the ones each type uses are listed in [WRITING.md](WRITING.md#sections-by-type). `--action`/`--done` add action items, but only on plan, bug and risk notes. `'Title' 'Body'` still works: a plain body becomes the summary. `--turn` defaults to the session's latest prompt.
+The flags build the note layout described in [NOTE_TYPES.md](NOTE_TYPES.md#note-layout). `--section` writes a section by heading. Headings name their content; what each type should cover is in [NOTE_TYPES.md](NOTE_TYPES.md#what-each-type-covers), and the standard is in [WRITING.md](WRITING.md#sections). `--action`/`--done` add action items, but only on plan, bug and risk notes. `'Title' 'Body'` still works: a plain body becomes the summary. `--turn` defaults to the session's latest prompt.
 
 ### Update
 
-On `update`, `--detail`, `--link`, `--action` and `--done` replace their whole section, and `--body` the whole note. To change part of a section, use `--add-detail`, `--add-link` or `--add-action` (append) and `--set-detail '**Label:** …'` (replaces the Details bullet that starts with that bold label, or appends when none has it).
+On `update`, `--detail`, `--link`, `--action` and `--done` replace their whole section, and `--body` the whole note. To change part of the note, use `--section 'Heading' '…'` (rewrites that section), `--add 'Heading' '…'` (appends a bullet, creating the section), `--add-link` or `--add-action` (append), and `--set-detail '**Label:** …'` (replaces the bullet with that bold label in any section, or the section whose heading is the label; otherwise appends to Details). `--add-detail` appends to the pre-1.1.0 Details section.
 
 `--section 'Heading' '…'` replaces one section and `--drop-section 'Heading'` removes one. `--action`/`--done` are refused with `replace_actions` when they would drop an Action Item the note already has, unless every existing item is restated or `--replace-actions` is passed. When an update overwrites or shrinks a list section, its result reports `replaced: {section: {before, after}}` (lines of content).
 

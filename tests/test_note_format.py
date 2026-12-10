@@ -35,11 +35,11 @@ class Layout(unittest.TestCase):
         body = nf.render('Short summary.', ['**Cause:** stale key', 'nested\n  - sub'], ['[[Other note]]'],
                          ['Fix it'], ['Found it'], 'Back up the key first.')
         self.assertEqual(nf.format_body(body), body)
-        self.assertEqual(body, 'Short summary.\n\n'
+        self.assertEqual(body, '## Summary\nShort summary.\n\n'
                          '> **Important:** Back up the key first.\n\n'
                          '## Details\n- **Cause:** stale key\n- nested\n  - sub\n\n'
-                         '## Links\n- [[Other note]]\n\n'
-                         '## Action items\n- [ ] Fix it\n- [x] Found it')
+                         '## Action items\n- [ ] Fix it\n- [x] Found it\n\n'
+                         '## References\n- [[Other note]]')
 
     def test_a_note_in_the_earlier_layout_parses_and_converts(self):
         found = nf.sections(LEGACY)
@@ -48,9 +48,10 @@ class Layout(unittest.TestCase):
         self.assertEqual(nf.action_items(LEGACY), [(False, 'Deploy')])
         self.assertEqual(nf.summary_text(LEGACY), 'Edit the source repo.')
         converted = nf.format_body(LEGACY)
-        self.assertEqual(converted, 'Edit the source repo.\n\n> **Important:** Auto mode blocks setup.py.\n\n'
+        # The sections keep their written order; Links is now called References, and the summary gets its heading.
+        self.assertEqual(converted, '## Summary\nEdit the source repo.\n\n> **Important:** Auto mode blocks setup.py.\n\n'
                          '## Details\n* **Workflow:** run the tests, then install.\n\n'
-                         '## Links\n* [[Codebase map]]\n\n## Action items\n- [ ] Deploy')
+                         '## References\n* [[Codebase map]]\n\n## Action items\n- [ ] Deploy')
         self.assertEqual(nf.format_body(converted), converted)
         self.assertEqual(nf.sections(converted), found)
         self.assertEqual(nf.summary_text(converted), 'Edit the source repo.')
@@ -73,24 +74,25 @@ class Layout(unittest.TestCase):
         self.assertIn('- new detail', updated)
         self.assertNotIn('old detail', updated)
         self.assertIn('## Background\nWhy it exists.', updated)
-        self.assertLess(updated.index('## Details'), updated.index('## Links'))
+        self.assertLess(updated.index('## Details'), updated.index('## References'))
 
     def test_the_callout_goes_right_after_the_summary(self):
         body = nf.render('One.', ['a fact'], ['[[Other]]'])
         added = nf.render(important='Mind the lock.', body=body)
-        self.assertTrue(added.startswith('One.\n\n> **Important:** Mind the lock.\n\n## Details'), added)
+        self.assertTrue(added.startswith('## Summary\nOne.\n\n> **Important:** Mind the lock.\n\n## Details'), added)
         self.assertEqual(nf.sections(added)['important'], 'Mind the lock.')
         self.assertEqual(nf.sections('One.\n\n> Important things happen.')['summary'], 'One.\n\n> Important things happen.')
 
-    def test_type_sections_keep_the_types_order_and_come_before_details(self):
+    def test_content_sections_keep_their_written_order_and_come_before_the_tail(self):
+        # Built-in types have no fixed sections (1.1.0): headings are named by content and keep the order they are written in.
         body = nf.render('We chose SQLite.', ['a fact'], named=[('Alternatives considered', 'Postgres.'), ('Why', 'No server.')],
                          note_type='decision')
-        self.assertLess(body.index('## Why'), body.index('## Alternatives considered'))
-        self.assertLess(body.index('## Alternatives considered'), body.index('## Details'))
+        self.assertLess(body.index('## Alternatives considered'), body.index('## Why'))
+        self.assertLess(body.index('## Why'), body.index('## Details'))
         replaced = nf.set_section(body, 'why:', 'Zero operations.', 'decision')
         self.assertEqual(replaced.count('## Why'), 1)
         self.assertIn('## Why\nZero operations.', replaced)
-        self.assertEqual(nf.named_sections(replaced), [('Why', 'Zero operations.'), ('Alternatives considered', 'Postgres.')])
+        self.assertEqual(nf.named_sections(replaced), [('Alternatives considered', 'Postgres.'), ('Why', 'Zero operations.')])
         dropped = nf.drop_section(replaced, 'Alternatives considered')
         self.assertNotIn('Postgres', dropped)
         self.assertEqual(nf.set_section(dropped, 'Details', '- replaced'), nf.render(details=['replaced'], body=dropped))
@@ -101,7 +103,7 @@ class Layout(unittest.TestCase):
 
     def test_text_after_a_leading_callout_is_the_summary(self):
         body = nf.format_body('> **Important:** Mind the lock.\n\nThe cache is disposable.\n\n## Details\n- a fact')
-        self.assertEqual(body, 'The cache is disposable.\n\n> **Important:** Mind the lock.\n\n## Details\n- a fact')
+        self.assertEqual(body, '## Summary\nThe cache is disposable.\n\n> **Important:** Mind the lock.\n\n## Details\n- a fact')
         self.assertEqual(nf.sections(body)['summary'], 'The cache is disposable.')
         self.assertEqual(nf.format_body(body), body)
 
@@ -186,7 +188,7 @@ class Files(StoreFixture):
                             '--title', 'Webcam error', '--summary', 'Camera app fails.', '--detail', '**Code:** 0xA00F4244',
                             '--action', 'Reinstall device', '--important', 'Export the key first.')
         body = find_note(made['id'], 'demo', self.root)[1]['body']
-        self.assertTrue(body.startswith('Camera app fails.\n\n> **Important:** Export the key first.'))
+        self.assertTrue(body.startswith('## Summary\nCamera app fails.\n\n> **Important:** Export the key first.'))
         self.assertIn('- [ ] Reinstall device', body)
         self.run_cli('update', made['id'], '--done', 'Reinstall device', '--link', 'https://example.com')
         body = find_note(made['id'], 'demo', self.root)[1]['body']
@@ -200,7 +202,7 @@ class Files(StoreFixture):
                             '--title', 'Hook drops input', '--summary', 'The Stop hook drops the prompt.',
                             '--section', 'Fix', 'Read stdin as UTF-8.', '--section', 'Cause', 'stdin is read as cp1252.')
         body = find_note(made['id'], 'demo', self.root)[1]['body']
-        self.assertLess(body.index('## Cause'), body.index('## Fix'))
+        self.assertLess(body.index('## Fix'), body.index('## Cause'))
         self.run_cli('update', made['id'], '--section', 'How to check', 'Send a prompt with an emoji.', '--drop-section', 'Fix')
         body = find_note(made['id'], 'demo', self.root)[1]['body']
         self.assertEqual([h for h, _ in nf.named_sections(body)], ['Cause', 'How to check'])
@@ -225,14 +227,16 @@ class Vault(StoreFixture):
         vault = self.base / 'vault'
         build_overlay('demo', vault, self.root)
         template = (vault / 'Templates/Plan.md').read_text(encoding='utf-8')
-        for part in ('# {{title}}', TEMPLATE_PROMPTS['plan'], '## Details', '## Action items', '> **Important:**'):
+        for part in ('# {{title}}', '## Summary\n' + TEMPLATE_PROMPTS['plan'], '## The goal and how success is checked',
+                     '## Open questions', '## Action items', '## References', '> **Important:**'):
             self.assertIn(part, template)
         self.assertNotIn('🎯', template)
+        self.assertNotIn('## Details', template)
         knowledge = (vault / 'Templates/Knowledge.md').read_text(encoding='utf-8')
         self.assertNotIn('Action items', knowledge)
         self.assertNotIn('## Details', knowledge)
         decision = (vault / 'Templates/Decision.md').read_text(encoding='utf-8')
-        self.assertLess(decision.index('## Why'), decision.index('## Alternatives considered'))
+        self.assertLess(decision.index('## The situation that forced the choice'), decision.index('## Why the chosen option won'))
         draft = vault / 'Domains/demo/Rollout.md'
         draft.parent.mkdir(parents=True, exist_ok=True)
         draft.write_text(template.replace('{{title}}', 'Rollout').replace('concern/knowledge', 'concern/decision').replace(

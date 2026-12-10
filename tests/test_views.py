@@ -71,7 +71,7 @@ class Model(Fixture):
         self.assertIsNone(model['items'][2]['detail']);self.assertIsNone(model['items'][4]['id'])
         last=model['items'][-1];self.assertEqual((last['done'],last['id'],last['text']),(True,'PRIV-1','Close the gaps (PR #38)'))
         by={s['heading']:s['text'] for s in model['sections']}
-        self.assertEqual(by['Details'],'- A loose bullet that belongs to no item.');self.assertNotIn('HOOK-4',by['Details']);self.assertIn('Other note',by['Links'])
+        self.assertEqual(by['Details'],'- A loose bullet that belongs to no item.');self.assertNotIn('HOOK-4',by['Details']);self.assertIn('Other note',by['References'])
         json.dumps(model)
 
     def test_index_matches_check_numbering(self):
@@ -85,9 +85,21 @@ class Model(Fixture):
         from core.note_format import render
         note=fake(render('A decision.',['**Why:** because'],('[[X]]',),(),(),'',''),type='decision')
         model=views.view_model(note);self.assertEqual((model['items'],model['counts']),([],{'open':0,'done':0,'total':0}))
-        self.assertEqual([s['heading'] for s in model['sections']],['Details','Links']);self.assertIn('Notes',views.render_html(model))
+        self.assertEqual([s['heading'] for s in model['sections']],['Details','References']);self.assertIn('Notes',views.render_html(model))
         named=fake('A finding.\n\n## Findings\nIt is slow.\n\n## Open questions\nWhy?',type='research')
         self.assertEqual([s['heading'] for s in views.view_model(named)['sections']],['Findings','Open questions'])
+
+    def test_sub_bullets_under_an_item_are_its_detail(self):
+        # The 1.1.0 layout writes an item's detail as indented lines under its checkbox; a Details bullet still works for older notes.
+        body=('## Summary\nDeferred findings.\n\n## Action items\n'
+              '- [ ] PDF1-D6 Print does not wait for diagrams\n  - Found by: Codex C7.\n  - Why it waits: the budget worked.\n'
+              '- [ ] PDF1-D7 Wide flowcharts shrink\n'
+              '- [ ] PDF1-D8 Agent build cannot clear a project\n\n'
+              '## Details\n- **PDF1-D8:** the saved spec keeps it.')
+        items=views.view_model(fake(body))['items']
+        self.assertEqual(items[0]['detail'],'- Found by: Codex C7.\n- Why it waits: the budget worked.')
+        self.assertIsNone(items[1]['detail'])
+        self.assertEqual(items[2]['detail'],'the saved spec keeps it.')
 
     def test_an_id_with_a_lowercase_suffix_gets_its_detail(self):
         text=body(actions=['[P3] [ALM] OPS-1b Prune plan files'],details=['**OPS-1b:** the install folder keeps old plans'])

@@ -47,7 +47,8 @@ def _sections(value):
         key = _letters(heading)
         if not key:
             raise ValueError(f'section heading {heading!r} needs letters')
-        if key in LAYOUT_HEADINGS or key in ('executive summary', 'key details', 'resource links', 'important note'):
+        from .note_format import ALIASES
+        if key in LAYOUT_HEADINGS or key in ('important note',) or any(key in names for names in ALIASES.values()):
             raise ValueError(f'section heading {heading!r} is a layout section every note already has')
         same = ' '.join(re.sub(r'[^\w ]', ' ', heading.casefold()).split())   # how the renderer compares headings (note_format._same_heading)
         if same in seen:

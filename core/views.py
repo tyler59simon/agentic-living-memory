@@ -105,7 +105,7 @@ def _successor(note,root):
 def view_model(note,root=None):
     """The JSON-safe model of any note. Items are the Action items, numbered as `check --index` numbers them;
     sections are everything else, with the Details bullets that belong to an item moved onto that item."""
-    from .note_format import action_items,detail_label,parts,plain
+    from .note_format import action_items,action_details,detail_label,parts,plain,HEADINGS
     body=note.get('body') or ''
     found=parts(body)
     summary=next((text for key,_,text in found if key=='summary'),'')
@@ -116,8 +116,11 @@ def view_model(note,root=None):
     for number,(done,raw) in enumerate(action_items(body),1):
         groups,ident,text=parse_item(raw)
         items.append({'index':number,'done':bool(done),'text':text,'tags':[t for g in groups for t in g],'id':ident,'detail':None})
+    # The 1.1.0 layout writes an item's detail as indented sub-bullets under its checkbox; the earlier one as a `**ID:**` Details bullet.
+    for item,detail in zip(items,action_details(body)):
+        if detail:item['detail']=detail
     for item in items:
-        if not item['id']:continue
+        if not item['id'] or item['detail']:continue
         label=item['id'].casefold()
         for block in blocks:
             if block[0][:1] not in (' ','\t') and detail_label(block[0])==label:
@@ -130,7 +133,7 @@ def view_model(note,root=None):
         if key=='details':
             text='\n'.join(line for block in blocks for line in block).strip()
             heading='Details'
-        elif key=='links':heading='Links'
+        elif key in HEADINGS:heading=HEADINGS[key]
         if heading and text.strip():sections.append({'heading':heading,'text':text.strip()})
     done=sum(1 for i in items if i['done'])
     return {'id':str(note.get('id') or ''),'domain':str(note.get('domain') or ''),'title':str(note.get('title') or ''),'type':str(note.get('type') or ''),

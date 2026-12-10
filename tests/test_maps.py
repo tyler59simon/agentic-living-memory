@@ -381,7 +381,7 @@ class Staleness(StoreFixture):
         self.assertEqual(self.state()['repos'][self.app.as_posix()]['fresh']['ref'],self.ref)
         reason=stop['continue_reason']
         for part in (f'map {self.short} is stale','docs/adr/ADR-004-money.md, pom.xml',f'CMD read {self.short}',f'CMD update {self.short} --session s1'):self.assertIn(part,reason)
-        self.assertIn("--set-detail '**Conventions:** ...' --expected-revision REV for each bullet that changed.",reason)
+        self.assertIn("--section 'Heading' '...' --expected-revision REV for each section whose facts changed.",reason)
         self.assertEqual([r['k'] for r in usage.events(self.root) if r['e']=='reminder'],['stale'])
         self.prompt('next');self.edit_app()
         self.assertEqual(self.hook('stop'),{})   # once per note per session
@@ -409,7 +409,7 @@ class Staleness(StoreFixture):
         self.edit_app()
         reason=self.hook('stop')['continue_reason']
         for part in (f'project brief {self.short} is stale','docs/adr/ADR-004-money.md, pom.xml'):self.assertIn(part,reason)
-        self.assertIn("--set-detail '**Key decisions:** ...'",reason)
+        self.assertIn("--section 'Heading' '...'",reason)
 
     def confirm_at(self,hours):
         """Confirm the note as if it were `hours` from now (git's clock for the test commits is ahead of the real one)."""
@@ -479,7 +479,7 @@ class MapCut(unittest.TestCase):
         with patch('core.maps.freshness',return_value='fresh'):
             for budget in (2500,2560,2640):
                 text=map_block(hit,'C:/repo',budget=budget)
-                self.assertEqual(text.count('```')%2,0,budget);self.assertIn('(truncated; read the rest',text)
+                self.assertEqual(text.count('```')%2,0,budget);self.assertIn('(shortened: each section opens here; read the rest',text)
             self.assertIn('n19 --> n20\n```',map_block(hit,'C:/repo',budget=len(body)+10))
     def test_a_closed_fence_with_a_trailing_tab_is_kept(self):
         from core.session_start import _cap
@@ -546,12 +546,12 @@ class LongMapMarker(Cli):
         body = self.body(nid)
         self.assertTrue(2500 < len(body.strip()) < 3000, len(body))
         self.assertIn('Module 35', text)
-        self.assertNotIn('truncated; read the rest', text)
+        self.assertNotIn('shortened: each section opens here', text)
 
 
     def test_the_injected_long_map_carries_the_marker(self):
         nid, text = self.inject(self.lines(60))
-        self.assertIn('(truncated; read the rest: read demo:' + nid[:8] + ')', text)
+        self.assertIn('(shortened: each section opens here; read the rest: read demo:' + nid[:8] + ')', text)
 
 
 class MapHintsPerAgent(Cli):

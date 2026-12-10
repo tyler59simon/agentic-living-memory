@@ -24,27 +24,35 @@ Agentic Living Memory (ALM) has thirteen note types. Each note has one primary t
 
 The suggested contents above guide authoring; they are not additional required metadata fields or automatic workflow engines.
 
+### What each type covers
+
+Since 1.1.0 a note's sections are headed by what they explain ("Why browser printing won", not "Why" or "Details"). Only five headings are fixed: `Summary`, `Open questions`, `Action items`, `References` and `History`. Each type has a list of what its body should cover, so a reader with no context can follow it. `alm help capture` prints the list, and `core/note_types.py` `COVERAGE` holds it.
+
+| Type | The body covers |
+| --- | --- |
+| knowledge | how it works, with exact names, fields, values and paths; gotchas and limits; an example |
+| decision | the situation that forced the choice; the options compared with their trade-offs, in a table; why the chosen option won; what it changes |
+| preference | where it applies; exceptions; an example |
+| context | the background; the current situation; who is involved, by role; constraints |
+| status | what is done; what is in progress; what is blocked, by what and on whom; what comes next |
+| bug | the exact symptom, with the error in a code block; the cause, or a hypothesis said to be one; the fix or workaround; how to check it stays fixed |
+| plan | the goal and how success is checked; the approach, with a diagram when it has steps or parts; scope; dependencies and risks |
+| risk | what sets it off; the impact; how likely it is, and why; the mitigation; early warning signs |
+| research | the question; the findings, with tables and diagrams where they apply; the method; the conclusion |
+| policy | the exact rule; where it applies; exceptions; who requires it, and why; how to check compliance |
+| map | folders and what they hold, in a table; where execution starts; the key modules, in a table; how data moves, as a diagram; how to build, test and run, in a code block; conventions and gotchas; links to subsystem notes |
+| runbook | when to use it; when not to, and what to do instead; what must be true first; numbered steps with each command in a code block; how to check it worked; how to roll back |
+| brief | the goals; who owns what, in a table; where the project stands; what blocks it; the decisions that shape the work, in a table linking each note; where code and tracking live |
+
 ### Map notes
 
-There is one map per repo, keyed by `--file REPO`. Its Details bullets are labelled `Purpose`, `Layout`, `Entry points`, `Key modules`, `Data flow`, `Build/test/run` and `Conventions`, plus links to the repo's gotcha and decision notes. A map is at most about 3,000 characters. Synthesize, don't copy code.
-
-A map may add a `Data flow` section with a small Mermaid flowchart ([WRITING.md](WRITING.md#diagrams)); it counts toward the 3,000 characters. A map is reviewed every 90 days.
+There is one map per repo, keyed by `--file REPO`. It covers the map row above and links to one knowledge note per subsystem instead of holding every subsystem's detail. The body has no length limit, but SessionStart injects at most about 3,000 characters: the whole map when it fits, otherwise a digest of the summary, the Important callout and the opening of each section, and a line naming what it left out. A map is reviewed every 90 days.
 
 ### Brief notes
 
-There is one brief per project folder, keyed by `--file DIR`: the folder relative to the bound folder, `.` for the bound folder itself. A brief is about 2,500 characters, and its Details bullets are labelled:
+There is one brief per project folder, keyed by `--file DIR`: the folder relative to the bound folder, `.` for the bound folder itself. SessionStart injects at most about 2,500 characters of it, as a digest like a map's. Update a brief in place: rewrite the section whose facts changed, and put dated events under `History`. A brief is reviewed every 30 days.
 
-- `Goals and scope`
-- `Stakeholders and decision-makers`
-- `Team and ownership`
-- `Current phase, status and blockers`
-- `Key decisions`: one line each, pointing to the ADR, ticket, doc path or note that records it
-- `Active risks`
-- `Glossary`
-
-Update a brief in place; don't append history. A brief is reviewed every 30 days.
-
-The user brief is the one exception to the folder key. It is a brief with no `files` in a global domain (`capture --global --type brief`, no `--file`), one per store. Its Details bullets are labelled `Working style`, `Preferences`, `Tools and machine` and `Current focus` (about 600 characters, shown at SessionStart).
+The user brief is the one exception to the folder key. It is a brief with no `files` in a global domain (`capture --global --type brief`, no `--file`), one per store. It covers working style, preferences, tools and machine, and current focus (about 600 characters shown at SessionStart).
 
 ## Custom types
 
@@ -57,7 +65,7 @@ A store can add its own types next to the thirteen built-in ones, for example `i
 | `name` | Lowercase letters and digits, 3 to 24 characters, starting with a letter. Not a built-in type, `correction`, `progress` or `resolved`. Fixed after create. The filename prefix is the name in upper case: `INCIDENT - ...`. |
 | `description` | What a note of this type records (1 to 300 characters, required). SessionStart shows it to agents. |
 | `summary` | The summary prompt of its Obsidian template (up to 200 characters). |
-| `sections` | Up to 8 headings the note is written with, in order, between the summary and Details (not Summary, Important, Details, Links or Action items). |
+| `sections` | Up to 8 headings the note is written with, in order, after the summary (not Summary, Important, Details, Open questions, Action items, References, Links or History). |
 | `actions` | `true` lets its notes have action items, be resolved and reopened, as plan, bug and risk notes are. |
 | `review_days` | Days until a new or updated note is due for review (7 to 730), or `null` for the 180-day age rule. |
 | `concern`, `subject` | Default `concern/` and `subject/` tags for a capture that names none; each must be in the taxonomy. |
@@ -116,37 +124,46 @@ sha256: "…"
 
 # Webcam fails with 0xA00F4244
 
+## Summary
 The built-in camera fails with 0xA00F4244 in every app since the 24H2 update.
 
 > **Important:** Turning camera access on through Group Policy overrides the user setting at every boot.
 
-## Cause
+## Why the camera is blocked
 The update turned off camera access for desktop apps.
 
-## Fix
+## The fix
 Settings > Privacy & security > Camera: turn on "Let desktop apps access your camera".
 
-## How to check
+## How to check it stays fixed
 The Camera app shows a picture.
 
-## Links
-- [[Windows 24H2 upgrade]] or https://…
+## Open questions
+1. Does the next cumulative update turn it off again?
 
 ## Action items
 - [ ] An open step
+  - Detail for the step, as indented bullets.
 - [x] A finished step
+
+## References
+- [[Windows 24H2 upgrade]] or https://…
+
+## History
+- 2026-11-24: found after the 24H2 update
 ```
 
 - The frontmatter lists `title, type, status, tags, context` first and bookkeeping after them. Optional bookkeeping appears only when set (see [Frontmatter bookkeeping](#frontmatter-bookkeeping)).
 - The `# ` heading always comes from the `title` property. It is not stored in the body, so to rename a note, change `title`.
-- The summary is the text before the first heading, and it is required. Every other section is optional, and empty sections are dropped.
+- The summary opens the body, and it is required. It sits under `## Summary` once the note has other sections; a note that is only a summary keeps it as a plain paragraph. Every other section is optional, and empty sections are dropped.
 - An `> **Important:**` caveat always sits right after the summary.
-- The type's own sections come next, in the order of the table in [WRITING.md](WRITING.md#sections-by-type): Why and Alternatives considered for a decision; Cause, Fix and How to check for a bug; When to use, When not to use, Steps, Check and Roll back for a runbook; Findings, Sources and Open questions for research. A knowledge note uses sections named after what they explain. Other types use `## Details`, and maps and briefs keep its fixed bold labels.
-- `## Details`, `## Links` and `## Action items` come last, in that order.
+- Sections headed by their content come next, in the order they were written (see [What each type covers](#what-each-type-covers)).
+- The fixed tail comes last: `## Open questions`, `## Action items`, `## References` (links, commits, pull requests, `file:line`) and `## History` (one line per dated event or finished item). A new section is placed in that order; sections already in a note keep their place.
+- Notes written before 1.1.0 may have `## Details` (labelled bullets) and `## Links`. Both still read, and `## Links` is written as `## References` the next time the note changes.
 - **Action items are only for `plan`, `bug` and `risk` notes.** Capturing them on another type, or changing a note to another type while they exist, is refused. Lasting facts go in the body.
 - An action item may end with a tail `(due: YYYY-MM-DD, owner: NAME, priority: high)`: any of the three keys, in any order, as the last thing on the line. `priority` is `highest`, `high`, `medium`, `low` or `lowest`. Any other parenthesis group is plain text, and a bad `due` or `priority` is ignored with a warning. `update --item TEXT --due D` changes them; see [WRITING.md](WRITING.md#action-items-for-a-dashboard).
 - Text inside a section is kept as written, and `##` sections of your own are kept in place.
-- Build the body from flags on `capture` or `update`: `--summary`, `--section HEADING TEXT`, `--detail`, `--link`, `--action`, `--done` and `--important`. Each flag replaces only its own section. On `update`, `--drop-section HEADING` removes a section, `--add-detail`, `--add-link` and `--add-action` append to one, and `--set-detail` replaces one labelled bullet, so the rest need not be restated. You can also pass formatted Markdown with `--content-file` / `--body-file`.
+- Build the body from flags on `capture` or `update`: `--summary`, `--section HEADING TEXT`, `--link`, `--action`, `--done` and `--important`. Each flag replaces only its own section. On `update`, `--section` rewrites one section, `--add HEADING TEXT` appends a bullet to a section (creating it), `--drop-section HEADING` removes one, `--add-link` and `--add-action` append, and `--set-detail` replaces the bullet with the same bold label in any section (or the section whose heading is that label). `--detail` and `--add-detail` still write the pre-1.1.0 Details section. You can also pass formatted Markdown with `--content-file` / `--body-file`.
 - Search and session-start snippets show the text without headings or list markup.
 - Notes written before this layout used `# 🎯 Title`, `## 📌 Executive Summary`, a `---` rule, `## 📝 Key Details`, `## 🗂️ Resource Links`, `## 🟩 Action Items` and a closing `> ℹ️ **Important Note:**` callout. They still read correctly, and a note takes the current layout the next time it is written. `rewrite` rewrites several notes at once in one direct, journaled step (see [WRITING.md](WRITING.md#rewriting-a-note)).
 

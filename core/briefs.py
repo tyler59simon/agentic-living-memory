@@ -77,7 +77,9 @@ def brief_block(hit,budget=BRIEF_BUDGET,entry=None):
     from .session_start import _cap
     head=(f"Project brief — {short_ref(hit['domain'],hit['id'])} {hit['title']} ({_updated(hit,entry)}). "
           'Update it when goals, ownership, phase or key decisions change.')
-    return head+'\n'+_cap(str(hit.get('body','')).strip(),max(400,budget-len(head)-1))
+    from .note_format import digest
+    room=max(400,budget-len(head)-1)
+    return head+'\n'+_cap(digest(str(hit.get('body','')).strip(),room),room)
 
 def pointer_line(hit,entry=None):
     """One line for SessionStart: the brief exists, where, and how fresh."""

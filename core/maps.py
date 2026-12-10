@@ -290,10 +290,12 @@ def map_block(hit,repo,budget=MAP_BUDGET,entry=None):
     from .session_start import _cap
     ref=short_ref(hit['domain'],hit['id'])
     head=f"Codebase map for {repo_name(repo)} — {ref} {hit['title']} ({freshness(hit,repo,entry)})"
+    from .note_format import digest
     body=str(hit.get('body','')).strip()
     if len(body)>budget:
-        marker=f'(truncated; read the rest: read {ref})'
-        body=_cap(body,max(400,budget-len(marker)-1))+'\n'+marker
+        marker=f'(shortened: each section opens here; read the rest: read {ref})'
+        room=max(400,budget-len(marker)-1)
+        body=_cap(digest(body,room),room)+'\n'+marker
     return head+'\n'+body
 
 def pointer_line(hit,repo,width=400,entry=None):

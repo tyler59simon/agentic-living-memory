@@ -1,13 +1,13 @@
 # Notes and note types
 
-A note is one Markdown file in the store: frontmatter with its title, type, tags, ID and dates, then a body that opens with a one- or two-sentence summary. Every note has one of thirteen built-in types, and the type decides which sections the body uses.
+A note is one Markdown file in the store: frontmatter with its title, type, tags, ID and dates, then a body that opens with a summary of one to three sentences. Every note has one of thirteen built-in types, and the type decides what the body covers.
 
 The diagram shows what `capture` does with a new decision note, from the command to the file and the index.
 
 ```mermaid
 flowchart TD
   A["alm capture<br>--type decision"] --> B["Check tags in tag_taxonomy.json"]
-  B --> C["Lay out the body: summary, Why, Alternatives considered"]
+  B --> C["Lay out the body: Summary, content sections, References"]
   C --> D["Journal the write in .operations/"]
   D --> E["domains/payments/notes/DECISION - ....md"]
   E --> F["Update search.sqlite3"]
@@ -39,15 +39,19 @@ sha256: "b976202afdbfffeb7b31182596c51be2621917ba1058dc100a77282aefc78dd4"
 
 # Payments service: retry webhooks with exponential backoff
 
+## Summary
 On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries) for failed payment webhooks.
 
-## Why
+## Why fixed retries had to go
 Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.
 
-## Alternatives considered
-Fixed 30 s retries, the old behaviour.
+## The options compared
+| Option | Retry load in an outage | Delivery delay |
+|---|---|---|
+| Fixed 30 s retries (the old behaviour) | high: every failed webhook retries twice a minute | 30 s |
+| Exponential backoff, chosen | falls off after the first minutes | up to 5 min |
 
-## Links
+## References
 - https://example.com/adr/0007
 ```
 
@@ -81,21 +85,13 @@ Pick the type by what the note is meant to keep. One note has one type; split tw
 
 Only `plan`, `bug` and `risk` notes may hold action items, and only they are resolved and reopened. Status and plan notes get a review date 30 days out, bugs 60 and risks 90; notes without one are due after 180 days without a change. [Note types](../reference/note-types.md) has the boundaries between similar types.
 
-## Sections by type
+## Sections
 
-After the summary and an optional `> **Important:**` caveat, the type sets the sections. `capture --section 'Heading' 'Text'` writes one.
+After the summary and an optional `> **Important:**` caveat, each section is headed by what it explains, such as "Why fixed retries had to go", not "Why" or "Details". `capture --section 'Heading' 'Text'` writes one. Each type has a list of what its body should cover; a decision, for example, covers the situation that forced the choice, the options compared in a table, and why the chosen one won. `alm help capture` prints the list for every type.
 
-| Type | Sections, in order |
-| --- | --- |
-| knowledge | Short sections named after what they explain |
-| decision | Why; Alternatives considered |
-| bug | Cause (or a sentence starting "Hypothesis:"); Fix; How to check |
-| runbook | When to use; When not to use; Steps; Check; Roll back |
-| research | Findings; Sources; Open questions |
-| map, brief | Details, with fixed bold labels |
-| preference, context, status, plan, risk, policy | Details |
+Five headings are fixed, because tools look them up by name: `Summary`, `Open questions`, `Action items`, `References` (links, commits, pull requests) and `History` (one line per dated event). The last four always come after the content sections.
 
-`## Details`, `## Links` and `## Action items` always come last. `capture` and `update` return `style:` and `shape:` warnings when a note drifts from these rules, such as a decision without Why; the note is saved either way. [Writing notes](../reference/writing.md) has the full rules.
+`capture` and `update` return `style:` and `shape:` warnings when a note drifts from these rules, such as a generic heading or a decision that never says why; the note is saved either way. [Writing notes](../reference/writing.md) has the full rules.
 
 ## Tags
 

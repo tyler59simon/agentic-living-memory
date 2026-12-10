@@ -95,7 +95,7 @@ def _types(r):
         kind='built-in' if t.get('builtin') else 'custom'+(', retired' if t.get('status')=='retired' else '')
         lines.append(f"{t.get('name')} ({kind})")
         lines+=_wrap(t.get('description',''))
-        shape=[('sections: '+', '.join(t['sections'])) if t.get('sections') else '',
+        shape=[('sections: '+', '.join(t['sections'])) if t.get('sections') else ('covers: '+', '.join(t['covers'])) if t.get('covers') else '',
                'action items' if t.get('actions') else '',f"review every {t['review_days']} days" if t.get('review_days') else '',
                t.get('concern') or '']
         if any(shape):lines+=_wrap('; '.join(x for x in shape if x))

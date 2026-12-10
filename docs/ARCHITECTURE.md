@@ -160,7 +160,7 @@ A note view is an entry in `views.json` (note ID, domain, short title, artifact 
 
 The page is derived and never read back:
 
-- `view_model(note)` splits the note into items and sections. Items are Action items, numbered as `check --index` numbers them, with bracket tags, an ID and the matching `**ID:**` Details bullet as detail.
+- `view_model(note)` splits the note into items and sections. Items are Action items, numbered as `check --index` numbers them, with bracket tags, an ID and, as detail, the indented lines under the item's checkbox (or, in a note written before 1.1.0, the matching `**ID:**` Details bullet).
 - `render_html` writes one file with inline CSS, script, font and logo, and the model as a JSON block that the script renders with text nodes only (no network, nothing from the note is markup).
 - Fonts and the logo are vendored as base64 text in `assets/` because the installer copies text files only.
 

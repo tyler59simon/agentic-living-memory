@@ -572,12 +572,12 @@ def _blocks(body):
     """BIG-NOTE-1: [(heading, text)], the body cut where a ## to #### heading, a top-level list item or a blank line starts
     something new. Nested list items and indented lines stay with their parent item, also after a blank line (a loose list);
     fenced code stays whole in its block. heading is the nearest heading above the block (None before the first)."""
-    from .note_format import _FENCE,strip_title
+    from .note_format import _FENCE,lift_summary
     out=[];rows=[];heading=None;fence=None;gap=False
     def close():
         if any(r.strip() for r in rows):out.append((heading,'\n'.join(rows)))
         rows.clear()
-    for line in strip_title(body).replace('\r\n','\n').split('\n'):
+    for line in lift_summary(body).split('\n'):
         mark=_FENCE.match(line)
         if fence:
             rows.append(line)
@@ -700,9 +700,9 @@ def _sections(body):
     """(text, [(offset, heading)]): the body as one line of plain text, with where each ## section starts in it (heading None
     before the first heading). A ## line inside a fenced code block is text, as note_format.split treats it. The text equals
     plain(body) with whitespace collapsed."""
-    from .note_format import _FENCE,_H2,plain,strip_title
+    from .note_format import _FENCE,_H2,plain,lift_summary
     parts=[[None,[]]];fence=None
-    for line in strip_title(body).replace('\r\n','\n').split('\n'):
+    for line in lift_summary(body).split('\n'):
         mark=_FENCE.match(line)
         if fence:
             parts[-1][1].append(line)

@@ -42,7 +42,8 @@ class Registry(Fixture):
         names=[t['name'] for t in listed['types']]
         self.assertEqual(names[:3],['knowledge','decision','preference']);self.assertEqual(names[-1],'incident');self.assertEqual(len(names),14)
         custom=listed['types'][-1];self.assertFalse(custom['builtin']);self.assertEqual(custom['concern'],'concern/bug')
-        bug=next(t for t in listed['types'] if t['name']=='bug');self.assertTrue(bug['builtin']);self.assertEqual(bug['sections'],['Cause','Fix','How to check'])
+        bug=next(t for t in listed['types'] if t['name']=='bug');self.assertTrue(bug['builtin']);self.assertEqual(bug['sections'],[])   # 1.1.0: built-in types use content headings and list what they cover
+        self.assertTrue(any('fix' in c for c in bug['covers']),bug['covers'])
 
     def test_validation(self):
         bad=[{'name':'Incident'},{'name':'in'},{'name':'in-cident'},{'name':'bug'},{'name':'correction'},{'name':'resolved'},

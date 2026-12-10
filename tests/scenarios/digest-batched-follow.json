@@ -30,7 +30,7 @@
   {"hook": "stop", "expect": {"reminder": "follow", "reminder_contains": [
     "You edited files that notes cover: ",
     "{short:@ledger} (billing/src/ledger.py)", "{short:@retry} (billing/src/retry.py)", "{short:@export} (billing/src/export.py)", "{short:@plain} (billing/src/plain.py)",
-    "CMD confirm REF --session {session}", "CMD update REF --session {session} --set-detail", "has no project brief"],
+    "CMD confirm REF --session {session}", "CMD update REF --session {session} --section", "has no project brief"],
    "reminder_excludes": ["which note"]}},
   {"cli": ["confirm", "@ledger", "--session", "{session}", "--expected-revision", "{rev:@ledger}"], "expect": {"exit": 0, "status": "confirm"}},
   {"hook": "user-prompt", "payload": {"prompt": "run the formatter"}},

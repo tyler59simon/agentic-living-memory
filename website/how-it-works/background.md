@@ -42,7 +42,7 @@ flowchart LR
 
 Nothing runs until `alm maintenance enable`. The feature has three parts:
 
-- **Selection ([`core/maintenance.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/maintenance.py)):** picks candidates by priority, round-robin over enabled domains, and skips notes on hold (7, then 14, then 30 days; `maintenance_state.BACKOFF_DAYS`). Preference and policy notes are never reviewed (`EXCLUDED`); maps, briefs and runbooks are never retired (`LIMITED`).
+- **Selection ([`core/maintenance.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/maintenance.py)):** picks candidates by priority, round-robin over enabled domains, and skips notes on hold (7, then 14, then 30 days, set in `maintenance_state.BACKOFF_DAYS`). Preference and policy notes are never reviewed (`EXCLUDED`). Maps, briefs and runbooks are never retired (`LIMITED`).
 - **Provider ([`core/maintenance_agent.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/maintenance_agent.py)):** one `claude -p` call with `--tools ''`, `--safe-mode`, `--strict-mcp-config`, `--no-session-persistence`, `--disable-slash-commands`, `--json-schema` and `--max-budget-usd`. The packet goes on stdin, the call runs in a fresh temp folder, and the process tree is killed on timeout. `validate_report` rejects a report that breaks the schema.
 - **Executor (`apply`):** the only automatic writer. It re-checks each decision against the current note, pin, action items, configuration and source hashes, then commits it as one journaled transaction with a deterministic operation ID, so `undo` and `restore` work as for any write.
 

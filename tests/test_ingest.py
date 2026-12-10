@@ -50,7 +50,7 @@ class Ingest(StoreFixture):
         self.assertTrue(result['operation_id'].startswith('d-'))
         notes = {n['title']: n for n in inventory('demo', self.root)}
         terse = notes['Prefers terse replies']
-        self.assertTrue(terse['body'].startswith('The user wants short answers.\n\n## Details'))
+        self.assertTrue(terse['body'].startswith('## Summary\nThe user wants short answers.\n\n## Details'))
         self.assertIn('- **Why:** they read on a phone.', terse['body'])
         self.assertEqual(terse['tags'], ['concern/preference', 'subject/user'])
         slow = notes['Staging box is slow']

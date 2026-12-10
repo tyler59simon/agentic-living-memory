@@ -165,7 +165,8 @@ class PromptCap(Fixture):
     def details(label, count):
         out = []
         for i in range(count):
-            out += ['--detail', f'**{label} {i}:** ' + ' '.join(f'part{i}-{j} of the text' for j in range(20))]
+            # Content sections (1.1.0): the injected digest keeps each one's opening paragraph, so the maps still crowd the cap.
+            out += ['--section', f'{label} {i}', ' '.join(f'part{i}-{j} of the text' for j in range(20)) + '.']
         return out
 
     def setUp(self):

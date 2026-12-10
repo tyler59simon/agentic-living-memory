@@ -72,7 +72,7 @@ class FileFollowThrough(StoreFixture):
         self.assertEqual(self.state()['hinted'],{'core/notes.py':['demo:'+self.listed['id']]})
         reason=self.stop()['continue_reason']
         self.assertIn('You edited core/notes.py',reason);self.assertIn(self.short(self.listed)+' Notes parser gotcha',reason)
-        self.assertIn('CMD confirm '+self.short(self.listed)+' --session s1',reason);self.assertIn('CMD update '+self.short(self.listed)+' --session s1 --set-detail',reason)
+        self.assertIn('CMD confirm '+self.short(self.listed)+' --session s1',reason);self.assertIn('CMD update '+self.short(self.listed)+' --session s1 --section',reason)
         self.assertNotIn('CMD resolve',reason);self.assertIn('Nothing durable: CMD capture-finalize --session s1',reason)
         self.assertLessEqual(len(reason),700)
         from core import usage
@@ -111,7 +111,7 @@ class FileFollowThrough(StoreFixture):
         self.assertIn('Parser crash',self.edit('core/lexer.py')['context'])
         reason=self.stop()['continue_reason']
         self.assertIn(self.short(bug)+' Parser crash on empty file',reason)
-        self.assertIn("CMD update "+self.short(bug)+" --session s1 --set-detail '**Fix:** ...' then CMD resolve "+self.short(bug),reason)
+        self.assertIn("CMD update "+self.short(bug)+" --session s1 --section 'How it was fixed' '...' then CMD resolve "+self.short(bug),reason)
 
     def test_body_mentions_count_only_for_bug_and_decision_notes(self):
         self.assertIn('Ref resolution',self.edit(str(self.project/'core'/'cli.py'))['context'])   # a knowledge note names it

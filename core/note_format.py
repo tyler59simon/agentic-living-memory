@@ -2,16 +2,19 @@
 
 A note file is frontmatter, a `# Title` heading derived from the title property, then the body:
 
-    The summary: one or two sentences, with no heading     always present
+    ## Summary                                             always present; the heading only when other sections follow
+    1 to 3 sentences
     > **Important:** a caveat the reader must see          optional
-    ## <the type's sections, or sections named by content>  optional (TYPE_SECTIONS)
-    ## Details                                             optional
-    ## Links                                               optional
+    ## <sections named after their content>                 optional (a custom type's TYPE_SECTIONS)
+    ## Details                                             optional; written by notes before 1.1.0
+    ## Open questions                                      optional; anything unresolved
     ## Action items                                        optional; plan, bug and risk notes only
+    ## References                                          optional; links, commits, PRs, file:line ("## Links" before 1.1.0)
+    ## History                                             optional; one line per dated event or finished item
 
 Empty sections are left out. Text inside a section is kept as written; only the headings, their order
 and the spacing between them are normalized, so `format_body` is idempotent. A body with no section
-headings (plain text) is all summary.
+headings (plain text) is all summary, and a summary with nothing after it but the callout keeps no heading.
 
 Notes written before this layout used `# 🎯 Title`, `## 📌 Executive Summary`, a `---` rule, `## 📝 Key
 Details`, `## 🗂️ Resource Links`, `## 🟩 Action Items` and a closing `> ℹ️ **Important Note:**` callout.
@@ -22,35 +25,35 @@ import re
 
 TITLE_MARK = '# '
 LEGACY_TITLE_MARK = '# 🎯'
+SUMMARY_HEADING = 'Summary'
 SECTIONS = (
     ('details', 'Details'),
-    ('links', 'Links'),
+    ('questions', 'Open questions'),
     ('actions', 'Action items'),
+    ('links', 'References'),
+    ('history', 'History'),
 )
 HEADINGS = dict(SECTIONS)
-# Headings that name a layout section, compared on their letters only. The second name of each is the
-# heading notes used before the current layout.
+# Headings that name a layout section, compared on their letters only. The later names of each are
+# headings notes used before the current layout.
 ALIASES = {
     'summary': ('summary', 'executive summary'),
     'details': ('details', 'key details'),
-    'links': ('links', 'resource links'),
+    'questions': ('open questions', 'unresolved questions'),
     'actions': ('action items',),
+    'links': ('references', 'links', 'resource links'),
+    'history': ('history',),
 }
-LABELS = {'summary': 'Summary', 'important': 'Important', **HEADINGS}
+LABELS = {'summary': SUMMARY_HEADING, 'important': 'Important', **HEADINGS}
 CALLOUT = '> **Important:**'
-ORDER = ['summary', 'important', 'details', 'links', 'actions']
+ORDER = ['summary', 'important', 'details', 'questions', 'actions', 'links', 'history']
 # Open steps are the point of these types; elsewhere they are a moment in time, not lasting knowledge.
 ACTION_TYPES = frozenset({'plan', 'bug', 'risk'})
-# The sections a note of each type is written with, in order, between the summary and Details. Types
-# not listed use Details; knowledge notes use sections named after their content.
-TYPE_SECTIONS = {
-    'decision': ('Why', 'Alternatives considered'),
-    'bug': ('Cause', 'Fix', 'How to check'),
-    'runbook': ('When to use', 'When not to use', 'Steps', 'Check', 'Roll back'),
-    'research': ('Findings', 'Sources', 'Open questions'),
-}
-# Where each kind of section sits: typed and custom sections (rank 2) come before Details.
-_RANK = {'summary': 0, 'important': 1, None: 2, 'details': 3, 'links': 4, 'actions': 5}
+# Built-in types have no fixed sections: headings are named after their content, and note_types.COVERAGE says what each
+# type explains. A custom type may still list sections in its definition (type_sections).
+TYPE_SECTIONS = {}
+# Where each kind of section sits: content-named sections (rank 2) come first, then the fixed tail.
+_RANK = {'summary': 0, 'important': 1, None: 2, 'details': 3, 'questions': 4, 'actions': 5, 'links': 6, 'history': 7}
 
 _H2 = re.compile(r'^##\s+(.*?)\s*$')
 _H1 = re.compile(r'^#(?!#)\s')
@@ -60,7 +63,7 @@ _FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
 _CALLOUT = re.compile(r'^>\s*(?:ℹ️|ℹ|\[!\w+\])?\s*(?:\*\*\s*Important(?: Note)?\s*:?\s*\*\*\s*:?|Important(?: Note)?\s*:)\s*(.*)$', re.I)
 # Markup that carries no content: bullets, checkboxes, a bare "**Label:**", quote markers. A bold span counts
 # only as a label (it ends in a colon): "**Never deploy on Fridays**" is content written in bold.
-_EMPTY_LINE = re.compile(r'^\s*(?:>\s*)?(?:[-*+]\s*)?(?:\[[ xX]\]\s*)?(?:\*\*[^*]*:\*\*:?|\*\*[^*]*\*\*:|\*\*\s*\*\*|\*[^*]*:\*)?\s*$')
+_EMPTY_LINE = re.compile(r'^\s*(?:>\s*)?(?:(?:[-*+]|\d+[.)])\s*)?(?:\[[ xX]\]\s*)?(?:\*\*[^*]*:\*\*:?|\*\*[^*]*\*\*:|\*\*\s*\*\*|\*[^*]*:\*)?\s*$')
 
 
 def _letters(text):
@@ -128,21 +131,34 @@ def split(body):
 def parts(body):
     """split() of the formatted body with the leading text labelled 'summary': the sections as stored."""
     found = split(format_body(body))
+    if not found[0][2] and len(found) > 1 and found[1][0] == 'summary':
+        # The summary under its own heading: the same part as a bare one.
+        return [('summary', None, found[1][2])] + found[2:]
     return [('summary', None, found[0][2])] + found[1:]
 
 
 _LEGACY_SUMMARY = re.compile(r'(?im)^##[^\n]*Executive Summary[^\n]*\n(.*?)(?=\n---|\n## |\Z)', re.S)
 _SUMMARY_END = re.compile(r'\n(?:##\s|>\s*(?:ℹ️|ℹ)?\s*\**\s*Important)', re.I)
+_SUMMARY_HEADING = re.compile(r'\A##[ \t]+(?:executive[ \t]+)?summary[ \t]*:?[ \t]*(?:\n|\Z)', re.I)
+
+
+def lift_summary(body):
+    """The body (title removed) with a leading `## Summary` heading line removed, so the summary is the text before the first
+    heading again: for readers that scan raw lines (units, snippets, the wiki lead)."""
+    text = strip_title(body or '').replace('\r\n', '\n')
+    found = _SUMMARY_HEADING.match(text)
+    return text[found.end():].lstrip('\n') if found else text
 
 
 def summary_text(body):
     """The summary of a stored body without a full parse, for checks that run over every note: the text
-    before the first heading or callout, or a legacy Executive Summary section."""
-    body = strip_title(body or '')
-    legacy = _LEGACY_SUMMARY.search(body)
-    if legacy:
-        return legacy[1].strip()
-    return _SUMMARY_END.split('\n' + body.replace('\r\n', '\n'), 1)[0].strip()
+    before the first heading or callout (after a leading `## Summary` heading), or a legacy Executive Summary section."""
+    text = lift_summary(body)
+    if text == strip_title(body or '').replace('\r\n', '\n'):
+        legacy = _LEGACY_SUMMARY.search(text)
+        if legacy:
+            return legacy[1].strip()
+    return _SUMMARY_END.split('\n' + text, 1)[0].strip()
 
 
 def _is_empty(text):
@@ -198,7 +214,12 @@ def format_body(body):
         collected.insert(0, (None, None, preamble))
     # The summary comes first and the callout right after it; everything else keeps its written order.
     collected.sort(key=lambda part: {'summary': 0, 'important': 1}.get(part[0], 2))
-    blocks = [_block(key, heading, text) for key, heading, text in collected if not _is_empty(text)]
+    kept = [part for part in collected if not _is_empty(part[2])]
+    # The summary gets its own heading once the note has headed sections, so a reader sees it as the executive summary;
+    # a note that is only a summary (and perhaps a caveat) stays a plain paragraph.
+    headed = any(key in HEADINGS or (key is None and heading) for key, heading, _ in kept)
+    blocks = [f'## {SUMMARY_HEADING}\n{text}' if key == 'summary' and headed else _block(key, heading, text)
+              for key, heading, text in kept]
     return '\n\n'.join(blocks).strip()
 
 
@@ -354,39 +375,84 @@ def detail_label(line):
     return label or None
 
 
-def amend(body, details=(), links=(), actions=(), set_details=()):
+def _label_hits(lines, label):
+    return [i for i, line in enumerate(lines) if line[:1] not in (' ', '\t') and detail_label(line) == label]
+
+
+def _replace_bullet(lines, at, new):
+    """Replace the bullet at `at` and its indented continuation lines, which belong to it."""
+    end = at + 1
+    while end < len(lines) and lines[end][:1] in (' ', '\t'):
+        end += 1
+    lines[at:end] = [new]
+
+
+def _set_labelled(found, item):
+    """Apply one --set-detail to the parts list `found` in place. The bullet with the same bold label is replaced wherever it
+    is (Details first, then the other sections); with no such bullet, a section whose heading is the label gets the text as its
+    whole content (a note whose labels became headings); otherwise the bullet is added to Details."""
+    label = detail_label(str(item))
+    if not label:
+        raise ValueError("--set-detail needs a bullet that starts with a bold label, e.g. '**Cause:** ...'")
+    new = _bullets([item])
+    order = sorted(range(len(found)), key=lambda i: found[i][0] != 'details')
+    hits = [(i, j) for i in order if found[i][0] != 'summary' for j in _label_hits(found[i][2].split('\n'), label)]
+    if len(hits) > 1:
+        raise ValueError(f'ambiguous_detail: {len(hits)} bullets start with **{label}**; rewrite the section with --section')
+    if hits:
+        i, j = hits[0]
+        lines = found[i][2].split('\n')
+        _replace_bullet(lines, j, new)
+        found[i][2] = '\n'.join(line for line in lines if line.strip())
+        return
+    named = [part for part in found if part[0] is None and part[1] and _same_heading(part[1], label)]
+    if named:
+        text = _LABEL.sub('', str(item).strip(), count=1).lstrip(':').strip()
+        if text:
+            named[0][2] = text
+            return
+    details = next((part for part in found if part[0] == 'details'), None)
+    if details is None:
+        details = ['details', None, '']
+        found.insert(_insert_at(found, _RANK['details']), details)
+    details[2] = '\n'.join(text for text in (details[2], new) if text.strip())
+
+
+def _append(found, heading, text, note_type=None, root=None):
+    """Add bullets to the section named `heading` (a layout section or one named by content), creating it where the layout
+    puts it. Text that is already a bullet, a numbered item or a checkbox is kept as written."""
+    text = str(text or '').strip()
+    if not text:
+        raise ValueError(f'--add {heading!r} needs text')
+    key = _key(heading)
+    if key == 'summary':
+        raise ValueError('--add cannot add to the summary; replace it with --summary')
+    if key == 'actions':
+        text = text if _ACTION.match(text) else f'- [ ] {text}'
+    elif not re.match(r'^(?:[-*+]\s|\d+\.\s)', text):
+        text = _bullets([text])
+    for part in found:
+        if (key and part[0] == key) or (not key and part[0] is None and part[1] and _same_heading(part[1], heading)):
+            part[2] = '\n'.join(t for t in (part[2], text) if t.strip())
+            return found
+    return [list(part) for part in parts(set_section(_join(found), heading, text, note_type, root))]
+
+
+def amend(body, details=(), links=(), actions=(), set_details=(), adds=(), note_type=None, root=None):
     """The body with bullets added rather than sections replaced: `details` and `links` are appended to
-    Details and Links, `actions` become new open Action items, and each of `set_details` replaces the
-    Details bullet that starts with the same bold label (or is appended when no bullet has it)."""
-    current = sections(body)
-    replace = {}
-    lines = current.get('details', '').split('\n') if current.get('details') else []
+    Details and References, `actions` become new open Action items, each (heading, text) of `adds` appends to
+    that section (creating it), and each of `set_details` replaces the bullet that starts with the same bold label."""
+    if not (details or links or actions or set_details or adds):
+        return format_body(body)
+    found = [list(part) for part in parts(body)]
     for item in set_details:
-        label = detail_label(str(item))
-        if not label:
-            raise ValueError("--set-detail needs a bullet that starts with a bold label, e.g. '**Cause:** ...'")
-        hits = [i for i, line in enumerate(lines) if line[:1] not in (' ', '\t') and detail_label(line) == label]
-        if len(hits) > 1:
-            raise ValueError(f'ambiguous_detail: {len(hits)} Details bullets start with **{label}**; rewrite the section with --detail')
-        new = _bullets([item])
-        if hits:
-            # A bullet's indented continuation lines belong to it and go with it.
-            end = hits[0] + 1
-            while end < len(lines) and lines[end][:1] in (' ', '\t'):
-                end += 1
-            lines[hits[0]:end] = [new]
-        else:
-            lines.append(new)
-    if details:
-        lines.append(_bullets(details))
-    if set_details or details:
-        replace['details'] = '\n'.join(line for line in lines if line.strip())
-    if links:
-        replace['links'] = '\n'.join(text for text in (current.get('links', ''), _bullets(links)) if text.strip())
-    added = [f'- [ ] {a.strip()}' for a in actions if str(a).strip()]
-    if added:
-        replace['actions'] = '\n'.join(text for text in (current.get('actions', ''), '\n'.join(added)) if text.strip())
-    return _with_sections(replace, body) if replace else format_body(body)
+        _set_labelled(found, item)
+    for heading, text in [('Details', d) for d in details] + [('References', link) for link in links] + list(adds):
+        found = _append(found, heading, text, note_type, root)
+    added = [a for a in actions if str(a).strip()]
+    for action in added:
+        found = _append(found, 'Action items', str(action).strip(), note_type, root)
+    return _join(found)
 
 
 def section_counts(body):
@@ -417,6 +483,27 @@ def action_items(body):
     """[(done, text)] for each checkbox in Action items, in written order."""
     lines, found = _action_lines(body)
     return [(_ACTION.match(lines[i])[2] != ' ', _ACTION.match(lines[i])[3].strip()) for i in found]
+
+
+def action_details(body):
+    """For each Action item, in order, the indented lines written under its checkbox (its detail, dedented), else ''."""
+    import textwrap
+    lines, found = _action_lines(body)
+    starts = set(found)
+    out = []
+    for i in found:
+        rows, j = [], i + 1
+        while j < len(lines) and j not in starts and not _H2.match(lines[j]):
+            line = lines[j]
+            if line[:1] in (' ', '\t') and line.strip():
+                rows.append(line)
+            elif not line.strip() and j + 1 < len(lines) and lines[j + 1][:1] in (' ', '\t') and lines[j + 1].strip():
+                rows.append('')
+            else:
+                break
+            j += 1
+        out.append(textwrap.dedent('\n'.join(rows)).strip())
+    return out
 
 
 def set_action(body, index, done=True):
@@ -523,6 +610,84 @@ def set_item_fields(body, index, changes):
     lead = match[3][:len(match[3]) - len(match[3].lstrip())] or ' '
     lines[found[index]] = f"{match[1]}[{match[2]}]{lead}" + ' '.join(part for part in (task, f'({tail})' if tail else '') if part)
     return '\n'.join(lines)
+
+
+def _first_block(text, rows=3):
+    """The opening of a section for a digest: its first paragraph, or its first `rows` bullets or table rows (a table keeps
+    its header). A fence that opens the section is kept whole."""
+    lines = text.strip().split('\n')
+    if not lines or not lines[0].strip():
+        return ''
+    if _FENCE.match(lines[0]):
+        mark = _FENCE.match(lines[0])[1]
+        for i, line in enumerate(lines[1:], 1):
+            if line.strip().startswith(mark[0] * len(mark)) and not line.strip().strip(mark[0]):
+                return '\n'.join(lines[:i + 1])
+        return '\n'.join(lines)
+    if lines[0].lstrip().startswith('|'):
+        table = [line for line in lines if line.lstrip().startswith('|')]
+        keep = table[:2 + rows]
+        return '\n'.join(keep + (['| ... |'] if len(table) > len(keep) else []))
+    if re.match(r'^\s*(?:[-*+]|\d+\.)\s', lines[0]):
+        items, count = [], 0
+        for line in lines:
+            if not line.strip():
+                break
+            if line[:1] not in (' ', '\t'):
+                count += 1
+                if count > rows:
+                    items.append('- ...')
+                    break
+            items.append(line)
+        return '\n'.join(items)
+    para = []
+    for line in lines:
+        if not line.strip():
+            break
+        para.append(line)
+    rest = lines[len(para):]
+    while rest and not rest[0].strip():
+        rest = rest[1:]
+    if rest and _FENCE.match(rest[0]):
+        # The sentence that introduces a diagram or a command block comes with it.
+        return '\n'.join(para) + '\n\n' + _first_block('\n'.join(rest), rows)
+    return '\n'.join(para)
+
+
+def digest(body, budget):
+    """The body within `budget` characters for a session-start injection: the whole body when it fits; otherwise the summary,
+    the Important callout, then the opening of each section in order (first paragraph, three bullets or three table rows),
+    while they fit, and a last line naming the sections left out. References and History are left out first."""
+    text = format_body(body)
+    if len(text) <= budget:
+        return text
+    found = parts(text)
+    out = [part[2] for part in found if part[0] == 'summary']
+    important = next((part[2] for part in found if part[0] == 'important' and part[2].strip()), '')
+    if important:
+        out.append(_callout(important))
+    used = sum(len(block) + 2 for block in out)
+    skipped = []
+    for key, heading, section in found:
+        if key in ('summary', 'important') or _is_empty(section):
+            continue
+        name = HEADINGS.get(key) or heading
+        if not name:
+            continue
+        if key in ('links', 'history'):
+            skipped.append(name)
+            continue
+        opening = _first_block(section)
+        block = f'## {name}\n{opening}' if opening else ''
+        # Leave room for the closing line.
+        if not block or used + len(block) + 2 > budget - 120:
+            skipped.append(name)
+            continue
+        out.append(block)
+        used += len(block) + 2
+    if skipped:
+        out.append('Not shown: ' + ', '.join(skipped) + '.')
+    return '\n\n'.join(out)
 
 
 def without_actions(body):

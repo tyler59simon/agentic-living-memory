@@ -152,7 +152,7 @@ class BriefReminders(BriefFixture):
         reason=self.stop()['continue_reason']
         self.assertIn('project has no project brief',reason)
         self.assertIn("CMD capture --session s1 --type brief --file '.'",reason)
-        self.assertIn("--title 'project project brief'",reason);self.assertIn('**Goals and scope:**',reason);self.assertLessEqual(len(reason),700)
+        self.assertIn("--title 'project project brief'",reason);self.assertIn("--section 'What the project is for' '...'",reason);self.assertLessEqual(len(reason),700)
         self.assertEqual(self.reminders(),['unbriefed']);self.assertEqual(self.state()['briefed'],['unbriefed'])
         self.prompt('more');self.edit_code();self.assertEqual(self.stop(),{})          # once per session
         self.payload['session_id']='s2'
@@ -164,7 +164,7 @@ class BriefReminders(BriefFixture):
         self.assertIn('The user made a decision',reason);self.assertIn('Also: project has no project brief',reason)
         self.assertIn('--type brief',reason);self.assertLessEqual(len(reason),700);self.assertEqual(self.reminders(),['decision'])
         self.assertEqual(self.state()['briefed'],['unbriefed'])
-        self.assertIn('Write what you know now and mark unknowns as unknown',reason)
+        self.assertIn('Write what you know now; unknowns go under Open questions',reason)
 
     def test_a_read_only_session_is_not_asked_for_a_brief(self):
         self.prompt('We decided to store money as BigDecimal.')
@@ -191,7 +191,7 @@ class BriefReminders(BriefFixture):
         self.prompt();self.edit_doc()
         reason=self.stop()['continue_reason']
         self.assertIn('You changed docs/adr/ADR-004-money.md',reason);self.assertIn('Also: a decision was made or recorded',reason)
-        self.assertIn(f"CMD update {short} --session s1 --set-detail '**Key decisions:** ...'",reason)
+        self.assertIn(f"CMD update {short} --session s1 --section 'Heading' '...'",reason)
         self.assertLessEqual(len(reason),700);self.assertEqual(self.reminders(),['doc'])
         self.assertEqual(self.state()['briefed'],['brief'])
         self.assertLess(reason.index('You changed'),reason.index('project brief'))
@@ -221,7 +221,7 @@ class BriefReminders(BriefFixture):
         self.prompt('> Directive CFO-2025-03: effective immediately, all monetary amounts must be BigDecimal with scale 4, replacing the earlier long-cents guidance.\nApply it.')
         reason=self.stop()['continue_reason']
         self.assertNotIn('shared a directive',reason)   # a directive is hinted at prompt time and does not block (2026-12-03), but still asks about the brief
-        self.assertIn('CMD update demo:',reason);self.assertIn('Key decisions',reason);self.assertLessEqual(len(reason),700)
+        self.assertIn('CMD update demo:',reason);self.assertIn('its decisions',reason);self.assertLessEqual(len(reason),700)
         self.assertEqual(self.reminders(),['brief'])
 
     def test_planning_mode_and_subagents_never_arm_a_brief_reminder(self):
@@ -294,14 +294,14 @@ class UserBrief(BriefFixture):
         code,second=self.preference('Short answers first')
         self.assertIn('no user brief yet (2 global preferences)',second['user_brief'])
         self.assertIn("capture --global --type brief --title 'User brief'",second['user_brief'])
-        for label in ('Working style','Preferences','Tools and machine','Current focus'):self.assertIn(f'**{label}:**',second['user_brief'])
+        for label in ('Working style','Preferences','Tools and machine','Current focus'):self.assertIn(f"--section '{label}'",second['user_brief'])
         plain=self.cli('--domain','demo','capture','--type','knowledge','--title','Plain fact','--summary','Nothing about the user.')[1]
         self.assertNotIn('user_brief',plain)
         code,made=self.capture_user();self.assertNotIn('user_brief',made)                             # the brief itself is not hinted
         ref='_global:'+made['id'][:8]
         code,third=self.preference('Run tests first')
         self.assertIn(f'user brief {ref}: update it if this changes how you work with the user',third['user_brief'])
-        self.assertIn(f"update {ref} --set-detail '**Label:** ...'",third['user_brief'])
+        self.assertIn(f"update {ref} --section 'Heading' 'whole new text'",third['user_brief'])
         code,changed=self.cli('--domain','demo','update','_global:'+third['id'],'--body','Run the whole test suite first.')
         self.assertIn(ref,changed['user_brief'])
         code,edited=self.cli('--domain','demo','update',ref,'--set-detail','**Current focus:** Writing the user brief.')

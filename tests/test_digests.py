@@ -196,7 +196,7 @@ class BatchedFollowThrough(Digests):
         reason=self.hook('stop')['continue_reason']
         self.assertEqual(reason.count('You edited'),1);self.assertIn('whose digests may be outdated',reason)
         for path,short in shorts.items():self.assertIn(f'{short} ({path})',reason)
-        self.assertIn('CMD confirm REF --session s1',reason);self.assertIn('CMD update REF --session s1 --set-detail',reason)
+        self.assertIn('CMD confirm REF --session s1',reason);self.assertIn('CMD update REF --session s1 --section',reason)
         self.assertLessEqual(len(reason),runtime.STOP_TEXT_CAP)
         self.assertEqual(len(self.state()['followed']),3)
 
@@ -243,7 +243,7 @@ class BatchedFollowThrough(Digests):
         self.hook('user-prompt');two=[self.note('Mod one bug','m1 fails.',files=['kb/src/mod1.py'],type='bug'),self.note('Mod two bug','m2 fails.',files=['kb/src/mod2.py'],type='bug')]
         for path in ('kb/src/mod1.py','kb/src/mod2.py'):self.edit(path)
         reason=self.hook('stop')['continue_reason']
-        self.assertEqual(reason.count('You edited'),1);self.assertEqual(reason.count('CMD resolve'),1);self.assertIn("'**Fix:** ...' then CMD resolve REF",reason)
+        self.assertEqual(reason.count('You edited'),1);self.assertEqual(reason.count('CMD resolve'),1);self.assertIn("'How it was fixed' '...' then CMD resolve REF",reason)
         for n in two:self.assertIn(f"demo:{n['id'][:8]}",reason)
 
     def test_a_file_past_the_hint_cap_is_still_followed(self):

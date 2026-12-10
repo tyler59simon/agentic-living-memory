@@ -858,10 +858,10 @@ def _user_brief_hint(note,domain,root):
         brief=find_user_brief(root)
         if brief:
             ref=short_ref(brief['domain'],brief['id'])
-            return f"user brief {ref}: update it if this changes how you work with the user (update {ref} --set-detail '**Label:** ...')"
+            return f"user brief {ref}: update it if this changes how you work with the user (update {ref} --section 'Heading' 'whole new text')"
         prefs=sum(1 for d in globals_ for n in inventory(d,root) if n.get('type')=='preference' and n.get('status','active')=='active')
         if prefs<USER_BRIEF_MIN_PREFS:return None
-        details=' '.join(f"--detail '**{label.strip()}:** ...'" for label in USER_BRIEF_LABELS.split(','))
+        details=' '.join(f"--section '{label.strip()[:1].upper()+label.strip()[1:]}' '...'" for label in USER_BRIEF_LABELS.split(','))
         return f"no user brief yet ({prefs} global preferences): capture --global --type brief --title 'User brief' --summary '...' {details}"
     except Exception as exc:
         from .logs import swallowed

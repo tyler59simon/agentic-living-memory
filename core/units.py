@@ -18,7 +18,7 @@ _HEADING=re.compile(r'^ {0,3}(#{2,4})\s+(.*?)\s*#*\s*$')
 _FENCE=re.compile(r'^ {0,3}(`{3,}|~{3,})')
 _CALLOUT=re.compile(r'^>\s*(?:ℹ️|ℹ|\[!\w+\])?\s*(?:\*\*\s*Important(?: Note)?\s*:?\s*\*\*\s*:?|Important(?: Note)?\s*:)',re.I)
 # Layout sections that carry no retrievable fact of their own.
-SKIP=('links','resource links','action items')
+SKIP=('links','resource links','references','history','action items')
 ROLES=(
     ('rationale',('why','rationale','reason','reasons','reasoning','motivation')),
     ('alternative',('alternatives considered','alternatives','rejected','rejected alternatives','options considered','not chosen')),
@@ -98,6 +98,10 @@ def _sections(body):
             out.append([tuple(h for _,h in path),heading[2],[(number,line)]])
             continue
         out[-1][2].append((number,line))
+    if len(out)>1 and len(out[1][0])==1 and _letters(out[1][1]) in ('summary','executive summary') and not any(t.strip() for _,t in out[0][2]):
+        # A summary under its own heading (the 1.1.0 layout) is the preamble: the overview, and where an Important callout is found.
+        out[0][2]=out[0][2]+out[1][2][1:]
+        del out[1]
     return [(p,h,rows) for p,h,rows in out]
 
 def _paragraphs(rows):

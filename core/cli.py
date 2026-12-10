@@ -330,7 +330,7 @@ def doctor(root,cwd,explicit=None,domain=None,read_only=False,session=None):
 
 SECTION_ARGS=('summary','detail','link','action','done','important','section')
 # update only: add to a list section, or replace one labelled bullet, without restating the rest of it.
-AMEND_ARGS=('add_detail','set_detail','add_link','add_action','drop_section')
+AMEND_ARGS=('add','add_detail','set_detail','add_link','add_action','drop_section')
 # A replace flag and the add flag for the same section contradict each other.
 AMEND_CLASHES=(('detail','add_detail'),('detail','set_detail'),('link','add_link'),('action','add_action'),('done','add_action'))
 # update only: change the due, owner or priority of one action item in place.
@@ -339,18 +339,19 @@ ITEM_ARGS=('item','item_index','due','owner','priority')
 def sections_args(p,update=False):
     """Structured note sections (see core/note_format.py); each replaces only its own section."""
     whole=' On update this replaces the whole section.' if update else ''
-    p.add_argument('--summary',help='The summary that opens the note: the fact or decision in one or two plain sentences')
-    p.add_argument('--section',nargs=2,action='append',metavar=('HEADING','TEXT'),help="A section by heading, e.g. 'Why' 'We chose ...'. A decision has Why and Alternatives considered; a bug Cause, Fix and How to check; a runbook When to use, When not to use, Steps, Check and Roll back; research Findings, Sources and Open questions; a knowledge note sections named after what they explain. A section can hold a ```mermaid diagram after a sentence saying what it shows (repeatable; on update it replaces that section only)")
-    p.add_argument('--detail',action='append',help='Details bullet: a fact, or "**Label:** fact" when the label names something (repeatable).'+whole)
-    p.add_argument('--link',action='append',help='Links bullet: [[Note]], a URL or a REF (repeatable).'+whole)
+    p.add_argument('--summary',help='The summary that opens the note: the fact or decision in 1 to 3 plain sentences')
+    p.add_argument('--section',nargs=2,action='append',metavar=('HEADING','TEXT'),help="A section by heading, named after its content, e.g. 'Why browser printing won' 'We chose ...'. Fixed headings: Open questions, References, History (and Action items). Use tables for comparisons and field lists, code blocks for commands, payloads and schemas, and a ```mermaid diagram after a sentence saying what it shows (repeatable; on update it replaces that section only)")
+    p.add_argument('--detail',action='append',help='Details bullet, the layout before 1.1.0: prefer --section with a heading named by content (repeatable).'+whole)
+    p.add_argument('--link',action='append',help='References bullet: [[Note]], a URL, a REF, a commit or file:line (repeatable).'+whole)
     p.add_argument('--action',action='append',help='Open action item; plan, bug and risk notes only (repeatable).'+whole)
     p.add_argument('--done',action='append',help='Completed action item (repeatable).'+whole)
     p.add_argument('--important',help='A caveat the reader must see, shown right after the summary')
     if update:
         p.add_argument('--drop-section',action='append',metavar='HEADING',help='Remove the section with this heading (repeatable)')
+        p.add_argument('--add',nargs=2,action='append',metavar=('HEADING','TEXT'),help="Append a bullet to the section with this heading, creating it: e.g. 'Open questions' '2. Who owns X?' or 'History' '2026-12-10: shipped' (repeatable)")
         p.add_argument('--add-detail',action='append',help='Append a Details bullet; the others are kept (repeatable)')
-        p.add_argument('--set-detail',action='append',help='Replace the Details bullet that starts with the same bold label, e.g. "**Cause:** new text"; appended when no bullet has it (repeatable)')
-        p.add_argument('--add-link',action='append',help='Append a Links bullet; the others are kept (repeatable)')
+        p.add_argument('--set-detail',action='append',help='Replace the bullet that starts with the same bold label, e.g. "**Cause:** new text", in any section; a section whose heading is the label gets the text instead; else it is added to Details (repeatable)')
+        p.add_argument('--add-link',action='append',help='Append a References bullet; the others are kept (repeatable)')
         p.add_argument('--add-action',action='append',help='Append an open action item; the others are kept (repeatable)')
         p.add_argument('--replace-actions',action='store_true',help='Let --action/--done drop action items the note already has')
         p.add_argument('--item',help="Change the fields of one action item, named by its text (exact, or a unique part of it); with --due, --owner or --priority")
@@ -383,7 +384,8 @@ def _update_body(args,base,note_type=None,root=None):
                              'or pass --replace-actions to rewrite the list')
     body=_sectioned(args,base,note_type,root) or base
     if any(getattr(args,k) for k in AMEND_ARGS):
-        body=note_format.amend(body,args.add_detail or (),args.add_link or (),args.add_action or (),args.set_detail or ())
+        body=note_format.amend(body,args.add_detail or (),args.add_link or (),args.add_action or (),args.set_detail or (),
+                               [tuple(pair) for pair in args.add or ()],note_type,root)
     for heading in args.drop_section or ():body=note_format.drop_section(body,heading)
     if _item_args(args):
         from .notes import pick_item

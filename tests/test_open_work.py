@@ -264,7 +264,7 @@ class OpenWork(StoreFixture):
         runtime.process('claude','pre-tool-use',{**payload,'tool_name':'Edit','tool_input':{'file_path':str(self.base/'project'/'src'/'lexer.py')}},self.root)
         reason=runtime.process('claude','stop',payload,self.root)['continue_reason']
         s='demo:'+bug['id'][:8]
-        self.assertIn(f"CMD update {s} --session bug --set-detail '**Fix:** ...' then CMD resolve {s}",reason)
+        self.assertIn(f"CMD update {s} --session bug --section 'How it was fixed' '...' then CMD resolve {s}",reason)
 
     # Optional due, owner and priority at the end of an action item (CON-1).
     def test_item_fields_reads_a_tail_at_the_end_of_the_text(self):

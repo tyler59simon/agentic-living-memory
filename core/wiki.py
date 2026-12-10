@@ -78,8 +78,9 @@ def _locate(value,prefixes,repos):
 
 def _split_lead(body,summary):
     """The body without its leading summary paragraph, which the page shows as the lead."""
+    from .note_format import lift_summary
     lead=(summary or '').strip()
-    text=(body or '').lstrip()
+    text=lift_summary(body)
     return text[len(lead):].lstrip('\n') if lead and text.startswith(lead) else (body or '')
 
 def wiki_model(domain,root,archived=False,records=None,scope=None):
