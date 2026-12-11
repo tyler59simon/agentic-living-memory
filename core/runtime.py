@@ -38,7 +38,7 @@ from .prompt_context import (
     MAX_QUESTIONS,DELIVERY,SIBLING_DOMAINS,SIBLING_LEAST_TERMS,
     hit_marks,hit_line,revision_key,_snippeted,_unseen,relevance_gate,
     _is_item,_pieces,prompt_segments,list_items,questions,item_queries,long_queries,
-    context,_own_scope,sibling_hit,_deliver,parent_domains,child_domains,scope_domains,child_path,scoped_file_hits,
+    context,_own_scope,sibling_hit,_deliver,parent_domains,child_domains,included_domains,scope_domains,child_path,scoped_file_hits,
 )
 # Tools that cannot change files; anything else marks the turn as mutating.
 READ_TOOLS={'read','read_file','glob','grep','search','view_image','view','ls','list','webfetch','websearch','web_fetch','web_search','todowrite','task','agent','toolsearch','askuserquestion','exitplanmode','enterplanmode'}

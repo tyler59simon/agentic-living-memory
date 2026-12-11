@@ -2,6 +2,12 @@
 
 This file lists the notable changes to Agentic Living Memory (ALM). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); the version lives in `core/__init__.py`. [Versions and compatibility](docs/INSTALLATION.md#versions-and-compatibility) says what 1.x keeps stable.
 
+## [Unreleased]
+
+### Features
+
+- **Included domains:** `alm bind NAME --include OTHER` makes a domain search another domain's notes and document folder pages beside its parent and child domains, at the same half weight. Including is one-way and one level, and a domain can include several. `alm unbind NAME --include OTHER` removes one; `domains` lists them, search marks their hits `included`, and `doctor` warns when an included domain's folder is gone.
+
 ## [1.1.0] - 2026-12-11
 
 Notes now read as short documents instead of one long list, existing notes can be rewritten into that layout, and PDF exports got a full pass on layout, diagrams and typography.

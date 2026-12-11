@@ -207,6 +207,13 @@ def related(a,b,root):
     bindings=read_json(Path(root)/'bindings.json',{})
     return a in parent_domains(b,bindings) or b in parent_domains(a,bindings)
 
+def seen_from(other,domain,root):
+    """Whether `other`'s notes reach `domain`'s sessions: related (same, parent or child) or included by `domain`.
+    One-way, as including is: a domain that includes `domain` is not seen from it."""
+    if related(other,domain,root):return True
+    from .runtime import included_domains
+    return other in included_domains(domain,read_json(Path(root)/'bindings.json',{}))
+
 def domain_folders(root):
     folder=Path(root)/'domains'
     return sorted(p.name for p in folder.iterdir() if (p/'notes').is_dir()) if folder.is_dir() else []
@@ -642,7 +649,7 @@ def _hydrate(note,domain,root):
 def _cross_domain(title,body,domain,root):
     """An exact copy of a new note outside its own domain, as (action, domain, note), or None.
 
-    Global and parent/child domains are already visible from here, so a copy there is a duplicate. A copy
+    Global, parent/child and included domains are already visible from here, so a copy there is a duplicate. A copy
     in an unrelated project means the knowledge holds beyond one project, so it is promoted ('promote').
     _cross_similar handles title-similar notes: a near-identical one in an unrelated project is promoted, a
     similar one seen while capturing to global is superseded by the new global note ('supersede'), and
@@ -650,14 +657,14 @@ def _cross_domain(title,body,domain,root):
     from .common import global_domains
     globals_=set(global_domains(root))
     others=[d for d in domain_folders(root) if d!=domain]
-    order=lambda d:(0 if d in globals_ else 1 if related(d,domain,root) else 2,d)
+    order=lambda d:(0 if d in globals_ else 1 if seen_from(d,domain,root) else 2,d)
     wanted=title.strip().casefold()
     wanted_body=body.strip()
     for other in sorted(others,key=order):
         notes=_active_titles(other,root)
         if not notes:
             continue
-        visible=other in globals_ or related(other,domain,root)
+        visible=other in globals_ or seen_from(other,domain,root)
         for cand in notes:
             if cand['title'].strip().casefold()!=wanted:
                 continue
@@ -673,7 +680,7 @@ def _cross_similar(title,body,note_type,domain,root):
     from .common import global_domains
     globals_=set(global_domains(root))
     to_global=domain in globals_
-    order=lambda d:(0 if d in globals_ else 1 if related(d,domain,root) else 2,d)
+    order=lambda d:(0 if d in globals_ else 1 if seen_from(d,domain,root) else 2,d)
     for other in sorted((d for d in domain_folders(root) if d!=domain),key=order):
         notes=[n for n in _active_titles(other,root) if not (note_type in KEYED_TYPES and effective_type(n)==note_type)]
         similar=similar_title(title,notes) if notes else None
@@ -687,7 +694,7 @@ def _cross_similar(title,body,note_type,domain,root):
             if not full:
                 continue
             notes=live
-        if other in globals_ or related(other,domain,root):
+        if other in globals_ or seen_from(other,domain,root):
             return 'visible',other,full
         if to_global:
             return ('supersede' if effective_type(full)==note_type else 'promotable'),other,full

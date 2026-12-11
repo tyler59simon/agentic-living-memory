@@ -418,9 +418,21 @@ def child_domains(domain, bindings):
     return sorted((n for n in depth if n not in parents), key=lambda n: (depth[n], n))
 
 
+def included_domains(domain, bindings):
+    """The domains this domain's binding includes (`bind NAME --include OTHER`), in the order added. One level:
+    what an included domain includes is not followed, and including is one-way."""
+    from .common import _entries
+    for name, entry, _ in _entries(bindings):
+        if name == domain:
+            found = entry.get('include', [])
+            return list(dict.fromkeys(d for d in found if isinstance(d, str) and d != domain)) if isinstance(found, list) else []
+    return []
+
+
 def scope_domains(domain, bindings):
-    """Parent and child domains: the neighbours whose notes count at weight 1 beside the domain's own."""
-    return parent_domains(domain, bindings) + child_domains(domain, bindings)
+    """Parent, child and included domains: the neighbours whose notes count at weight 1 beside the domain's own."""
+    found = parent_domains(domain, bindings) + child_domains(domain, bindings)
+    return found + [d for d in included_domains(domain, bindings) if d not in found]
 
 
 def child_path(shown, domain, child, bindings):

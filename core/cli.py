@@ -280,7 +280,9 @@ def doctor(root,cwd,explicit=None,domain=None,read_only=False,session=None):
             if kind=='global_domains' and canonical==GLOBAL:missing=False
             if missing:warnings.append(f"search_scope.{kind} names '{name}', which has no domain folder; {effect}")
     from .common import _entries
-    for name,_,prefixes in _entries(config):   # BIND-RENAME: a renamed bound folder silently stops resolving to its domain
+    for name,entry,prefixes in _entries(config):   # BIND-RENAME: a renamed bound folder silently stops resolving to its domain
+        for other in entry.get('include',[]) if isinstance(entry.get('include'),list) else []:
+            if not isinstance(other,str) or not (root/'domains'/other).is_dir():warnings.append(f"bindings: domain '{name}' includes '{other}', which has no domain folder; its notes are not searched. Run unbind {name} --include {other}")
         for raw in prefixes:
             try:folder=Path(os.path.expandvars(str(raw))).expanduser().resolve()
             except (OSError,ValueError):continue
@@ -486,7 +488,7 @@ def list_domains(root):
     names=sorted(set(bound)|{p.name for p in folder.iterdir() if p.is_dir()} if folder.is_dir() else set(bound))
     count=lambda name,sub:sum(1 for _ in (folder/name/sub).rglob('*.md')) if (folder/name/sub).is_dir() else 0
     scope=config.get('search_scope',{}) if isinstance(config.get('search_scope'),dict) else {}
-    return {'ok':True,'domains':[{'name':n,'bound':n in bound,'prefixes':(bound.get(n) or {}).get('prefixes',[]),'active':count(n,'notes'),'archived':count(n,'archive')} for n in names],
+    return {'ok':True,'domains':[{'name':n,'bound':n in bound,'prefixes':(bound.get(n) or {}).get('prefixes',[]),'include':(bound.get(n) or {}).get('include',[]),'active':count(n,'notes'),'archived':count(n,'archive')} for n in names],
             'aliases':config.get('domain_aliases',{}),'global_domains':scope.get('global_domains',['_global']),'foreign_domains':scope.get('foreign_domains',[])}
 
 def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,primary,foreign,explain=False):
@@ -494,13 +496,14 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
     explain adds why: the semantic backend per domain and why it fell back, each candidate's gate verdict and scores, and
     for each result the section and level the prompt hook would deliver (refs, headings and numbers; no note text)."""
     from .search import search_domains
-    from .runtime import relevance_gate,scope_domains,parent_domains,child_domains
+    from .runtime import relevance_gate,scope_domains,parent_domains,child_domains,included_domains
     candidates=[] if explain else None
     parents=parent_domains(domain,config) if domain else []
     children=child_domains(domain,config) if domain else []
+    included=included_domains(domain,config) if domain else []
     gate=relevance_gate(query,root,candidates)
     gated=True
-    # As for prompts: global notes rank like the project's own, a parent's or child's count half.
+    # As for prompts: global notes rank like the project's own, a parent's, child's or included domain's count half.
     weights={**{g:2 for g in globals_},**({domain:2,**{p:1 for p in scope_domains(domain,config) if p!=domain}} if domain else {})}
     def run(domains):
         # Relevance is judged within each domain before the merge, as for prompts, so weak local hits
@@ -530,7 +533,7 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
         if hit.get('withheld'):hit['snippet']=hit['stale']
         elif hit.get('stale'):hit['snippet']=f"{hit['stale']} — {hit.get('snippet','')}"
     for hit in hits:
-        hit['sourceScope']='active' if domain and hit['domain']==domain else 'global' if hit['domain'] in globals_ else 'parent' if hit['domain'] in parents else 'child' if hit['domain'] in children else 'foreign'
+        hit['sourceScope']='active' if domain and hit['domain']==domain else 'global' if hit['domain'] in globals_ else 'parent' if hit['domain'] in parents else 'child' if hit['domain'] in children else 'included' if hit['domain'] in included else 'foreign'
         hit.pop('path',None)
     decisions={}
     if explain:
@@ -773,7 +776,7 @@ def _maintenance_hint(root):
     except ValueError:on=False
     return 'Automatic maintenance is on for this store: within its policy it archives, resolves and supersedes notes on its own and records why (maintenance history); restore REF undoes an archive. ' if on else ''
 
-HELP={'setup':'Choose or move the shared memory folder','upgrade':'Update the source checkout (newest release or default branch) and install it','bind':'Bind a domain to project folders','unbind':'Remove a domain binding','capture':'Save a note','propose':'Stage a draft note for the main agent (subagents)','proposals':'List, show, accept or reject staged notes and page edits','job':'Model work waiting for this session: list, show, submit or drop','search':'Find notes, pages, sources and links; list notes','read':'Show one note',
+HELP={'setup':'Choose or move the shared memory folder','upgrade':'Update the source checkout (newest release or default branch) and install it','bind':'Bind a domain to project folders or include another domain','unbind':'Remove a domain binding','capture':'Save a note','propose':'Stage a draft note for the main agent (subagents)','proposals':'List, show, accept or reject staged notes and page edits','job':'Model work waiting for this session: list, show, submit or drop','search':'Find notes, pages, sources and links; list notes','read':'Show one note',
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
  'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip file','import':'Import an exported zip','confirm':'Mark a note still true',
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
@@ -954,7 +957,8 @@ def build_parser():
     p.add_argument('topic',nargs='?',choices=list(TOPICS))
     p=sub('bind')
     p.add_argument('name')
-    p.add_argument('prefix',nargs='+')
+    p.add_argument('prefix',nargs='*',help='Folders to bind (optional when the domain is bound and --include is given)')
+    p.add_argument('--include',action='append',default=[],metavar='DOMAIN',help="Also search this domain's notes from NAME (one-way; repeat for more)")
     from .settings import HELP as SETTING_HELP
     _cfg_epilog='Settings:\n'+'\n'.join(f'  {k:<18}{v}' for k,v in SETTING_HELP.items())
     p=sub('config')
@@ -968,7 +972,9 @@ def build_parser():
     q.add_argument('value',help='JSON value, for example true, false, ["_global"] or {"repo": ["alias"]}; null restores the default')
     p=sub('unbind')
     p.add_argument('name',help='A bound domain with no notes left (move them with remap first)')
-    p.add_argument('--prefix',help='Remove only this folder from the binding and keep the domain and its notes (after a bound folder moved)')
+    g=p.add_mutually_exclusive_group()
+    g.add_argument('--prefix',help='Remove only this folder from the binding and keep the domain and its notes (after a bound folder moved)')
+    g.add_argument('--include',metavar='DOMAIN',help='Stop including this domain; the binding and its other includes stay')
     # Legacy forms keep working but are left out of help: --tags, --prefix and a third positional (tags).
     def capture_flags(p):
      p.add_argument('items',nargs='*',metavar='TITLE BODY',help='Title and body; or use --title and --summary')
@@ -1702,8 +1708,10 @@ def _log_command(run,args):
                ms=round((time.perf_counter()-run['start'])*1000,1),exit_code=code,error=error,**extra)
 def _cmd_bind(args,root,domain,cwd,session,subs):
     from .init_domain import init_domain
-    init_domain(args.name,args.prefix,root)
-    return _hookless_sync({'ok':True,'domain':args.name,'status':'bound'},root)
+    from .runtime import included_domains
+    if not args.prefix and not args.include:raise ValueError('bind needs a folder, --include DOMAIN, or both')
+    init_domain(args.name,args.prefix,root,args.include)
+    return _hookless_sync({'ok':True,'domain':args.name,'include':included_domains(args.name,load_bindings(root)),'status':'bound'},root)
 
 def _hookless_sync(result,root):
     """In hookless mode a bound folder imports its context file through CLAUDE.local.md: link or unlink after a binding change."""
@@ -1742,7 +1750,10 @@ def _cmd_config(args,root,domain,cwd,session,subs):
     return result
 
 def _cmd_unbind(args,root,domain,cwd,session,subs):
-    from .init_domain import unbind_domain,unbind_prefix
+    from .init_domain import unbind_domain,unbind_include,unbind_prefix
+    if args.include is not None:   # `--include=` is refused, never read as a plain unbind of the whole domain
+        if not args.include.strip():raise ValueError('unbind --include needs a domain name')
+        return _hookless_sync({'ok':True,'domain':args.name,'include':unbind_include(args.name,args.include,root),'status':'include_removed'},root)
     if args.prefix:
         return _hookless_sync({'ok':True,'domain':args.name,'prefix':unbind_prefix(args.name,args.prefix,root),'status':'prefix_removed'},root)
     return _hookless_sync({'ok':True,'domain':unbind_domain(args.name,root),'status':'unbound'},root)
@@ -1989,8 +2000,10 @@ def _cmd_search(args,root,domain,cwd,session,subs):
         from .common import domain_prefixes,display_path
         given=Path(args.file).expanduser()
         wanted=(display_path(given.resolve(),domain_prefixes(domain,config)) or args.file) if domain and given.is_absolute() else args.file
-        from .runtime import child_domains,child_path
+        from .runtime import child_domains,child_path,included_domains,parent_domains
         kids_of=child_domains(domain,config) if domain else []
+        # An included domain's notes name files relative to its own folder, so a path from here means nothing there.
+        foreign_files=[d for d in included_domains(domain,config) if d not in kids_of and d not in parent_domains(domain,config)] if domain else []
         if not args.query.strip():
             if filters:
                 raise ValueError('--filter needs a query; with --file alone, use --scope to choose domains')
@@ -1999,7 +2012,7 @@ def _cmd_search(args,root,domain,cwd,session,subs):
                 disk_domains=[d['name'] for d in list_domains(root)['domains'] if (root/'domains'/d['name']/'notes').is_dir()]
                 domains=list(dict.fromkeys(disk_domains+sorted(config.get('domains',{}))+globals_))
             else:
-                domains=primary
+                domains=[d for d in primary if d not in foreign_files]
             n=max(1,min(100,args.limit))
             kids=kids_of
             hits=file_notes(wanted,[d for d in domains if d not in kids],root,n)
@@ -2019,7 +2032,7 @@ def _cmd_search(args,root,domain,cwd,session,subs):
                 if hit.get('withheld'):
                     hit['snippet']=hit['stale']
             return {'ok':True,'mode':'file','file':wanted,'domains':domains,'fallback':fallback,'results':hits}
-        filters['file']={'*':wanted,**{k:child_path(wanted,domain,k,config) for k in kids_of}} if kids_of else wanted
+        filters['file']={'*':wanted,**{k:child_path(wanted,domain,k,config) for k in kids_of},**{k:None for k in foreign_files}} if kids_of or foreign_files else wanted
     result=_note_hits(root,domain,args.query,args.scope,args.limit,args.rebuild,filters,config,globals_,primary,foreign,args.explain)
     if args.actor=='main':
         from .aliases import record_search

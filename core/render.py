@@ -172,6 +172,7 @@ def _domains(r):
         state='bound' if d.get('bound') else 'folder only'
         lines.append(f"- {d['name']}  ({state}, {d.get('active',0)} active, {d.get('archived',0)} archived)")
         for p in d.get('prefixes') or []:lines.append(f'   {p}')
+        if d.get('include'):lines.append(f"   includes {', '.join(d['include'])}")
     return lines
 
 def _named_list(r,key):

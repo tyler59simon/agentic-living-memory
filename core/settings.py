@@ -1,8 +1,9 @@
 """config get and config set: the store-wide settings kept at the top level of bindings.json (FEAT-5).
 
 `set` validates the value, then writes bindings.json through one journaled transaction (kind config_set), so `undo`
-reverts it. Domain bindings and aliases are not settings: bind, unbind and remap own them."""
-import json,re
+reverts it. Domain bindings and aliases are not settings: bind, unbind and remap own them. validate_include checks the
+domain names `bind NAME --include OTHER` stores in a domain's binding."""
+import json,os,re
 from pathlib import Path
 from .common import load_bindings,safe_domain
 from .repository import canonical_json,digest,read_json,roll_forward_pending,store_lock,transaction
@@ -35,6 +36,25 @@ def _names(value,label):
     if not isinstance(value,list) or not all(isinstance(v,str) and v.strip() for v in value):raise ValueError(f'invalid_value: {label} must be a list of names')
     try:return [safe_domain(v) for v in value]
     except ValueError:raise ValueError(f'invalid_value: {label} holds a name that is not a domain name') from None
+
+def validate_include(name,value,root):
+    """The domains `name` may include, aliases resolved and duplicates dropped, in the order given. ValueError
+    (invalid_value) for the domain itself, a global domain (every scope already holds it) and a domain with no folder."""
+    from .common import canonical_domain,global_domains
+    found=[]
+    for other in _names(value,'include'):
+        try:other=canonical_domain(other,root)
+        except ValueError:raise ValueError(f'invalid_value: include names {other!r}, which is not a domain name') from None
+        if other.casefold()==name.casefold():raise ValueError(f'invalid_value: {name} cannot include itself')
+        if other.casefold() in {g.casefold() for g in global_domains(root)}:raise ValueError(f'invalid_value: {other} is a global domain, which every domain already searches')
+        folder=Path(root)/'domains'
+        # The folder's own spelling: on Windows and macOS is_dir() also finds DEMO for demo, which would make a second name for one domain.
+        names=os.listdir(folder) if folder.is_dir() else []
+        if other not in names or not (folder/other).is_dir():
+            spelled=[d for d in names if d.casefold()==other.casefold()]
+            raise ValueError(f'invalid_value: include names {other}, which has no domain folder; '+(f'did you mean {spelled[0]}?' if spelled else 'bind it first'))
+        found.append(other)
+    return list(dict.fromkeys(found))
 
 def validate(key,value):
     """The value as it is stored; ValueError (invalid_value) when it has the wrong shape. None removes the key (the default applies)."""

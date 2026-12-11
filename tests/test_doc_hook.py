@@ -107,6 +107,15 @@ class IncludePrivateText(unittest.TestCase):
             for grammar in ('posix','powershell',None):
                 with self.subTest(text=text,grammar=grammar):self.assertTrue(self.refused(text,grammar))
 
+    def test_bind_and_unbind_own_include_option_passes(self):
+        # bind and unbind define --include DOMAIN (included domains); elsewhere --include still abbreviates the hidden flag.
+        for text in ('alm bind a --include b','alm bind a C:/x --include b --include c','alm --actor main unbind a --include b','alm --domain "d x" bind a --include=b'):
+            for grammar in ('posix','powershell',None):
+                with self.subTest(text=text,grammar=grammar):self.assertFalse(self.refused(text,grammar))
+        for text in ('alm bind a --include-hidden','alm bind a --include b; alm search x --include','alm unbind a --incl b'):
+            for grammar in ('posix','powershell',None):
+                with self.subTest(text=text,grammar=grammar):self.assertTrue(self.refused(text,grammar))
+
     def test_grep_with_an_include_glob_passes_even_beside_a_memory_command(self):
         for text in ('grep -rn foo --include=*.py .','alm search x | grep -rn --include=*.py y','alm search x; grep --in foo .','find . -name x | xargs grep --include="*.md" y'):
             for grammar in ('posix','powershell',None):

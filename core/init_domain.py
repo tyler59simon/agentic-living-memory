@@ -13,7 +13,10 @@ def _read_bindings(root,default):
     return read_json(path,default),digest(data)
 
 
-def init_domain(name,prefixes,root=None):
+def init_domain(name,prefixes,root=None,include=()):
+    """Bind folders to a domain and add domains it includes (one-way: their notes join its scope). Both merge with
+    what the binding already holds. Without folders the domain must already be bound."""
+    from .settings import validate_include
     root=Path(root or memory_root()).resolve()
     name=safe_domain(name)
     with store_lock(root):
@@ -21,12 +24,14 @@ def init_domain(name,prefixes,root=None):
         if not isinstance(settings,dict) or not isinstance(settings.get('domains',{}),dict):raise ValueError('Invalid bindings preserved')
         domains=settings.setdefault('domains',{})
         existing=domains.get(name,{})
+        if not prefixes and not isinstance(domains.get(name),dict):raise ValueError(f'{name} is not a bound domain; bind it to a folder first')
+        included=list(dict.fromkeys([d for d in existing.get('include',[]) if isinstance(d,str)]+validate_include(name,list(include),root))) if include else None
         legacy=existing.get('paths',[]) if 'prefixes' not in existing else []  # `prefixes` shadows a legacy `paths` list, so carry its folders over once; later it stays shadowed (STO-4.1)
         legacy=[legacy] if isinstance(legacy,str) else list(legacy or [])
         selected=sorted(set(existing.get('prefixes',[])+legacy+[str(Path(p).expanduser().resolve()) for p in prefixes]))
         for other,entry in domains.items():
             if other!=name and set(selected)&set(entry.get('prefixes',[])):raise ValueError('Prefix is already registered to another domain')
-        domains[name]={**existing,'prefixes':selected}
+        domains[name]={**existing,'prefixes':selected,**({'include':included} if included else {})}
         settings['version']=2
         scope=settings.setdefault('search_scope',{})
         scope.setdefault('global_domains',['_global'])
@@ -56,6 +61,10 @@ def unbind_domain(name,root=None):
         del domains[name]
         aliases=settings.get('domain_aliases')
         if isinstance(aliases,dict):settings['domain_aliases']={k:v for k,v in aliases.items() if v!=name}   # an alias must not name a domain that no longer resolves
+        for entry in domains.values():   # nor may another domain's include list
+            if isinstance(entry,dict) and isinstance(entry.get('include'),list) and name in entry['include']:
+                entry['include']=[d for d in entry['include'] if d!=name]
+                if not entry['include']:del entry['include']
         transaction(root,{'bindings.json':canonical_json(settings)},'unbind_domain',expected={'bindings.json':read})
         return name
 
@@ -92,3 +101,25 @@ def unbind_prefix(name,prefix,root=None):
         settings['domains'][name]=changed
         transaction(root,{'bindings.json':canonical_json(settings)},'unbind_prefix',expected={'bindings.json':read})
         return shown
+
+def unbind_include(name,other,root=None):
+    """Stop domain `name` including `other` (a journaled change to bindings.json); its folders, notes and other
+    includes stay. Refused for an unknown domain and a domain it does not include."""
+    from .common import canonical_domain
+    root=Path(root or memory_root()).resolve()
+    name=safe_domain(name)
+    with store_lock(root):
+        settings,read=_read_bindings(root,{})
+        if not isinstance(settings,dict) or not isinstance(settings.get('domains',{}),dict):raise ValueError('Invalid bindings preserved')
+        entry=settings.get('domains',{}).get(name)
+        if not isinstance(entry,dict):raise ValueError(f'{name} is not a bound domain')
+        try:target=canonical_domain(other,root)
+        except ValueError:target=other
+        before=[d for d in entry.get('include',[]) if isinstance(d,str)] if isinstance(entry.get('include'),list) else []
+        if target not in before:raise ValueError(f"{name} does not include {other}; it includes: {', '.join(before) or 'none'}")
+        changed={k:v for k,v in entry.items() if k!='include'}
+        after=[d for d in before if d!=target]
+        if after:changed['include']=after
+        settings['domains'][name]=changed
+        transaction(root,{'bindings.json':canonical_json(settings)},'unbind_include',expected={'bindings.json':read})
+        return target

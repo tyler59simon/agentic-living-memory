@@ -458,18 +458,23 @@ def _memory_option_words(text, ps):
 
 def include_private(text, grammar):
     """True when a memory command asks for hidden document folders: --include-hidden, its old name --include-private, or an
-    argparse abbreviation of either (3+ chars)."""
+    argparse abbreviation of either (3+ chars). `bind` and `unbind` define `--include DOMAIN` (included domains) themselves,
+    so there the exact word is that option, not an abbreviation."""
     def flag(word):
         name = word.partition('=')[0]
         return len(name) >= 3 and name.startswith('--') and any(o.startswith(name) for o in ('--include-hidden', '--include-private'))
 
+    def asks(rest):
+        own = _subcommand([w for w, _ in rest]) in ('bind', 'unbind')
+        return any(flag(w) and not (own and w.partition('=')[0] == '--include') for w, quoted in rest if not quoted and w.startswith('--'))
+
     for g in (grammar,) if grammar in SHELL_GRAMMARS else SHELL_GRAMMARS:
-        words = _memory_option_words(text, g == 'powershell')
-        if words is None:
+        commands = _memory_commands(text, g == 'powershell')
+        if commands is None:
             tokens = [t for t in re.split(r'''[\s;&|()"'`{}<>,]+''', text) if t]
             if _names_memory(tokens) and any(flag(t) for t in tokens):
                 return True
-        elif any(flag(w) for w in words):
+        elif any(asks(rest) for rest in commands):
             return True
     return False
 

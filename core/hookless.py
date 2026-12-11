@@ -86,10 +86,12 @@ def refresh(domain,root):
     try:
         if not enabled(root):return []
         from .common import global_domains
-        from .prompt_context import scope_domains
+        from .common import _entries
+        from .prompt_context import included_domains,scope_domains
         bindings=load_bindings(root)
         every=domain in global_domains(root)
-        wanted={domain,*scope_domains(domain,bindings)}
+        # Including is one-way: a domain that includes this one shows its notes too, though this one's scope does not name it.
+        wanted={domain,*scope_domains(domain,bindings),*(n for n,_,_ in _entries(bindings) if domain in included_domains(n,bindings))}
         done=[]
         for prefix in state(root).get('linked',[]):
             owner=resolve_domain(prefix,bindings)

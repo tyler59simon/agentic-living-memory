@@ -226,8 +226,9 @@ Unbound projects get no memory context. The exception: when a session starts ins
 - Notes that share title words are ranked by relevance, not date; a note replaced by a newer one is superseded explicitly.
 
 - A project bound inside another bound folder also searches the parent domain, and a project whose folder holds other bound projects also searches those child domains (nearest first). A child's notes name files relative to the child's folder, and file hints rewrite the path to match.
+- A domain bound with `bind NAME --include OTHER` also searches each included domain, one-way and one level: OTHER does not search NAME, and what OTHER includes is not followed. OTHER's document folder pages are included with its notes. File hints do not reach included domains.
 
-  Every project searches the global domain (`_global`, not bound to any folder). The hook judges relevance within each domain before it merges the results. Global notes rank like the project's own; a parent or child domain's notes count half. Open work at session start and `open` include the parent, child and global domains.
+  Every project searches the global domain (`_global`, not bound to any folder). The hook judges relevance within each domain before it merges the results. Global notes rank like the project's own; a parent, child or included domain's notes count half. Open work at session start and `open` include the parent, child, included and global domains.
 
 - When a prompt of two or more informative terms matches nothing and the session-start index has not already listed titles, the hook lists up to five recent titles once per session for the agent to judge. They come from the global domains if one exists, otherwise from the active, parent and child domains. `doctor` warns when `search_scope` names a domain that has no folder.
 

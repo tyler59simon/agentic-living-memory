@@ -443,9 +443,16 @@ A PDF export returns `{ok, domain, template|name, project?, path, format, theme,
 
 ## Binding
 
-`bind NAME PREFIX...` registers folders for a domain. `unbind NAME` removes the domain's binding, as a journaled change to `bindings.json` (to reverse it, run `bind` again). It is refused for a global domain, an unknown name, and while the domain's `notes` or `archive` folder holds any note: the error names `remap`, which moves the notes to another domain first. The domain's folders stay on disk.
+`bind NAME PREFIX... [--include OTHER]` registers folders for a domain. `unbind NAME` removes the domain's binding, as a journaled change to `bindings.json` (to reverse it, run `bind` again). It is refused for a global domain, an unknown name, and while the domain's `notes` or `archive` folder holds any note: the error names `remap`, which moves the notes to another domain first. The domain's folders stay on disk.
 
 `unbind NAME --prefix PATH` removes only that folder and keeps the domain and its notes; it is refused for a folder the domain is not bound to and for its last folder. When a bound folder is renamed, `doctor` warns about the missing folder: run `bind NAME NEW_PATH`, then `unbind NAME --prefix OLD_PATH`. Both forms need `--actor main` and are not auto-allowed.
+
+`bind NAME --include OTHER` makes NAME search OTHER's notes as well, with folders or without them for a domain that is already bound. Repeat `--include` for several domains; a later `bind` adds to the list, which is stored as `include` in the domain's entry in `bindings.json`. Including is one-way and one level: OTHER does not see NAME's notes, and the domains OTHER includes are not searched from NAME.
+
+- Included domains join the parent and child domains in search, prompt injection, session start, `open` and duplicate checks, and their notes count half, as a parent's do. Their searchable and injectable document folder pages come too, in `search`, `ask` and `open`.
+- File hints (`--file`) do not reach them, because their notes name files relative to their own folders.
+- `bind` refuses NAME itself, a global domain (already in every scope) and a domain with no folder, and stores an alias as the domain it names.
+- `unbind NAME --include OTHER` removes one included domain and keeps the rest; `unbind OTHER` also removes OTHER from every include list. `doctor` warns when an include names a domain whose folder is gone.
 
 ## Cross-domain reads
 
@@ -863,7 +870,7 @@ Generic batch payload: `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`.
 
 ### Domains, upgrade and version
 
-- `domains` lists bound domains and any domain folder on disk. Each has `bound`, `prefixes`, `active` and `archived` note counts. The result also includes `aliases`, `global_domains` and `foreign_domains`.
+- `domains` lists bound domains and any domain folder on disk. Each has `bound`, `prefixes`, `include`, `active` and `archived` note counts. The result also includes `aliases`, `global_domains` and `foreign_domains`.
 - `upgrade` updates the installed copy from the git checkout it was installed from (`install.source` in `version`). It refuses unless that checkout has no uncommitted changes and is either on the branch `origin/HEAD` names (else `main`) or detached at a release tag. On a release it runs `git fetch --tags` and checks out the newest stable `vX.Y.Z` tag (`channel: release`); on the branch it runs `git pull --ff-only` (`channel: branch`). Then it runs the checkout's `install.py` with the Python recorded in the install (one journaled write in the install folder).
 
   `--pdf` passes `--pdf` to `install.py`, which installs the optional pypdf package (PDF text in document folders). With a current copy, `--pdf` installs pypdf through the installed copy's `install.py`, run with the recorded Python. `--no-pdf` passes `--no-pdf`. Without either, `install.py` runs without a terminal and does not ask.
@@ -892,7 +899,7 @@ Generic batch payload: `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`.
 
 ## Search
 
-Search defaults to active, parent, child and configured global domains (a hit's `sourceScope` is `active`, `parent`, `child`, `global` or `foreign`), then explicitly configured foreign domains only after zero scoped hits. `--scope all` is explicit and includes the global domains, also with `--file`. With `--file`, a child domain is asked for the path relative to its own folder.
+Search defaults to active, parent, child, included and configured global domains (a hit's `sourceScope` is `active`, `parent`, `child`, `included`, `global` or `foreign`), then explicitly configured foreign domains only after zero scoped hits. `--scope all` is explicit and includes the global domains, also with `--file`. With `--file`, a child domain is asked for the path relative to its own folder.
 
 As for prompts, relevance is judged within each domain before the merge, and global notes rank like the active domain's; `relevant` is false when nothing passed that check, and the closest matches are returned with a `hint`. Filters use `--filter tag=concern/decision`, prefix/status/type. Stale unfiltered retrieval falls back to canonical BM25; stale filtered retrieval requires `--rebuild`.
 
@@ -978,7 +985,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `ask` | `--limit` |
 | `backup` | `--keep` |
 | `batch` | `--payload-file` |
-| `bind` | none |
+| `bind` | `--include` |
 | `capture` | `--action`, `--allow-similar`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `capture-finalize` | `--note`, `--session`, `--turn` |
 | `check` | `--expected-revision`, `--index`, `--session`, `--turn`, `--undo` |
@@ -1094,7 +1101,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `timeline` | `--after`, `--all`, `--before`, `--by`, `--date`, `--type` |
 | `type create/update/retire` | `--payload-file` |
 | `types` | `--all` |
-| `unbind` | `--prefix` |
+| `unbind` | `--include`, `--prefix` |
 | `undo` | `--include-hidden`, `--include-private` |
 | `update` | `--action`, `--add`, `--add-action`, `--add-detail`, `--add-link`, `--add-tag`, `--body`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--distinct`, `--done`, `--drop-section`, `--due`, `--expected-revision`, `--file`, `--files`, `--important`, `--item`, `--item-index`, `--link`, `--no-rule`, `--not-distinct`, `--owner`, `--payload-file`, `--pin`, `--platform`, `--priority`, `--project`, `--redact`, `--remove-tag`, `--replace-actions`, `--review-by`, `--rule`, `--section`, `--session`, `--set-detail`, `--source`, `--subject`, `--summary`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type`, `--unpin`, `--why` |
 | `upgrade` | `--no-pdf`, `--pdf`, `--rewire` |
