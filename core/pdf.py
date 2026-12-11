@@ -45,10 +45,28 @@ def _now():
 
 # ---- the document model ----
 
-def _section(domain,chapter,n,body=None,group=None):
-    """A section that shows one note of the wiki model (its body, or `body` in its place)."""
-    s={'id':f'{chapter}-{n["ref"]}','title':n['title'],'lead':n['lead'],'body':n['body'] if body is None else body,'type':n['type'] or None,
+# The layout's fixed parts that a section carries apart from its body, by the field the page reads (note_format keys).
+BLOCKS={'important':'important','questions':'questions','actions':'actions','links':'references','history':'history'}
+TEXT_FIELDS=('body',)+tuple(BLOCKS.values())
+
+def _blocks(body,lead):
+    """A note body split into its parts (note_format.parts): the content sections, with their headings, stay the body; the
+    Important callout, Open questions, Action items, References and History get fields of their own. Text before the first
+    heading that is the section's lead is not printed again."""
+    from .note_format import parts,plain
+    out={'body':[]}
+    for key,heading,text in parts(body):
+        if not text.strip() or key=='summary' and ' '.join(plain(text).split())==lead:continue
+        if key in BLOCKS:out.setdefault(BLOCKS[key],[]).append(text)
+        else:out['body'].append((f'## {heading}\n\n' if heading else '')+text)
+    return {k:'\n\n'.join(v) for k,v in out.items()}
+
+def _section(domain,chapter,n,group=None,actions=None):
+    """A section that shows one note of the wiki model, split by _blocks; with `actions` (Markdown task items) it shows only
+    those, as its next steps."""
+    s={'id':f'{chapter}-{n["ref"]}','title':n['title'],'lead':n['lead'],'body':'','type':n['type'] or None,
        'ref':f'{domain}:{n["ref"]}','updated':n['updated'] or None,'sources':[]}
+    s.update({'actions':actions} if actions is not None else _blocks(n['body'],n['lead']))
     if n.get('retired'):s['status']=n['status']
     if group:s['group']=group
     return s
@@ -73,15 +91,16 @@ def _project_report(domain,model):
     charter=p and p['charter']
     overview=sorted(of('brief','context'),key=lambda n:(n['id']!=charter,n['type']!='brief',n['title'].lower()))
     open_items=[]
-    for n in _newest(of('plan','bug','risk')):
+    # Bugs and risks print once, whole, under Known issues, where their open items are the next steps.
+    for n in _newest(of('plan')):
         items=[t for done,t in action_items(n['body']) if not done]
-        if items and not n['retired']:open_items.append(_section(domain,'open',n,'\n'.join('- [ ] '+t for t in items)))
+        if items and not n['retired']:open_items.append(_section(domain,'open',n,actions='\n'.join('- [ ] '+t for t in items)))
     chapters=[('overview','Overview','Project briefs and the context a newcomer reads first.',[_section(domain,'overview',n) for n in overview]),
               ('codebase','Codebase','Codebase maps: how the system is put together.',[_section(domain,'codebase',n) for n in _titled(of('map'))]),
               ('decisions','Decisions','Decisions and policies, newest first, each with its reasons.',[_section(domain,'decisions',n) for n in _newest(of('decision','policy'))]),
-              ('open','Open work','The latest status notes, then the open action items of plans, bugs and risks.',
+              ('open','Open work','The latest status notes, then the open action items of plans.',
                [_section(domain,'open',n) for n in _newest(of('status')) if not n['retired']]+open_items),
-              ('issues','Known issues','Bugs and risks, newest first, with their cause, fix or mitigation.',[_section(domain,'issues',n) for n in _newest(of('bug','risk'))])]
+              ('issues','Known issues','Bugs and risks, newest first, with their cause, fix or mitigation and their next steps.',[_section(domain,'issues',n) for n in _newest(of('bug','risk'))])]
     return [{'id':k,'title':t,'blurb':b,'sections':s} for k,t,b,s in chapters]
 
 def _wiki_book(domain,model):
@@ -197,8 +216,8 @@ def css_string(text):
     return '"'+''.join(f'\\{ord(c):x} ' if c in '\\"\'<>&' or ord(c)<32 or 127<=ord(c)<160 or c in '\u2028\u2029' else c for c in str(text))+'"'
 
 def diagram_count(doc):
-    """The Mermaid diagrams in the document's section bodies (the print waits longer when there are any)."""
-    bodies=[b for b in (s.get('body') or '' for c in doc['chapters'] for s in c['sections']) if 'mermaid' in b]
+    """The Mermaid diagrams in the document's section texts (the print waits longer when there are any)."""
+    bodies=[b for b in (s.get(f) or '' for c in doc['chapters'] for s in c['sections'] for f in TEXT_FIELDS) if 'mermaid' in b]
     if not bodies:return 0
     has_mermaid=_diagram_assets()[0]
     return sum(1 for b in bodies for line in b.replace('\r','').split('\n') if has_mermaid(line))   # has_mermaid on one line: that line opens a diagram
@@ -266,6 +285,17 @@ h3.sec-title{font-size:12.5pt}
 .mono{font-family:var(--font-mono);font-size:.95em}
 @@TYPES@@
 .lead{font-size:11pt;line-height:1.5;margin:0 0 .12in;color:var(--fg-soft)}
+.block-title{margin:0 0 .04in;text-transform:uppercase;letter-spacing:.08em;font-size:7pt;font-weight:750;break-after:avoid;page-break-after:avoid}
+.callout,.next-steps{margin:0 0 .14in;padding:.08in .14in .02in;border-radius:4px;break-inside:avoid}
+.callout.important{border-left:3px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg)}
+.callout.important .block-title{color:var(--warn-fg)}
+.callout.questions{border-left:3px solid var(--accent);background:var(--pre-bg)}
+.callout.questions .block-title,.next-steps .block-title{color:var(--accent)}
+.next-steps{border:1px solid var(--border-strong)}
+.callout .markdown p:last-child,.next-steps .markdown ul:last-child{margin-bottom:.06in}
+.end-matter{margin:.1in 0 0;padding-top:.06in;border-top:1px solid var(--border);font-size:8.3pt;line-height:1.4;color:var(--fg-soft)}
+.end-matter .block-title{color:var(--muted)}
+.end-matter .markdown p,.end-matter .markdown ul,.end-matter .markdown ol{margin-bottom:.04in}
 
 .markdown{overflow-wrap:anywhere}
 .markdown>:first-child{margin-top:0}
@@ -338,7 +368,10 @@ function nh(n){return n.href}
 // Anchors come from the model's ids (ch-ID, sec-ID), so a rebuilt document keeps them; an id that is not a plain token, or one
 // already taken, falls back to its position. A note listed twice (its open items, then the whole note under Known issues) is
 // linked at its last place, its full text. A notes entry of type section (pdf_agent) names a section by its id.
-var USED={},SEC={};
+var USED={},SEC={},SHOW=D.show||{};
+// A document of one chapter that repeats its title (an agent-written document) prints no chapter band and lists its sections in
+// the contents directly.
+var SOLO=D.chapters.length===1&&D.chapters[0].title===D.title;
 function anchor(prefix,id,place){var a=prefix+id;if(!/^[A-Za-z0-9_-]{1,80}$/.test(String(id))||USED[a])a=prefix+place;while(USED[a])a+='_';USED[a]=1;return a}
 D.chapters.forEach(function(c,ci){c.anchor=anchor('ch-',c.id,ci+1);c.sections.forEach(function(s,si){s.anchor=anchor('sec-',s.id,(ci+1)+'-'+(si+1));if(s.ref)A[s.ref]=s;if(!SEC[s.id])SEC[s.id]=s})});
 D.notes.forEach(function(n){var s=n.type==='section'?SEC[n.id]:n.ref&&A[n.ref];if(s)T[n.title.trim().toLowerCase()]={href:'#'+s.anchor,title:n.title,type:n.type}});
@@ -356,16 +389,27 @@ function sources(s){
     li.appendChild(m);ol.appendChild(li)});
   box.appendChild(ol);return box;
 }
+function block(cls,label,text,level){
+  var b=el('div',cls);b.appendChild(el('p','block-title',label));
+  var md=el('div','markdown');md.appendChild(markdown(text,null,level));b.appendChild(md);return b;
+}
 function section(s,level){
   var w=el('article','sec');w.id=s.anchor;w.appendChild(el('h'+level,'sec-title',s.title));
   var meta=el('div','meta');
   if(s.type)meta.appendChild(el('span','badge type-'+s.type,s.type));if(s.status)meta.appendChild(el('span','flag',s.status));
-  if(s.ref)meta.appendChild(el('span','mono',s.ref));if(s.updated)meta.appendChild(el('span',null,'Updated '+s.updated));
+  if(s.ref&&SHOW.refs)meta.appendChild(el('span','mono',s.ref));if(s.updated)meta.appendChild(el('span',null,'Updated '+s.updated));
   if(meta.childNodes.length)w.appendChild(meta);
   CITE={page:{sources:s.sources||[]}};AG=CITE.page.sources.length>0;N={};
   CITE.page.sources.forEach(function(x,k){if(!N[x.id])N[x.id]={href:'#fn-'+s.anchor+'-'+(k+1)}});
   if(s.lead){var p=el('p','lead');inline(p,s.lead);w.appendChild(p)}
+  // A note's fixed parts (pdf._blocks): Important first, then the content, then the open questions and next steps; References
+  // and History close the section in small type, History only when asked for.
+  if(s.important)w.appendChild(block('callout important','Important',s.important,level));
   if(s.body){var md=el('div','markdown');md.appendChild(markdown(s.body,null,level-1));w.appendChild(md)}
+  if(s.questions)w.appendChild(block('callout questions','Open questions',s.questions,level));
+  if(s.actions)w.appendChild(block('next-steps','Next steps',s.actions,level));
+  if(s.references)w.appendChild(block('end-matter','References',s.references,level));
+  if(s.history&&SHOW.history)w.appendChild(block('end-matter','History',s.history,level));
   if(AG){w.appendChild(sources(s));
     // Markers written side by side ([^1][^3]) print as 1,3; CSS cannot tell them from markers with text between.
     if(w.querySelectorAll)w.querySelectorAll('sup.cite').forEach(function(c){var p=c.previousSibling;if(p&&p.nodeName==='SUP')c.classList.add('next')})}
@@ -374,7 +418,9 @@ function section(s,level){
 var toc=document.getElementById('toc');
 if(toc){
   var ol=el('ol');
-  D.chapters.forEach(function(c,ci){
+  if(SOLO)D.chapters[0].sections.forEach(function(s,si){
+    var li=el('li'),a=link('#'+s.anchor);a.appendChild(el('span','num',String(si+1)));a.appendChild(el('span',null,s.title));li.appendChild(a);ol.appendChild(li)});
+  else D.chapters.forEach(function(c,ci){
     var li=el('li'),a=link('#'+c.anchor);a.appendChild(el('span','num',String(ci+1)));a.appendChild(el('span',null,c.title));li.appendChild(a);
     var sub=el('ol');(grouped(c)?groups(c):c.sections).forEach(function(s){var it=el('li');it.appendChild(link('#'+s.anchor,null,s.title));sub.appendChild(it)});
     li.appendChild(sub);ol.appendChild(li)});
@@ -383,8 +429,8 @@ if(toc){
 var doc=document.getElementById('doc');
 D.chapters.forEach(function(c,ci){
   var ch=el('section','chapter');ch.id=c.anchor;
-  var band=el('header','band chapter-band');band.appendChild(el('p','eyebrow','Chapter '+(ci+1)));band.appendChild(el('h1',null,c.title));
-  if(c.blurb){var b=el('p','blurb');inline(b,c.blurb);band.appendChild(b)}ch.appendChild(band);
+  if(!SOLO){var band=el('header','band chapter-band');band.appendChild(el('p','eyebrow','Chapter '+(ci+1)));band.appendChild(el('h1',null,c.title));
+    if(c.blurb){var b=el('p','blurb');inline(b,c.blurb);band.appendChild(b)}ch.appendChild(band)}
   if(grouped(c)){var gs=groups(c);c.sections.forEach(function(s){gs.forEach(function(g){if(g.first===s){var h=el('h2','group',g.title);h.id=g.anchor;ch.appendChild(h)}});ch.appendChild(section(s,3))})}
   else c.sections.forEach(function(s){ch.appendChild(section(s,2))});
   doc.appendChild(ch);
@@ -412,9 +458,10 @@ def _css(theme,paper,title,logo):
     return (font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@MARGIN@@',INK[theme]['muted']).replace('@@SIZE@@',size).replace('@@HEIGHT@@',height)
             .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types).replace('@@HEADER@@',css_string(header)))
 
-def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None):
+def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None,history=False,refs=False):
     """One self-contained print page for the document model. `brand` ({name, logo} from core.brand.resolve) replaces the
-    Living Memory name and emblem on the cover and title band. Mermaid is inlined only when a section body has a diagram."""
+    Living Memory name and emblem on the cover and title band. Mermaid is inlined only when a section body has a diagram.
+    history prints each note's History, refs each note's DOMAIN:ID."""
     from .web_assets import script_json
     _check(theme,paper)
     esc=lambda v:html.escape(str(v),quote=True)
@@ -442,14 +489,14 @@ def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=Fa
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><style>{_css(theme,paper,title,brand.get("logo"))}</style></head><body>'
             f'{top}{toc}<main id="doc"></main>'
-            f'<script type="application/json" id="pdf-data">{script_json(doc)}</script>{scripts}'
+            f'<script type="application/json" id="pdf-data">{script_json(dict(doc,show={"history":bool(history),"refs":bool(refs)}))}</script>{scripts}'
             f'<script>{JS.replace("@@DIAGRAMS@@","true" if diagrams else "false")}</script></body></html>\n')
 
 # ---- export ----
 
 def default_path(root,domain,name,fmt):return Path(root)/'.views'/domain/'pdf'/f'{name}.{fmt}'
 
-def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label):
+def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,refs=False):
     from .web_assets import out_path
     from .brand import resolve
     _check(theme,paper)
@@ -460,7 +507,7 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label):
     result={'ok':True,'domain':doc['domain'],**label,**({'project':doc['project']} if doc.get('project') else {})}
     if fmt=='json':atomic_write(path,json.dumps(doc,ensure_ascii=False,indent=1)+'\n')
     else:
-        page=render_html(doc,theme,paper,cover,contents,brand=resolve(root,doc.get('project')))
+        page=render_html(doc,theme,paper,cover,contents,brand=resolve(root,doc.get('project')),history=history,refs=refs)
         if fmt=='html':atomic_write(path,page)
         else:
             from . import browser_print   # through the module, so tests patch browser_print.print_pdf; PrintError reaches the caller
@@ -471,18 +518,19 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label):
                 sections=sum(len(c['sections']) for c in doc['chapters']),diagrams=diagrams)
 
 def export(domain,root,template,project=None,refs=(),query=None,limit=30,agent=False,archived=False,title=None,
-           theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None):
+           theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,history=False,show_refs=False):
     """Build one template's document and write it: a PDF (printed by a local Edge or Chrome), the print page, or the JSON
     model, to `out` or <store>/.views/<domain>/pdf/<template>[-agent][-<project>].<ext>. --out inside the store is refused
-    unless it is under .views."""
+    unless it is under .views. history and show_refs print each note's History and DOMAIN:ID."""
     _check(theme,paper)
     if fmt not in FORMATS:raise ValueError('--format is pdf, html or json')
     doc=document(domain,root,template,project,refs,query,limit,agent,archived,title)
     name=template+('-agent' if agent else '')+(f'-{project}' if project else '')
-    return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template})
+    return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template},history,show_refs)
 
-def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None):
+def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
+                    history=False,show_refs=False):
     """Write a document model built elsewhere (pdf_agent.to_document): default path <store>/.views/<domain>/pdf/agent-<name>.<ext>."""
     if doc.get('domain')!=domain:raise ValueError('the document belongs to another domain')
     if out is None and not name:raise ValueError('export_document needs a name or --out')
-    return _write(root,doc,f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')})
+    return _write(root,doc,f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs)

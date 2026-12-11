@@ -58,12 +58,14 @@ class Templates(Fixture):
         self.assertEqual(t['overview'],['Hive brief','Who owns hive'])   # the brief first
         self.assertEqual(t['codebase'],['Hive map'])
         self.assertEqual(sorted(t['decisions']),['No network','Use SQLite'])   # no preference
-        self.assertEqual(t['open'][0],'Hive status');self.assertEqual(sorted(t['open'][1:]),['Cover spills','Ship plan'])   # the risk has no open items
+        self.assertEqual(t['open'],['Hive status','Ship plan'])   # a bug or risk prints once, under Known issues
         self.assertEqual(sorted(t['issues']),['Cover spills','Policy blocks'])
         plan=next(s for s in d['chapters'][3]['sections'] if s['title']=='Ship plan')
-        self.assertEqual((plan['body'],plan['lead'],plan['type'],plan['ref']),('- [ ] Templates\n- [ ] CLI','Three waves.','plan','demo:'+ids['plan'][:8]))
+        self.assertEqual((plan['body'],plan['actions'],plan['lead'],plan['type'],plan['ref']),('','- [ ] Templates\n- [ ] CLI','Three waves.','plan','demo:'+ids['plan'][:8]))
+        bug=next(s for s in d['chapters'][4]['sections'] if s['title']=='Cover spills')
+        self.assertEqual((bug['body'],bug['actions']),('','- [ ] Fix height'))   # its open items are its next steps
         sections=[s for c in d['chapters'] for s in c['sections']]
-        self.assertEqual(len({s['id'] for s in sections}),len(sections))   # unique even when a note is listed twice
+        self.assertEqual(len({s['id'] for s in sections}),len(sections))
         self.assertEqual({n['ref'] for n in d['notes']},{s['ref'] for s in sections})
         self.assertLessEqual({ids['brief'],ids['bug']},{n['id'] for n in d['notes']})
         with self.assertRaisesRegex(ValueError,'needs --project'):pdf.document('demo',self.root,'project')
@@ -233,10 +235,10 @@ class Page(Fixture):
         self.assertEqual(page.count('<script'),4);self.assertIn(web_assets.MERMAID_RUNTIME_JS,page)
         self.assertLess(page.index(web_assets.MERMAID_RUNTIME_JS),page.index('if(true&&'))
 
-    def run_page(self,d):
+    def run_page(self,d,**kw):
         """The page script run under node against a stub DOM: the drawn tree as nested dicts."""
         if not shutil.which('node'):self.skipTest('needs node')
-        page=self.page(d,contents=True)
+        page=self.page(d,contents=True,**kw)
         data=re.search(r'<script type="application/json" id="pdf-data">(.*?)</script>',page,re.S)[1]
         script=re.findall(r'<script>(.*?)</script>',page,re.S)[-1]
         stub=("function mk(t){return {tag:t,kids:[],className:'',id:'',href:'',lastChild:null,dataset:{},get childNodes(){return this.kids},"
@@ -266,6 +268,36 @@ class Page(Fixture):
         spans=[n['x'] for n in tags('span') if 'unresolved' in n['c']];self.assertEqual(sorted(spans),['Hive brief','Nowhere'])   # others print as text
         self.assertEqual(sum(1 for n in flat if n.get('t')=='aside'),1)   # Sources only where the section cites
         toc=json.dumps(out['toc']);self.assertIn('"#ch-c1"',toc);self.assertIn('"#sec-s2"',toc)
+
+    def test_a_note_splits_into_its_blocks(self):
+        body=('## Summary\nShort.\n\n> **Important:** Mind this.\n\n## How it works\nIt works.\n\n## Open questions\n1. Why?\n\n'
+              '## Action items\n- [ ] Do it\n\n## References\n- [[Second]]\n\n## History\n- 2026-12-11: Made.')
+        n={'ref':'abcd1234','title':'T','lead':'Short.','body':body,'type':'decision','updated':'2026-12-11'}
+        s=pdf._section('demo','c',n)
+        self.assertEqual({k:s[k] for k in ('body','important','questions','actions','references','history')},
+                         {'body':'## How it works\n\nIt works.','important':'Mind this.','questions':'1. Why?','actions':'- [ ] Do it',
+                          'references':'- [[Second]]','history':'- 2026-12-11: Made.'})
+        self.assertEqual(pdf._section('demo','c',dict(n,body='Just text.'))['body'],'Just text.')   # a summary-only note prints its lead
+        # The page draws each block once, in its place; History and the ref only when asked for.
+        d=doc();d['chapters'][0]['sections'][1].update({k:s[k] for k in ('body','important','questions','actions','references','history')})
+        def drawn(**kw):
+            flat=[]
+            def walk(n):
+                flat.append(n);[walk(k) for k in n.get('k',[])]
+            walk(self.run_page(d,**kw)['doc']);return flat
+        flat=drawn();sec=[n for n in flat if n.get('id')=='sec-s2'][0]
+        self.assertEqual([k['c'] for k in sec['k']][2:],['callout important','markdown','callout questions','next-steps','end-matter'])
+        self.assertFalse([n for n in flat if n.get('c')=='mono'])
+        self.assertNotIn('2026-12-11: Made.',json.dumps(flat))
+        flat=drawn(history=True,refs=True);sec=[n for n in flat if n.get('id')=='sec-s2'][0]
+        self.assertEqual([k['c'] for k in sec['k']][-2:],['end-matter','end-matter']);self.assertIn('2026-12-11: Made.',json.dumps(sec))
+        self.assertEqual([n['x'] for n in flat if n.get('c')=='mono'],['demo:cccc3333'])
+
+    def test_a_one_chapter_document_has_no_chapter_band(self):
+        d=doc(title='Chapter one');out=self.run_page(d)
+        self.assertNotIn('chapter-band',json.dumps(out['doc']))
+        self.assertEqual([li['k'][0]['h'] for li in out['toc']['k'][0]['k']],['#sec-s1','#sec-s2'])   # the contents list its sections
+        self.assertIn('chapter-band',json.dumps(self.run_page(doc())['doc']))
 
     def test_links_print_their_text_and_note_footnotes_are_end_notes(self):
         self.assertNotIn('attr(href)',pdf.CSS)   # the URL is no longer printed after every web link

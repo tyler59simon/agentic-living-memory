@@ -1369,6 +1369,8 @@ def build_parser():
     def pdf_output(q):
         q.add_argument('--cover',action='store_true',help='Start with a cover page')
         q.add_argument('--contents',action='store_true',help='Add a contents page (links; the PDF also has bookmarks)')
+        q.add_argument('--history',action='store_true',help="Print each note's History section (hidden by default)")
+        q.add_argument('--show-refs',action='store_true',help="Print each note's DOMAIN:ID under its title (hidden by default)")
         q.add_argument('--theme',choices=['purple','emerald','emerald-light'],default='emerald-light',help='Page theme (default emerald-light); dark themes print a dark cover and light pages')
         q.add_argument('--paper',choices=['letter','a4'],default='letter',help='Paper size (default letter)')
         q.add_argument('--format',choices=['pdf','html','json'],help='The PDF, its print page, or the document as JSON (json without --out prints it); default: from the --out extension, else pdf')
@@ -2552,7 +2554,8 @@ def _cmd_pdf(args,root,domain,cwd,session,subs):
         d,n=resolve_ref(value,domain,root)
         if d!=domain:raise ValueError(f'--ref {value} is in the {d} domain; a PDF draws on one domain')
         return n
-    out=dict(theme=args.theme,paper=args.paper,cover=args.cover,contents=args.contents,fmt=args.format,out=args.out) if hasattr(args,'paper') else {}
+    out=dict(theme=args.theme,paper=args.paper,cover=args.cover,contents=args.contents,fmt=args.format,out=args.out,
+             history=args.history,show_refs=args.show_refs) if hasattr(args,'paper') else {}
     try:
         if args.action=='export':
             refs=[note_id(r) for r in args.ref]
