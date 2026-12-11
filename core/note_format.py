@@ -376,7 +376,19 @@ def detail_label(line):
 
 
 def _label_hits(lines, label):
-    return [i for i, line in enumerate(lines) if line[:1] not in (' ', '\t') and detail_label(line) == label]
+    """The lines that start a top-level bullet with this bold label; a line inside a fenced code block is an example, never a hit."""
+    hits, fence = [], None
+    for i, line in enumerate(lines):
+        mark = _FENCE.match(line)
+        if fence:
+            if mark and mark[1][0] == fence[0] and len(mark[1]) >= len(fence) and not line.strip()[len(mark[1]):].strip():
+                fence = None
+            continue
+        if mark:
+            fence = mark[1]
+        elif line[:1] not in (' ', '\t') and detail_label(line) == label:
+            hits.append(i)
+    return hits
 
 
 def _replace_bullet(lines, at, new):
@@ -403,7 +415,7 @@ def _set_labelled(found, item):
         i, j = hits[0]
         lines = found[i][2].split('\n')
         _replace_bullet(lines, j, new)
-        found[i][2] = '\n'.join(line for line in lines if line.strip())
+        found[i][2] = '\n'.join(lines)   # the rest of the section keeps its blank lines (paragraphs, code)
         return
     named = [part for part in found if part[0] is None and part[1] and _same_heading(part[1], label)]
     if named:
@@ -424,16 +436,18 @@ def _append(found, heading, text, note_type=None, root=None):
     text = str(text or '').strip()
     if not text:
         raise ValueError(f'--add {heading!r} needs text')
-    key = _key(heading)
+    key = 'important' if _letters(heading) in ('important', 'important note') else _key(heading)
     if key == 'summary':
         raise ValueError('--add cannot add to the summary; replace it with --summary')
     if key == 'actions':
         text = text if _ACTION.match(text.split('\n', 1)[0]) else f'- [ ] {text}'
+    elif key == 'important':
+        pass   # the callout is prose: the added sentence joins it as written
     elif not re.match(r'^(?:[-*+]\s|\d+\.\s)', text):
         text = _bullets([text])
     for part in found:
         if (key and part[0] == key) or (not key and part[0] is None and part[1] and _same_heading(part[1], heading)):
-            part[2] = '\n'.join(t for t in (part[2], text) if t.strip())
+            part[2] = (' ' if key == 'important' else '\n').join(t for t in (part[2], text) if t.strip())
             return found
     return [list(part) for part in parts(set_section(_join(found), heading, text, note_type, root))]
 
@@ -646,7 +660,7 @@ def _first_block(text, rows=3):
         return '\n'.join(items)
     para = []
     for line in lines:
-        if not line.strip():
+        if not line.strip() or _FENCE.match(line):   # a fence right under its sentence starts a block of its own
             break
         para.append(line)
     rest = lines[len(para):]

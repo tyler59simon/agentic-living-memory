@@ -1237,10 +1237,25 @@ def _retitled(old,new):
     return old.strip().casefold()!=new.strip().casefold()
 
 _TITLE_LINK=re.compile(r'\[\[([^\]|#\n]+)((?:[|#][^\]\n]*)?)\]\]')
+_CODE_FENCE=re.compile(r'^ {0,3}(`{3,}|~{3,})')
+_CODE_SPAN=re.compile(r'(`+)(?!`).*?(?<!`)\1(?!`)')
+
 def retitle_links(body,old,new):
-    """The body with every [[old]], [[old|alias]] and [[old#heading]] pointing at `new` instead (case-insensitive, like resolution)."""
+    """The body with every [[old]], [[old|alias]] and [[old#heading]] pointing at `new` instead (case-insensitive, like resolution).
+    Text in fenced code blocks and inline code spans is an example, not a link, so it is left as written."""
     key=old.strip().casefold()
-    return _TITLE_LINK.sub(lambda m:f'[[{new}{m[2]}]]' if m[1].strip().casefold()==key else m[0],body)
+    swap=lambda text:_TITLE_LINK.sub(lambda m:f'[[{new}{m[2]}]]' if m[1].strip().casefold()==key else m[0],text)
+    out,fence=[],None
+    for line in body.split('\n'):
+        mark=_CODE_FENCE.match(line)
+        if fence:   # inside a fence until a closer of the same character, at least as long
+            if mark and mark[1][0]==fence[0] and len(mark[1])>=len(fence) and not line.strip()[len(mark[1]):].strip():fence=None
+            out.append(line);continue
+        if mark:fence=mark[1];out.append(line);continue
+        at,parts=0,[]
+        for m in _CODE_SPAN.finditer(line):parts+=[swap(line[at:m.start()]),m[0]];at=m.end()
+        out.append(''.join(parts)+swap(line[at:]))
+    return '\n'.join(out)
 
 def _retitle_others(root,domain,note_id,old,new,changes,expected,pending):
     """The notes whose [[old]] links resolve to the retitled note get them rewritten, in every domain. A link resolves like links.note_links:

@@ -37,6 +37,7 @@ READY_RE = re.compile(r'<html\b[^>]*\bdata-alm-ready="1"', re.I)
 SCRIPT_RE = re.compile(r'<script\b[^>]*>.*?</script\s*>', re.I | re.S)
 CSP_SCRIPTS = "script-src 'unsafe-inline'"
 SLOT_RE = re.compile(r'<span class="pg"></span>')   # an empty contents page-number slot of the PDF page
+CONTENTS_LINK_RE = re.compile(r'<a\b[^>]*?\shref="#([A-Za-z0-9_-]+)"[^>]*>(?:(?!</a>).)*?<span class="pg"></span>', re.S)
 _XREF_ROW = re.compile(rb'(\d{10}) (\d{5}) ([nf])\s*')
 POLICY_RE = re.compile(r'HeadlessModeEnabled|headless mode is disabled|headless.{0,40}polic', re.I)
 
@@ -260,13 +261,19 @@ def dump_dom(prefix, folder, page, diagrams, timeout=None):
     budget = budget_ms(diagrams) or BUDGET_BASE_MS   # a page without diagrams still runs its script (the contents)
     for _ in range(2):
         wait = BASE_TIMEOUT + budget / 1000 if timeout is None else timeout
-        code, stdout, stderr, timed_out = _run(dump_argv(prefix, folder, page, budget), folder, wait, keep=DOM_KEEP)
+        try:
+            code, stdout, stderr, timed_out = _run(dump_argv(prefix, folder, page, budget), folder, wait, keep=DOM_KEEP)
+        except OSError as exc:
+            raise PrintError('browser_unavailable', _excerpt(str(exc).encode())) from None
         if timed_out:
             raise PrintError('browser_timeout', f'the browser did not finish within {wait:g} s')
         if POLICY_RE.search(stderr.decode('utf-8', 'replace')):
             raise PrintError('browser_failed', 'the HeadlessModeEnabled policy blocks headless mode in this browser: ' + _excerpt(stderr))
+        if code != 0:   # the browser failed: retrying with more page time would not help
+            said = _excerpt(stderr) or _excerpt(stdout)
+            raise PrintError('browser_failed', f'exit code {code}' + (': ' + said if said else ''))
         dom = stdout.decode('utf-8', 'replace')
-        if code == 0 and READY_RE.search(dom[:4096]):
+        if READY_RE.search(dom[:4096]):
             return dom
         budget *= 2
     raise PrintError('diagrams_unsettled', f'the diagrams were not drawn within {budget // 2000} s of page time')
@@ -311,18 +318,19 @@ def _objects(data):
                 if row[3] == b'n':
                     found.setdefault(first + k, int(row[1]))
                 at = row.end()
-        trailer = re.match(rb'\s*trailer\s*<<(.*?)>>', data[at:at + 4096], re.S)
+        trailer = re.match(rb'\s*trailer\s*<<(.*?)>>\s*startxref', data[at:at + 4096], re.S)
         prev = trailer and re.search(rb'/Prev\s+(\d+)', trailer[1])
         offset = int(prev[1]) if prev else None
     return found
 
 
 def _dict(data, offsets, number):
-    """The text of object `number` up to its stream or endobj, or b''."""
+    """The text of object `number` up to its stream or endobj, or b''. A stream starts after the dictionary's closing >>, so the
+    word stream inside a string (a bookmark titled "Data stream overview") does not end the object."""
     at = offsets.get(number)
     if at is None:
         return b''
-    m = re.match(rb'\s*\d+\s+\d+\s+obj\b(.*?)(?:\bstream\b|\bendobj\b)', data[at:at + 65536], re.S)
+    m = re.match(rb'\s*\d+\s+\d+\s+obj\b(.*?)(?:>>\s*stream\r?\n|\bendobj\b)', data[at:at + 65536], re.S)
     return m[1] if m else b''
 
 
@@ -331,45 +339,18 @@ def _ref(text, key):
     return int(m[1]) if m else None
 
 
-def _pdf_string(text, key):
-    """The string value of /key in a dictionary, decoded (UTF-16 with a byte order mark, else Latin-1), or None."""
-    m = re.search(rb'/' + key + rb'\s*([(<])', text)
-    if not m:
-        return None
-    at = m.end()
-    if m[1] == b'<':
-        end = text.find(b'>', at)
-        raw = bytes.fromhex(re.sub(rb'\s', b'', text[at:end]).decode('ascii', 'replace')) if end > 0 else b''
-    else:
-        raw, depth = bytearray(), 1
-        while at < len(text):
-            c = text[at:at + 1]
-            if c == b'\\':
-                nxt = text[at + 1:at + 2]
-                octal = re.match(rb'[0-7]{1,3}', text[at + 1:at + 4])
-                if octal:
-                    raw.append(int(octal[0], 8) & 255)
-                    at += 1 + len(octal[0])
-                    continue
-                raw += {b'n': b'\n', b'r': b'\r', b't': b'\t', b'b': b'\b', b'f': b'\f'}.get(nxt, b'' if nxt in b'\r\n' else nxt)
-                at += 2
-                continue
-            depth += c == b'(' or -(c == b')')
-            if not depth:
-                break
-            raw += c
-            at += 1
-        raw = bytes(raw)
-    return raw[2:].decode('utf-16-be', 'replace') if raw[:2] == b'\xfe\xff' else raw.decode('latin-1')
-
-
-def outline(data):
-    """The PDF's bookmarks in reading order as (title, page number from 1); the page is None when the bookmark names no page."""
+def destinations(data):
+    """The PDF's named destinations as {name: page number from 1}: the catalog's /Dests dictionary, which Chromium writes for
+    every element id a link points to. {} when the PDF has none or cannot be read."""
     offsets = _objects(data)
-    root = _dict(data, offsets, _ref(re.findall(rb'trailer\s*<<(.*?)>>', data, re.S)[-1], b'Root') if b'trailer' in data else -1)
-    pages, todo = [], [_ref(root, b'Pages')]
-    while todo:   # the page tree, depth first in Kids order
+    trailers = re.findall(rb'trailer\s*<<(.*?)>>\s*startxref', data, re.S)
+    root = _dict(data, offsets, _ref(trailers[-1], b'Root')) if trailers else b''
+    pages, todo, seen = [], [_ref(root, b'Pages')], set()
+    while todo:   # the page tree, depth first in Kids order; a node seen twice (a malformed, cyclic tree) is skipped
         node = todo.pop()
+        if node is None or node in seen:
+            continue
+        seen.add(node)
         text = _dict(data, offsets, node)
         kids = re.search(rb'/Kids\s*\[(.*?)\]', text, re.S)
         if kids:
@@ -377,29 +358,15 @@ def outline(data):
         elif text:
             pages.append(node)
     number = {p: i + 1 for i, p in enumerate(pages)}
-    found, todo, seen = [], [_ref(_dict(data, offsets, _ref(root, b'Outlines')), b'First')], set()
-    while todo:
-        item = todo.pop()
-        if item is None or item in seen:
-            continue
-        seen.add(item)
-        text = _dict(data, offsets, item)
-        dest = re.search(rb'/D(?:est)?\s*\[\s*(\d+)\s+\d+\s+R', text)
-        found.append((_pdf_string(text, b'Title') or '', number.get(int(dest[1])) if dest else None))
-        todo += [_ref(text, b'Next'), _ref(text, b'First')]   # popped child first, then the next sibling
-    return found
+    inline = re.search(rb'/Dests\s*<<(.*?)>>', root, re.S)
+    dests = inline[1] if inline else _dict(data, offsets, _ref(root, b'Dests'))
+    return {name.decode('ascii'): number[int(page)] for name, page in re.findall(rb'/([A-Za-z0-9_-]+)\s*\[\s*(\d+)\s+\d+\s+R', dests)
+            if int(page) in number}
 
 
-def contents_pages(data, titles):
-    """The page of each contents entry: entries are matched in order against the bookmarks by their text; None if not found."""
-    marks = [(' '.join(t.split()), p) for t, p in outline(data)]
-    out, at = [], 0
-    for title in titles:
-        want = ' '.join(str(title).split())
-        k = next((i for i in range(at, len(marks)) if marks[i][0] == want and marks[i][1]), None)
-        out.append(marks[k][1] if k is not None else None)
-        at = k + 1 if k is not None else at
-    return out
+def contents_anchors(page):
+    """The anchors the contents entries link to, in the order of their page-number slots."""
+    return CONTENTS_LINK_RE.findall(page)
 
 
 def fill_contents(page, numbers):
@@ -436,14 +403,15 @@ def _print_once(prefix, folder, page, wait):
     return data
 
 
-def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout=None, contents=None):
+def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout=None, contents=False):
     """Print html_text to out_path. paper is informational: the page's own @page rule sets the size. browser is None (find_browser),
     the path of a browser executable, or an argv prefix.
 
-    A page with diagrams, or with `contents` (the titles of its contents entries, in order), is printed from its drawn DOM: dump_dom
-    lets its script run, and the page without scripts is printed. With contents, the bookmarks of that print give each entry its
-    page, the numbers go into the contents slots, and the page is printed again; if that changes the page count, the first print
-    is kept without numbers. Returns {ok, path, pages, bytes, browser: {name, path}}, plus diagrams ({drawn, failed, turned,
+    A page with diagrams, or with contents (a contents page whose entries link to anchors and end in empty page-number slots), is
+    printed from its drawn DOM: dump_dom lets its script run, and the page without scripts is printed. With contents, that print's
+    named destinations give each entry the page of its anchor, the numbers go into the slots, and the page is printed again; if
+    the destinations cannot be read, or the numbers change the page count, the first print is kept without numbers.
+    Returns {ok, path, pages, bytes, browser: {name, path}}, plus diagrams ({drawn, failed, turned,
     landscape}) when there are any and contents_numbered when contents were asked for; raises PrintError."""
     prefix, info = _resolve(browser)
     diagrams = max(0, int(diagrams or 0))
@@ -463,7 +431,11 @@ def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout
             _write_page(page, static)
         data = _print_once(prefix, folder, page, wait)
         if contents:
-            numbers = contents_pages(data, contents)
+            try:
+                found = destinations(data)
+            except Exception:   # an unreadable PDF structure costs the numbers, never the export
+                found = {}
+            numbers = [found.get(a) for a in contents_anchors(static)]
             extra['contents_numbered'] = False
             if any(numbers):
                 _write_page(page, fill_contents(static, numbers))

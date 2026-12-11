@@ -10,14 +10,15 @@ the new text (the rewritten note, plus any notes a split creates):
 - file paths and `file:line` citations
 - numbers with a unit (30 s, 5 min, 3,000 characters, 256 KB, 14%)
 
-Open action items must stay the same set of items, word for word (`open_items`). Matching ignores case for nothing and whitespace runs
-only, so `run  tests` and `run tests` match. Text the model lists as dropped (with a reason) excuses the tokens it holds; the preview
-shows each dropped passage so the user sees what went."""
+Open action items (checkboxes outside code) must stay the same set of items, word for word (`open_items`). Matching ignores whitespace
+runs only, so `run  tests` and `run tests` match, and it is whole-token: 30 s is not kept by 130 s, code must stay code (`prod` is not
+kept by `nonprod` or by plain prod), and a [[link]] must stay a link. Text the model lists as dropped excuses nothing: it may only repeat
+something kept or be filler, so its facts are still in the new text or it had none. The preview shows each dropped passage."""
 from __future__ import annotations
 import re
 from collections import Counter
 
-_FENCE = re.compile(r'(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]{0,3}\1[ \t]*$')
+_FENCE = re.compile(r'(?ms)^[ \t]{0,3}((`){3,}|(~){3,})[^\n]*\n(.*?)^[ \t]{0,3}\1(?:\2|\3)*[ \t]*$')   # a closer may be longer
 _SPAN = re.compile(r'(?<!`)`([^`\n]+)`(?!`)')
 _URL = re.compile(r'https?://[^\s<>()\[\]`"\']+')
 _WIKI = re.compile(r'\[\[([^\]\n]+)\]\]')
@@ -28,7 +29,7 @@ _ID = re.compile(r'\b[A-Z][A-Z0-9]{1,11}(?:-[A-Z0-9]{1,8})*-\d{1,4}[a-z]?\b')
 _PATH = re.compile(r'(?<![\w/\\.:-])(?:[A-Za-z]:[\\/]|\.{0,2}[\\/])?(?:[\w.-]+[\\/])+[\w.-]+\.\w{1,8}(?::\d+(?:-\d+)?)?')
 _FILE_LINE = re.compile(r'\b[\w.-]+\.\w{1,8}:\d+(?:-\d+)?\b')
 _UNIT = re.compile(r'(?i)\b\d[\d,]*(?:\.\d+)?\s?(?:ms|s|sec|seconds?|min|minutes?|h|hours?|days?|weeks?|months?|kb|mb|gb|tb|kib|mib|gib|'
-                   r'bytes?|chars?|characters?|words?|tokens?|lines?|%|px|pt|usd)\b|\$\d[\d,]*(?:\.\d+)?')
+                   r'bytes?|chars?|characters?|words?|tokens?|lines?|%|px|pt|usd)(?:(?<=%)|\b)|\$\d[\d,]*(?:\.\d+)?')
 _CHECKBOX = re.compile(r'^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$', re.M)
 
 
@@ -45,7 +46,7 @@ def tokens(body):
     body = str(body or '')
     found = set()
     for match in _FENCE.finditer(body):
-        for line in match.group(2).split('\n'):
+        for line in match.group(4).split('\n'):
             if line.strip():
                 found.add(('code', squash(line)))
     prose = _FENCE.sub('\n', body)
@@ -67,36 +68,41 @@ def tokens(body):
     return found
 
 
-def _present(kind, token, text, squashed, unslashed):
+def _whole(token, text):
+    """True when `token` appears in `text` as a whole: not as part of a longer word or number (30 s is not in 130 s)."""
+    before = r'(?<![\w.,])' if re.match(r'[\w.]', token) else ''
+    after = r'(?![\w])' if re.search(r'\w$', token) else ''
+    return re.search(before + re.escape(token) + after, text) is not None
+
+
+def _unit_form(text):
+    return re.sub(r'(\d)\s+(?=[A-Za-z%])', r'\1', text)   # 30 s and 30s are one value
+
+
+def _present(kind, token, text, squashed, unslashed, found):
     if kind == 'pull':
         return re.search(r'(?i)(?:\bPR\s*#?|(?<![\w&])#|/pull/)' + token + r'\b', text) is not None
+    if kind == 'link':   # a link must stay a link: [[Policy]] turned into plain Policy is lost
+        return any(k == 'link' and t.casefold() == token.casefold() for k, t in found)
+    if kind == 'code':   # code must stay code, whole: `prod` is not kept by `nonprod` or by plain prod
+        return any(k == 'code' and _whole(token, t) for k, t in found)
     if kind == 'path':
-        return token in unslashed
+        return _whole(token, unslashed)
     if kind == 'unit':
-        return squash(token).replace(' ', '') in squashed.replace(' ', '')
-    return token in squashed
+        return _whole(_unit_form(token), _unit_form(squashed))
+    return _whole(token, squashed)
 
 
-def missing(old, new_texts, excused=()):
-    """The facts of `old` that none of `new_texts` holds, as sorted 'kind: token' strings. Tokens found in an `excused` passage (text
-    the model reported as dropped) do not count."""
+def missing(old, new_texts):
+    """The facts of `old` that none of `new_texts` holds, as sorted 'kind: token' strings."""
     text = '\n'.join(str(t or '') for t in new_texts)
-    squashed, unslashed = squash(text), text.replace('\\', '/')
-    excuse = '\n'.join(excused)
-    excuse_squashed, excuse_unslashed = squash(excuse), excuse.replace('\\', '/')
-    out = []
-    for kind, token in sorted(tokens(old)):
-        if _present(kind, token, text, squashed, unslashed):
-            continue
-        if excuse and _present(kind, token, excuse, excuse_squashed, excuse_unslashed):
-            continue
-        out.append(f'{kind}: {token}')
-    return out
+    squashed, unslashed, found = squash(text), text.replace('\\', '/'), tokens(text)
+    return [f'{kind}: {token}' for kind, token in sorted(tokens(old)) if not _present(kind, token, text, squashed, unslashed, found)]
 
 
 def checkbox_items(body):
-    """[(done, text)] of every checkbox line, text squashed."""
-    return [(mark.lower() == 'x', squash(text)) for mark, text in _CHECKBOX.findall(str(body or ''))]
+    """[(done, text)] of every checkbox line outside fenced code (a checkbox in an example is not open work), text squashed."""
+    return [(mark.lower() == 'x', squash(text)) for mark, text in _CHECKBOX.findall(_FENCE.sub('\n', str(body or '')))]
 
 
 def open_items(old, new):

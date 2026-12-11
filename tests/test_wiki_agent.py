@@ -685,7 +685,7 @@ class Page(Base):
         for body in ('| a `x | y` |\n|---|---|\n| `p | q` z |','- item\n  | `a | b` |\n  |---|','> | `a | b` |\n> |---|\n> | c `d` |',
                      '**a `x** y`','[a`b](https://x) c `d`','- [ ] `t` x','## `h` x','1. a\n\n   `b` c\n\n- d `e`','Text `a\nb` c',
                      '~~a `x~~ y` `z`','~~~\n`a`\n```\n~~~\n`b` c','| `a` \\| b` | `c` |\n|---|---|','![](x`y) `z`','![a`b](data:image/png;base64,AA) `c`',
-                     '* * *\n  `q` r','p `s`\n---\n`t` u','Text[^a] `m`\n\n[^b`c] `d`\n\n[^a]: `n` x','line `e`  \nnext `f`\\\nlast `g`'):
+                     '* * *\n  `q` r','p `s`\n---\n`t` u','Text[^a] `m`\n\n[^b`c] `d`\n\n[^a]: `n` x','line `e`  \nnext `f`\\\nlast `g`','| a | `b\n|---|---\n| c | d` \\|'):
             spans=wa._code_spans(body);inline=[body[s+1:e-1] for s,e in spans if body[s]=='`' and '\n' not in body[s:e] and not wa._OPEN.match(body[s:e])]
             self.assertEqual(inline,drawn(self.render(body)),body)
 

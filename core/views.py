@@ -15,7 +15,7 @@ from .repository import read_json,canonical_json,store_lock,transaction,now
 from .web_assets import DARK,LIGHT,ALM_LOGO_SVG,asset as _asset,font_face as _font_face,script_json as _script_json,out_path as _out_path
 
 # Bump when the page changes, so views rendered by an older version count as stale.
-RENDERER=3
+RENDERER=4
 TARGETS=('local','artifact')
 RELOAD_SECONDS=15
 

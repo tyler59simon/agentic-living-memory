@@ -136,6 +136,12 @@ class RetitleLinks(Links):
         self.assertEqual(self.body(user),'Depends on [[cache|the cache]], [[CACHE#why]] and [[Cachet]].')
         self.assertEqual(self.body(child,'child'),'See [[Cache]].')
 
+    def test_a_rename_leaves_links_inside_code_as_written(self):
+        from core.notes import retitle_links
+        body='See [[Old]] and `alm read [[Old]]`.\n\n~~~text\n[[Old]]\n```\n[[Old]]\n~~~\n\n````\n[[Old]]\n````\nAfter ``a `[[Old]]` b`` [[old#x]].'
+        self.assertEqual(retitle_links(body,'Old','New'),
+                         'See [[New]] and `alm read [[Old]]`.\n\n~~~text\n[[Old]]\n```\n[[Old]]\n~~~\n\n````\n[[Old]]\n````\nAfter ``a `[[Old]]` b`` [[New#x]].')
+
     def test_a_link_another_note_answers_is_left_alone(self):
         cache=self.add('Cache','The demo cache.')
         self.add('Cache','The child domain cache.',domain='child',allow_similar=True)

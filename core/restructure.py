@@ -113,7 +113,8 @@ def _project_of(note):
 
 
 def needs_restructure(note):
-    """True when a note is not in the 1.1.0 shape: a pre-1.1.0 Details section, the old emoji layout, or a style or shape warning."""
+    """True when a note is not in the 1.1.0 shape: a pre-1.1.0 Details section, the old emoji layout, a shape warning, or a style warning
+    about headings. A word-choice warning alone does not need a rewrite."""
     from .style import style_warnings
     body = str(note.get('body') or '')
     if 'details' in nf.sections(body) or re.search(r'(?m)^## \W*(?:Executive Summary|Key Details|Resource Links)', body):
@@ -181,15 +182,22 @@ def archive_done(body):
     found = nf.sections(body)
     if 'actions' not in found:
         return body
-    keep, moved, current = [], [], None
-    for line in found['actions'].split('\n'):
+    keep, moved = [], []
+    current = keep
+    lines = found['actions'].split('\n')
+    for i, line in enumerate(lines):
         item = re.match(r'^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$', line)
-        if item:
+        indented = line[:1] in (' ', '\t') and bool(line.strip())
+        if item and not indented:
             current = moved if item.group(1).lower() == 'x' else keep
             current.append('- ' + item.group(2).strip() if current is moved else line)
-        elif current is not None and line.strip():
+        elif indented:   # an item's detail goes where its item went
             current.append(line)
-        elif current is None and line.strip():
+        elif not line.strip():   # a blank line inside a moved item's detail moves with it; any other stays
+            nxt = lines[i + 1] if i + 1 < len(lines) else ''
+            (moved if current is moved and nxt[:1] in (' ', '\t') and nxt.strip() else keep).append(line)
+        else:   # an unindented line that is no item ends the item before it and stays
+            current = keep
             keep.append(line)
     if not moved:
         return body
@@ -280,7 +288,10 @@ def validate(report, note, root, split, taken):
             refs = nf.sections(after).get('links', '').strip()
             after = nf.set_section(after, 'References', (refs + '\n' if refs else '') + '\n'.join(f'- [[{t}]]' for t in missing_links))
     dropped = [{'text': d['text'].strip(), 'reason': d['reason'].strip()} for d in report['dropped'] if d['text'].strip()]
-    missing = fact_check.missing(note['body'], [after] + [c['body'] for c in children], [d['text'] for d in dropped])
+    if any(not d['reason'] for d in dropped):
+        raise WikiError('every dropped passage needs a reason')
+    # Dropped text excuses no fact: it may only repeat something kept (whose facts are still in the new text) or be filler (no facts).
+    missing = fact_check.missing(note['body'], [after] + [c['body'] for c in children])
     lost, added = fact_check.open_items(note['body'], after)
     if missing or lost or added:
         raise GateError(missing, lost, added)
@@ -569,35 +580,37 @@ def apply(root, domain, run, refs=()):
             return {'ok': True, 'applied': [], 'hint': f'Nothing to apply in run {run}: no selected note is ready'}
         operations, applied, skipped = [], [], []
         plain = []
-        for e in ready:
-            try:
-                current = find_note(e['id'], domain, root)[1]
-            except ValueError:
-                e.update(status='skipped', reason='the note is gone')
-                skipped.append(e['ref'])
-                continue
-            if current.get('revision') != e['revision'] or current.get('status', 'active') != 'active':
-                e.update(status='skipped', reason='the note changed since the preview; start a new run for it')
-                skipped.append(e['ref'])
-                continue
-            if e['children']:
-                result = rewrite_with_children({'ref': e['ref'], 'revision': e['revision'], 'body': e['after']}, e['children'], domain, root)
-                operations.append(result['operation_id'])
-                e.update(status='applied', reason=None, operation=result['operation_id'], created=result['created'],
-                         applied_revision=find_note(e['id'], domain, root)[1].get('revision'))
-                applied.append(e['ref'])
-            else:
-                plain.append(e)
-        for i in range(0, len(plain), REWRITE_MAX):
-            chunk = plain[i:i + REWRITE_MAX]
-            result = rewrite([{'ref': e['ref'], 'revision': e['revision'], 'body': e['after']} for e in chunk], domain, root)
-            for e in chunk:
-                e.update(status='applied', reason=None, operation=result.get('operation_id'),
-                         applied_revision=find_note(e['id'], domain, root)[1].get('revision'))
-                applied.append(e['ref'])
-            if result.get('operation_id'):
-                operations.append(result['operation_id'])
-        atomic_write(path, json.dumps(record, ensure_ascii=False, indent=1) + '\n')
+        try:   # the run file records every operation that committed, even when a later write fails
+            for e in ready:
+                try:
+                    current = find_note(e['id'], domain, root)[1]
+                except ValueError:
+                    e.update(status='skipped', reason='the note is gone')
+                    skipped.append(e['ref'])
+                    continue
+                if current.get('revision') != e['revision'] or current.get('status', 'active') != 'active':
+                    e.update(status='skipped', reason='the note changed since the preview; start a new run for it')
+                    skipped.append(e['ref'])
+                    continue
+                if e['children']:
+                    result = rewrite_with_children({'ref': e['ref'], 'revision': e['revision'], 'body': e['after']}, e['children'], domain, root)
+                    operations.append(result['operation_id'])
+                    e.update(status='applied', reason=None, operation=result['operation_id'], created=result['created'],
+                             applied_revision=find_note(e['id'], domain, root)[1].get('revision'))
+                    applied.append(e['ref'])
+                else:
+                    plain.append(e)
+            for i in range(0, len(plain), REWRITE_MAX):
+                chunk = plain[i:i + REWRITE_MAX]
+                result = rewrite([{'ref': e['ref'], 'revision': e['revision'], 'body': e['after']} for e in chunk], domain, root)
+                for e in chunk:
+                    e.update(status='applied', reason=None, operation=result.get('operation_id'),
+                             applied_revision=find_note(e['id'], domain, root)[1].get('revision'))
+                    applied.append(e['ref'])
+                if result.get('operation_id'):
+                    operations.append(result['operation_id'])
+        finally:
+            atomic_write(path, json.dumps(record, ensure_ascii=False, indent=1) + '\n')
     out = {'ok': True, 'run': run, 'applied': applied, 'skipped': skipped, 'operations': operations}
     if operations:
         out['undo'] = ' then '.join(f'undo {op}' for op in reversed(operations))

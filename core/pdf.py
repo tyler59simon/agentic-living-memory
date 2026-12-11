@@ -90,7 +90,7 @@ def _per_project(domain,model,key,label,pick,order,project):
     return chapters
 
 def _project_report(domain,model):
-    from .note_format import action_items
+    from .note_format import action_items,action_details
     p=model['projects'][0] if model['projects'] else None
     notes=model['notes']
     def of(*kinds):return [n for n in notes if n['type'] in kinds]
@@ -99,8 +99,10 @@ def _project_report(domain,model):
     open_items=[]
     # Bugs and risks print once, whole, under Known issues, where their open items are the next steps.
     for n in _newest(of('plan')):
-        items=[t for done,t in action_items(n['body']) if not done]
-        if items and not n['retired']:open_items.append(_section(domain,'open',n,actions='\n'.join('- [ ] '+t for t in items)))
+        # Each open item keeps the detail lines written under it (--add-action), indented as Markdown continuation lines.
+        items=[(t,d) for (done,t),d in zip(action_items(n['body']),action_details(n['body'])) if not done]
+        if items and not n['retired']:
+            open_items.append(_section(domain,'open',n,actions='\n'.join('- [ ] '+t+''.join('\n  '+line if line else '\n' for line in d.split('\n') if d) for t,d in items)))
     chapters=[('overview','Overview','Project briefs and the context a newcomer reads first.',[_section(domain,'overview',n) for n in overview]),
               ('codebase','Codebase','Codebase maps: how the system is put together.',[_section(domain,'codebase',n) for n in _titled(of('map'))]),
               ('decisions','Decisions','Decisions and policies, newest first, each with its reasons.',[_section(domain,'decisions',n) for n in _newest(of('decision','policy'))]),
@@ -225,20 +227,6 @@ def solo(doc):
     """True for a document of one chapter that repeats the document's title (an agent-written document): it prints no chapter
     band or chapter header, and its contents list the sections (SOLO in the page script)."""
     return len(doc['chapters'])==1 and doc['chapters'][0]['title']==doc['title']
-
-def toc_titles(doc):
-    """The contents entries in the order the page script draws them: each chapter, then its groups or its sections."""
-    if solo(doc):return [s['title'] for s in doc['chapters'][0]['sections']]
-    out=[]
-    for c in doc['chapters']:
-        out.append(c['title'])
-        if any(s.get('group') for s in c['sections']):
-            last=None
-            for i,s in enumerate(c['sections']):
-                g=s.get('group') or 'Other'
-                if not i or g!=last:out.append(g);last=g
-        else:out+=[s['title'] for s in c['sections']]
-    return out
 
 def diagram_count(doc):
     """The Mermaid diagrams in the document's section texts (the print waits longer when there are any)."""
@@ -450,7 +438,7 @@ var toc=document.getElementById('toc');
 if(toc){
   var ol=el('ol');
   // Each entry ends in an empty page-number slot of fixed width, which the print fills from the PDF's bookmarks
-  // (browser_print.fill_contents) without moving anything; the entries are in the order pdf.toc_titles lists them.
+  // (browser_print.fill_contents) without moving anything, from the page of the anchor its link points to.
   if(SOLO)D.chapters[0].sections.forEach(function(s,si){
     var li=el('li'),a=link('#'+s.anchor);a.appendChild(el('span','num',String(si+1)));a.appendChild(el('span',null,s.title));a.appendChild(el('span','pg'));li.appendChild(a);ol.appendChild(li)});
   else D.chapters.forEach(function(c,ci){
@@ -567,7 +555,7 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,
         else:
             from . import browser_print   # through the module, so tests patch browser_print.print_pdf; PrintError reaches the caller
             path.parent.mkdir(parents=True,exist_ok=True)
-            printed=browser_print.print_pdf(page,str(path),diagrams=diagrams,paper=paper,contents=toc_titles(doc) if contents else None)
+            printed=browser_print.print_pdf(page,str(path),diagrams=diagrams,paper=paper,contents=bool(contents))
             result.update(pages=printed['pages'],browser=printed['browser'])
             if printed.get('diagrams'):result['diagram_results']=printed['diagrams']
             if 'contents_numbered' in printed:result['contents_numbered']=printed['contents_numbered']

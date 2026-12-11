@@ -579,7 +579,7 @@ function note(id){
 }
 function plain(t){return AG?String(t).replace(/\[\^\d+\]/g,''):t}
 function markdown(text,heads,shift){
-  var own=!FN;if(own)FN={ids:{},list:[]};
+  var own=!FN;if(own)FN={ids:Object.create(null),list:[]};   // no prototype: [^constructor] is an id like any other
   try{return draw(text,heads,shift,own)}finally{if(own)FN=null}
 }
 function draw(text,heads,shift,own){
@@ -615,7 +615,7 @@ function draw(text,heads,shift,own){
     if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*\|?\s*:?-{2,}/.test(lines[i+1])){
       var rows=[];while(i<lines.length&&/^\s*\|/.test(lines[i]))rows.push(lines[i++]);
       // Cells split at every | but an escaped one (\|), which shows as |. The separator row sets each column's alignment.
-      var cells=function(r){return r.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(function(c){return c.trim()})};
+      var cells=function(r){return r.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(function(c){return c.trim()})};
       var align=cells(rows[1]||'').map(function(c){return /^:-+:$/.test(c)?'al-c':/^-+:$/.test(c)?'al-r':null});
       var put=function(row,tag,c,k){var e=el(tag,align[k]||null);inline(e,c.replace(/\\\|/g,'|'));row.appendChild(e)};
       var wrap=el('div','tbl'),tb=el('table'),thead=el('thead'),tr=el('tr');

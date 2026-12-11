@@ -3,18 +3,15 @@ from pathlib import Path
 from unittest.mock import patch
 from core import browser_print as bp
 
-# A small complete PDF: a catalog, n pages, an outline of (title, page) bookmarks, and the cross-reference table that
-# browser_print.outline reads. Titles go in as UTF-16 hex when they are not ASCII, as browsers write them.
+# A small complete PDF: a catalog, n pages, named destinations (anchor, page) in a /Dests object as Chromium writes them, and
+# the cross-reference table that browser_print.destinations reads. The catalog carries a title with the word stream in it.
 MAKE_PDF=r'''
 def make_pdf(n,marks=()):
-    def text(t):
-        return '<FEFF%s>'%t.encode('utf-16-be').hex().upper() if any(ord(c)>126 for c in t) else '('+t.replace('\\','\\\\').replace('(','\\(').replace(')','\\)')+')'
-    pages=list(range(3,3+n));first=3+n;items=list(range(first+1,first+1+len(marks)))
-    objs={1:'<< /Type /Catalog /Pages 2 0 R /Outlines %d 0 R >>'%first,2:'<< /Type /Pages /Kids [%s] /Count %d >>'%(' '.join('%d 0 R'%k for k in pages),n)}
+    pages=list(range(3,3+n));dests=3+n
+    objs={1:'<< /Type /Catalog /Pages 2 0 R /Lang (en) /Title (Data stream\noverview) /Dests %d 0 R >>'%dests,
+          2:'<< /Type /Pages /Kids [%s] /Count %d >>'%(' '.join('%d 0 R'%k for k in pages),n)}
     for k in pages:objs[k]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>'
-    objs[first]='<< /Type /Outlines'+(' /First %d 0 R /Last %d 0 R'%(items[0],items[-1]) if items else '')+' >>'
-    for i,(k,(t,pg)) in enumerate(zip(items,marks)):
-        objs[k]='<</Title %s /Dest [%d 0 R /XYZ 0 792 0] /Parent %d 0 R%s>>'%(text(t),pages[pg-1],first,' /Next %d 0 R'%items[i+1] if i+1<len(items) else '')
+    objs[dests]='<<'+''.join('/%s [%d 0 R /XYZ 0 792 0]\n'%(a,pages[pg-1]) for a,pg in marks)+'>>'
     out='%PDF-1.4\n';at={}
     for k in sorted(objs):at[k]=len(out);out+='%d 0 obj\n%s\nendobj\n'%(k,objs[k])
     size=max(objs)+1;x=len(out)
@@ -33,6 +30,7 @@ if '--dump-dom' in args:
     log=os.environ['FAKE_LOG']+'.dump';runs=json.load(open(log)) if os.path.exists(log) else []
     runs.append(args);json.dump(runs,open(log,'w'))
     html=open(url2pathname(urlparse(args[-1]).path),encoding='utf-8').read();dom=os.environ.get('FAKE_DOM','ready')
+    if dom=='crash':sys.stderr.write('GPU process died');sys.exit(2)
     if dom=='ready' or dom=='retry' and len(runs)>1:html=html.replace('<html','<html data-alm-ready="1"',1) if '<html' in html else '<html data-alm-ready="1">'+html
     sys.stdout.write(html.replace('<!doctype html>','',1));sys.exit(0)
 out=next(a.split('=',1)[1] for a in args if a.startswith('--print-to-pdf='))
@@ -119,29 +117,37 @@ class Print(Fake):
         runs=self.dumps();self.assertEqual([r[-2] for r in runs],['--virtual-time-budget=16000','--virtual-time-budget=32000'])
         with patch.dict(os.environ,{'FAKE_DOM':'never'}):e=self.fails('ok','diagrams_unsettled',diagrams=1)
         self.assertIn('32 s',e.detail);self.assertEqual(len(self.dumps()),2)
-    TOC=('<!doctype html>\n<html><head></head><body><nav><a><span>One</span><span class="pg"></span></a><a><span>Two</span><span class="pg"></span></a>'
-         '<a><span>Gone</span><span class="pg"></span></a></nav><h1>One</h1><h1>Two</h1><script>x()</script></body></html>')
+    TOC=('<!doctype html>\n<html><head></head><body><nav><a href="#ch-1"><span>One</span><span class="pg"></span></a>'
+         '<a class="x" href="#sec-2"><span class="num">2</span><span>Two</span><span class="pg"></span></a>'
+         '<a href="#gone"><span>Gone</span><span class="pg"></span></a></nav><h3>Two</h3><h1 id="ch-1">One</h1><h2 id="sec-2">Two</h2>'
+         '<script>x()</script></body></html>')
     def contents(self,**env):
         import json
-        env={'FAKE_MARKS':json.dumps([['One',1],['Body heading',2],['Two',3]]),**env}
-        with patch.dict(os.environ,env):return self.run_fake(html=self.TOC,pages=3,contents=['One','Two','Gone'])
-    def test_contents_are_numbered_from_the_bookmarks(self):
+        env={'FAKE_MARKS':json.dumps([['ch-1',1],['sec-0',2],['sec-2',3]]),**env}
+        with patch.dict(os.environ,env):return self.run_fake(html=self.TOC,pages=3,contents=True)
+    def test_contents_are_numbered_from_the_anchors_they_link_to(self):
         out=self.contents();printed=self.log()['page']
         self.assertTrue(out['contents_numbered']);self.assertEqual(out['pages'],3);self.assertEqual(len(self.dumps()),1)   # one drawing pass
-        self.assertEqual(re.findall(r'<span class="pg">([^<]*)</span>',printed),['1','3',''])   # an entry with no bookmark stays blank
+        # by anchor, not by title: the body heading "Two" on an earlier page does not take the entry; a missing anchor stays blank
+        self.assertEqual(re.findall(r'<span class="pg">([^<]*)</span>',printed),['1','3',''])
         self.assertNotIn('<script',printed)
     def test_numbers_that_add_a_page_are_dropped(self):
         out=self.contents(FAKE_GROW='1')
         self.assertFalse(out['contents_numbered']);self.assertEqual(out['pages'],3)   # the first print, unnumbered
         self.assertEqual(bp.page_count(self.out.read_bytes()),3)
-        out=self.contents(FAKE_MARKS='[]');self.assertFalse(out['contents_numbered'])   # no bookmarks: no second print
-    def test_outline_reads_titles_pages_and_odd_strings(self):
-        data=make_pdf(3,[('Chapter one',1),('Café (draft)',2),('Back\\slash',3)])
-        self.assertEqual(bp.outline(data),[('Chapter one',1),('Café (draft)',2),('Back\\slash',3)])
-        self.assertEqual(bp.contents_pages(data,['Café  (draft)','Chapter one','Back\\slash']),[2,None,3])   # in order only
-        self.assertEqual(bp.outline(make_pdf(2)),[]);self.assertEqual(bp.outline(b'%PDF-1.4\n%%EOF\n'),[])
-        self.assertEqual(bp._pdf_string(b'/Title (a\\050b\\)\\\nc)',b'Title'),'a(b)c')   # octal, escaped paren, line continuation
+        out=self.contents(FAKE_MARKS='[]');self.assertFalse(out['contents_numbered'])   # no destinations: no second print
+    def test_destinations_read_through_odd_and_broken_pdfs(self):
+        data=make_pdf(3,[('ch-c1',1),('sec-s_2',3)])
+        self.assertEqual(bp.destinations(data),{'ch-c1':1,'sec-s_2':3})   # the catalog's "Data stream" title does not end it
+        self.assertEqual(bp.destinations(make_pdf(2)),{});self.assertEqual(bp.destinations(b'%PDF-1.4\n%%EOF\n'),{})
+        cyclic=data.replace(b'/Kids [3 0 R 4 0 R 5 0 R]',b'/Kids [3 0 R 2 0 R 5 0 R]')   # a page tree that contains itself
+        self.assertEqual(bp.destinations(cyclic),{'ch-c1':1,'sec-s_2':2})   # the repeat is skipped; page 5 is now the second
+        self.assertEqual(bp.destinations(data[:data.rindex(b'trailer')]),{})   # truncated before the trailer
+        self.assertEqual(bp.contents_anchors(self.TOC),['ch-1','sec-2','gone'])
         self.assertEqual(bp.fill_contents('<span class="pg"></span>x<span class="pg"></span>',[7]),'<span class="pg">7</span>x<span class="pg"></span>')
+    def test_a_browser_that_fails_the_drawing_pass_is_a_browser_error(self):
+        with patch.dict(os.environ,{'FAKE_DOM':'crash'}):e=self.fails('ok','browser_failed',diagrams=1)
+        self.assertIn('GPU process died',e.detail);self.assertEqual(len(self.dumps()),1)   # not retried as unsettled diagrams
     def test_pages_bytes_and_atomic_replace(self):
         self.out.parent.mkdir();self.out.write_bytes(b'old')
         out=self.run_fake(pages=3);data=self.out.read_bytes()
@@ -318,11 +324,11 @@ class RealBrowser(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)/'real.pdf'
             html=('<!doctype html><html><head><meta charset="utf-8"><style>@page{size:Letter;margin:1in}@page wide{size:Letter landscape}'
-                  'h1{break-before:page}.wide{page:wide}</style></head><body><nav><a>First<span class="pg"></span></a> <a>Second<span class="pg"></span></a></nav>'
-                  '<h1>First</h1><p>One</p><div class="wide">Wide</div><h1>Second</h1><p>Two</p>'
+                  'h1{break-before:page}.wide{page:wide}</style></head><body><nav><a href="#first">First<span class="pg"></span></a> <a href="#second">Second<span class="pg"></span></a></nav>'
+                  '<h1 id="first">First</h1><p>One</p><div class="wide">Wide</div><h1 id="second">Second</h1><p>Two</p>'
                   '<script>document.documentElement.setAttribute("data-alm-ready","1")</script></body></html>')
-            res=bp.print_pdf(html,out,paper='letter',contents=['First','Second']);data=out.read_bytes()
-            self.assertTrue(res['contents_numbered'],res);self.assertEqual(bp.contents_pages(data,['First','Second']),[2,4])
+            res=bp.print_pdf(html,out,paper='letter',contents=True);data=out.read_bytes()
+            self.assertTrue(res['contents_numbered'],res);self.assertEqual({k:v for k,v in bp.destinations(data).items() if k in ('first','second')},{'first':2,'second':4})
             self.assertTrue(re.search(rb'/MediaBox\s*\[\s*0\s+0\s+792\s+612\s*\]',data))   # the named landscape page
 
 if __name__=='__main__':unittest.main()

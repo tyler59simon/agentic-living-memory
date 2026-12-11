@@ -429,7 +429,7 @@ def _cell_spans(text, at):
     row, at = _trim(text, at)
     if row.startswith('|'):
         row, at = row[1:], at + 1
-    if row.endswith('|'):
+    if row.endswith('|') and not row.endswith('\\|'):
         row = row[:-1]
     spans = []
     for cell in _CELL_SPLIT.split(row):

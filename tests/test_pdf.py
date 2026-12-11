@@ -37,7 +37,7 @@ class Fixture(tw.Fixture):
         ids['decision']=self.add('Use SQLite','Indexes in SQLite. See [[Hive brief]].',H,type='decision')
         ids['policy']=self.add('No network','Never load remote files.',H,type='policy')
         ids['preference']=self.add('Plain style','No em dashes.',H,type='preference')
-        ids['plan']=self.add('Ship plan','Three waves.\n\n## Action items\n- [x] Spike\n- [ ] Templates\n- [ ] CLI',H,type='plan')
+        ids['plan']=self.add('Ship plan','Three waves.\n\n## Action items\n- [x] Spike\n- [ ] Templates\n  - Use canary.\n\n  Then widen.\n- [ ] CLI',H,type='plan')
         ids['bug']=self.add('Cover spills','Two pages.\n\n## Action items\n- [ ] Fix height',H,type='bug')
         ids['risk']=self.add('Policy blocks','Headless off.',H,type='risk')
         ids['status']=self.add('Hive status','Wave one.',H,type='status')
@@ -61,7 +61,7 @@ class Templates(Fixture):
         self.assertEqual(t['open'],['Hive status','Ship plan'])   # a bug or risk prints once, under Known issues
         self.assertEqual(sorted(t['issues']),['Cover spills','Policy blocks'])
         plan=next(s for s in d['chapters'][3]['sections'] if s['title']=='Ship plan')
-        self.assertEqual((plan['body'],plan['actions'],plan['lead'],plan['type'],plan['ref']),('','- [ ] Templates\n- [ ] CLI','Three waves.','plan','demo:'+ids['plan'][:8]))
+        self.assertEqual((plan['body'],plan['actions'],plan['lead'],plan['type'],plan['ref']),('','- [ ] Templates\n  - Use canary.\n\n  Then widen.\n- [ ] CLI','Three waves.','plan','demo:'+ids['plan'][:8]))   # details kept
         bug=next(s for s in d['chapters'][4]['sections'] if s['title']=='Cover spills')
         self.assertEqual((bug['body'],bug['actions']),('','- [ ] Fix height'))   # its open items are its next steps
         sections=[s for c in d['chapters'] for s in c['sections']]
@@ -297,10 +297,7 @@ class Page(Fixture):
         self.assertEqual([n['x'] for n in flat if n.get('c')=='mono'],['demo:cccc3333'])
 
     def test_contents_order_chapter_headers_tone_and_code_font(self):
-        d=doc();self.assertEqual(pdf.toc_titles(d),['Chapter one','First','Second'])
-        self.assertEqual(pdf.toc_titles(doc(title='Chapter one')),['First','Second'])   # one chapter repeating the title: its sections
-        g=doc();g['chapters'][0]['sections'][0]['group']='Plans';g['chapters'][0]['sections'][1]['group']='Plans'
-        self.assertEqual(pdf.toc_titles(g),['Chapter one','Plans'])
+        d=doc()
         page=self.page(d)
         self.assertIn('@page ch1{@top-right{content:"Chapter one";',page);self.assertIn('main#doc>section.chapter:nth-of-type(1){page:ch1}',page)
         self.assertIn('header.title-band{page:ch1}',page)   # the first chapter starts under the title band

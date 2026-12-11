@@ -335,6 +335,8 @@ class Diagrams(Fixture):
         self.assertEqual([(c[0],c[2]) for c in head[2][0][2]],[('th.al-c',['a']),('th.al-r',['b | c']),('th',['d'])])
         self.assertEqual(body[2][0][2][0][2],[['code','p',[]],' | q'])
         self.assertEqual(self.md('| h |\n---|')[2][0][0],'div.tbl')   # a separator row without a leading pipe draws no crash
+        last=self.md('| cmd | out\n|---|---\n| ls | a \\|')[2][0][2][0][2][1][2][0][2]   # no closing pipe: the escaped one is text
+        self.assertEqual([c[2] for c in last],[['ls'],['a |']])
 
     def test_footnotes_become_end_notes(self):
         frag=self.md('See this[^a] and[^2], not [^none].\n\n> Quoted[^a].\n\n[^a]: First **note**.\n[^2]: Second.\n[^a]: Ignored repeat.\n\n```\n[^b]: in code\n```')
@@ -343,6 +345,8 @@ class Diagrams(Fixture):
         self.assertEqual(frag[2][1][2][0][2][0][2][1],['sup.fnref','1',[]])   # a quote uses the definitions of its page
         notes=frag[2][3][2][0][2];self.assertEqual([n[2] for n in notes],[['First ',['strong',None,['note']],'.'],['Second.']])
         self.assertEqual(self.md('A[^1]')[2][0][2],['A','[^1]'])   # nothing defines it, so it stays text
+        odd=self.md('A[^constructor] B[^toString]\n\n[^constructor]: Built.')   # ids named like Object's own properties
+        self.assertEqual(odd[2][0][2],['A',['sup.fnref','1',[]],' B','[^toString]']);self.assertEqual(odd[2][1][2][0][2][0][2],['Built.'])
 
     def test_the_bundle_is_inlined_only_for_a_diagram(self):
         self.sample();m=wiki.wiki_model('demo',self.root);page=wiki.render_html(m)

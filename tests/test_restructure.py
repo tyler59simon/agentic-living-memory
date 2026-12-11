@@ -44,14 +44,35 @@ class FactCheck(unittest.TestCase):
         found = {k for k, _ in fact_check.tokens(LEGACY + '\n\n```bash\nalm doctor\n```\nSee https://example.com/a. [[Cache map]] HOOK-4 072e4f2.')}
         self.assertEqual(found, {'code', 'unit', 'file', 'path', 'date', 'pull', 'url', 'link', 'id', 'hash'})
 
-    def test_missing_lists_what_the_new_text_lost_and_excuses_dropped_text(self):
+    def test_tokens_match_whole_and_keep_their_kind(self):
+        old = 'Wait 30 s on `prod`, see [[Policy]], 14%. Also:\n\n~~~\nrun it\n~~~~\n\n- [ ] Deploy.'
+        self.assertEqual(fact_check.missing(old, [old.replace('~~~~', '~~~').replace('30 s', '30s')]), [])
+        self.assertEqual(fact_check.missing(old, [old.replace('30 s', '130 s')]), ['unit: 30 s'])
+        self.assertEqual(fact_check.missing(old, [old.replace('`prod`', '`nonprod`')]), ['code: prod'])
+        self.assertEqual(fact_check.missing(old, [old.replace('`prod`', 'prod')]), ['code: prod'])   # code must stay code
+        self.assertEqual(fact_check.missing(old, [old.replace('[[Policy]]', 'Policy')]), ['link: Policy'])
+        self.assertEqual(fact_check.missing(old, [old.replace('14%', '41%')]), ['unit: 14%'])
+        self.assertEqual(fact_check.missing(old, [old.replace('run it', 'run')]), ['code: run it'])   # the ~~~~ closer ends the fence
+        moved = old.replace('- [ ] Deploy.', '## Examples\n```\n- [ ] Deploy.\n```')   # into an example: no longer open work
+        self.assertEqual(fact_check.open_items(old, moved), (['Deploy.'], []))
+
+    def test_dropped_text_needs_a_reason_and_excuses_no_fact(self):
+        from core import restructure as rs
+        note = {'title': 'Deploy', 'type': 'knowledge', 'body': 'Deploys go out daily.\n\nOnly use `production` on Fridays.'}
+        answer = {'summary': 'Deploys go out daily.', 'important': None, 'sections': [], 'questions': [], 'actions': [],
+                  'references': [], 'history': [], 'children': [], 'dropped': [{'text': 'Only use `production` on Fridays.', 'reason': ''}]}
+        with self.assertRaisesRegex(rs.WikiError, 'needs a reason'):rs.validate(answer, note, None, False, set())
+        answer['dropped'][0]['reason'] = 'filler'
+        with self.assertRaises(rs.GateError) as caught:rs.validate(answer, note, None, False, set())
+        self.assertEqual(caught.exception.missing, ['code: production'])
+
+    def test_missing_lists_what_the_new_text_lost(self):
         self.assertEqual(fact_check.missing(LEGACY, [LEGACY.replace('## Details', '## Where the cache lives')]), [])
         lost = fact_check.missing(LEGACY, ['The cache is rebuildable. Run `alm search --rebuild`.'])
         self.assertIn('date: 2026-11-12', lost)
         self.assertIn('pull: 38', lost)
         self.assertIn('unit: 30 MB', lost)
         self.assertNotIn('code: alm search --rebuild', lost)
-        self.assertEqual(fact_check.missing('Since 2026-11-12.', ['Nothing.'], ['Since 2026-11-12.']), [])
 
     def test_open_items_stay_word_for_word(self):
         old = '## Action items\n- [ ] Ship it\n- [x] Write it'
@@ -169,6 +190,22 @@ class Runs(Base):
         self.run_cli('undo', out['operations'][0])
         self.assertFalse(any(p.name.startswith('KNOWLEDGE - cache-rebuild-steps') for p in (self.root / 'domains/demo/notes').iterdir()))
 
+    def test_a_failed_write_still_records_the_operations_that_committed(self):
+        self.make('Cache layer', LEGACY)
+        self.make('Index layer', LEGACY.replace('cache', 'index'))
+        result = self.build('split', split=True)
+        path = rs.run_path(self.root, 'demo', result['run'])
+        record = json.loads(path.read_text(encoding='utf-8'))
+        record['notes'][1]['children'] = []   # the second note is a plain rewrite, written after the split
+        path.write_text(json.dumps(record), encoding='utf-8')
+        import core.notes
+        def stale(*a, **k):raise ValueError('stale_revision: the note changed')
+        with patch.object(core.notes, 'rewrite', stale), self.assertRaisesRegex(ValueError, 'stale_revision'):
+            rs.apply(self.root, 'demo', result['run'])
+        saved = rs.load_run(self.root, 'demo', result['run'])['notes']
+        self.assertEqual([e['status'] for e in saved], ['applied', 'ready'])
+        self.assertTrue(saved[0]['operation'])
+
     def test_children_need_split(self):
         self.make('Cache layer', LEGACY)
         self.assertEqual(self.build('split')['counts'], {'failed': 1})
@@ -184,6 +221,13 @@ class Runs(Base):
         self.assertIn('## Action items\n- [ ] CONN-GH GitHub connector', body)
         self.assertIn('## History\n- NOTES-2 Layout\n  - Shipped 2026-12-10.', body)
         self.assertNotIn('[x]', body)
+
+    def test_archive_done_moves_only_the_item_and_its_indented_detail(self):
+        body = ('Plan.\n\n## Action items\n- [x] Build\n      code line one\n\n      code line two\n\nA note about the open work.\n'
+                '- [ ] Ship')
+        out = rs.archive_done(body)
+        self.assertIn('## History\n- Build\n      code line one\n\n      code line two', out)
+        self.assertIn('A note about the open work.\n- [ ] Ship', out.split('## Action items', 1)[1])
 
     def test_a_second_run_skips_notes_an_unapplied_run_holds(self):
         self.make('Cache layer', LEGACY)

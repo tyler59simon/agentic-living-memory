@@ -127,6 +127,24 @@ class Layout(unittest.TestCase):
         self.assertEqual(nf.plain(LEGACY), 'Edit the source repo. Workflow: run the tests, then install. [[Codebase map]] Deploy Auto mode blocks setup.py.')
 
 
+class CodexFindings(unittest.TestCase):
+    """The 2026-12-11 Codex review: updates that dropped a caveat, edited a code example, or cut a fence in a digest."""
+    def test_adding_to_important_keeps_the_callout(self):
+        out=nf.amend('Sum.\n\n> **Important:** First.',adds=[('Important','Second.')])
+        self.assertIn('> **Important:** First. Second.',out)
+
+    def test_set_detail_skips_code_and_keeps_blank_lines(self):
+        body='Sum.\n\n## Details\n- **Cause:** Old.\n\nA paragraph.\n\n```md\n- **Cause:** Literal.\n  continued\n\nmore\n```'
+        out=nf.amend(body,set_details=['**Cause:** New.'])
+        self.assertIn('- **Cause:** New.\n\nA paragraph.\n\n```md\n- **Cause:** Literal.\n  continued\n\nmore\n```',out)
+        self.assertNotIn('Old.',out)
+
+    def test_digest_keeps_a_fence_under_its_sentence_whole(self):
+        body='Sum.\n\n## Flow\nThe diagram shows it.\n```mermaid\nflowchart TD\n\nA --> B\n```\n\n## Other\n'+'x '*400
+        out=nf.digest(body,200)
+        self.assertEqual(out.count('```'),2,out)
+
+
 class Files(StoreFixture):
     def test_file_has_ordered_frontmatter_and_derived_title_heading(self):
         n = capture('Cache layer', 'The cache is disposable.', TAGS, 'demo', self.root, context='ctx')
