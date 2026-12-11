@@ -36,6 +36,8 @@ DOM_KEEP = 64 * 1024 * 1024   # stdout kept from --dump-dom: the drawn page inli
 READY_RE = re.compile(r'<html\b[^>]*\bdata-alm-ready="1"', re.I)
 SCRIPT_RE = re.compile(r'<script\b[^>]*>.*?</script\s*>', re.I | re.S)
 CSP_SCRIPTS = "script-src 'unsafe-inline'"
+SLOT_RE = re.compile(r'<span class="pg"></span>')   # an empty contents page-number slot of the PDF page
+_XREF_ROW = re.compile(rb'(\d{10}) (\d{5}) ([nf])\s*')
 POLICY_RE = re.compile(r'HeadlessModeEnabled|headless mode is disabled|headless.{0,40}polic', re.I)
 
 
@@ -255,7 +257,7 @@ def page_count(data):
 def dump_dom(prefix, folder, page, diagrams, timeout=None):
     """The page's DOM once its script has drawn every diagram (data-alm-ready="1" on <html>). A page not ready within the budget
     is tried once more with twice the budget; then PrintError diagrams_unsettled."""
-    budget = budget_ms(diagrams)
+    budget = budget_ms(diagrams) or BUDGET_BASE_MS   # a page without diagrams still runs its script (the contents)
     for _ in range(2):
         wait = BASE_TIMEOUT + budget / 1000 if timeout is None else timeout
         code, stdout, stderr, timed_out = _run(dump_argv(prefix, folder, page, budget), folder, wait, keep=DOM_KEEP)
@@ -283,43 +285,191 @@ def diagram_report(dom):
             'turned': dom.count('data-fit="turned"'), 'landscape': dom.count('data-fit="landscape"')}
 
 
+def _objects(data):
+    """Object number -> byte offset, from the PDF's cross-reference tables (the last one and those it points back to)."""
+    found = {}
+    at = data.rfind(b'startxref')
+    m = re.match(rb'startxref\s+(\d+)', data[at:]) if at >= 0 else None
+    seen = set()
+    offset = int(m[1]) if m else None
+    while offset is not None and offset not in seen and 0 <= offset < len(data):
+        seen.add(offset)
+        head = re.match(rb'xref\s+', data[offset:offset + 16])
+        if not head:
+            break
+        at = offset + head.end()
+        while True:
+            sub = re.match(rb'(\d+)\s+(\d+)\s*\r?\n', data[at:at + 40])
+            if not sub:
+                break
+            first, count = int(sub[1]), int(sub[2])
+            at += sub.end()
+            for k in range(count):
+                row = _XREF_ROW.match(data, at)
+                if not row:
+                    break
+                if row[3] == b'n':
+                    found.setdefault(first + k, int(row[1]))
+                at = row.end()
+        trailer = re.match(rb'\s*trailer\s*<<(.*?)>>', data[at:at + 4096], re.S)
+        prev = trailer and re.search(rb'/Prev\s+(\d+)', trailer[1])
+        offset = int(prev[1]) if prev else None
+    return found
+
+
+def _dict(data, offsets, number):
+    """The text of object `number` up to its stream or endobj, or b''."""
+    at = offsets.get(number)
+    if at is None:
+        return b''
+    m = re.match(rb'\s*\d+\s+\d+\s+obj\b(.*?)(?:\bstream\b|\bendobj\b)', data[at:at + 65536], re.S)
+    return m[1] if m else b''
+
+
+def _ref(text, key):
+    m = re.search(rb'/' + key + rb'\s+(\d+)\s+\d+\s+R', text)
+    return int(m[1]) if m else None
+
+
+def _pdf_string(text, key):
+    """The string value of /key in a dictionary, decoded (UTF-16 with a byte order mark, else Latin-1), or None."""
+    m = re.search(rb'/' + key + rb'\s*([(<])', text)
+    if not m:
+        return None
+    at = m.end()
+    if m[1] == b'<':
+        end = text.find(b'>', at)
+        raw = bytes.fromhex(re.sub(rb'\s', b'', text[at:end]).decode('ascii', 'replace')) if end > 0 else b''
+    else:
+        raw, depth = bytearray(), 1
+        while at < len(text):
+            c = text[at:at + 1]
+            if c == b'\\':
+                nxt = text[at + 1:at + 2]
+                octal = re.match(rb'[0-7]{1,3}', text[at + 1:at + 4])
+                if octal:
+                    raw.append(int(octal[0], 8) & 255)
+                    at += 1 + len(octal[0])
+                    continue
+                raw += {b'n': b'\n', b'r': b'\r', b't': b'\t', b'b': b'\b', b'f': b'\f'}.get(nxt, b'' if nxt in b'\r\n' else nxt)
+                at += 2
+                continue
+            depth += c == b'(' or -(c == b')')
+            if not depth:
+                break
+            raw += c
+            at += 1
+        raw = bytes(raw)
+    return raw[2:].decode('utf-16-be', 'replace') if raw[:2] == b'\xfe\xff' else raw.decode('latin-1')
+
+
+def outline(data):
+    """The PDF's bookmarks in reading order as (title, page number from 1); the page is None when the bookmark names no page."""
+    offsets = _objects(data)
+    root = _dict(data, offsets, _ref(re.findall(rb'trailer\s*<<(.*?)>>', data, re.S)[-1], b'Root') if b'trailer' in data else -1)
+    pages, todo = [], [_ref(root, b'Pages')]
+    while todo:   # the page tree, depth first in Kids order
+        node = todo.pop()
+        text = _dict(data, offsets, node)
+        kids = re.search(rb'/Kids\s*\[(.*?)\]', text, re.S)
+        if kids:
+            todo += reversed([int(k) for k in re.findall(rb'(\d+)\s+\d+\s+R', kids[1])])
+        elif text:
+            pages.append(node)
+    number = {p: i + 1 for i, p in enumerate(pages)}
+    found, todo, seen = [], [_ref(_dict(data, offsets, _ref(root, b'Outlines')), b'First')], set()
+    while todo:
+        item = todo.pop()
+        if item is None or item in seen:
+            continue
+        seen.add(item)
+        text = _dict(data, offsets, item)
+        dest = re.search(rb'/D(?:est)?\s*\[\s*(\d+)\s+\d+\s+R', text)
+        found.append((_pdf_string(text, b'Title') or '', number.get(int(dest[1])) if dest else None))
+        todo += [_ref(text, b'Next'), _ref(text, b'First')]   # popped child first, then the next sibling
+    return found
+
+
+def contents_pages(data, titles):
+    """The page of each contents entry: entries are matched in order against the bookmarks by their text; None if not found."""
+    marks = [(' '.join(t.split()), p) for t, p in outline(data)]
+    out, at = [], 0
+    for title in titles:
+        want = ' '.join(str(title).split())
+        k = next((i for i in range(at, len(marks)) if marks[i][0] == want and marks[i][1]), None)
+        out.append(marks[k][1] if k is not None else None)
+        at = k + 1 if k is not None else at
+    return out
+
+
+def fill_contents(page, numbers):
+    """The page with its empty contents slots (<span class="pg"></span>, in order) holding the page numbers."""
+    numbers = iter(numbers)
+    return SLOT_RE.sub(lambda m: '<span class="pg">' + str(next(numbers, None) or '') + '</span>', page)
+
+
 def _write_page(page, text):
     with open(page, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
 
 
-def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout=None):
+def _print_once(prefix, folder, page, wait):
+    """One print pass of page.html: the PDF bytes; PrintError when the browser fails or writes no complete PDF."""
+    try:
+        code, stdout, stderr, timed_out = _run(build_argv(prefix, folder, page), folder, wait)
+    except OSError as exc:
+        raise PrintError('browser_unavailable', _excerpt(str(exc).encode())) from None
+    if timed_out:
+        raise PrintError('browser_timeout', f'the browser did not finish within {wait:g} s')
+    said = _excerpt(stderr) or _excerpt(stdout)
+    if POLICY_RE.search(stderr.decode('utf-8', 'replace')):
+        raise PrintError('browser_failed', 'the HeadlessModeEnabled policy blocks headless mode in this browser: ' + said)
+    made = Path(folder) / 'out.pdf'
+    data = made.read_bytes() if made.is_file() else b''
+    try:
+        made.unlink()
+    except OSError:
+        pass
+    if code != 0 or not data.startswith(b'%PDF-') or b'%%EOF' not in data[-1024:]:
+        why = f'exit code {code}' if code != 0 else 'no PDF written' if not data else 'the output is not a complete PDF'
+        raise PrintError('browser_failed', why + (': ' + said if said else ''))
+    return data
+
+
+def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout=None, contents=None):
     """Print html_text to out_path. paper is informational: the page's own @page rule sets the size. browser is None (find_browser),
-    the path of a browser executable, or an argv prefix. A page with diagrams is printed in two passes: dump_dom lets its script
-    draw them, then the drawn page, without scripts, is printed. Returns {ok, path, pages, bytes, browser: {name, path}}, and
-    diagrams ({drawn, failed, turned, landscape}) when there are any; raises PrintError."""
+    the path of a browser executable, or an argv prefix.
+
+    A page with diagrams, or with `contents` (the titles of its contents entries, in order), is printed from its drawn DOM: dump_dom
+    lets its script run, and the page without scripts is printed. With contents, the bookmarks of that print give each entry its
+    page, the numbers go into the contents slots, and the page is printed again; if that changes the page count, the first print
+    is kept without numbers. Returns {ok, path, pages, bytes, browser: {name, path}}, plus diagrams ({drawn, failed, turned,
+    landscape}) when there are any and contents_numbered when contents were asked for; raises PrintError."""
     prefix, info = _resolve(browser)
     diagrams = max(0, int(diagrams or 0))
     out = Path(out_path)
     folder = tempfile.mkdtemp(prefix='alm-pdf-')
-    report = None
+    extra = {}
     try:
         page = Path(folder) / 'page.html'
         _write_page(page, html_text)
-        try:
+        wait = BASE_TIMEOUT if timeout is None else timeout
+        static = None
+        if diagrams or contents:
+            dom = dump_dom(prefix, folder, page, diagrams, timeout)
             if diagrams:
-                dom = dump_dom(prefix, folder, page, diagrams, timeout)
-                report = diagram_report(dom)
-                _write_page(page, static_page(dom))
-            wait = BASE_TIMEOUT if timeout is None else timeout
-            code, stdout, stderr, timed_out = _run(build_argv(prefix, folder, page), folder, wait)
-        except OSError as exc:
-            raise PrintError('browser_unavailable', _excerpt(str(exc).encode())) from None
-        if timed_out:
-            raise PrintError('browser_timeout', f'the browser did not finish within {wait:g} s')
-        said = _excerpt(stderr) or _excerpt(stdout)
-        if POLICY_RE.search(stderr.decode('utf-8', 'replace')):
-            raise PrintError('browser_failed', 'the HeadlessModeEnabled policy blocks headless mode in this browser: ' + said)
-        made = Path(folder) / 'out.pdf'
-        data = made.read_bytes() if made.is_file() else b''
-        if code != 0 or not data.startswith(b'%PDF-') or b'%%EOF' not in data[-1024:]:
-            why = f'exit code {code}' if code != 0 else 'no PDF written' if not data else 'the output is not a complete PDF'
-            raise PrintError('browser_failed', why + (': ' + said if said else ''))
+                extra['diagrams'] = diagram_report(dom)
+            static = static_page(dom)
+            _write_page(page, static)
+        data = _print_once(prefix, folder, page, wait)
+        if contents:
+            numbers = contents_pages(data, contents)
+            extra['contents_numbered'] = False
+            if any(numbers):
+                _write_page(page, fill_contents(static, numbers))
+                again = _print_once(prefix, folder, page, wait)
+                if page_count(again) == page_count(data):
+                    data, extra['contents_numbered'] = again, True
         out.parent.mkdir(parents=True, exist_ok=True)
         # mkstemp makes the file private to the user (0600 on POSIX) and never opens an existing one, so the PDF is not readable by
         # others while it is written, nor after (os.replace keeps the temp file's mode).
@@ -335,7 +485,6 @@ def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout
             except OSError:
                 pass
             raise
-        result = {'ok': True, 'path': str(out), 'pages': page_count(data), 'bytes': len(data), 'browser': info}
-        return dict(result, diagrams=report) if report is not None else result
+        return {'ok': True, 'path': str(out), 'pages': page_count(data), 'bytes': len(data), 'browser': info, **extra}
     finally:
         _remove(folder)

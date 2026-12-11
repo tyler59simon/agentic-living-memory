@@ -11,6 +11,13 @@ This project includes or adapts the following third-party material:
   Licensed under the SIL Open Font License, Version 1.1; see
   assets/OFL-plus-jakarta-sans.txt.
 
+- JetBrains Mono (assets/jetbrains-mono-latin-wght-normal.woff2.b64), the
+  Latin variable subset of @fontsource-variable/jetbrains-mono 5.3.1
+  Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono)
+  Licensed under the SIL Open Font License, Version 1.1; see
+  assets/OFL-jetbrains-mono.txt.
+
 - Mermaid 12.3.0 (assets/mermaid-12.3.0.min.js), unmodified
   Copyright (c) 2014 - 2022 Knut Sveidqvist
   (https://github.com/mermaid-js/mermaid)

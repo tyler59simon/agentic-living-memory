@@ -172,6 +172,14 @@ def font_face():
     )
 
 
+def mono_font_face():
+    """Inline @font-face rule for JetBrains Mono Variable (Latin), the code font of the PDF page."""
+    return (
+        '@font-face{font-family:"JetBrains Mono Variable";font-style:normal;font-display:swap;font-weight:100 800;'
+        'src:url(data:font/woff2;base64,' + asset('jetbrains-mono-latin-wght-normal.woff2.b64') + ') format("woff2")}'
+    )
+
+
 def script_json(model):
     """Serialize `model` safely for embedding inside a <script type="application/json"> tag."""
     return (

@@ -296,6 +296,20 @@ class Page(Fixture):
         self.assertEqual([k['c'] for k in sec['k']][-2:],['end-matter','end-matter']);self.assertIn('2026-12-11: Made.',json.dumps(sec))
         self.assertEqual([n['x'] for n in flat if n.get('c')=='mono'],['demo:cccc3333'])
 
+    def test_contents_order_chapter_headers_tone_and_code_font(self):
+        d=doc();self.assertEqual(pdf.toc_titles(d),['Chapter one','First','Second'])
+        self.assertEqual(pdf.toc_titles(doc(title='Chapter one')),['First','Second'])   # one chapter repeating the title: its sections
+        g=doc();g['chapters'][0]['sections'][0]['group']='Plans';g['chapters'][0]['sections'][1]['group']='Plans'
+        self.assertEqual(pdf.toc_titles(g),['Chapter one','Plans'])
+        page=self.page(d)
+        self.assertIn('@page ch1{@top-right{content:"Chapter one";',page);self.assertIn('main#doc>section.chapter:nth-of-type(1){page:ch1}',page)
+        self.assertIn('header.title-band{page:ch1}',page)   # the first chapter starts under the title band
+        self.assertNotIn('header.title-band{page:ch1}',self.page(d,contents=True));self.assertNotIn('@page ch1',self.page(doc(title='Chapter one')))
+        self.assertIn('--bg:#ffffff;',page);self.assertIn('--bg:#fbf8f1;',self.page(d,tone='warm'))
+        with self.assertRaisesRegex(ValueError,'--tone'):self.page(d,tone='blue')
+        self.assertIn('font-family:"JetBrains Mono Variable"',page)
+        out=self.run_page(d);slots=[n for n in json.dumps(out['toc']).split('"c": "pg"')];self.assertEqual(len(slots)-1,3)   # one slot per entry
+
     def test_a_one_chapter_document_has_no_chapter_band(self):
         d=doc(title='Chapter one');out=self.run_page(d)
         self.assertNotIn('chapter-band',json.dumps(out['doc']))
@@ -348,7 +362,7 @@ class Page(Fixture):
 class Export(Fixture):
     def fake_printer(self,calls):
         from core import browser_print
-        def print_pdf(html_text,out_path,diagrams=0,paper=None,browser=None,timeout=None):
+        def print_pdf(html_text,out_path,diagrams=0,paper=None,browser=None,timeout=None,contents=None):
             calls.append({'html':html_text,'out':out_path,'diagrams':diagrams,'paper':paper})
             open(out_path,'wb').write(b'%PDF-1.7\n')
             return {'ok':True,'path':out_path,'pages':3,'bytes':9,'browser':{'name':'edge','path':'msedge.exe'}}

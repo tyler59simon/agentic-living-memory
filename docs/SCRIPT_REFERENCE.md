@@ -1021,11 +1021,11 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `pdf agent` | none |
 | `pdf agent build` | `--budget`, `--dry-run`, `--model`, `--progress`, `--project`, `--query`, `--ref`, `--request`, `--restructure`, `--runner` |
 | `pdf agent delete` | none |
-| `pdf agent export` | `--contents`, `--cover`, `--format`, `--history`, `--out`, `--paper`, `--show-refs`, `--theme` |
+| `pdf agent export` | `--contents`, `--cover`, `--format`, `--history`, `--out`, `--paper`, `--show-refs`, `--theme`, `--tone` |
 | `pdf agent list` | none |
 | `pdf agent show` | none |
 | `pdf browser` | none |
-| `pdf export` | `--agent`, `--archived`, `--contents`, `--cover`, `--format`, `--history`, `--limit`, `--out`, `--paper`, `--project`, `--query`, `--ref`, `--show-refs`, `--template`, `--theme`, `--title` |
+| `pdf export` | `--agent`, `--archived`, `--contents`, `--cover`, `--format`, `--history`, `--limit`, `--out`, `--paper`, `--project`, `--query`, `--ref`, `--show-refs`, `--template`, `--theme`, `--title`, `--tone` |
 | `project create/update/archive` | `--payload-file` |
 | `projects` | `--status` |
 | `promote` | `--only`, `--suggest` |

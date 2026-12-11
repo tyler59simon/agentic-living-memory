@@ -5,7 +5,7 @@ from unittest.mock import patch
 from test_wiki import Fixture
 from core import browser_print,runtime
 
-def fake_print(html_text,out_path,diagrams=0,paper=None,browser=None,timeout=None):
+def fake_print(html_text,out_path,diagrams=0,paper=None,browser=None,timeout=None,contents=None):
     Path(out_path).parent.mkdir(parents=True,exist_ok=True);Path(out_path).write_bytes(b'%PDF-1.4\n%%EOF\n')
     return {'ok':True,'path':str(out_path),'pages':1,'bytes':15,'browser':{'name':'edge','path':'msedge.exe'}}
 

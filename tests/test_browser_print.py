@@ -3,7 +3,28 @@ from pathlib import Path
 from unittest.mock import patch
 from core import browser_print as bp
 
+# A small complete PDF: a catalog, n pages, an outline of (title, page) bookmarks, and the cross-reference table that
+# browser_print.outline reads. Titles go in as UTF-16 hex when they are not ASCII, as browsers write them.
+MAKE_PDF=r'''
+def make_pdf(n,marks=()):
+    def text(t):
+        return '<FEFF%s>'%t.encode('utf-16-be').hex().upper() if any(ord(c)>126 for c in t) else '('+t.replace('\\','\\\\').replace('(','\\(').replace(')','\\)')+')'
+    pages=list(range(3,3+n));first=3+n;items=list(range(first+1,first+1+len(marks)))
+    objs={1:'<< /Type /Catalog /Pages 2 0 R /Outlines %d 0 R >>'%first,2:'<< /Type /Pages /Kids [%s] /Count %d >>'%(' '.join('%d 0 R'%k for k in pages),n)}
+    for k in pages:objs[k]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>'
+    objs[first]='<< /Type /Outlines'+(' /First %d 0 R /Last %d 0 R'%(items[0],items[-1]) if items else '')+' >>'
+    for i,(k,(t,pg)) in enumerate(zip(items,marks)):
+        objs[k]='<</Title %s /Dest [%d 0 R /XYZ 0 792 0] /Parent %d 0 R%s>>'%(text(t),pages[pg-1],first,' /Next %d 0 R'%items[i+1] if i+1<len(items) else '')
+    out='%PDF-1.4\n';at={}
+    for k in sorted(objs):at[k]=len(out);out+='%d 0 obj\n%s\nendobj\n'%(k,objs[k])
+    size=max(objs)+1;x=len(out)
+    out+='xref\n0 %d\n0000000000 65535 f \n'%size+''.join('%010d 00000 n \n'%at[k] for k in range(1,size))
+    return (out+'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n'%(size,x)).encode('latin-1')
+'''
+exec(MAKE_PDF)
+
 FAKE='''import json,os,subprocess,sys,time
+'''+MAKE_PDF+'''
 args=sys.argv[1:];mode=os.environ.get('FAKE_MODE','ok')
 if '--dump-dom' in args:
     # The drawing pass: the page back, marked ready unless FAKE_DOM says never (or only on the retry), logged on its own.
@@ -16,12 +37,10 @@ if '--dump-dom' in args:
     sys.stdout.write(html.replace('<!doctype html>','',1));sys.exit(0)
 out=next(a.split('=',1)[1] for a in args if a.startswith('--print-to-pdf='))
 json.dump({'argv':args,'cwd':os.getcwd(),'page':open(os.path.join(os.getcwd(),'page.html'),encoding='utf-8').read()},open(os.environ['FAKE_LOG'],'w'))
-def pdf(n):
-    kids=' '.join('%d 0 R'%(i+3) for i in range(n))
-    objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [%s] /Count %d >>'%(kids,n)]+['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>']*n
-    body=''.join('%d 0 obj\\n%s\\nendobj\\n'%(i+1,o) for i,o in enumerate(objs))
-    return ('%PDF-1.4\\n'+body+'trailer\\n<< /Root 1 0 R >>\\n%%EOF\\n').encode()
-if mode=='ok':open(out,'wb').write(pdf(int(os.environ.get('FAKE_PAGES','1'))))
+marks=json.loads(os.environ.get('FAKE_MARKS','[]'));n=int(os.environ.get('FAKE_PAGES','1'))
+if os.environ.get('FAKE_GROW') and '<span class="pg">1' in open(os.path.join(os.getcwd(),'page.html'),encoding='utf-8').read():n+=1
+def pdf(n):return make_pdf(n,marks)
+if mode=='ok':open(out,'wb').write(pdf(n))
 elif mode=='noisy':sys.stderr.write('e'*100000);sys.stderr.flush();open(out,'wb').write(pdf(2))
 elif mode=='fail':open(out,'wb').write(b'%PDF-1.4 half');sys.stderr.write('render crashed\\n');sys.exit(3)
 elif mode=='policy':sys.stderr.write('[1129/1:ERROR] Headless mode is disabled by policy (HeadlessModeEnabled)\\n');sys.exit(1)
@@ -100,6 +119,29 @@ class Print(Fake):
         runs=self.dumps();self.assertEqual([r[-2] for r in runs],['--virtual-time-budget=16000','--virtual-time-budget=32000'])
         with patch.dict(os.environ,{'FAKE_DOM':'never'}):e=self.fails('ok','diagrams_unsettled',diagrams=1)
         self.assertIn('32 s',e.detail);self.assertEqual(len(self.dumps()),2)
+    TOC=('<!doctype html>\n<html><head></head><body><nav><a><span>One</span><span class="pg"></span></a><a><span>Two</span><span class="pg"></span></a>'
+         '<a><span>Gone</span><span class="pg"></span></a></nav><h1>One</h1><h1>Two</h1><script>x()</script></body></html>')
+    def contents(self,**env):
+        import json
+        env={'FAKE_MARKS':json.dumps([['One',1],['Body heading',2],['Two',3]]),**env}
+        with patch.dict(os.environ,env):return self.run_fake(html=self.TOC,pages=3,contents=['One','Two','Gone'])
+    def test_contents_are_numbered_from_the_bookmarks(self):
+        out=self.contents();printed=self.log()['page']
+        self.assertTrue(out['contents_numbered']);self.assertEqual(out['pages'],3);self.assertEqual(len(self.dumps()),1)   # one drawing pass
+        self.assertEqual(re.findall(r'<span class="pg">([^<]*)</span>',printed),['1','3',''])   # an entry with no bookmark stays blank
+        self.assertNotIn('<script',printed)
+    def test_numbers_that_add_a_page_are_dropped(self):
+        out=self.contents(FAKE_GROW='1')
+        self.assertFalse(out['contents_numbered']);self.assertEqual(out['pages'],3)   # the first print, unnumbered
+        self.assertEqual(bp.page_count(self.out.read_bytes()),3)
+        out=self.contents(FAKE_MARKS='[]');self.assertFalse(out['contents_numbered'])   # no bookmarks: no second print
+    def test_outline_reads_titles_pages_and_odd_strings(self):
+        data=make_pdf(3,[('Chapter one',1),('Café (draft)',2),('Back\\slash',3)])
+        self.assertEqual(bp.outline(data),[('Chapter one',1),('Café (draft)',2),('Back\\slash',3)])
+        self.assertEqual(bp.contents_pages(data,['Café  (draft)','Chapter one','Back\\slash']),[2,None,3])   # in order only
+        self.assertEqual(bp.outline(make_pdf(2)),[]);self.assertEqual(bp.outline(b'%PDF-1.4\n%%EOF\n'),[])
+        self.assertEqual(bp._pdf_string(b'/Title (a\\050b\\)\\\nc)',b'Title'),'a(b)c')   # octal, escaped paren, line continuation
+        self.assertEqual(bp.fill_contents('<span class="pg"></span>x<span class="pg"></span>',[7]),'<span class="pg">7</span>x<span class="pg"></span>')
     def test_pages_bytes_and_atomic_replace(self):
         self.out.parent.mkdir();self.out.write_bytes(b'old')
         out=self.run_fake(pages=3);data=self.out.read_bytes()

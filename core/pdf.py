@@ -24,6 +24,7 @@ PAPER={'letter':('Letter','11in'),'a4':('A4','297mm')}   # @page size, and the e
 # diagram that would print below FIT_MIN of its size.
 FIT={'letter':{'w':672,'h':806,'lw':912,'lh':610},'a4':{'w':650,'h':873,'lw':978,'lh':587}}
 FIT_MIN=0.7
+TONES={'white':'#ffffff','warm':'#fbf8f1'}   # the body pages' paper (--tone)
 LABELS={'project':'Project report','decisions':'Decision log','runbooks':'Runbook handbook','notes':'Selected notes','wiki':'Wiki'}
 # Body pages are always light (paper white, the light theme's text colours); each theme gives them a print accent that passes
 # WCAG AA (4.5:1) on white. The cover and the chapter title bands are dark in every theme: Emerald Light uses the dark green of
@@ -220,6 +221,25 @@ def css_string(text):
     hex escapes, so the value can neither end the string nor the <style> element."""
     return '"'+''.join(f'\\{ord(c):x} ' if c in '\\"\'<>&' or ord(c)<32 or 127<=ord(c)<160 or c in '\u2028\u2029' else c for c in str(text))+'"'
 
+def solo(doc):
+    """True for a document of one chapter that repeats the document's title (an agent-written document): it prints no chapter
+    band or chapter header, and its contents list the sections (SOLO in the page script)."""
+    return len(doc['chapters'])==1 and doc['chapters'][0]['title']==doc['title']
+
+def toc_titles(doc):
+    """The contents entries in the order the page script draws them: each chapter, then its groups or its sections."""
+    if solo(doc):return [s['title'] for s in doc['chapters'][0]['sections']]
+    out=[]
+    for c in doc['chapters']:
+        out.append(c['title'])
+        if any(s.get('group') for s in c['sections']):
+            last=None
+            for i,s in enumerate(c['sections']):
+                g=s.get('group') or 'Other'
+                if not i or g!=last:out.append(g);last=g
+        else:out+=[s['title'] for s in c['sections']]
+    return out
+
 def diagram_count(doc):
     """The Mermaid diagrams in the document's section texts (the print waits longer when there are any)."""
     bodies=[b for b in (s.get(f) or '' for c in doc['chapters'] for s in c['sections'] for f in TEXT_FIELDS) if 'mermaid' in b]
@@ -228,15 +248,15 @@ def diagram_count(doc):
     return sum(1 for b in bodies for line in b.replace('\r','').split('\n') if has_mermaid(line))   # has_mermaid on one line: that line opens a diagram
 
 CSS='''
-:root{@@TOKENS@@--bg:#ffffff;--font-sans:"Plus Jakarta Sans Variable","Segoe UI",system-ui,-apple-system,sans-serif;--font-mono:"JetBrains Mono Variable",ui-monospace,"Cascadia Code",Consolas,monospace}
-@page{size:@@SIZE@@;margin:.8in .75in .85in;
+:root{@@TOKENS@@--bg:@@PAPER_BG@@;--font-sans:"Plus Jakarta Sans Variable","Segoe UI",system-ui,-apple-system,sans-serif;--font-mono:"JetBrains Mono Variable",ui-monospace,"Cascadia Code",Consolas,monospace}
+@page{size:@@SIZE@@;margin:.8in .75in .85in;background:@@PAPER_BG@@;
  @top-left{content:@@HEADER@@;font:500 8pt "Plus Jakarta Sans Variable","Segoe UI",sans-serif;color:@@MARGIN@@;vertical-align:bottom;padding-bottom:.2in}
  @bottom-center{content:"Page " counter(page) " of " counter(pages);font:500 8pt "Plus Jakarta Sans Variable","Segoe UI",sans-serif;color:@@MARGIN@@;vertical-align:top;padding-top:.22in}}
 @page cover{margin:0;@top-left{content:none}@bottom-center{content:none}}
 @page wide{size:@@SIZE@@ landscape}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 html,body{margin:0;padding:0;background:var(--bg)}
-body{color:var(--fg);font-family:var(--font-sans);font-size:10.5pt;line-height:1.55;orphans:3;widows:3}
+body{color:var(--fg);font-family:var(--font-sans);font-size:10pt;line-height:1.5;orphans:3;widows:3}
 *{box-sizing:border-box}
 a{color:var(--accent);text-decoration:none}
 h1,h2,h3,h4,h5,h6{line-height:1.25;break-after:avoid;page-break-after:avoid}
@@ -274,7 +294,8 @@ h1,h2,h3,h4,h5,h6{line-height:1.25;break-after:avoid;page-break-after:avoid}
 .contents .num{color:var(--accent);min-width:.26in;font-variant-numeric:tabular-nums}
 .contents ol ol{padding-left:.4in;margin:.04in 0 0;columns:1}
 .contents ol ol li{margin:.02in 0;break-inside:avoid}
-.contents ol ol a{font-size:9.5pt;color:var(--fg-soft)}
+.contents ol ol a{display:flex;font-size:9.5pt;color:var(--fg-soft)}
+.contents .pg{margin-left:auto;padding-left:.2in;min-width:.55in;flex:none;text-align:right;font-variant-numeric:tabular-nums;font-weight:500;color:var(--muted)}
 
 .chapter+.chapter{break-before:page;page-break-before:always}
 .chapter-band h1{font-size:22pt;font-weight:750;letter-spacing:-.015em;margin:.06in 0 0;color:var(--band-fg);overflow-wrap:anywhere}
@@ -283,14 +304,14 @@ h1,h2,h3,h4,h5,h6{line-height:1.25;break-after:avoid;page-break-after:avoid}
 .chapter-band+.group{margin-top:0}
 .sec{margin:0 0 .26in}
 .sec+.sec{border-top:1px solid var(--border);padding-top:.2in}
-.sec-title{font-size:14.5pt;font-weight:700;margin:0 0 .05in;overflow-wrap:anywhere}
-h3.sec-title{font-size:12.5pt}
+.sec-title{font-size:15pt;font-weight:750;letter-spacing:-.01em;margin:0 0 .05in;overflow-wrap:anywhere}
+h3.sec-title{font-size:13pt}
 .meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:.03in .16in;font-size:8pt;color:var(--muted);margin:0 0 .1in;break-after:avoid;page-break-after:avoid}
 .badge{text-transform:uppercase;letter-spacing:.05em;font-weight:750}
 .flag{display:inline-block;padding:0 .05in;border-radius:3px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg);font-size:7.5pt;font-weight:650;white-space:nowrap}
 .mono{font-family:var(--font-mono);font-size:.95em}
 @@TYPES@@
-.lead{font-size:11pt;line-height:1.5;margin:0 0 .12in;color:var(--fg-soft)}
+.lead{font-size:10.75pt;line-height:1.5;margin:0 0 .12in;color:var(--fg-soft)}
 .block-title{margin:0 0 .04in;text-transform:uppercase;letter-spacing:.08em;font-size:7pt;font-weight:750;break-after:avoid;page-break-after:avoid}
 .callout,.next-steps{margin:0 0 .14in;padding:.08in .14in .02in;border-radius:4px;break-inside:avoid}
 .callout.important{border-left:3px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg)}
@@ -305,9 +326,9 @@ h3.sec-title{font-size:12.5pt}
 
 .markdown{overflow-wrap:anywhere}
 .markdown>:first-child{margin-top:0}
-.markdown h3{font-size:12pt;margin:.18in 0 .06in}
-.markdown h4{font-size:11pt;margin:.16in 0 .05in}
-.markdown h5,.markdown h6{font-size:10.5pt;margin:.14in 0 .04in}
+.markdown h3{font-size:12pt;font-weight:700;margin:.2in 0 .06in}
+.markdown h4{font-size:10.75pt;font-weight:700;margin:.16in 0 .05in}
+.markdown h5,.markdown h6{font-size:9pt;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-soft);margin:.14in 0 .04in}
 .markdown p{margin:0 0 .1in}
 .markdown ul,.markdown ol{margin:0 0 .1in;padding-left:1.35em}
 .markdown li{margin:.03in 0;break-inside:avoid}
@@ -316,7 +337,7 @@ h3.sec-title{font-size:12.5pt}
 .markdown li.task input{appearance:none;-webkit-appearance:none;display:inline-block;width:.8em;height:.8em;margin:0 .45em 0 0;vertical-align:-.08em;border:1.2px solid var(--border-strong);border-radius:2px;background:#fff}
 .markdown li.task input:checked{background:var(--accent);border-color:var(--accent)}
 .markdown li.task.done>span{color:var(--muted);text-decoration:line-through}
-.markdown code{font-family:var(--font-mono);font-size:.86em;background:var(--bg-code);padding:0 .25em;border-radius:3px}
+.markdown code{font-family:var(--font-mono);font-size:.84em;background:var(--bg-code);padding:0 .25em;border-radius:3px}
 .markdown pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:var(--pre-bg);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:4px;padding:.09in .12in;margin:0 0 .12in;font-size:8.3pt;line-height:1.45}
 .markdown pre code{background:none;padding:0;font-size:inherit}
 .markdown blockquote{margin:0 0 .12in;padding:.07in .14in;border-left:3px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg);border-radius:0 4px 4px 0;break-inside:avoid}
@@ -327,6 +348,7 @@ h3.sec-title{font-size:12.5pt}
 .markdown tr{break-inside:avoid}
 .markdown th,.markdown td{overflow-wrap:break-word;border:1px solid var(--border);padding:.035in .06in;text-align:left;vertical-align:top}
 .markdown th{background:var(--th-bg);font-weight:700}
+.markdown tbody tr:nth-child(even) td{background:var(--pre-bg)}
 .markdown th.al-c,.markdown td.al-c{text-align:center}
 .markdown th.al-r,.markdown td.al-r{text-align:right}
 .markdown hr{border:0;border-top:1px solid var(--border);margin:.16in 0}
@@ -427,11 +449,13 @@ function section(s,level){
 var toc=document.getElementById('toc');
 if(toc){
   var ol=el('ol');
+  // Each entry ends in an empty page-number slot of fixed width, which the print fills from the PDF's bookmarks
+  // (browser_print.fill_contents) without moving anything; the entries are in the order pdf.toc_titles lists them.
   if(SOLO)D.chapters[0].sections.forEach(function(s,si){
-    var li=el('li'),a=link('#'+s.anchor);a.appendChild(el('span','num',String(si+1)));a.appendChild(el('span',null,s.title));li.appendChild(a);ol.appendChild(li)});
+    var li=el('li'),a=link('#'+s.anchor);a.appendChild(el('span','num',String(si+1)));a.appendChild(el('span',null,s.title));a.appendChild(el('span','pg'));li.appendChild(a);ol.appendChild(li)});
   else D.chapters.forEach(function(c,ci){
-    var li=el('li'),a=link('#'+c.anchor);a.appendChild(el('span','num',String(ci+1)));a.appendChild(el('span',null,c.title));li.appendChild(a);
-    var sub=el('ol');(grouped(c)?groups(c):c.sections).forEach(function(s){var it=el('li');it.appendChild(link('#'+s.anchor,null,s.title));sub.appendChild(it)});
+    var li=el('li'),a=link('#'+c.anchor);a.appendChild(el('span','num',String(ci+1)));a.appendChild(el('span',null,c.title));a.appendChild(el('span','pg'));li.appendChild(a);
+    var sub=el('ol');(grouped(c)?groups(c):c.sections).forEach(function(s){var it=el('li'),sa=link('#'+s.anchor);sa.appendChild(el('span',null,s.title));sa.appendChild(el('span','pg'));it.appendChild(sa);sub.appendChild(it)});
     li.appendChild(sub);ol.appendChild(li)});
   toc.appendChild(ol);
 }
@@ -451,30 +475,41 @@ if(@@DIAGRAMS@@&&typeof window.almDiagrams==='function')window.almDiagrams(docum
 
 CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:"
 
-def _check(theme,paper):
+def _check(theme,paper,tone='white'):
     if theme not in {k for k,_ in wiki.THEMES}:raise ValueError('--theme is purple, emerald or emerald-light')
     if paper not in PAPERS:raise ValueError('--paper is letter or a4')
+    if tone not in TONES:raise ValueError('--tone is white or warm')
 
-def _css(theme,paper,title,logo):
-    from .web_assets import ALM_LOGO_SVG,font_face
+def _clip(text):return text if len(text)<=HEADER_MAX else text[:HEADER_MAX-1].rstrip()+'\u2026'
+
+def _chapter_pages(doc,theme,cover,contents):
+    """One named page per chapter, whose running header names the chapter on the right. Without a cover or contents page the
+    title band shares the first chapter's page, so the first chapter starts under it."""
+    if not doc or solo(doc):return ''
+    font=f'font:500 8pt "Plus Jakarta Sans Variable","Segoe UI",sans-serif;color:{INK[theme]["muted"]};vertical-align:bottom;padding-bottom:.2in'
+    css=''.join(f'@page ch{i}{{@top-right{{content:{css_string(_clip(c["title"]))};{font};text-align:right}}}}'
+                f'main#doc>section.chapter:nth-of-type({i}){{page:ch{i}}}' for i,c in enumerate(doc['chapters'],1))
+    return css+('' if cover or contents else 'header.title-band{page:ch1}')
+
+def _css(theme,paper,title,logo,doc=None,cover=False,contents=False,tone='white'):
+    from .web_assets import ALM_LOGO_SVG,font_face,mono_font_face
     from .note_types import NOTE_TYPES
     band=BAND[theme]
     tokens=wiki.LIGHT+f'--accent:{ACCENT[theme]};'+''.join(f'--{k}:{v};' for k,v in INK[theme].items())+''.join(f'--band-{k}:{v};' for k,v in band.items())
-    header=title if len(title)<=HEADER_MAX else title[:HEADER_MAX-1].rstrip()+'\u2026'
     size,height=PAPER[paper]
     types=''.join(f'.type-{t}{{color:var(--t-{t})}}' for t in NOTE_TYPES)
-    # The header holds the title, which may contain a placeholder such as @@LOGO@@, so it goes in last.
+    # The header holds the title, which may contain a placeholder such as @@LOGO@@, so it goes in last; chapter titles follow it.
     fit=FIT[paper]
-    return (font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@MARGIN@@',INK[theme]['muted']).replace('@@SIZE@@',size).replace('@@HEIGHT@@',height)
-            .replace('@@FIT_H@@',str(fit['h'])).replace('@@FIT_LH@@',str(fit['lh']))
-            .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types).replace('@@HEADER@@',css_string(header)))
+    return (font_face()+mono_font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@PAPER_BG@@',TONES[tone]).replace('@@MARGIN@@',INK[theme]['muted'])
+            .replace('@@SIZE@@',size).replace('@@HEIGHT@@',height).replace('@@FIT_H@@',str(fit['h'])).replace('@@FIT_LH@@',str(fit['lh']))
+            .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types).replace('@@HEADER@@',css_string(_clip(title))))+_chapter_pages(doc,theme,cover,contents)
 
-def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None,history=False,refs=False):
+def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None,history=False,refs=False,tone='white'):
     """One self-contained print page for the document model. `brand` ({name, logo} from core.brand.resolve) replaces the
     Living Memory name and emblem on the cover and title band. Mermaid is inlined only when a section body has a diagram.
-    history prints each note's History, refs each note's DOMAIN:ID."""
+    history prints each note's History, refs each note's DOMAIN:ID; tone is the paper of the body pages (TONES)."""
     from .web_assets import script_json
-    _check(theme,paper)
+    _check(theme,paper,tone)
     esc=lambda v:html.escape(str(v),quote=True)
     brand=brand or {}
     title=doc['title']
@@ -498,7 +533,7 @@ def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=Fa
     return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
             f'<meta http-equiv="Content-Security-Policy" content="{CSP}">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{esc(title)}</title><style>{_css(theme,paper,title,brand.get("logo"))}</style></head><body>'
+            f'<title>{esc(title)}</title><style>{_css(theme,paper,title,brand.get("logo"),doc,cover,contents,tone)}</style></head><body>'
             f'{top}{toc}<main id="doc"></main>'
             f'<script type="application/json" id="pdf-data">{script_json(dict(doc,show={"history":bool(history),"refs":bool(refs)}))}</script>{scripts}'
             f'<script>{JS.replace("@@DIAGRAMS@@","true" if diagrams else "false").replace("@@DIAGRAM_OPTS@@",script_json(_diagram_options(theme,paper)))}</script></body></html>\n')
@@ -515,10 +550,10 @@ def _diagram_options(theme,paper):
 
 def default_path(root,domain,name,fmt):return Path(root)/'.views'/domain/'pdf'/f'{name}.{fmt}'
 
-def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,refs=False):
+def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,refs=False,tone='white'):
     from .web_assets import out_path
     from .brand import resolve
-    _check(theme,paper)
+    _check(theme,paper,tone)
     if fmt not in FORMATS:raise ValueError('--format is pdf, html or json')
     root=Path(root).resolve()
     path=out_path(root,out) if out is not None else default_path(root,doc['domain'],name,fmt)
@@ -526,31 +561,32 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,
     result={'ok':True,'domain':doc['domain'],**label,**({'project':doc['project']} if doc.get('project') else {})}
     if fmt=='json':atomic_write(path,json.dumps(doc,ensure_ascii=False,indent=1)+'\n')
     else:
-        page=render_html(doc,theme,paper,cover,contents,brand=resolve(root,doc.get('project')),history=history,refs=refs)
+        page=render_html(doc,theme,paper,cover,contents,brand=resolve(root,doc.get('project')),history=history,refs=refs,tone=tone)
         if fmt=='html':atomic_write(path,page)
         else:
             from . import browser_print   # through the module, so tests patch browser_print.print_pdf; PrintError reaches the caller
             path.parent.mkdir(parents=True,exist_ok=True)
-            printed=browser_print.print_pdf(page,str(path),diagrams=diagrams,paper=paper)
+            printed=browser_print.print_pdf(page,str(path),diagrams=diagrams,paper=paper,contents=toc_titles(doc) if contents else None)
             result.update(pages=printed['pages'],browser=printed['browser'])
             if printed.get('diagrams'):result['diagram_results']=printed['diagrams']
+            if 'contents_numbered' in printed:result['contents_numbered']=printed['contents_numbered']
     return dict(result,path=str(path),format=fmt,theme=theme,paper=paper,chapters=len(doc['chapters']),
                 sections=sum(len(c['sections']) for c in doc['chapters']),diagrams=diagrams)
 
 def export(domain,root,template,project=None,refs=(),query=None,limit=30,agent=False,archived=False,title=None,
-           theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,history=False,show_refs=False):
+           theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,history=False,show_refs=False,tone='white'):
     """Build one template's document and write it: a PDF (printed by a local Edge or Chrome), the print page, or the JSON
     model, to `out` or <store>/.views/<domain>/pdf/<template>[-agent][-<project>].<ext>. --out inside the store is refused
-    unless it is under .views. history and show_refs print each note's History and DOMAIN:ID."""
-    _check(theme,paper)
+    unless it is under .views. history and show_refs print each note's History and DOMAIN:ID; tone is white or warm paper."""
+    _check(theme,paper,tone)
     if fmt not in FORMATS:raise ValueError('--format is pdf, html or json')
     doc=document(domain,root,template,project,refs,query,limit,agent,archived,title)
     name=template+('-agent' if agent else '')+(f'-{project}' if project else '')
-    return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template},history,show_refs)
+    return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template},history,show_refs,tone)
 
 def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
-                    history=False,show_refs=False):
+                    history=False,show_refs=False,tone='white'):
     """Write a document model built elsewhere (pdf_agent.to_document): default path <store>/.views/<domain>/pdf/agent-<name>.<ext>."""
     if doc.get('domain')!=domain:raise ValueError('the document belongs to another domain')
     if out is None and not name:raise ValueError('export_document needs a name or --out')
-    return _write(root,doc,f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs)
+    return _write(root,doc,f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone)
