@@ -4,8 +4,8 @@ document() builds the document model from the wiki model (core/wiki.py): one pro
 handbook, picked or searched notes, or the whole wiki as a book (the structured wiki, or the saved agent edition with its cited
 sources). The model is chapters of sections, each section a note or an agent-written article in Markdown; core/pdf_agent.py
 produces the same shape for its saved documents. render_html() turns it into one self-contained print page: print CSS with
-running header and page numbers, an optional cover and contents page, citations as per-section footnotes, and Mermaid diagrams
-drawn before printing. export() writes the page, the JSON model, or a PDF through core/browser_print.py.
+running header and page numbers, an optional cover and contents page (numbered from the PDF's bookmarks), citations as per-section
+footnotes, and Mermaid diagrams drawn before printing. export() writes the page, the JSON model, or a PDF through core/browser_print.py.
 
 The page needs no network: styles, script, font and emblem are inline, and the data is a JSON block that the script turns into
 elements with textContent only. Note text is agent-written, so it never goes into markup unescaped."""
@@ -26,7 +26,7 @@ FIT={'letter':{'w':672,'h':806,'lw':912,'lh':610},'a4':{'w':650,'h':873,'lw':978
 FIT_MIN=0.7
 TONES={'white':'#ffffff','warm':'#fbf8f1'}   # the body pages' paper (--tone)
 LABELS={'project':'Project report','decisions':'Decision log','runbooks':'Runbook handbook','notes':'Selected notes','wiki':'Wiki'}
-# Body pages are always light (paper white, the light theme's text colours); each theme gives them a print accent that passes
+# Body pages are always light (white paper, or warm with --tone warm; the light theme's text colours); each theme gives them a print accent that passes
 # WCAG AA (4.5:1) on white. The cover and the chapter title bands are dark in every theme: Emerald Light uses the dark green of
 # the wiki's light-theme sidebar.
 ACCENT={'purple':'#8a3bbf','emerald':'#3b6a12','emerald-light':'#3b6a12'}

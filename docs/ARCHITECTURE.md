@@ -40,6 +40,7 @@ flowchart LR
 | Recap | core/recap.py; core/sync.py | One summary of a time window |
 | Views | core/views.py; core/repository.py; core/cli.py; core/runtime.py; core/session_start.py; core/storage.py; core/backup.py; assets/ | One note as a self-contained HTML page |
 | Domain wiki | core/wiki.py; core/wiki_agent.py; core/links.py; core/brand.py; core/cli.py; core/runtime.py | A domain as one page, or a model-written edition |
+| PDF export | core/pdf.py; core/pdf_agent.py; core/browser_print.py; core/web_assets.py; core/cli.py | Notes printed as a PDF by a local browser, from a template or a model-written document |
 | Snapshots | core/backup.py | Verified zip backups of the canonical set |
 | Capture and controlled tagging | core/cli.py; core/notes.py; core/repository.py; core/tag_taxonomy.py | Script-only capture with controlled tags |
 | Guard writes and review capture | core/runtime.py; core/capture.py; core/governance.py | Stop reminders and subagent proposals |
@@ -184,6 +185,28 @@ The `artifact` target is a copy that someone else hosts. A local hook cannot pus
 `--build` costs money, so `runtime.wiki_write` counts it as a write and `runtime.auto_allowed` never allows it.
 
 `core/brand.py` picks the name and logo of a wiki or note view page: the brand of the one project the page is scoped to, else the store's default brand (`config set brand`), else Living Memory. Logos are stored as data URI text files under `brand/`, written in the same journaled change as their record.
+
+### PDF export
+
+`pdf export` (core/pdf.py) builds a document model (chapters of sections, each a note or an agent-written article in Markdown) from the wiki model, or takes one from a saved agent document (core/pdf_agent.py, built like the agent wiki). `render_html` turns it into one self-contained print page: the same Markdown renderer as the wiki (`MARKDOWN_JS`), Plus Jakarta Sans and JetBrains Mono inline, Mermaid inline, and named pages for landscape diagrams and the per-chapter running header.
+
+`core/browser_print.py` prints the page with headless Edge or Chrome. A page with diagrams or a contents page goes through more than one pass:
+
+```mermaid
+flowchart TD
+  page["print page"] --> dump["--dump-dom: script draws diagrams, marks data-alm-ready"]
+  dump --> static["scripts removed, CSP script-src 'none'"]
+  static --> print1["print"]
+  print1 --> toc{"contents?"}
+  toc -- no --> done["PDF"]
+  toc -- yes --> outline["read bookmarks, fill page numbers"]
+  outline --> print2["print again"]
+  print2 --> same{"same page count?"}
+  same -- yes --> done
+  same -- no --> keep["keep the first print"] --> done
+```
+
+The dumped page keeps attributes, not DOM properties, so the renderer sets attributes (a checked task box sets `checked`). The bookmarks are read with the standard library from the PDF's cross-reference table, outline and page tree.
 
 ### Snapshots
 

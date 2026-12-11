@@ -423,6 +423,23 @@ Its model (`--format json`) has the structured model's shape plus `edition: "age
 
 There is one pseudo-project `wiki`, and the agent's sections are keyed `a1`, `a2` and so on. A page is `stale` when a cited note's revision moved or the note is gone. The page adds citation links, a Sources list and an out-of-date flag, and skips the chronological grouping, code tree and Start here that the structured edition has.
 
+## PDF
+
+`pdf export --template T` prints notes as a PDF with no model calls. The templates are `project` (one project's report, `--project` required), `decisions`, `runbooks`, `notes` (`--ref` in reading order, or `--query`) and `wiki` (the structured wiki as a book, or `--agent` for the saved agent edition). `pdf agent build NAME --request '...'` has a model write a saved document from the notes (it costs money; main agent only), and `pdf agent export NAME` prints it. `pdf browser` shows which Edge or Chrome prints; `LIVING_MEMORY_BROWSER` (the absolute path of the browser executable) chooses one.
+
+The output flags are the same for both exports:
+
+- `--cover` and `--contents` add a cover page and a contents page. With `--contents`, the PDF is printed twice: the bookmarks of the first print give each contents entry its page number. If the numbers change the page count, the first print is kept without them and the result has `contents_numbered: false`.
+- `--theme` is `emerald-light` (default), `emerald` or `purple`; `--paper` is `letter` (default) or `a4`; `--tone warm` prints the pages on warm off-white paper instead of white.
+- `--history` prints each note's History section and `--show-refs` each note's DOMAIN:ID; both are hidden by default.
+- `--format` is `pdf`, `html` (the print page) or `json` (the document model); without it, the `--out` extension decides, else `pdf`. The default path is `<store>/.views/<domain>/pdf/`.
+
+Each note prints once: its summary is the lead, Important and Open questions are callouts, open action items go in a Next steps box, and References are end matter. In the project report, a bug or risk appears only under Known issues. A document of one chapter that repeats the document's title (most agent documents) prints no chapter band.
+
+Mermaid diagrams are drawn before printing. A left-to-right flowchart that would print below 70 percent of its size is redrawn top to bottom, and a diagram still too small goes on a landscape page. A page with diagrams or contents is printed from its drawn page with scripts removed; if the diagrams have not settled after a second, longer try, the export fails with `diagrams_unsettled`.
+
+A PDF export returns `{ok, domain, template|name, project?, path, format, theme, paper, chapters, sections, diagrams, pages, browser: {name, path}, diagram_results?: {drawn, failed, turned, landscape}, contents_numbered?}`.
+
 ## Binding
 
 `bind NAME PREFIX...` registers folders for a domain. `unbind NAME` removes the domain's binding, as a journaled change to `bindings.json` (to reverse it, run `bind` again). It is refused for a global domain, an unknown name, and while the domain's `notes` or `archive` folder holds any note: the error names `remap`, which moves the notes to another domain first. The domain's folders stay on disk.

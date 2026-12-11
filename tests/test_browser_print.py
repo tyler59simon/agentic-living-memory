@@ -314,5 +314,15 @@ class RealBrowser(unittest.TestCase):
             self.assertEqual(res['browser'],{'name':found['name'],'path':found['path']});self.assertEqual(res['bytes'],len(data))
             self.assertGreaterEqual(res['pages'],2);self.assertIn(b'/Outlines',data)
             self.assertTrue(re.search(rb'/MediaBox\s*\[\s*0\s+0\s+612\s+792\s*\]',data))
+    def test_contents_numbers_and_a_landscape_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/'real.pdf'
+            html=('<!doctype html><html><head><meta charset="utf-8"><style>@page{size:Letter;margin:1in}@page wide{size:Letter landscape}'
+                  'h1{break-before:page}.wide{page:wide}</style></head><body><nav><a>First<span class="pg"></span></a> <a>Second<span class="pg"></span></a></nav>'
+                  '<h1>First</h1><p>One</p><div class="wide">Wide</div><h1>Second</h1><p>Two</p>'
+                  '<script>document.documentElement.setAttribute("data-alm-ready","1")</script></body></html>')
+            res=bp.print_pdf(html,out,paper='letter',contents=['First','Second']);data=out.read_bytes()
+            self.assertTrue(res['contents_numbered'],res);self.assertEqual(bp.contents_pages(data,['First','Second']),[2,4])
+            self.assertTrue(re.search(rb'/MediaBox\s*\[\s*0\s+0\s+792\s+612\s*\]',data))   # the named landscape page
 
 if __name__=='__main__':unittest.main()
