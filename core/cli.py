@@ -1374,6 +1374,7 @@ def build_parser():
         q.add_argument('--theme',choices=['purple','emerald','emerald-light'],default='emerald-light',help='Page theme (default emerald-light); dark themes print a dark cover and light pages')
         q.add_argument('--paper',choices=['letter','a4'],default='letter',help='Paper size (default letter)')
         q.add_argument('--tone',choices=['white','warm'],default='white',help='The paper of the body pages: white (default) or warm off-white')
+        q.add_argument('--no-brand',action='store_true',help='Leave out the brand row (logo and name) on the cover and title band, whatever brand is stored')
         q.add_argument('--format',choices=['pdf','html','json'],help='The PDF, its print page, or the document as JSON (json without --out prints it); default: from the --out extension, else pdf')
         q.add_argument('--out',type=Path,help='Write here instead of <store>/.views/<domain>/pdf/')
     q=ps.add_parser('export',description='Print a structured PDF from notes (no model calls)',help='Structured PDF')
@@ -2556,7 +2557,7 @@ def _cmd_pdf(args,root,domain,cwd,session,subs):
         if d!=domain:raise ValueError(f'--ref {value} is in the {d} domain; a PDF draws on one domain')
         return n
     out=dict(theme=args.theme,paper=args.paper,cover=args.cover,contents=args.contents,fmt=args.format,out=args.out,
-             history=args.history,show_refs=args.show_refs,tone=args.tone) if hasattr(args,'paper') else {}
+             history=args.history,show_refs=args.show_refs,tone=args.tone,no_brand=args.no_brand) if hasattr(args,'paper') else {}
     try:
         if args.action=='export':
             refs=[note_id(r) for r in args.ref]

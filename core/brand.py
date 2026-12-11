@@ -6,6 +6,10 @@ shows that project's brand; any other page, or a project without a brand, shows 
 A project brand without a name shows the project's name, and one without a logo falls back to the default logo, else
 the emblem.
 
+A brand of false turns the brand off: the page shows no brand row, neither name nor logo. A project with brand false
+hides it even when the store has a default brand, a project with its own brand shows it even when the default is off,
+and a project with no brand follows the default, on or off. `alm pdf --no-brand` turns it off for one export.
+
 The logo is copied into the store when the brand is set, as a text file `brand/<owner>.logo` that holds the image as a
 data URI, so it is written, journaled and undone like any other store file and the page inlines it with no network."""
 from __future__ import annotations
@@ -44,12 +48,13 @@ def logo_uri(source):
 def logo_path(owner):return f'brand/{owner}.logo'
 
 def clean(value,old,owner,name_required):
-    """(record, file changes) for a brand value from a payload or setting. value None removes the brand; {"name": N,
-    "logo": PATH} sets it, where a missing logo keeps the stored one and "logo": null removes it. old is the stored record."""
+    """(record, file changes) for a brand value from a payload or setting. value None removes the brand and False turns
+    it off (both drop a stored logo); {"name": N, "logo": PATH} sets it, where a missing logo keeps the stored one and
+    "logo": null removes it. old is the stored record."""
     rel=logo_path(owner)
-    had=bool(old and old.get('logo'))
-    if value is None:return None,({rel:None} if had else {})
-    if not isinstance(value,dict) or set(value)-{'name','logo'}:raise ValueError('invalid_value: brand takes name and logo, for example {"name": "Acme Docs", "logo": "C:/path/logo.svg"}')
+    had=bool(isinstance(old,dict) and old.get('logo'))
+    if value is None or value is False:return value,({rel:None} if had else {})
+    if not isinstance(value,dict) or set(value)-{'name','logo'}:raise ValueError('invalid_value: brand takes name and logo, for example {"name": "Acme Docs", "logo": "C:/path/logo.svg"}, or false for no brand')
     record={}
     name=value.get('name')
     if name is not None:
@@ -71,37 +76,40 @@ def clean(value,old,owner,name_required):
 
 def _stored_logo(root,record,owner):
     """The owner's stored logo as a data URI, or None. Only brand/<owner>.logo is read, whatever path the record names."""
-    if not record or not record.get('logo'):return None
+    if not isinstance(record,dict) or not record.get('logo'):return None
     from .repository import confined
     try:text=confined(root,logo_path(owner)).read_text(encoding='utf-8').strip()
     except (OSError,ValueError):return None
     return text if DATA_URI.fullmatch(text) else None
 
 def state(root):
-    """The stored brand records: {'default': record or None, 'projects': {slug: (project name, record or None)}}."""
+    """The stored brand records: {'default': record, False or None, 'projects': {slug: (project name, record, False or None)}}."""
     from .common import load_bindings
     from . import projects
     default=load_bindings(root).get('brand')
     try:entries=projects.load(root)['projects']
     except ValueError:entries=[]
-    return {'default':default if isinstance(default,dict) else None,
-            'projects':{p['slug']:(p.get('name') or p['slug'],p.get('brand') if isinstance(p.get('brand'),dict) else None) for p in entries}}
+    kept=lambda v:v if isinstance(v,dict) or v is False else None
+    return {'default':kept(default),'projects':{p['slug']:(p.get('name') or p['slug'],kept(p.get('brand'))) for p in entries}}
 
 def resolve(root,project=None,known=None):
-    """{name, logo, key} for a page: project is the slug the page is scoped to (None: several or none). logo is a data
-    URI, or None for the Living Memory emblem; key changes whenever what the page shows changes. known: a state() result."""
+    """{name, logo, off, key} for a page: project is the slug the page is scoped to (None: several or none). logo is a data
+    URI, or None for the Living Memory emblem; off means the page shows no brand row; key changes whenever what the page
+    shows changes. known: a state() result."""
     known=known or state(root)
     default=known['default']
-    name,logo=DEFAULT_NAME,None
+    name,logo,off=DEFAULT_NAME,None,default is False
     if default:
         name,logo=default.get('name') or DEFAULT_NAME,_stored_logo(root,default,'default')
     if project in known['projects']:
         project_name,record=known['projects'][project]
-        if record is not None:
-            name=record.get('name') or project_name
+        if record is False:off=True
+        elif record is not None:
+            name,off=record.get('name') or project_name,False
             logo=_stored_logo(root,record,f'project-{project}') or logo
-    key=hashlib.sha256(f'{name}\n{logo or ""}'.encode('utf-8')).hexdigest()[:16]
-    return {'name':name,'logo':logo,'key':key}
+    if off:name,logo=DEFAULT_NAME,None
+    key=hashlib.sha256(('off' if off else f'{name}\n{logo or ""}').encode('utf-8')).hexdigest()[:16]
+    return {'name':name,'logo':logo,'off':off,'key':key}
 
 def note_project(note,known):
     """The registered project a note belongs to when it carries exactly one registered project/<slug> tag, else None."""

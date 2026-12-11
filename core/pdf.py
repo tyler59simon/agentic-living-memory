@@ -505,8 +505,8 @@ def _css(theme,paper,title,logo,doc=None,cover=False,contents=False,tone='white'
             .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types).replace('@@HEADER@@',css_string(_clip(title))))+_chapter_pages(doc,theme,cover,contents)
 
 def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None,history=False,refs=False,tone='white'):
-    """One self-contained print page for the document model. `brand` ({name, logo} from core.brand.resolve) replaces the
-    Living Memory name and emblem on the cover and title band. Mermaid is inlined only when a section body has a diagram.
+    """One self-contained print page for the document model. `brand` ({name, logo, off} from core.brand.resolve) replaces the
+    Living Memory name and emblem on the cover and title band; off leaves the brand row out. Mermaid is inlined only when a section body has a diagram.
     history prints each note's History, refs each note's DOMAIN:ID; tone is the paper of the body pages (TONES)."""
     from .web_assets import script_json
     _check(theme,paper,tone)
@@ -515,7 +515,7 @@ def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=Fa
     title=doc['title']
     label=LABELS.get(doc.get('template')) if doc.get('kind')=='template' else 'Agent-written document'
     where=[('Domain',doc['domain'])]+([('Project',doc['project'])] if doc.get('project') else [])+[('Generated',doc['generated'])]
-    brand_row=f'<div class="brand-row"><span class="logo" aria-hidden="true"></span><span>{esc(brand.get("name") or "Living Memory")}</span></div>'
+    brand_row='' if brand.get('off') else f'<div class="brand-row"><span class="logo" aria-hidden="true"></span><span>{esc(brand.get("name") or "Living Memory")}</span></div>'
     if cover:
         top=(f'<section class="cover">{brand_row}<div class="cover-main"><div class="cover-rule"></div><p class="eyebrow">{esc(label)}</p>'
              f'<p class="cover-title">{esc(title)}</p>'+(f'<p class="cover-sub">{esc(doc["subtitle"])}</p>' if doc.get('subtitle') else '')+'</div>'
@@ -550,7 +550,7 @@ def _diagram_options(theme,paper):
 
 def default_path(root,domain,name,fmt):return Path(root)/'.views'/domain/'pdf'/f'{name}.{fmt}'
 
-def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,refs=False,tone='white'):
+def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,refs=False,tone='white',no_brand=False):
     from .web_assets import out_path
     from .brand import resolve
     _check(theme,paper,tone)
@@ -561,7 +561,8 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,
     result={'ok':True,'domain':doc['domain'],**label,**({'project':doc['project']} if doc.get('project') else {})}
     if fmt=='json':atomic_write(path,json.dumps(doc,ensure_ascii=False,indent=1)+'\n')
     else:
-        page=render_html(doc,theme,paper,cover,contents,brand=resolve(root,doc.get('project')),history=history,refs=refs,tone=tone)
+        brand=dict(resolve(root,doc.get('project')),off=True) if no_brand else resolve(root,doc.get('project'))
+        page=render_html(doc,theme,paper,cover,contents,brand=brand,history=history,refs=refs,tone=tone)
         if fmt=='html':atomic_write(path,page)
         else:
             from . import browser_print   # through the module, so tests patch browser_print.print_pdf; PrintError reaches the caller
@@ -574,19 +575,20 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,
                 sections=sum(len(c['sections']) for c in doc['chapters']),diagrams=diagrams)
 
 def export(domain,root,template,project=None,refs=(),query=None,limit=30,agent=False,archived=False,title=None,
-           theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,history=False,show_refs=False,tone='white'):
+           theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,history=False,show_refs=False,tone='white',no_brand=False):
     """Build one template's document and write it: a PDF (printed by a local Edge or Chrome), the print page, or the JSON
     model, to `out` or <store>/.views/<domain>/pdf/<template>[-agent][-<project>].<ext>. --out inside the store is refused
-    unless it is under .views. history and show_refs print each note's History and DOMAIN:ID; tone is white or warm paper."""
+    unless it is under .views. history and show_refs print each note's History and DOMAIN:ID; tone is white or warm paper;
+    no_brand leaves out the brand row whatever brand is stored."""
     _check(theme,paper,tone)
     if fmt not in FORMATS:raise ValueError('--format is pdf, html or json')
     doc=document(domain,root,template,project,refs,query,limit,agent,archived,title)
     name=template+('-agent' if agent else '')+(f'-{project}' if project else '')
-    return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template},history,show_refs,tone)
+    return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template},history,show_refs,tone,no_brand)
 
 def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
-                    history=False,show_refs=False,tone='white'):
+                    history=False,show_refs=False,tone='white',no_brand=False):
     """Write a document model built elsewhere (pdf_agent.to_document): default path <store>/.views/<domain>/pdf/agent-<name>.<ext>."""
     if doc.get('domain')!=domain:raise ValueError('the document belongs to another domain')
     if out is None and not name:raise ValueError('export_document needs a name or --out')
-    return _write(root,doc,f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone)
+    return _write(root,doc,f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone,no_brand)

@@ -291,6 +291,7 @@ h1,h2,h3{line-height:1.2}
 .sidebar{position:sticky;top:0;height:100vh;background:var(--bg-sidebar);color:var(--fg);border-right:1px solid var(--border-soft);display:flex;flex-direction:column;gap:.4rem;padding:1rem .6rem .9rem;overflow-y:auto;z-index:30}
 .brand-block{display:flex;align-items:center;gap:.7rem;padding:0 .6rem 1rem;font-size:1.45rem;font-weight:700;letter-spacing:-.01em}
 .brand-block .close{display:none;margin-left:auto}
+.brand-block.no-brand{padding-bottom:0}
 .logo{width:2.9rem;height:2.9rem;flex:none;background:url("@@LOGO@@") center/contain no-repeat}
 .switcher{display:flex;align-items:center;gap:.75rem;padding:0 .8rem;height:2.75rem;border:1px solid var(--switcher-border);border-radius:.45rem;background:var(--switcher-bg);font-weight:600;font-size:1.05rem;margin:0 .1rem .6rem}
 .switcher .muted{font-weight:500;margin-left:auto;font-size:.9rem}
@@ -1058,8 +1059,9 @@ CSP=('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; 
 def render_html(model,document=True,theme=None,brand=None):
     """One self-contained page for the model. document=False leaves out the doctype, html, head and body wrapper (a
     claude.ai artifact adds its own); the content is otherwise the same. `theme` (purple, emerald or emerald-light) is the one the
-    page starts in; without it the page follows the system, or the host's data-theme. `brand` ({name, logo} from
-    core.brand.resolve) replaces the Living Memory name and emblem in the sidebar header."""
+    page starts in; without it the page follows the system, or the host's data-theme. `brand` ({name, logo, off} from
+    core.brand.resolve) replaces the Living Memory name and emblem in the sidebar header; off leaves out both, and the
+    footer's "from Living Memory"."""
     from .web_assets import MERMAID_RUNTIME_JS,has_mermaid,mermaid_script,script_json
     if theme is not None and theme not in {k for k,_ in THEMES}:raise ValueError('--theme is purple, emerald or emerald-light')
     esc=lambda v:html.escape(str(v),quote=True)
@@ -1072,15 +1074,16 @@ def render_html(model,document=True,theme=None,brand=None):
     scoped=next((p['name'] for p in model['projects'] if p['slug']==model.get('project')),None)
     title=f'{scoped} memory wiki' if scoped else f'{domain[:1].upper()}{domain[1:]} {"agent" if agent else "memory"} wiki'
     brand=brand or {}
-    logo,brand_name=brand.get('logo'),esc(brand.get('name') or 'Living Memory')
+    logo,brand_name,off=brand.get('logo'),esc(brand.get('name') or 'Living Memory'),bool(brand.get('off'))
+    brand_html='' if off else f'<span class="logo" aria-hidden="true"></span><span>{brand_name}</span>'
     noscript=''.join(f'<li>{esc(n["title"])}: {esc(MARKER.sub("",n["lead"]))}</li>' for n in pages)
     picker='<div class="themes" role="group" aria-label="Theme">'+''.join(f'<button type="button" data-t="{k}" aria-label="{l}" title="{l}"><i class="sw sw-{k}"></i><span>{l}</span></button>' for k,l in THEMES)+'</div>'
     content=(f'<title>{esc(title)}</title><meta name="claude:viewport-fit-sides" content="cover"><style>{_css(logo)}</style>'
              '<div class="shell" id="shell"><aside class="sidebar" id="sidebar" aria-label="Wiki pages">'
-             f'<div class="brand-block"><span class="logo" aria-hidden="true"></span><span>{brand_name}</span><button type="button" class="icon-button close" id="close" aria-label="Close navigation">{_svg("x")}</button></div>'
+             f'<div class="brand-block{" no-brand" if off else ""}">{brand_html}<button type="button" class="icon-button close" id="close" aria-label="Close navigation">{_svg("x")}</button></div>'
              f'<div class="switcher">{_svg("book")}<span>{esc(domain)}</span><span class="muted">{"agent wiki" if agent else "wiki"}</span></div>'
              '<nav class="tree" id="tree"></nav>'
-             f'<div class="sidebar-foot">{len(pages)} pages. Generated <span class="nowrap">{esc(model["generated"])}</span> from Living Memory.</div></aside>'
+             f'<div class="sidebar-foot">{len(pages)} pages. Generated <span class="nowrap">{esc(model["generated"])}</span>{"" if off else " from Living Memory"}.</div></aside>'
              '<div class="scrim" id="scrim"></div><div class="main"><header class="topbar">'
              f'<button type="button" class="icon-button menu" id="menu" aria-label="Open navigation">{_svg("menu")}</button>'
              '<nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>'

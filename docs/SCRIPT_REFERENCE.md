@@ -364,10 +364,10 @@ In Emerald Light the page tree stays dark; its routes are plain hash names (`#p-
 
 ### Brand
 
-The sidebar header of a wiki page and of a note view shows a name and a logo, "Living Memory" and its emblem by default. A project can carry its own brand and the store a default one:
+The sidebar header of a wiki page and of a note view, and the cover or title band of a PDF, show a name and a logo, "Living Memory" and its emblem by default. A project can carry its own brand and the store a default one, and either can turn the brand off:
 
-- `project update` with `{"slug": "billing", "brand": {"name": "Billing Docs", "logo": "C:/path/logo.svg"}}`. Without `name` the page shows the project's registered name. `brand: null` removes the brand.
-- `config set brand '{"name": "Acme Docs", "logo": "C:/path/logo.png"}'` sets the default brand (`name` required); `config set brand null` removes it.
+- `project update` with `{"slug": "billing", "brand": {"name": "Billing Docs", "logo": "C:/path/logo.svg"}}`. Without `name` the page shows the project's registered name. `brand: null` removes the brand, and `brand: false` turns it off for the project.
+- `config set brand '{"name": "Acme Docs", "logo": "C:/path/logo.png"}'` sets the default brand (`name` required); `config set brand null` removes it, and `config set brand false` turns the brand off.
 
 `logo` is the path of a PNG, JPEG, GIF, WebP or SVG file (checked by its bytes) of at most 256 KB. It is read once and copied into the store as `brand/project-<slug>.logo` or `brand/default.logo`, a text file holding the image as a data URI, in the same journaled change as the record, so `undo` reverts both. A brand without `logo` keeps the stored one; `"logo": null` removes it. The stored record is `{"name": ..., "logo": "brand/<owner>.logo"}`. The `brand/` folder is protected config.
 
@@ -375,7 +375,8 @@ Which brand a page shows:
 
 - A page scoped to one project (`wiki --project`, `wiki --agent --project`, or a note view whose note carries exactly one registered `project/<slug>` tag) shows that project's brand when it has one. When the project brand has no logo, the page shows the default logo, else the emblem.
 - Every other page shows the default brand, else Living Memory.
-- The footer still says the page was generated from Living Memory.
+- A brand of `false` shows no brand row at all, neither name nor logo, and the wiki footer drops "from Living Memory". A project with `false` hides the row even when the store has a default brand; a project with its own brand shows it even when the default is `false`; a project with no brand follows the default. Turning a brand off drops its stored logo in the same journaled change.
+- `pdf export --no-brand` and `pdf agent export --no-brand` leave the row out of one PDF, whatever is stored.
 
 Any write that changes `projects.json`, `bindings.json` or a logo (a brand, a project rename, an `undo` of either, `restore-backup`) re-renders the local note views at once; their cache records the brand they show. Wiki pages show the change at the next `wiki`.
 
@@ -431,7 +432,7 @@ The output flags are the same for both exports:
 
 - `--cover` and `--contents` add a cover page and a contents page. With `--contents`, the PDF is printed twice: the bookmarks of the first print give each contents entry its page number. If the numbers change the page count, the first print is kept without them and the result has `contents_numbered: false`.
 - `--theme` is `emerald-light` (default), `emerald` or `purple`; `--paper` is `letter` (default) or `a4`; `--tone warm` prints the pages on warm off-white paper instead of white.
-- `--history` prints each note's History section and `--show-refs` each note's DOMAIN:ID; both are hidden by default.
+- `--history` prints each note's History section and `--show-refs` each note's DOMAIN:ID; both are hidden by default. `--no-brand` leaves out the brand row (see Brand).
 - `--format` is `pdf`, `html` (the print page) or `json` (the document model); without it, the `--out` extension decides, else `pdf`. The default path is `<store>/.views/<domain>/pdf/`.
 
 Each note prints once: its summary is the lead, Important and Open questions are callouts, open action items go in a Next steps box, and References are end matter. In the project report, a bug or risk appears only under Known issues. A document of one chapter that repeats the document's title (most agent documents) prints no chapter band.
@@ -1038,11 +1039,11 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `pdf agent` | none |
 | `pdf agent build` | `--budget`, `--dry-run`, `--model`, `--progress`, `--project`, `--query`, `--ref`, `--request`, `--restructure`, `--runner` |
 | `pdf agent delete` | none |
-| `pdf agent export` | `--contents`, `--cover`, `--format`, `--history`, `--out`, `--paper`, `--show-refs`, `--theme`, `--tone` |
+| `pdf agent export` | `--contents`, `--cover`, `--format`, `--history`, `--no-brand`, `--out`, `--paper`, `--show-refs`, `--theme`, `--tone` |
 | `pdf agent list` | none |
 | `pdf agent show` | none |
 | `pdf browser` | none |
-| `pdf export` | `--agent`, `--archived`, `--contents`, `--cover`, `--format`, `--history`, `--limit`, `--out`, `--paper`, `--project`, `--query`, `--ref`, `--show-refs`, `--template`, `--theme`, `--title`, `--tone` |
+| `pdf export` | `--agent`, `--archived`, `--contents`, `--cover`, `--format`, `--history`, `--limit`, `--no-brand`, `--out`, `--paper`, `--project`, `--query`, `--ref`, `--show-refs`, `--template`, `--theme`, `--title`, `--tone` |
 | `project create/update/archive` | `--payload-file` |
 | `projects` | `--status` |
 | `promote` | `--only`, `--suggest` |

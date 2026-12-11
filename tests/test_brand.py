@@ -94,6 +94,31 @@ class Brand(BrandFixture):
         art=Path(self.ok('views','render',ids['decision'],'--target','artifact')['path']).read_text(encoding='utf-8')
         self.assertIn('<span>Hive Docs</span>',art)
 
+    def test_brand_false_hides_the_row_and_projects_take_precedence(self):
+        ids=self.sample()
+        self.default({'name':'Acme','logo':self.file('logo.png',PNG)})
+        dash=Path(self.ok('views','add',ids['decision'])['path'])
+        off=self.default(False)
+        self.assertIs(self.ok('config','get','brand')['settings']['brand']['value'],False);self.assertFalse((self.root/'brand'/'default.logo').exists())
+        def hidden(page):
+            self.assertIn('class="brand-block no-brand"><button',page);self.assertNotIn('<span>Living Memory</span>',page)
+            self.assertNotIn('<span>Acme</span>',page);self.assertNotIn('from Living Memory',page)
+        hidden(self.page());hidden(self.page('--project','lm'))   # a project with no brand follows the default
+        self.assertNotIn('<div class="brand">',dash.read_text(encoding='utf-8'))   # the dashboard re-rendered without its brand
+        pdf=lambda *a:Path(self.ok('pdf','export','--template','decisions','--format','html',*a)['path']).read_text(encoding='utf-8')
+        self.assertNotIn('class="brand-row"',pdf())
+        self.brand('hive',{'name':'Hive Docs'})   # a project's own brand shows even when the default is off
+        self.assertIn('<span>Hive Docs</span>',self.page('--project','hive'))
+        self.ok('undo',off['operation_id'])
+        self.assertIn('<span>Acme</span>',self.page());self.assertTrue((self.root/'brand'/'default.logo').exists())
+        self.brand('lm',False);self.assertIs(self.entry('lm')['brand'],False)   # a project's false beats the default brand
+        hidden(self.page('--project','lm'));self.assertIn('<span>Acme</span>',self.page())
+        self.assertIn('class="brand-row"',pdf());self.assertNotIn('class="brand-row"',pdf('--no-brand'))
+        from core.brand import resolve,state
+        known=state(self.root)
+        self.assertEqual({resolve(self.root,'lm',known)['off'],resolve(self.root,None,known)['off']},{True,False})
+        self.assertNotEqual(resolve(self.root,'lm',known)['key'],resolve(self.root,None,known)['key'])
+
     def test_the_brand_folder_is_protected_and_reported(self):
         self.assertEqual(protected_rule(str(self.root/'brand'/'default.logo'),str(self.base),self.root),'config')
 
