@@ -267,6 +267,18 @@ class Page(Fixture):
         self.assertEqual(sum(1 for n in flat if n.get('t')=='aside'),1)   # Sources only where the section cites
         toc=json.dumps(out['toc']);self.assertIn('"#ch-c1"',toc);self.assertIn('"#sec-s2"',toc)
 
+    def test_links_print_their_text_and_note_footnotes_are_end_notes(self):
+        self.assertNotIn('attr(href)',pdf.CSS)   # the URL is no longer printed after every web link
+        d=doc();s=d['chapters'][0]['sections'][1]
+        s['body']='A claim.[^1] Another.[^why]\n\n[^1]: The source.\n[^why]: The reason.'
+        out=self.run_page(d);flat=[]
+        def walk(n):
+            flat.append(n);[walk(k) for k in n.get('k',[])]
+        walk(out['doc'])
+        refs=[n['x'] for n in flat if n.get('t')=='sup' and n['c']=='fnref'];self.assertEqual(refs,['1','2'])   # not citations: the section cites no sources
+        notes=[n for n in flat if n.get('t')=='section' and n['c']=='footnotes'];self.assertEqual(len(notes),1)
+        self.assertEqual([li['k'][0]['text'] for li in notes[0]['k'][0]['k']],['The source.','The reason.'])
+
     def test_page_script_links_agent_document_sections_by_id(self):
         # The shape pdf_agent.to_document gives: one chapter, sections with ref None, and notes entries of type section that
         # name their section by id, followed by cited notes no section shows.

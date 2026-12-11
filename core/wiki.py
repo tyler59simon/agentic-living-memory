@@ -425,6 +425,14 @@ h1,h2,h3{line-height:1.2}
 .markdown table{border-collapse:collapse;font-size:.92rem}
 .markdown th,.markdown td{border:1px solid var(--border);padding:.25rem .5rem;text-align:left;vertical-align:top}
 .markdown th{background:var(--bg-alt)}
+.markdown th.al-c,.markdown td.al-c{text-align:center}
+.markdown th.al-r,.markdown td.al-r{text-align:right}
+.markdown hr{border:0;border-top:1px solid var(--border);margin:1.2rem 0}
+.markdown img{max-width:100%;height:auto}
+.markdown del{color:var(--muted)}
+sup.fnref{font-size:.72em;line-height:0;font-weight:700;color:var(--accent);padding:0 .08em}
+.markdown .footnotes{margin-top:1.2rem;padding-top:.5rem;border-top:1px solid var(--border);font-size:.88rem;color:var(--muted)}
+.markdown .footnotes ol{margin:0;padding-left:1.6em}
 .markdown figure.diagram{margin:0 0 .8rem;overflow-x:auto}
 .markdown .diagram-view svg{display:block;margin:0 auto;height:auto}
 .markdown .diagram-error{margin:.35rem 0 0;color:var(--error);font-size:.88rem}
@@ -519,17 +527,27 @@ def _svg(name,size=20):return f'<svg viewBox="0 0 24 24" width="{size}" height="
 # page (core/pdf.py); each host page defines el, link, nh and the globals these read (T, X, N, CITE, AG). shift moves every
 # heading down that many levels (at most h6). A ```mermaid fence becomes figure.diagram holding its source in pre.diagram-src, which
 # MERMAID_RUNTIME_JS (core/web_assets.py) draws when the page inlines the bundle.
-MARKDOWN_JS=r'''// ---- Markdown: headings, paragraphs, nested lists with task boxes, blockquotes, fenced code, pipe tables ----
-var INLINE=/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[\[[^\]]+\]\]|\[\^\d+\]|\[[^\]]+\]\([^)\s]*\))/;
+MARKDOWN_JS=r'''// ---- Markdown: headings, paragraphs, nested lists with task boxes, blockquotes, fenced code, pipe tables, rules, footnotes ----
+var INLINE=/(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\s][^*]*\*|\[\[[^\]]+\]\]|\[\^[A-Za-z0-9_-]{1,40}\]|!\[[^\]]*\]\([^)\s]*\)|\[[^\]]+\]\([^)\s]*\))/;
+// A footnote definition: a line that starts "[^id]: " outside code. FN holds the definitions of the markdown() call being drawn.
+var FNDEF=/^\[\^([A-Za-z0-9_-]{1,40})\]:[ \t]+(\S[\s\S]*)$/,FN=null;
+// A thematic break: three or more -, * or _ on a line, with spaces between them allowed.
+var RULE=/^\s*([-*_])(?:\s*\1){2,}\s*$/;
+// Only images embedded in the page: the pages load nothing from the network.
+var IMAGE=/^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+\/]+=*$/;
 function inline(parent,text){
   String(text).split(INLINE).forEach(function(s,i){
     if(!s)return;
     if(i%2===0){parent.appendChild(document.createTextNode(s));return}
     if(s.charAt(0)==='`')parent.appendChild(el('code',null,s.slice(1,-1)));
     else if(s.slice(0,2)==='**'){var b=el('strong');inline(b,s.slice(2,-2));parent.appendChild(b)}
+    else if(s.slice(0,2)==='~~'){var d=el('del');inline(d,s.slice(2,-2));parent.appendChild(d)}
     else if(s.slice(0,2)==='[[')parent.appendChild(wikilink(s.slice(2,-2)));
     else if(s.charAt(0)==='*'){var em=el('em');inline(em,s.slice(1,-1));parent.appendChild(em)}
-    else if(s.slice(0,2)==='[^')parent.appendChild(cite(+s.slice(2,-1)));
+    else if(s.slice(0,2)==='[^')parent.appendChild(note(s.slice(2,-1)));
+    else if(s.charAt(0)==='!'){var im=/^!\[([^\]]*)\]\(([^)\s]*)\)$/.exec(s);
+      if(IMAGE.test(im[2])){var img=el('img');img.src=im[2];img.alt=im[1];parent.appendChild(img)}
+      else parent.appendChild(document.createTextNode(im[1]))}
     else{var m=/^\[([^\]]+)\]\(([^)\s]*)\)$/.exec(s);
       if(/^https?:\/\//i.test(m[2])){var a=link(m[2],null,m[1]);a.target='_blank';a.rel='noopener noreferrer';parent.appendChild(a)}
       else parent.appendChild(document.createTextNode(m[1]))}
@@ -551,14 +569,32 @@ function cite(k){
   var sup=el('sup','cite'),n=N[src.id],a=n?link(nh(n),null,String(k)):el('span',null,String(k));
   a.title=src.title+(src.missing?' (archived or deleted)':!src.current?' (changed since this page was written)':'');sup.appendChild(a);return sup;
 }
+// [^id]: on a page whose markers are citations (AG), a number cites a source; otherwise it is a footnote of the text being drawn,
+// numbered in the order the definitions are written, or plain text when nothing defines it.
+function note(id){
+  if(AG&&/^\d+$/.test(id))return cite(+id);
+  var k=FN&&FN.ids[id];
+  return k?el('sup','fnref',String(k)):document.createTextNode('[^'+id+']');
+}
 function plain(t){return AG?String(t).replace(/\[\^\d+\]/g,''):t}
 function markdown(text,heads,shift){
+  var own=!FN;if(own)FN={ids:{},list:[]};
+  try{return draw(text,heads,shift,own)}finally{if(own)FN=null}
+}
+function draw(text,heads,shift,own){
   var box=document.createDocumentFragment(),lines=String(text||'').replace(/\r/g,'').split('\n'),i=0;
   function isList(l){return /^(\s*)([-*+]|\d+\.)\s+/.test(l)}
-  // A fence opens with three or more backticks and closes on a line holding only a run at least as long. The citation
-  // check in core/wiki_agent.py (_page_code) follows this function and inline() step by step; change them together.
-  function fence(l){var f=/^\s*(`{3,})/.exec(l);return f?f[1].length:0}
-  function shut(l,n){var f=/^\s*(`+)\s*$/.exec(l);return !!f&&f[1].length>=n}
+  // A fence opens with three or more backticks or tildes and closes on a line holding only a run of the same mark at least as
+  // long. The citation check in core/wiki_agent.py (_page_code) follows this function and inline() step by step; change them
+  // together.
+  function fence(l){var f=/^\s*(`{3,}|~{3,})/.exec(l);return f?f[1]:''}
+  function shut(l,n){var f=/^\s*(`+|~+)\s*$/.exec(l);return !!f&&f[1].charAt(0)===n.charAt(0)&&f[1].length>=n.length}
+  function goesOn(l){return l!=null&&!!l.trim()&&!/^\s*(```|~~~|#{1,6}\s|>|\|)/.test(l)&&!isList(l)&&!RULE.test(l)&&!(own&&FNDEF.test(l))}
+  // The footnote definitions, outside fences, are read first, so a marker may come before its definition.
+  if(own)for(var j=0,open='';j<lines.length;j++){
+    if(open){if(shut(lines[j],open))open='';continue}
+    open=fence(lines[j]);if(open)continue;
+    var fd=FNDEF.exec(lines[j]);if(fd&&!FN.ids[fd[1]]){FN.list.push(fd[2]);FN.ids[fd[1]]=FN.list.length}}
   // Columns s fills from the start of a line: a tab moves to the next multiple of 4. Indentation is spaces and tabs only.
   function cols(s){var c=0;for(var k=0;k<s.length;k++)c=s[k]==='\t'?c+4-c%4:c+1;return c}
   function indent(l){return cols(/^[ \t]*/.exec(l)[0])}
@@ -566,21 +602,26 @@ function markdown(text,heads,shift){
   // with nothing to take off, the line stays as written (a Makefile recipe keeps its tab).
   function dedent(l,n){if(!n)return l;var w=/^[ \t]*/.exec(l)[0];return ' '.repeat(Math.max(cols(w)-n,0))+l.slice(w.length)}
   function code(l,n){var buf=[],fi=indent(l);i++;while(i<lines.length&&!shut(lines[i],n))buf.push(dedent(lines[i++],fi));i++;var pre=el('pre');pre.appendChild(el('code',null,buf.join('\n')));
-    if(!/^\s*`{3,}\s*mermaid\s*$/.test(l))return pre;var fig=el('figure','diagram');pre.className='diagram-src';fig.appendChild(pre);return fig}
+    if(!/^\s*(`{3,}|~{3,})\s*mermaid\s*$/.test(l))return pre;var fig=el('figure','diagram');pre.className='diagram-src';fig.appendChild(pre);return fig}
   while(i<lines.length){
     var line=lines[i],fo=fence(line);
     if(!line.trim()){i++;continue}
     if(fo){box.appendChild(code(line,fo));continue}
+    if(own&&FNDEF.test(line)){i++;continue}
     var h=/^(#{1,6})\s+(.*)$/.exec(line);
     if(h){var lvl=Math.min(6,(h[1].length<=2?2:3)+(shift||0)),hx=el('h'+lvl);inline(hx,h[2]);if(heads){hx.id='h-'+heads.length;heads.push({level:lvl,text:hx.textContent,id:hx.id})}box.appendChild(hx);i++;continue}
     if(/^\s*>/.test(line)){var q=[];while(i<lines.length&&/^\s*>/.test(lines[i]))q.push(lines[i++].replace(/^\s*>\s?/,''));var bq=el('blockquote');bq.appendChild(markdown(q.join('\n'),null,shift));box.appendChild(bq);continue}
     if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*\|?\s*:?-{2,}/.test(lines[i+1])){
       var rows=[];while(i<lines.length&&/^\s*\|/.test(lines[i]))rows.push(lines[i++]);
-      var cells=function(r){return r.trim().replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim()})};
+      // Cells split at every | but an escaped one (\|), which shows as |. The separator row sets each column's alignment.
+      var cells=function(r){return r.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(function(c){return c.trim()})};
+      var align=cells(rows[1]||'').map(function(c){return /^:-+:$/.test(c)?'al-c':/^-+:$/.test(c)?'al-r':null});
+      var put=function(row,tag,c,k){var e=el(tag,align[k]||null);inline(e,c.replace(/\\\|/g,'|'));row.appendChild(e)};
       var wrap=el('div','tbl'),tb=el('table'),thead=el('thead'),tr=el('tr');
-      cells(rows[0]).forEach(function(c){var th=el('th');inline(th,c);tr.appendChild(th)});thead.appendChild(tr);tb.appendChild(thead);
-      var tbody=el('tbody');rows.slice(2).forEach(function(r){var tr2=el('tr');cells(r).forEach(function(c){var td=el('td');inline(td,c);tr2.appendChild(td)});tbody.appendChild(tr2)});
+      cells(rows[0]).forEach(function(c,k){put(tr,'th',c,k)});thead.appendChild(tr);tb.appendChild(thead);
+      var tbody=el('tbody');rows.slice(2).forEach(function(r){var tr2=el('tr');cells(r).forEach(function(c,k){put(tr2,'td',c,k)});tbody.appendChild(tr2)});
       tb.appendChild(tbody);wrap.appendChild(tb);box.appendChild(wrap);continue}
+    if(RULE.test(line)){box.appendChild(el('hr'));i++;continue}
     if(isList(line)){
       var stack=[];
       while(i<lines.length){
@@ -612,10 +653,20 @@ function markdown(text,heads,shift){
         if(/^\s+\S/.test(l)&&stack.length){var last=stack[stack.length-1].list.lastChild,tgt=last.querySelector(':scope>span')||last;tgt.appendChild(document.createTextNode(' '));inline(tgt,l.trim());i++;continue}
         break}
       continue}
-    var p=el('p'),first=true;
-    while(i<lines.length&&lines[i].trim()&&(first||!/^\s*(```|#{1,6}\s|>|\|)/.test(lines[i])&&!isList(lines[i]))){if(!first)p.appendChild(document.createTextNode(' '));inline(p,lines[i].trim());first=false;i++}
+    // A paragraph line that ends in two spaces or a backslash breaks the line there.
+    var p=el('p');
+    while(true){
+      var raw=lines[i],t=raw.trim(),more=goesOn(lines[i+1]),hard=more&&/( {2,}|\\)$/.test(raw);
+      if(hard&&t.slice(-1)==='\\')t=t.slice(0,-1);
+      inline(p,t);i++;
+      if(!more)break;
+      p.appendChild(hard?el('br'):document.createTextNode(' '))}
     box.appendChild(p);
   }
+  if(own&&FN.list.length){
+    var notes=el('section','footnotes'),ol=el('ol');
+    FN.list.forEach(function(t){var li=el('li');inline(li,t);ol.appendChild(li)});
+    notes.appendChild(ol);box.appendChild(notes)}
   return box;
 }
 

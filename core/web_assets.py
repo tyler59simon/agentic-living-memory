@@ -83,7 +83,7 @@ def mermaid_script():
 # A fence line whose info string is mermaid: three or more backticks, after any indentation and quote markers (the page draws
 # fences inside quotes too). \s here is wider than JavaScript's (it has U+0085), so a doubtful line counts: a false positive
 # only inlines the bundle. Tilde fences are not counted because the page's renderer does not draw them as code.
-_MERMAID_FENCE = re.compile(r'[\s>﻿]*`{3,}[\s﻿]*mermaid[\s﻿]*')
+_MERMAID_FENCE = re.compile(r'[\s>﻿]*(?:`{3,}|~{3,})[\s﻿]*mermaid[\s﻿]*')
 
 
 def has_mermaid(text):

@@ -517,7 +517,7 @@ class Page(Base):
         for word in ('fetch(','XMLHttpRequest','@import','<link','<img','WebSocket','sendBeacon'):self.assertNotIn(word,page)
     def test_the_page_renders_citations_sources_and_the_stale_flag(self):
         self.sample();self.build();page=self.html();js=wiki.JS
-        for needle in ("D.edition==='agent'","function cite(k)","INLINE=/(`[^`]+`|\\*\\*[^*]+\\*\\*|\\*[^*\\s][^*]*\\*|\\[\\[[^\\]]+\\]\\]|\\[\\^\\d+\\]|","function sourcesBlock(n)","'Planned sources'","archived or deleted","changed since","out of date","S.sources="):
+        for needle in ("D.edition==='agent'","function cite(k)","\\[\\[[^\\]]+\\]\\]|\\[\\^[A-Za-z0-9_-]{1,40}\\]|","if(AG&&/^\\d+$/.test(id))return cite(+id)","function sourcesBlock(n)","'Planned sources'","archived or deleted","changed since","out of date","S.sources="):
             self.assertIn(needle,js)
         self.assertIn('.type-article{color:var(--accent)}',page);self.assertIn('Demo agent wiki</title>',page);self.assertIn('agent wiki</span>',page);self.assertNotIn('[^1]</li>',page)
         self.assertEqual(wiki.render_html(wa.read_model(self.root,'demo'),document=False),self.html(document=False));self.assertIn('<noscript><ul><li>Page 1',page)
@@ -683,7 +683,9 @@ class Page(Base):
             if tag=='code' and not inside_pre:return [text]
             return [c for k in kids for c in drawn(k,tag=='pre')]
         for body in ('| a `x | y` |\n|---|---|\n| `p | q` z |','- item\n  | `a | b` |\n  |---|','> | `a | b` |\n> |---|\n> | c `d` |',
-                     '**a `x** y`','[a`b](https://x) c `d`','- [ ] `t` x','## `h` x','1. a\n\n   `b` c\n\n- d `e`','Text `a\nb` c'):
+                     '**a `x** y`','[a`b](https://x) c `d`','- [ ] `t` x','## `h` x','1. a\n\n   `b` c\n\n- d `e`','Text `a\nb` c',
+                     '~~a `x~~ y` `z`','~~~\n`a`\n```\n~~~\n`b` c','| `a` \\| b` | `c` |\n|---|---|','![](x`y) `z`','![a`b](data:image/png;base64,AA) `c`',
+                     '* * *\n  `q` r','p `s`\n---\n`t` u','Text[^a] `m`\n\n[^b`c] `d`\n\n[^a]: `n` x','line `e`  \nnext `f`\\\nlast `g`'):
             spans=wa._code_spans(body);inline=[body[s+1:e-1] for s,e in spans if body[s]=='`' and '\n' not in body[s:e] and not wa._OPEN.match(body[s:e])]
             self.assertEqual(inline,drawn(self.render(body)),body)
 

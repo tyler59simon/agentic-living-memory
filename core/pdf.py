@@ -291,7 +291,15 @@ h3.sec-title{font-size:12.5pt}
 .markdown tr{break-inside:avoid}
 .markdown th,.markdown td{overflow-wrap:break-word;border:1px solid var(--border);padding:.035in .06in;text-align:left;vertical-align:top}
 .markdown th{background:var(--th-bg);font-weight:700}
-.markdown a[href^="http"]::after{content:" (" attr(href) ")";color:var(--muted);font-size:.85em;overflow-wrap:anywhere}
+.markdown th.al-c,.markdown td.al-c{text-align:center}
+.markdown th.al-r,.markdown td.al-r{text-align:right}
+.markdown hr{border:0;border-top:1px solid var(--border);margin:.16in 0}
+.markdown img{max-width:100%;height:auto}
+.markdown del{color:var(--muted)}
+sup.fnref{font-size:.68em;line-height:0;font-weight:700;color:var(--accent);padding:0 .06em}
+.markdown .footnotes{margin:.12in 0 0;padding-top:.06in;border-top:1px solid var(--border);font-size:8.3pt;line-height:1.4;color:var(--fg-soft)}
+.markdown .footnotes ol{margin:0;padding-left:1.7em}
+.markdown .footnotes li{break-inside:avoid}
 .wikilink{color:var(--accent)}
 .wikilink.unresolved,.wikilink.external{color:inherit}
 .wikilink.external small{display:none}

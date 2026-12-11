@@ -169,7 +169,7 @@ class Page(Fixture):
     def test_markdown_always_consumes_a_line(self):
         # Lines no block rule takes (an indented heading or # comment, a lone pipe) once looped forever and froze the page.
         import subprocess
-        js=wiki.JS[wiki.JS.index('function markdown('):wiki.JS.index('// ---- building blocks')]
+        js=wiki.JS[wiki.JS.index('var FNDEF='):wiki.JS.index('// ---- building blocks')]
         stub=("var node=function(){return {appendChild:function(){},querySelector:function(){return null},lastChild:null}};"
               "var document={createDocumentFragment:node,createTextNode:node};var el=node,inline=function(){};")
         run=stub+js+"markdown('  # indented heading\\n    # a comment\\n| not a table\\nplain text');console.log('done')"
@@ -284,9 +284,9 @@ class Diagrams(Fixture):
         self.assertIn(f'Mermaid {web_assets.MERMAID_VERSION}',(top/'NOTICE').read_text())
 
     def test_has_mermaid(self):
-        for text in ('```mermaid\nA\n```','  ```mermaid','\t````mermaid  ','> ```mermaid','Text\r\n```mermaid\r\nx','```  mermaid','- Item\n   ```mermaid'):
+        for text in ('```mermaid\nA\n```','  ```mermaid','\t````mermaid  ','> ```mermaid','Text\r\n```mermaid\r\nx','```  mermaid','- Item\n   ```mermaid','~~~mermaid'):
             self.assertTrue(web_assets.has_mermaid(text),text)
-        for text in ('',None,'~~~mermaid','```python','```mermaid extra','``mermaid','Run ```mermaid``` here','mermaid','```\nmermaid\n```'):
+        for text in ('',None,'~~mermaid','```python','```mermaid extra','``mermaid','Run ```mermaid``` here','mermaid','```\nmermaid\n```'):
             self.assertFalse(web_assets.has_mermaid(text),text)
 
     def test_a_mermaid_fence_is_a_figure_holding_its_source(self):
@@ -297,6 +297,33 @@ class Diagrams(Fixture):
         self.assertEqual(frag[2][3][2][0][2][0][1],'```\nkeep\n```')   # a longer fence holds a shorter one
         li=frag[2][4][2][0];self.assertEqual(li[2][1][0],'figure.diagram');self.assertEqual(li[2][1][2][0][2][0][1],'graph TD')
         self.assertNotIn('innerHTML',wiki.MARKDOWN_JS)
+
+    def test_rules_tilde_fences_strikethrough_and_line_breaks(self):
+        frag=self.md('One  \ntwo\\\nthree\nfour\n---\n\n* * *\n- item\n\n~~~py\nx = 1\n```\n~~~\n\n~~~mermaid\ngraph TD\n~~~\n\nIt ~~was~~ is.')
+        self.assertEqual([k[0] for k in frag[2]],['p','hr','hr','ul','pre','figure.diagram','p'])
+        self.assertEqual(frag[2][0][2],['One',['br',None,[]],'two',['br',None,[]],'three',' ','four'])   # a backslash or two spaces break the line
+        self.assertEqual(frag[2][4][2][0][1],'x = 1\n```')   # a tilde fence closes only on tildes
+        self.assertEqual(frag[2][6][2],['It ',['del',None,['was']],' is.'])
+        self.assertEqual(self.md('Last line\\')[2][0][2],['Last line\\'])   # nothing follows, so the backslash stays
+
+    def test_images_are_drawn_only_when_embedded(self):
+        frag=self.md('![Logo](data:image/png;base64,iVBORw0K) and ![Remote](https://example.com/a.png) and ![x](data:text/html;base64,PHA+)')
+        kids=frag[2][0][2];self.assertEqual(kids[0][0],'img');self.assertEqual(kids[1:],[' and ','Remote',' and ','x'])
+
+    def test_table_alignment_and_escaped_pipes(self):
+        frag=self.md('| a | b \\| c | d |\n|:--:|---:|---|\n| `p` \\| q | 2 | 3 |')
+        head,body=frag[2][0][2][0][2]
+        self.assertEqual([(c[0],c[2]) for c in head[2][0][2]],[('th.al-c',['a']),('th.al-r',['b | c']),('th',['d'])])
+        self.assertEqual(body[2][0][2][0][2],[['code','p',[]],' | q'])
+        self.assertEqual(self.md('| h |\n---|')[2][0][0],'div.tbl')   # a separator row without a leading pipe draws no crash
+
+    def test_footnotes_become_end_notes(self):
+        frag=self.md('See this[^a] and[^2], not [^none].\n\n> Quoted[^a].\n\n[^a]: First **note**.\n[^2]: Second.\n[^a]: Ignored repeat.\n\n```\n[^b]: in code\n```')
+        tags=[k[0] for k in frag[2]];self.assertEqual(tags,['p','blockquote','pre','section.footnotes'])
+        self.assertEqual(frag[2][0][2],['See this',['sup.fnref','1',[]],' and',['sup.fnref','2',[]],', not ','[^none]','.'])
+        self.assertEqual(frag[2][1][2][0][2][0][2][1],['sup.fnref','1',[]])   # a quote uses the definitions of its page
+        notes=frag[2][3][2][0][2];self.assertEqual([n[2] for n in notes],[['First ',['strong',None,['note']],'.'],['Second.']])
+        self.assertEqual(self.md('A[^1]')[2][0][2],['A','[^1]'])   # nothing defines it, so it stays text
 
     def test_the_bundle_is_inlined_only_for_a_diagram(self):
         self.sample();m=wiki.wiki_model('demo',self.root);page=wiki.render_html(m)

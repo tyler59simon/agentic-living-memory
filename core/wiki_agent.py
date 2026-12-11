@@ -369,8 +369,8 @@ _QUOTE = re.compile(_WS + r'*>' + _WS + '?')
 _QUOTED = re.compile(_WS + r'*>')
 _INNER_QUOTE = re.compile(_WS + r'+>')
 _INDENTED = re.compile(_WS)
-_OPEN = re.compile(_WS + r'*(`{3,})')
-_SHUT = re.compile(_WS + r'*(`+)' + _WS + r'*$')
+_OPEN = re.compile(_WS + r'*(`{3,}|~{3,})')
+_SHUT = re.compile(_WS + r'*(`+|~+)' + _WS + r'*$')
 _HEAD = re.compile(r'#{1,6}' + _WS + r'+([^  ]*)\Z')
 _IS_LIST = re.compile(_WS + r'*([-*+]|[0-9]+\.)' + _WS + '+')
 _ITEM = re.compile('(' + _WS + r'*)([-*+]|[0-9]+\.)(' + _WS + r'+)(.*)\Z', re.S)
@@ -379,9 +379,12 @@ _AFTER_BLANK = re.compile(_WS + '{2,}' + _NWS)
 _GOES_ON = re.compile(_WS + '+' + _NWS)
 _ROW = re.compile(_WS + r'*\|')
 _RULE = re.compile(_WS + r'*(?:\|' + _WS + r'*)?:?-{2,}')   # one whitespace run unless there is a pipe: no backtracking
-_ENDS_PARAGRAPH = re.compile(_WS + r'*(```|#{1,6}' + _WS + r'|>|\|)')
+_ENDS_PARAGRAPH = re.compile(_WS + r'*(```|~~~|#{1,6}' + _WS + r'|>|\|)')
+_THEMATIC = re.compile(_WS + r'*([-*_])(?:' + _WS + r'*\1){2,}' + _WS + r'*\Z')   # RULE in the page's script: ---, *** or ___
+_CELL_SPLIT = re.compile(r'(?<!\\)\|')   # a table cell ends at every | but an escaped one
 # INLINE in the page's script: the leftmost match wins, and at one place the first alternative that matches.
-_INLINE = re.compile(r'`[^`]+`|\*\*[^*]+\*\*|\*[^*\n' + _WSC + r'][^*]*\*|\[\[[^\]]+\]\]|\[\^[0-9]+\]|\[[^\]]+\]\([^)\n' + _WSC + r']*\)')
+_INLINE = re.compile(r'`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\n' + _WSC + r'][^*]*\*|\[\[[^\]]+\]\]|\[\^[A-Za-z0-9_-]{1,40}\]'
+                     r'|!\[[^\]]*\]\([^)\n' + _WSC + r']*\)|\[[^\]]+\]\([^)\n' + _WSC + r']*\)')
 QUOTE_DEPTH_MAX = 50
 
 
@@ -405,13 +408,14 @@ def _cols(s):
 
 def _inline_spans(text, at):
     """The code spans inline() draws for `text` (at offset `at`): a backtick token is code, and bold and italic text is read
-    again inside; links, page links and citations are taken whole, so a backtick in them opens nothing."""
+    again inside, as is struck-through text; links, images, page links, citations and footnote markers are taken whole, so a
+    backtick in them opens nothing."""
     spans = []
     for m in _INLINE.finditer(text):
         token = m.group()
         if token[0] == '`':
             spans.append((at + m.start(), at + m.end()))
-        elif token.startswith('**'):
+        elif token.startswith('**') or token.startswith('~~'):
             spans += _inline_spans(token[2:-2], at + m.start() + 2)
         elif token[0] == '*':
             spans += _inline_spans(token[1:-1], at + m.start() + 1)
@@ -420,14 +424,15 @@ def _inline_spans(text, at):
 
 def _cell_spans(text, at):
     """The code spans of one table row: cells() in the page's script trims the row, drops one leading and one trailing |, and
-    splits at every |, so a backtick never reaches past its cell."""
+    splits at every | but an escaped one, so a backtick never reaches past its cell. The page shows an escaped pipe as |, which
+    moves no backtick."""
     row, at = _trim(text, at)
     if row.startswith('|'):
         row, at = row[1:], at + 1
     if row.endswith('|'):
         row = row[:-1]
     spans = []
-    for cell in row.split('|'):
+    for cell in _CELL_SPLIT.split(row):
         spans += _inline_spans(*_trim(cell, at))
         at += len(cell) + 1
     return spans
@@ -444,9 +449,9 @@ def _page_code(lines, depth=0):
     def blank(k):
         return not _trim(lines[k][0], 0)[0]
 
-    def code(k, run):   # a block runs to a line of only a backtick run at least as long, or to the end of these lines
+    def code(k, run):   # a block runs to a line of only a run of the same mark at least as long, or to the end of these lines
         j = k + 1
-        while j < n and not ((m := _SHUT.match(lines[j][0])) and len(m.group(1)) >= run):
+        while j < n and not ((m := _SHUT.match(lines[j][0])) and m.group(1)[0] == run[0] and len(m.group(1)) >= len(run)):
             j += 1
         last = lines[min(j, n - 1)]
         spans.append((lines[k][1], last[1] + len(last[0])))
@@ -468,7 +473,7 @@ def _page_code(lines, depth=0):
         if blank(i):
             i += 1
         elif opener:
-            i = code(i, len(opener.group(1)))
+            i = code(i, opener.group(1))
         elif h := _HEAD.match(text):
             spans += _inline_spans(h.group(1), at + h.start(1))
             i += 1
@@ -482,6 +487,8 @@ def _page_code(lines, depth=0):
                 else:
                     spans += _cell_spans(*lines[i])
                 i += 1
+        elif _THEMATIC.match(text):   # a rule draws no text
+            i += 1
         elif _IS_LIST.match(text):
             stack = []   # per open list: the indent of its items and the column where its latest item's text starts
             while i < n:
@@ -510,7 +517,7 @@ def _page_code(lines, depth=0):
                     if k < 0:
                         break
                     del stack[k + 1:]
-                    i = code(i, len(opener.group(1)))
+                    i = code(i, opener.group(1))
                     continue
                 if _INNER_QUOTE.match(text) and stack:
                     i = quote(i, _INNER_QUOTE)
@@ -522,7 +529,9 @@ def _page_code(lines, depth=0):
                 break
         else:
             first = True
-            while i < n and not blank(i) and (first or not _ENDS_PARAGRAPH.match(lines[i][0]) and not _IS_LIST.match(lines[i][0])):
+            # A footnote definition also ends a paragraph on the page, but its text is drawn as a line of its own either way.
+            while i < n and not blank(i) and (first or not _ENDS_PARAGRAPH.match(lines[i][0]) and not _IS_LIST.match(lines[i][0])
+                                              and not _THEMATIC.match(lines[i][0])):
                 spans += _inline_spans(*_trim(*lines[i]))
                 first = False
                 i += 1
