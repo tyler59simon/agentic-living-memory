@@ -232,7 +232,7 @@ MD_STUB=("var N={},X={},T={},CITE=null,AG=false;"
 # back a hostile SVG, and a mermaid whose render succeeds or fails (FAIL).
 RT_STUB=r"""var log=[],FAIL=false,FO=true,CFG=null;
 function E(tag,cls,attrs,kids){var e={localName:tag,className:cls||'',attrs:attrs||{},kids:[],dataset:{},style:{},hidden:false,textContent:'',parent:null,
-  setAttribute:function(k,v){this.attrs[k]=String(v)},removeAttribute:function(k){delete this.attrs[k]},
+  setAttribute:function(k,v){this.attrs[k]=String(v)},getAttribute:function(k){return k in this.attrs?this.attrs[k]:null},removeAttribute:function(k){delete this.attrs[k]},
   appendChild:function(k){k.parent=this;this.kids.push(k);return k},remove:function(){var p=this.parent;p.kids.splice(p.kids.indexOf(this),1);this.parent=null},
   getElementsByTagName:function(t){var out=[];(function walk(n){n.kids.forEach(function(k){if(t==='*'||k.localName===t)out.push(k);walk(k)})})(this);return out},
   querySelectorAll:function(s){var all=this.getElementsByTagName('*');
@@ -250,14 +250,33 @@ globalThis.DOMParser=function(){};
 DOMParser.prototype.parseFromString=function(s,type){log.push('parse '+type);
   var svg=E('svg',null,{onload:'x()',width:'10'},[E('script'),E('g',null,{onclick:'y()',transform:'t'},[E('text')].concat(FO?[E('foreignObject',null,{},[E('div')])]:[])),
     E('a',null,{href:'https://example.com/'}),E('a',null,{'xlink:href':'#m'}),E('use',null,{href:' javascript:alert(1)'})]);
+  if(globalThis.VBOX)svg.attrs.viewBox=VBOX(globalThis.LAST||'');   // VBOX: the drawing's size for the source last rendered
   return {documentElement:svg,getElementsByTagName:function(){return []}}};
 var pre=E('pre','diagram-src');pre.textContent='flowchart LR\n  A-->B';var fig=E('figure','diagram',{},[pre]),page=E('main',null,{},[fig]);
 """
 MERMAID_STUB=r"""globalThis.mermaid={initialize:function(c){CFG=c;log.push(['init',c.theme,c.securityLevel,c.startOnLoad,c.htmlLabels].join(' '))},
-  render:function(id,text){log.push('render '+text);return FAIL?Promise.reject(new Error('bad')):Promise.resolve({svg:'<svg/>'})}};
+  render:function(id,text){log.push('render '+text);globalThis.LAST=text;return FAIL?Promise.reject(new Error('bad')):Promise.resolve({svg:'<svg/>'})}};
 """
 
 class Diagrams(Fixture):
+    def fit(self,vbox,source='flowchart LR\n  A-->B'):
+        """almDiagrams with the PDF page's fit options on one figure whose drawings have the sizes vbox(source text) gives."""
+        return self.node(RT_STUB+'globalThis.VBOX='+vbox+';pre.textContent='+json.dumps(source)+';'+MERMAID_STUB+web_assets.MERMAID_RUNTIME_JS+r"""(async function(){
+          await almDiagrams(page,'base',{vars:{primaryColor:'#eef2f2'},fit:{w:600,h:800,lw:900,lh:600,min:0.7}});
+          var view=fig.kids.filter(function(k){return k.className==='diagram-view'})[0];
+          console.log(JSON.stringify({fit:fig.dataset.fit||null,cls:fig.className,box:view.kids[0].attrs.viewBox,vars:CFG.themeVariables,
+            renders:log.filter(function(r){return r.indexOf('render')===0})}))})()""")
+
+    def test_a_diagram_too_wide_for_the_page_turns_or_goes_landscape(self):
+        got=self.fit("function(t){return '0 0 500 300'}")   # fits: drawn once, left alone
+        self.assertEqual((got['fit'],got['cls'],len(got['renders'])),(None,'diagram',1));self.assertEqual(got['vars'],{'primaryColor':'#eef2f2'})
+        got=self.fit("function(t){return /TD/.test(t)?'0 0 400 700':'0 0 1200 200'}")   # half size left to right; top to bottom fits
+        self.assertEqual((got['fit'],got['box']),('turned','0 0 400 700'));self.assertEqual(got['renders'][1],'render flowchart TD'+chr(10)+'  A-->B')
+        got=self.fit("function(t){return /TD/.test(t)?'0 0 300 3000':'0 0 2000 200'}")   # neither fits: the better one goes landscape
+        self.assertEqual((got['fit'],got['cls'],got['box']),('landscape','diagram landscape','0 0 2000 200'))
+        got=self.fit("function(t){return '0 0 2000 300'}",'sequenceDiagram\n  A->>B: hi')   # only flowcharts turn
+        self.assertEqual((got['fit'],len(got['renders'])),('landscape',1))
+
     def node(self,script):
         if not NODE:self.skipTest('needs node')
         import subprocess

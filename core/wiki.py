@@ -636,7 +636,7 @@ function draw(text,heads,shift,own){
           // Where the latest item's text starts: a fence indented that far or more belongs to it.
           stack[stack.length-1].col=cols(m[1]+m[2]+m[3]);
           var li=el('li'),t=/^\[([ xX])\]\s+(.*)$/.exec(m[4]);
-          if(t){li.className='task'+(t[1]!==' '?' done':'');var cb=el('input');cb.type='checkbox';cb.disabled=true;cb.checked=t[1]!==' ';cb.setAttribute('aria-label',t[1]!==' '?'Done':'Open');li.appendChild(cb);var sp=el('span');inline(sp,t[2]);li.appendChild(sp)}
+          if(t){li.className='task'+(t[1]!==' '?' done':'');var cb=el('input');cb.type='checkbox';cb.disabled=true;cb.checked=t[1]!==' ';if(cb.checked)cb.setAttribute('checked','');cb.setAttribute('aria-label',t[1]!==' '?'Done':'Open');li.appendChild(cb);var sp=el('span');inline(sp,t[2]);li.appendChild(sp)}
           else inline(li,m[4]);
           stack[stack.length-1].list.appendChild(li);i++;continue}
         var lf=fence(l);

@@ -19,6 +19,11 @@ TEMPLATES=('project','decisions','runbooks','notes','wiki')
 PAPERS=('letter','a4')
 FORMATS=('pdf','html','json')
 PAPER={'letter':('Letter','11in'),'a4':('A4','297mm')}   # @page size, and the exact height of the full-bleed cover
+# The space a diagram has, in CSS pixels (96 an inch): the page inside its .75in side and .8in/.85in top and bottom margins,
+# less .95in of height (portrait) or .5in (landscape) for the heading and text around it. MERMAID_RUNTIME_JS turns or moves a
+# diagram that would print below FIT_MIN of its size.
+FIT={'letter':{'w':672,'h':806,'lw':912,'lh':610},'a4':{'w':650,'h':873,'lw':978,'lh':587}}
+FIT_MIN=0.7
 LABELS={'project':'Project report','decisions':'Decision log','runbooks':'Runbook handbook','notes':'Selected notes','wiki':'Wiki'}
 # Body pages are always light (paper white, the light theme's text colours); each theme gives them a print accent that passes
 # WCAG AA (4.5:1) on white. The cover and the chapter title bands are dark in every theme: Emerald Light uses the dark green of
@@ -228,6 +233,7 @@ CSS='''
  @top-left{content:@@HEADER@@;font:500 8pt "Plus Jakarta Sans Variable","Segoe UI",sans-serif;color:@@MARGIN@@;vertical-align:bottom;padding-bottom:.2in}
  @bottom-center{content:"Page " counter(page) " of " counter(pages);font:500 8pt "Plus Jakarta Sans Variable","Segoe UI",sans-serif;color:@@MARGIN@@;vertical-align:top;padding-top:.22in}}
 @page cover{margin:0;@top-left{content:none}@bottom-center{content:none}}
+@page wide{size:@@SIZE@@ landscape}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 html,body{margin:0;padding:0;background:var(--bg)}
 body{color:var(--fg);font-family:var(--font-sans);font-size:10.5pt;line-height:1.55;orphans:3;widows:3}
@@ -335,7 +341,10 @@ sup.fnref{font-size:.68em;line-height:0;font-weight:700;color:var(--accent);padd
 .wikilink.external small{display:none}
 figure,img,svg{break-inside:avoid}
 figure.diagram{margin:.06in 0 .14in;text-align:center}
-figure.diagram .diagram-view svg{display:block;margin:0 auto;max-width:100%;height:auto}
+figure.diagram .diagram-view svg{display:block;margin:0 auto;max-width:100%;height:auto;max-height:@@FIT_H@@px}
+/* A diagram too wide for the page even top to bottom prints alone on a landscape page (MERMAID_RUNTIME_JS fit). */
+figure.diagram.landscape{page:wide;margin:0}
+figure.diagram.landscape .diagram-view svg{max-height:@@FIT_LH@@px}
 figure.diagram pre.diagram-src{text-align:left}
 .diagram-error{color:var(--muted);font-size:8.5pt;margin:.04in 0 0}
 
@@ -436,7 +445,7 @@ D.chapters.forEach(function(c,ci){
   doc.appendChild(ch);
 });
 // The browser prints once the page has loaded and every diagram has settled (data-alm-ready, see core/browser_print.py).
-if(@@DIAGRAMS@@&&typeof window.almDiagrams==='function')window.almDiagrams(document,'default');else document.documentElement.dataset.almReady='1';
+if(@@DIAGRAMS@@&&typeof window.almDiagrams==='function')window.almDiagrams(document,'base',@@DIAGRAM_OPTS@@);else document.documentElement.dataset.almReady='1';
 })();
 '''
 
@@ -455,7 +464,9 @@ def _css(theme,paper,title,logo):
     size,height=PAPER[paper]
     types=''.join(f'.type-{t}{{color:var(--t-{t})}}' for t in NOTE_TYPES)
     # The header holds the title, which may contain a placeholder such as @@LOGO@@, so it goes in last.
+    fit=FIT[paper]
     return (font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@MARGIN@@',INK[theme]['muted']).replace('@@SIZE@@',size).replace('@@HEIGHT@@',height)
+            .replace('@@FIT_H@@',str(fit['h'])).replace('@@FIT_LH@@',str(fit['lh']))
             .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types).replace('@@HEADER@@',css_string(header)))
 
 def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None,history=False,refs=False):
@@ -490,7 +501,15 @@ def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=Fa
             f'<title>{esc(title)}</title><style>{_css(theme,paper,title,brand.get("logo"))}</style></head><body>'
             f'{top}{toc}<main id="doc"></main>'
             f'<script type="application/json" id="pdf-data">{script_json(dict(doc,show={"history":bool(history),"refs":bool(refs)}))}</script>{scripts}'
-            f'<script>{JS.replace("@@DIAGRAMS@@","true" if diagrams else "false")}</script></body></html>\n')
+            f'<script>{JS.replace("@@DIAGRAMS@@","true" if diagrams else "false").replace("@@DIAGRAM_OPTS@@",script_json(_diagram_options(theme,paper)))}</script></body></html>\n')
+
+def _diagram_options(theme,paper):
+    """What the page hands almDiagrams: Mermaid's base theme in the print palette, and the space each diagram has (FIT)."""
+    ink=INK[theme]
+    vars={'primaryColor':ink['th-bg'],'primaryBorderColor':ACCENT[theme],'primaryTextColor':ink['fg'],'secondaryColor':ink['pre-bg'],
+          'tertiaryColor':'#ffffff','lineColor':ink['border-strong'],'textColor':ink['fg'],'noteBkgColor':ink['pre-bg'],'noteTextColor':ink['fg'],
+          'fontFamily':'"Plus Jakarta Sans Variable","Segoe UI",sans-serif','fontSize':'13px'}
+    return {'vars':vars,'fit':dict(FIT[paper],min=FIT_MIN)}
 
 # ---- export ----
 
@@ -514,6 +533,7 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,
             path.parent.mkdir(parents=True,exist_ok=True)
             printed=browser_print.print_pdf(page,str(path),diagrams=diagrams,paper=paper)
             result.update(pages=printed['pages'],browser=printed['browser'])
+            if printed.get('diagrams'):result['diagram_results']=printed['diagrams']
     return dict(result,path=str(path),format=fmt,theme=theme,paper=paper,chapters=len(doc['chapters']),
                 sections=sum(len(c['sections']) for c in doc['chapters']),diagrams=diagrams)
 

@@ -2,7 +2,8 @@
 
 find_browser() locates the browser: LIVING_MEMORY_BROWSER first, then the usual install places of the operating system. print_pdf()
 writes the page to a private temp folder, runs the browser there with its own profile and no network name resolution, checks the
-output is a PDF and moves it to the requested path atomically. The browser runs under the same kill guarantees as the maintenance
+output is a PDF and moves it to the requested path atomically. A page with diagrams goes through the browser twice: --dump-dom lets
+its script draw them, and the drawn page, with its scripts removed, is what gets printed. The browser runs under the same kill guarantees as the maintenance
 reviewer (a Windows job object or a process group, and a timeout); its output is kept but never ends the run early.
 """
 from __future__ import annotations
@@ -31,6 +32,10 @@ WIN_ROOTS = ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA')
 WIN_EDGE, WIN_CHROME = 'Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe'
 APP_PATHS = r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths'
 PAGE_RE = re.compile(rb'/Type\s*/Page(?![A-Za-z])')
+DOM_KEEP = 64 * 1024 * 1024   # stdout kept from --dump-dom: the drawn page inlines Mermaid, a few MB
+READY_RE = re.compile(r'<html\b[^>]*\bdata-alm-ready="1"', re.I)
+SCRIPT_RE = re.compile(r'<script\b[^>]*>.*?</script\s*>', re.I | re.S)
+CSP_SCRIPTS = "script-src 'unsafe-inline'"
 POLICY_RE = re.compile(r'HeadlessModeEnabled|headless mode is disabled|headless.{0,40}polic', re.I)
 
 
@@ -125,14 +130,20 @@ def budget_ms(diagrams):
     return min(BUDGET_MAX_MS, BUDGET_BASE_MS + BUDGET_PER_DIAGRAM_MS * diagrams) if diagrams > 0 else 0
 
 
-def build_argv(prefix, folder, page, diagrams=0):
-    folder = Path(folder)
-    argv = [*prefix, '--headless', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
-            '--disable-sync', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND', f'--user-data-dir={folder / "profile"}',
-            '--no-pdf-header-footer', '--generate-pdf-document-outline', f'--print-to-pdf={folder / "out.pdf"}']
-    if diagrams > 0:
-        argv.append(f'--virtual-time-budget={budget_ms(diagrams)}')
-    return [*argv, Path(page).resolve().as_uri()]
+def _common(prefix, folder):
+    return [*prefix, '--headless', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
+            '--disable-sync', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND', f'--user-data-dir={Path(folder) / "profile"}']
+
+
+def build_argv(prefix, folder, page):
+    """The print pass: the page as it is, to out.pdf in folder, with h1 to h6 as bookmarks."""
+    return [*_common(prefix, folder), '--no-pdf-header-footer', '--generate-pdf-document-outline', f'--print-to-pdf={Path(folder) / "out.pdf"}',
+            Path(page).resolve().as_uri()]
+
+
+def dump_argv(prefix, folder, page, budget):
+    """The drawing pass: the page's DOM on stdout once its scripts have run for `budget` ms of virtual time."""
+    return [*_common(prefix, folder), '--dump-dom', f'--virtual-time-budget={budget}', Path(page).resolve().as_uri()]
 
 
 def _resolve(browser):
@@ -154,13 +165,15 @@ def _resolve(browser):
     return [path], {'name': _name(path), 'path': path}
 
 
-def _run(argv, cwd, timeout):
+def _run(argv, cwd, timeout, keep=OUTPUT_KEEP):
     """(returncode, stdout bytes, stderr bytes, timed_out). The child and everything it starts are killed on timeout, as in
-    maintenance_agent._spawn; unlike there, output past OUTPUT_KEEP drops its oldest bytes instead of killing the browser."""
+    maintenance_agent._spawn; unlike there, stdout past `keep` bytes (stderr past OUTPUT_KEEP) drops its oldest bytes instead of
+    killing the browser."""
     kwargs = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {'start_new_session': True}
     process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **kwargs)
     job, threads, timed_out = None, [], False
     buffers = {'out': bytearray(), 'err': bytearray()}
+    limit = {'out': keep, 'err': OUTPUT_KEEP}
 
     def drain(stream, key):
         try:
@@ -169,8 +182,8 @@ def _run(argv, cwd, timeout):
                 if not block:
                     return
                 buffers[key] += block
-                if len(buffers[key]) > 2 * OUTPUT_KEEP:
-                    del buffers[key][:-OUTPUT_KEEP]
+                if len(buffers[key]) > 2 * limit[key]:
+                    del buffers[key][:-limit[key]]
         except (OSError, ValueError):
             return
     # Cleanup runs whatever happens after the start (a failed job assignment, an interrupt), and every step of it is bounded.
@@ -199,7 +212,7 @@ def _run(argv, cwd, timeout):
                     pass
         if job is not None:
             job.close()
-    return process.returncode, bytes(buffers['out'][-OUTPUT_KEEP:]), bytes(buffers['err'][-OUTPUT_KEEP:]), timed_out
+    return process.returncode, bytes(buffers['out'][-keep:]), bytes(buffers['err'][-OUTPUT_KEEP:]), timed_out
 
 
 def _stop(process, job):
@@ -239,24 +252,66 @@ def page_count(data):
     return len(PAGE_RE.findall(data))
 
 
+def dump_dom(prefix, folder, page, diagrams, timeout=None):
+    """The page's DOM once its script has drawn every diagram (data-alm-ready="1" on <html>). A page not ready within the budget
+    is tried once more with twice the budget; then PrintError diagrams_unsettled."""
+    budget = budget_ms(diagrams)
+    for _ in range(2):
+        wait = BASE_TIMEOUT + budget / 1000 if timeout is None else timeout
+        code, stdout, stderr, timed_out = _run(dump_argv(prefix, folder, page, budget), folder, wait, keep=DOM_KEEP)
+        if timed_out:
+            raise PrintError('browser_timeout', f'the browser did not finish within {wait:g} s')
+        if POLICY_RE.search(stderr.decode('utf-8', 'replace')):
+            raise PrintError('browser_failed', 'the HeadlessModeEnabled policy blocks headless mode in this browser: ' + _excerpt(stderr))
+        dom = stdout.decode('utf-8', 'replace')
+        if code == 0 and READY_RE.search(dom[:4096]):
+            return dom
+        budget *= 2
+    raise PrintError('diagrams_unsettled', f'the diagrams were not drawn within {budget // 2000} s of page time')
+
+
+def static_page(dom):
+    """The drawn page with its scripts removed and refused by its policy, so the print pass runs nothing and shows what pass
+    one drew."""
+    text = SCRIPT_RE.sub('', dom).replace(CSP_SCRIPTS, "script-src 'none'", 1).lstrip()
+    return text if text[:9].lower() == '<!doctype' else '<!doctype html>\n' + text
+
+
+def diagram_report(dom):
+    """How the diagrams of a drawn page came out: drawn, failed, turned top to bottom, and moved to a landscape page."""
+    return {'drawn': dom.count('class="diagram-view"'), 'failed': dom.count('class="diagram-error"'),
+            'turned': dom.count('data-fit="turned"'), 'landscape': dom.count('data-fit="landscape"')}
+
+
+def _write_page(page, text):
+    with open(page, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+
+
 def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout=None):
     """Print html_text to out_path. paper is informational: the page's own @page rule sets the size. browser is None (find_browser),
-    the path of a browser executable, or an argv prefix. Returns {ok, path, pages, bytes, browser: {name, path}}; raises PrintError."""
+    the path of a browser executable, or an argv prefix. A page with diagrams is printed in two passes: dump_dom lets its script
+    draw them, then the drawn page, without scripts, is printed. Returns {ok, path, pages, bytes, browser: {name, path}}, and
+    diagrams ({drawn, failed, turned, landscape}) when there are any; raises PrintError."""
     prefix, info = _resolve(browser)
     diagrams = max(0, int(diagrams or 0))
-    timeout = BASE_TIMEOUT + budget_ms(diagrams) / 1000 if timeout is None else timeout
     out = Path(out_path)
     folder = tempfile.mkdtemp(prefix='alm-pdf-')
+    report = None
     try:
         page = Path(folder) / 'page.html'
-        with open(page, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(html_text)
+        _write_page(page, html_text)
         try:
-            code, stdout, stderr, timed_out = _run(build_argv(prefix, folder, page, diagrams), folder, timeout)
+            if diagrams:
+                dom = dump_dom(prefix, folder, page, diagrams, timeout)
+                report = diagram_report(dom)
+                _write_page(page, static_page(dom))
+            wait = BASE_TIMEOUT if timeout is None else timeout
+            code, stdout, stderr, timed_out = _run(build_argv(prefix, folder, page), folder, wait)
         except OSError as exc:
             raise PrintError('browser_unavailable', _excerpt(str(exc).encode())) from None
         if timed_out:
-            raise PrintError('browser_timeout', f'the browser did not finish within {timeout:g} s')
+            raise PrintError('browser_timeout', f'the browser did not finish within {wait:g} s')
         said = _excerpt(stderr) or _excerpt(stdout)
         if POLICY_RE.search(stderr.decode('utf-8', 'replace')):
             raise PrintError('browser_failed', 'the HeadlessModeEnabled policy blocks headless mode in this browser: ' + said)
@@ -280,6 +335,7 @@ def print_pdf(html_text, out_path, diagrams=0, paper=None, browser=None, timeout
             except OSError:
                 pass
             raise
-        return {'ok': True, 'path': str(out), 'pages': page_count(data), 'bytes': len(data), 'browser': info}
+        result = {'ok': True, 'path': str(out), 'pages': page_count(data), 'bytes': len(data), 'browser': info}
+        return dict(result, diagrams=report) if report is not None else result
     finally:
         _remove(folder)

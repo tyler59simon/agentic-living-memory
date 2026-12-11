@@ -222,7 +222,10 @@ class Page(Fixture):
         with patch.object(pdf,'_diagram_assets',lambda:STUB):
             self.assertEqual(pdf.diagram_count(d),2);page=self.page(d)
         self.assertEqual(page.count('<script'),4);self.assertIn('/*MERMAID-BUNDLE*/',page);self.assertIn('/*RUNTIME*/',page)
-        self.assertIn("if(true&&typeof window.almDiagrams==='function')window.almDiagrams(document,'default')",page)
+        self.assertIn("if(true&&typeof window.almDiagrams==='function')window.almDiagrams(document,'base',{",page)
+        opts=pdf._diagram_options('emerald-light','a4');self.assertEqual(opts['fit'],dict(pdf.FIT['a4'],min=0.7))
+        self.assertEqual(opts['vars']['primaryBorderColor'],pdf.ACCENT['emerald-light'])
+        self.assertIn('@page wide{size:Letter landscape}',page);self.assertIn('figure.diagram.landscape{page:wide;',page)
         self.assertLess(page.index('/*RUNTIME*/'),page.index('if(true&&'))
         # A word "mermaid" with no diagram fence asks the helper and finds none.
         d['chapters'][0]['sections'][1]['body']='We chose mermaid.'

@@ -5,8 +5,17 @@ from core import browser_print as bp
 
 FAKE='''import json,os,subprocess,sys,time
 args=sys.argv[1:];mode=os.environ.get('FAKE_MODE','ok')
+if '--dump-dom' in args:
+    # The drawing pass: the page back, marked ready unless FAKE_DOM says never (or only on the retry), logged on its own.
+    from urllib.request import url2pathname
+    from urllib.parse import urlparse
+    log=os.environ['FAKE_LOG']+'.dump';runs=json.load(open(log)) if os.path.exists(log) else []
+    runs.append(args);json.dump(runs,open(log,'w'))
+    html=open(url2pathname(urlparse(args[-1]).path),encoding='utf-8').read();dom=os.environ.get('FAKE_DOM','ready')
+    if dom=='ready' or dom=='retry' and len(runs)>1:html=html.replace('<html','<html data-alm-ready="1"',1) if '<html' in html else '<html data-alm-ready="1">'+html
+    sys.stdout.write(html.replace('<!doctype html>','',1));sys.exit(0)
 out=next(a.split('=',1)[1] for a in args if a.startswith('--print-to-pdf='))
-json.dump({'argv':args,'cwd':os.getcwd()},open(os.environ['FAKE_LOG'],'w'))
+json.dump({'argv':args,'cwd':os.getcwd(),'page':open(os.path.join(os.getcwd(),'page.html'),encoding='utf-8').read()},open(os.environ['FAKE_LOG'],'w'))
 def pdf(n):
     kids=' '.join('%d 0 R'%(i+3) for i in range(n))
     objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [%s] /Count %d >>'%(kids,n)]+['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>']*n
@@ -61,16 +70,36 @@ class Print(Fake):
                                       '--no-pdf-header-footer','--generate-pdf-document-outline',f'--print-to-pdf={folder/"out.pdf"}',(folder/'page.html').resolve().as_uri()])
         self.assertTrue(folder.name.startswith('alm-pdf-'));self.assertFalse(folder.exists())   # private temp folder, removed afterwards
         self.assertEqual(out['browser'],{'name':'custom','path':sys.executable})
-    def test_budget_flag_only_with_diagrams_and_capped(self):
-        self.run_fake(diagrams=3);self.assertIn('--virtual-time-budget=18000',self.log()['argv'])
-        self.run_fake(diagrams=200);self.assertIn('--virtual-time-budget=60000',self.log()['argv'])
-        self.run_fake(diagrams=0);self.assertFalse([a for a in self.log()['argv'] if a.startswith('--virtual-time-budget')])
+    def dumps(self):
+        import json;path=Path(str(self.dir/'log.json')+'.dump')
+        runs=json.loads(path.read_text(encoding='utf-8')) if path.exists() else [];path.unlink(missing_ok=True);return runs
+    def test_budget_flag_only_on_the_drawing_pass_and_capped(self):
+        self.run_fake(diagrams=3);runs=self.dumps();self.assertEqual(len(runs),1);self.assertIn('--virtual-time-budget=18000',runs[0])
+        self.assertEqual(runs[0][-2:-1],['--virtual-time-budget=18000']);self.assertIn('--dump-dom',runs[0]);self.assertNotIn('--print-to-pdf',' '.join(runs[0]))
+        self.assertFalse([a for a in self.log()['argv'] if a.startswith('--virtual-time-budget')])   # the print pass runs no script
+        self.run_fake(diagrams=200);self.assertIn('--virtual-time-budget=60000',self.dumps()[0])
+        self.run_fake(diagrams=0);self.assertEqual(self.dumps(),[])
         self.assertEqual(self.log()['argv'][-1][:8],'file:///')
-    def test_default_timeout_adds_the_budget(self):
+    def test_default_timeout_adds_the_budget_to_the_drawing_pass(self):
         seen=[];real=bp._run
-        def spy(argv,cwd,timeout):seen.append(timeout);return real(argv,cwd,timeout)
+        def spy(argv,cwd,timeout,**kw):seen.append(timeout);return real(argv,cwd,timeout,**kw)
         with patch.object(bp,'_run',spy):self.run_fake(diagrams=3);self.run_fake();self.run_fake(timeout=5)
-        self.assertEqual(seen,[78,60,5])
+        self.assertEqual(seen,[78,60,60,5])
+    def test_the_drawn_page_is_printed_without_scripts(self):
+        page=('<!doctype html>\n<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'">'
+              '</head><body><figure class="diagram" data-fit="landscape"><div class="diagram-view"><svg></svg></div></figure>'
+              '<figure class="diagram"><p class="diagram-error">x</p></figure><script>var a="</p>";</script><SCRIPT type="x">y</SCRIPT></body></html>')
+        out=self.run_fake(html=page,diagrams=2);printed=self.log()['page']
+        self.assertTrue(printed.startswith('<!doctype html>\n<html data-alm-ready="1" lang="en">'),printed[:60])
+        self.assertNotIn('<script',printed.lower());self.assertIn("script-src 'none'",printed);self.assertNotIn('unsafe-inline',printed)
+        self.assertEqual(out['diagrams'],{'drawn':1,'failed':1,'turned':0,'landscape':1})
+        self.assertNotIn('diagrams',self.run_fake(html=page))   # no diagrams: one pass, the page as written
+        self.assertIn('<script>',self.log()['page'])
+    def test_a_page_whose_diagrams_never_settle_is_tried_twice_then_refused(self):
+        with patch.dict(os.environ,{'FAKE_DOM':'retry'}):self.run_fake(diagrams=1)
+        runs=self.dumps();self.assertEqual([r[-2] for r in runs],['--virtual-time-budget=16000','--virtual-time-budget=32000'])
+        with patch.dict(os.environ,{'FAKE_DOM':'never'}):e=self.fails('ok','diagrams_unsettled',diagrams=1)
+        self.assertIn('32 s',e.detail);self.assertEqual(len(self.dumps()),2)
     def test_pages_bytes_and_atomic_replace(self):
         self.out.parent.mkdir();self.out.write_bytes(b'old')
         out=self.run_fake(pages=3);data=self.out.read_bytes()
@@ -239,7 +268,7 @@ class RealBrowser(unittest.TestCase):
             out=Path(tmp)/'real.pdf'
             html=('<!doctype html><html><head><meta charset="utf-8"><style>@page{size:Letter;margin:1in}h1{break-before:page}</style></head>'
                   '<body><h1>First</h1><p>One</p><h2>Sub</h2><h1>Second</h1><p>Two</p></body></html>')
-            res=bp.print_pdf(html,out,diagrams=1,paper='letter');data=out.read_bytes()
+            res=bp.print_pdf(html,out,paper='letter');data=out.read_bytes()
             self.assertEqual(res['browser'],{'name':found['name'],'path':found['path']});self.assertEqual(res['bytes'],len(data))
             self.assertGreaterEqual(res['pages'],2);self.assertIn(b'/Outlines',data)
             self.assertTrue(re.search(rb'/MediaBox\s*\[\s*0\s+0\s+612\s+792\s*\]',data))

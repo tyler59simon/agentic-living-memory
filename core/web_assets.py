@@ -105,7 +105,7 @@ function ready(){document.documentElement.dataset.almReady='1'}
 // secure: keys a diagram's frontmatter or %%{init}%% directive may not set, at any depth (Mermaid deletes them from the directive and
 // merges this list with its own: secure, securityLevel, startOnLoad, maxTextSize, suppressErrorRendering, maxEdges).
 var SECURE=['htmlLabels','securityLevel','theme','themeVariables','themeCSS','darkMode'];
-function config(theme){return {startOnLoad:false,securityLevel:'strict',theme:theme,htmlLabels:false,flowchart:{htmlLabels:false},suppressErrorRendering:true,secure:SECURE}}
+function config(theme,vars){var c={startOnLoad:false,securityLevel:'strict',theme:theme,htmlLabels:false,flowchart:{htmlLabels:false},suppressErrorRendering:true,secure:SECURE};if(vars)c.themeVariables=vars;return c}
 if(window.mermaid)window.mermaid.initialize(config('default'));
 function each(list,fn){Array.prototype.slice.call(list).forEach(fn)}
 function clean(svg){
@@ -121,25 +121,44 @@ function clean(svg){
   return {svg:document.importNode(top,true),lossy:lossy};
 }
 function clear(fig){each(fig.querySelectorAll(':scope>.diagram-view,:scope>.diagram-error'),function(n){n.remove()})}
-function draw(fig,theme){
+// fit (the PDF page only): the space a diagram has on a portrait page (w, h) and a landscape one (lw, lh), in CSS pixels. A
+// diagram that would print below min (0.7) of its size is drawn again top to bottom when it is a left-to-right flowchart, and one
+// still too small goes on a landscape page (data-fit turned or landscape).
+var LR=/^(\s*)(flowchart|graph)\s+(?:LR|RL)\b/m;
+function size(svg){var b=String(svg.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number);return b.length===4&&b[2]>0&&b[3]>0?{w:b[2],h:b[3]}:null}
+function scale(s,w,h){return Math.min(1,w/s.w,h/s.h)}
+function fitted(c,text,once,id,f){
+  var s=size(c.svg),min=f.min||0.7;
+  if(!s||scale(s,f.w,f.h)>=min)return c;
+  var turned=LR.test(text)?once(id+'-td',text.replace(LR,'$1$2 TD')).then(null,function(){return null}):Promise.resolve(null);
+  return turned.then(function(t){
+    var ts=t&&size(t.svg);
+    if(ts&&scale(ts,f.w,f.h)>=min){t.place='turned';return t}
+    var best=ts&&scale(ts,f.lw,f.lh)>scale(s,f.lw,f.lh)?t:c;best.place='landscape';return best});
+}
+function draw(fig,theme,opts){
   var M=window.mermaid,src=fig.querySelector(':scope>pre.diagram-src'),id='alm-diagram-'+(++seq);
   if(!src){fig.dataset.drawn=theme;return Promise.resolve()}
-  if(last!==theme){M.initialize(config(theme));last=theme}
-  return Promise.resolve().then(function(){return M.render(id,src.textContent)}).then(function(r){return clean(r.svg)}).then(function(c){
+  if(last!==theme){M.initialize(config(theme,opts.vars));last=theme}
+  function gone(key){var t=document.getElementById('d'+key);if(t)t.remove()}
+  function once(key,text){return Promise.resolve().then(function(){return M.render(key,text)}).then(function(r){gone(key);return clean(r.svg)},function(e){gone(key);throw e})}
+  var text=src.textContent;
+  return once(id,text).then(function(c){return opts.fit?fitted(c,text,once,id,opts.fit):c}).then(function(c){
     // A drawing that lost label content to the cleaning keeps its source in view, so no text is lost.
     var view=document.createElement('div');view.className='diagram-view';view.appendChild(c.svg);clear(fig);fig.appendChild(view);
     src.hidden=!c.lossy;src.style.display=c.lossy?'':'none';
+    if(c.place){fig.dataset.fit=c.place;if(c.place==='landscape')fig.className+=' landscape'}
   },function(){
     var p=document.createElement('p');p.className='diagram-error';p.textContent='Diagram could not be drawn';clear(fig);src.hidden=false;src.style.display='';fig.appendChild(p);
-  }).then(function(){var t=document.getElementById('d'+id);if(t)t.remove();fig.dataset.drawn=theme});
+  }).then(function(){fig.dataset.drawn=theme});
 }
-function run(root,theme){
+function run(root,theme,opts){
   var figs=Array.prototype.slice.call((root||document).querySelectorAll('figure.diagram')).filter(function(f){return f.dataset.drawn!==theme});
-  return figs.reduce(function(p,f){return p.then(function(){return draw(f,theme)})},Promise.resolve()).then(ready);
+  return figs.reduce(function(p,f){return p.then(function(){return draw(f,theme,opts)})},Promise.resolve()).then(ready);
 }
-window.almDiagrams=function(root,theme){
+window.almDiagrams=function(root,theme,opts){
   if(!window.mermaid){ready();return Promise.resolve()}
-  var p=chain.then(function(){return run(root,theme||'default')});chain=p.catch(function(){});return p;
+  var p=chain.then(function(){return run(root,theme||'default',opts||{})});chain=p.catch(function(){});return p;
 };
 })();
 """
