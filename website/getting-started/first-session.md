@@ -9,13 +9,13 @@ sequenceDiagram
   participant You
   participant Store as Store
   You->>Store: alm capture (title, summary, sections)
-  Store-->>You: created: payments:011c57f1
-  You->>Store: alm read payments:011c57f1
-  Store-->>You: note text and rev a89b2f5d0ee1
-  You->>Store: alm update ... --expected-revision a89b2f5d0ee1
-  Store-->>You: new revision, operation 80a9dd20...
-  You->>Store: alm undo 80a9dd20...
-  Store-->>You: previous bytes back, rev a89b2f5d0ee1
+  Store-->>You: created: payments:ca1f508c
+  You->>Store: alm read payments:ca1f508c
+  Store-->>You: note text and rev f18b28160be8
+  You->>Store: alm update ... --expected-revision f18b28160be8
+  Store-->>You: new revision, operation e2acaabd...
+  You->>Store: alm undo e2acaabd...
+  Store-->>You: previous bytes back, rev f18b28160be8
 ```
 
 ## Make a throwaway store
@@ -31,24 +31,24 @@ Add `--root C:/Temp/alm-try --domain payments` to each command below, or run the
 
 ## Capture a decision
 
-A decision note has a title, a one-sentence summary, a Why section and the alternatives you rejected. On a fresh store, `capture` also needs a subject tag and a concern tag.
+A decision note has a title, a summary of one to three sentences, and sections headed by what they explain: here, why the old retries had to go and the options the team compared. On a fresh store, `capture` also needs a subject tag and a concern tag.
 
 ```sh
 alm capture --type decision --subject project --concern decision \
   --title 'Payments service: retry webhooks with exponential backoff' \
   --summary 'On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries) for failed payment webhooks.' \
-  --section 'Why' 'Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.' \
-  --section 'Alternatives considered' 'Fixed 30 s retries, the old behaviour.' \
+  --section 'Why fixed retries had to go' 'Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.' \
+  --section 'Options the team compared' 'Fixed 30 s retries, the old behaviour.' \
   --link 'https://example.com/adr/0007'
 ```
 
 ```text title="Output"
-created: payments:011c57f1
+created: payments:ca1f508c
 ```
 
-`capture` prints `created:` and the note's reference, here `payments:011c57f1` (the domain and the first eight characters of the note ID). The note is a Markdown file in `domains/payments/notes/`, named after its type and title:
+`capture` prints `created:` and the note's reference, here `payments:ca1f508c` (the domain and the first eight characters of the note ID). The note is a Markdown file in `domains/payments/notes/`, named after its type and title:
 
-```text title="DECISION - payments-service-retry-webhooks-with-exponential-backoff-011c57f1.md (front matter trimmed)"
+```text title="DECISION - payments-service-retry-webhooks-with-exponential-backoff-ca1f508c.md (front matter trimmed)"
 ---
 title: "Payments service: retry webhooks with exponential backoff"
 type: "decision"
@@ -59,9 +59,10 @@ tags: ["concern/decision", "subject/project"]
 
 # Payments service: retry webhooks with exponential backoff
 
+## Summary
 On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries) for failed payment webhooks.
 
-## Why
+## Why fixed retries had to go
 Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.
 ...
 ```
@@ -71,7 +72,7 @@ Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.
 Ask in plain words. Search matches stemmed terms in titles and bodies, and each row carries the note's revision.
 
 ```text title="alm search 'how do we retry failed webhooks' (first result)"
-1. Payments service: retry webhooks with exponential backoff  [decision, 2026-12-05, active]  payments:011c57f1  rev a89b2f5d0ee1
+1. Payments service: retry webhooks with exponential backoff  [decision, 2026-12-11, active]  payments:ca1f508c  rev f18b28160be8
    On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries) for
    failed payment webhooks. Fixed 30 s retries flooded the partner API during the
    2026-11-28 outage. Fixed 30 s retries, the old behaviour.
@@ -82,36 +83,37 @@ Ask in plain words. Search matches stemmed terms in titles and bodies, and each 
 
 `read` prints the whole note. The second line ends with its revision: the start of the SHA-256 of the note file.
 
-```text title="alm read payments:011c57f1"
+```text title="alm read payments:ca1f508c"
 Payments service: retry webhooks with exponential backoff
-  decision  active  updated 2026-12-05 23:07  payments:011c57f1  rev a89b2f5d0ee1
+  decision  active  updated 2026-12-11 13:27  payments:ca1f508c  rev f18b28160be8
   tags: concern/decision, subject/project
 
+## Summary
 On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries) for failed payment webhooks.
 
-## Why
+## Why fixed retries had to go
 Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.
 
-## Alternatives considered
+## Options the team compared
 Fixed 30 s retries, the old behaviour.
 
-## Links
+## References
 - https://example.com/adr/0007
 ```
 
 ## Update it with that revision
 
-Every write to an existing note names the revision you read. This replaces the Why section:
+Every write to an existing note names the revision you read. This replaces the section on why fixed retries had to go:
 
 ```sh
-alm update payments:011c57f1 --expected-revision a89b2f5d0ee1 \
-  --section 'Why' 'Fixed 30 s retries sent 2,400 requests a minute to the partner during the 2026-11-28 outage.'
+alm update payments:ca1f508c --expected-revision f18b28160be8 \
+  --section 'Why fixed retries had to go' 'Fixed 30 s retries sent 2,400 requests a minute to the partner during the 2026-11-28 outage.'
 ```
 
-The update writes a new revision, and its JSON receipt returns it under `revisions`, so the next write can pass it without reading again. Running the same command a second time, still with `a89b2f5d0ee1`, changes nothing:
+The update writes a new revision, and its JSON receipt returns it under `revisions`, so the next write can pass it without reading again. Running the same command a second time, still with `f18b28160be8`, changes nothing:
 
-```text title="alm update payments:011c57f1 --expected-revision a89b2f5d0ee1 ... (second time)"
-alm: error (stale): stale_revision: payments:011c57f1-3a09-4e2c-a801-3a1879ffa263 changed since revision a89b2f5d0ee1; read it again and redo the change
+```text title="alm update payments:ca1f508c --expected-revision f18b28160be8 ... (second time)"
+alm: error (stale): stale_revision: payments:ca1f508c-5c19-4e92-9573-939e1c0bbe63 changed since revision f18b28160be8; read it again and redo the change
 next: Someone changed the note after you read it: read it again, redo your change on what it holds now, and pass the new revision.
 ```
 
@@ -121,24 +123,24 @@ A stale revision exits with code 6, and leaving out `--expected-revision` fails 
 
 Every change is one journaled operation. `history --note` lists the operations that changed a note, newest first (the `user=` field is trimmed here):
 
-```text title="alm history --note payments:011c57f1 (before the undo)"
-operation_id=80a9dd2094814f4094d03351f5a6ef05 kind=update state=committed created=2026-12-05T23:07:35.523503+00:00 event=updated title=Payments service: retry webhooks with exponential backoff summary=Why +1/-1 lines actor=command
-operation_id=352670d0ef4d45e1ba7ffa77d983b2ed kind=capture state=committed created=2026-12-05T23:07:29.358680+00:00 event=created title=Payments service: retry webhooks with exponential backoff summary=Created as decision: On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries) for failed payment webhooks. actor=command
+```text title="alm history --note payments:ca1f508c (before the undo)"
+operation_id=e2acaabd105240139333372daa20831f kind=update state=committed created=2026-12-11T13:27:45.234575+00:00 event=updated title=Payments service: retry webhooks with exponential backoff summary=Why fixed retries had to go +1/-1 lines actor=command
+operation_id=244fa3b81e664159b493757a17820510 kind=capture state=committed created=2026-12-11T13:27:37.362675+00:00 event=created title=Payments service: retry webhooks with exponential backoff summary=Created as decision: On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries) for failed payment webhooks. actor=command
 ```
 
 Pass the update's operation ID to `undo`:
 
-```text title="alm undo 80a9dd2094814f4094d03351f5a6ef05"
-Done (undo:80a9dd2094814f4094d03351f5a6ef05), operation d-7802e152f6164719a2e5ed35db45481c
+```text title="alm undo e2acaabd105240139333372daa20831f"
+Done (undo:e2acaabd105240139333372daa20831f), operation d-8411e4a277014064a8d0aa5b2fcfdea6
   revisions:
-    payments:011c57f1-3a09-4e2c-a801-3a1879ffa263: a89b2f5d0ee103649c2fc36f65c8513415c3c746f888cdfe6a2347c282642305
+    payments:ca1f508c-5c19-4e92-9573-939e1c0bbe63: f18b28160be840b0d8e9def7fcbb6b2beb50231f349a0ce6291e3aded1b34268
   summary:
     files: 1
 
-Undo it with: alm undo d-7802e152f6164719a2e5ed35db45481c
+Undo it with: alm undo d-8411e4a277014064a8d0aa5b2fcfdea6
 ```
 
-`undo` puts back the bytes the journal recorded: the revision in the receipt is the one you read before the update, and `history` gains an `undone` row with the summary `undid 80a9dd20`. The undo is an operation of its own, with an ID that starts `d-`, so it can be undone too. `undo` refuses when a later edit conflicts with the one you reverse.
+`undo` puts back the bytes the journal recorded: the revision in the receipt is the one you read before the update, and `history` gains an `undone` row with the summary `undid e2acaabd`. The undo is an operation of its own, with an ID that starts `d-`, so it can be undone too. `undo` refuses when a later edit conflicts with the one you reverse.
 
 !!! note "Agents do this for you"
     In a wired agent you rarely type these commands. The agent captures and updates notes, and the hooks search on every prompt. The managed instruction block tells it when to save.

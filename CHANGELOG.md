@@ -2,6 +2,30 @@
 
 This file lists the notable changes to Agentic Living Memory (ALM). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); the version lives in `core/__init__.py`. [Versions and compatibility](docs/INSTALLATION.md#versions-and-compatibility) says what 1.x keeps stable.
 
+## [1.1.0] - 2026-12-11
+
+Notes now read as short documents instead of one long list, existing notes can be rewritten into that layout, and PDF exports got a full pass on layout, diagrams and typography.
+
+### Features
+
+- **Notes read as documents:** a note with sections opens with `## Summary` (1 to 3 sentences), and each section is headed by what it explains. Only Summary, Open questions, Action items, References and History are fixed headings. Each type has a list of what its body should cover, shown by `alm help capture`, the Obsidian templates and NOTE_TYPES.md.
+- **New style checks:** advisory warnings for generic headings, unresolved points outside Open questions, commands outside code, flows without a diagram, dated logs outside History and semicolon chains. Maps and briefs are checked too. Bullet-length warnings are gone, and nothing is refused.
+- **`alm restructure`:** rewrites existing notes into the new layout with a model you run. Each run is a preview (`restructure show RUN` prints the diffs) until `restructure apply RUN` writes it. A fact gate refuses any rewrite that drops a code span, date, ID, URL, link, path, number with a unit or open action item. Every apply is journaled and undoable.
+- **Restructure options:** `--split` moves whole topics into new linked notes, and `--archive-done` moves finished action items into History without a model. A second run skips notes an earlier run holds.
+- **Editing notes:** `update --add HEADING TEXT` appends a bullet to any section, and `--add Important` adds to the callout. `--set-detail` finds a labelled bullet in any section. `--add-action TEXT [DETAIL ...]` puts detail lines under the new checkbox. Renaming a note rewrites `[[Old title]]` links to it in every note, in the same undoable change.
+- **Map and brief digests:** when a map or brief is over its injection budget, the hook injects its summary, callout and each section's opening, and names what it left out.
+- **PDF and wiki rendering:** horizontal rules, `~~~` fences, strikethrough, data-URI images, hard line breaks, table column alignment, escaped `\|` in cells and footnotes now render. The PDF no longer prints each link's URL after its text.
+- **PDF layout:** each part of a note prints in its own style: the summary as the lead, Important and Open questions as callouts, Action items as a Next steps box and References as end matter. A bug or risk prints once, under Known issues. `--history` prints each note's History and `--show-refs` prints each note's ref.
+- **PDF diagrams:** Mermaid diagrams use the print palette. One that would print below 70% of its size is redrawn top to bottom, then moved to a landscape page. The export reports diagrams that failed to draw.
+- **PDF typography:** contents with page numbers, a running header naming the chapter, code in JetBrains Mono, 10pt body text, zebra table rows, and `--tone warm` for off-white paper.
+- **Brand off switch:** `alm config set brand false` hides the brand row (logo and name) on PDFs, wiki pages and dashboards for the whole store, and `"brand": false` on a project hides it for that project. A project's own brand still shows when the store default is off. `alm pdf export --no-brand` leaves it out of one export.
+
+### Changed
+
+- New notes write `## References` where they wrote `## Links`. Notes with a Links section still read the same.
+- The agent instruction block and hook hints follow the new layout. `alm upgrade` installs 1.1.0 and lists the agents whose wiring changed; `alm upgrade --rewire` also rewrites the block and hooks for each of them. Until an agent is rewired, its instructions still describe the 1.0.0 layout.
+- A bug whose cause or fix sits under a content heading (such as "How it was fixed") no longer counts as unexplained.
+
 ## [1.0.0] - 2026-12-08
 
 First public release. Agentic Living Memory (ALM) gives coding agents a memory that lasts between sessions. Agents save decisions, constraints, fixes and preferences as Markdown notes in a folder you choose, and hooks bring the relevant ones back when a session starts and when you send a prompt. It works with Claude Code, Codex, GitHub Copilot, Factory and Antigravity CLI. Everything runs on your machine with Python's standard library: no daemon, no service and no required pip package.
