@@ -351,6 +351,11 @@ def build_context(cwd: str,root: Path|None=None,budget: int=BUDGET,session: str|
             text=stale_note(n,root,bindings,policy[0],flush=False)
             flagged[key]=text+' — ' if text else ''
         return flagged[key]+unconfirmed(n)
+    from .digests import CLOSED
+    def withheld(n):
+        """A note made from a file now in a hidden document folder keeps no text of its own (its title came from the file too), as in search."""
+        return {**n,'title':'Withheld note','body':''} if flag(n).startswith(CLOSED) else n
+    rules,guidance,gotchas,index=([withheld(n) for n in group] for group in (rules,guidance,gotchas,index))
     # Pre-compute per-note lines and project charter once outside the degrade loop (REL-P4).
     proj_full=_project_line(project,root,True) if project else None
     proj_short=_project_line(project,root,False) if project else None

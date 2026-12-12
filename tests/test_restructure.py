@@ -79,6 +79,26 @@ class FactCheck(unittest.TestCase):
         self.assertEqual(fact_check.open_items(old, '## Action items\n- [ ]  Ship  it'), ([], []))
         self.assertEqual(fact_check.open_items(old, '## Action items\n- [ ] Ship it soon'), (['Ship it'], ['Ship it soon']))
 
+    def test_a_longer_path_url_or_flag_does_not_keep_a_fact(self):
+        # 2026-12-12 Codex review F2: punctuation must not extend a kept token.
+        old = 'Edit core/api.py, see https://example.com/prod and run `git push --force`.'
+        self.assertEqual(fact_check.missing(old, [old]), [])
+        self.assertEqual(fact_check.missing(old, [old.replace('core/api.py', 'core/api.py.bak')]), ['path: core/api.py'])
+        self.assertEqual(fact_check.missing(old, [old.replace('/prod', '/prod-old')]), ['url: https://example.com/prod'])
+        self.assertEqual(fact_check.missing(old, [old.replace('--force', '--force-with-lease')]), ['code: git push --force'])
+        self.assertEqual(fact_check.missing('Use `--force`.', ['Use `--force-with-lease`.']), ['code: --force'])
+        self.assertEqual(fact_check.missing('See core/api.py.', ['See core/api.py. Then go on.']), [])   # sentence punctuation is fine
+
+    def test_an_open_item_moved_out_of_action_items_is_lost(self):
+        # 2026-12-12 Codex review F3: the checkbox survives as text, but open and check no longer see it.
+        note = {'title': 'Release', 'type': 'plan', 'body': '## Summary\nThe release.\n\n## Action items\n- [ ] Notify support'}
+        answer = {'summary': 'The release.', 'important': None, 'sections': [{'heading': 'Release steps', 'text': '- [ ] Notify support'}],
+                  'questions': [], 'actions': [], 'references': [], 'history': [], 'children': [], 'dropped': []}
+        with self.assertRaises(rs.GateError) as caught:rs.validate(answer, note, None, False, set())
+        self.assertEqual(caught.exception.lost, ['Notify support'])
+        answer.update(sections=[], actions=[{'done': False, 'text': 'Notify support', 'detail': []}])
+        self.assertIn('- [ ] Notify support', rs.validate(answer, note, None, False, set())['after'])
+
 
 class Base(StoreFixture):
     def setUp(self):

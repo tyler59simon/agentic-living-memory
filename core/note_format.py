@@ -483,10 +483,19 @@ _ACTION = re.compile(r'^(\s*[-*+]\s*)\[([ xX])\](.*)$')
 
 
 def _action_lines(body):
-    """(formatted body lines, indexes of the checkbox lines in its Action items section)."""
+    """(formatted body lines, indexes of the checkbox lines in its Action items section). A line inside a fenced code block is
+    an example, as in split(): its heading or checkbox is not work."""
     lines = format_body(body).split('\n')
-    found, inside = [], False
+    found, inside, fence = [], False, None
     for i, line in enumerate(lines):
+        mark = _FENCE.match(line)
+        if fence:
+            if mark and mark[1][0] == fence[0] and len(mark[1]) >= len(fence) and not line.strip().strip(fence[0]):
+                fence = None
+            continue
+        if mark:
+            fence = mark[1]
+            continue
         heading = _H2.match(line)
         if heading:
             inside = _key(heading[1]) == 'actions'

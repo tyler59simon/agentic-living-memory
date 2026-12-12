@@ -30,6 +30,7 @@ import difflib
 import json
 import re
 import secrets
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from . import fact_check
@@ -293,6 +294,10 @@ def validate(report, note, root, split, taken):
     # Dropped text excuses no fact: it may only repeat something kept (whose facts are still in the new text) or be filler (no facts).
     missing = fact_check.missing(note['body'], [after] + [c['body'] for c in children])
     lost, added = fact_check.open_items(note['body'], after)
+    # An open item must also stay an Action item: moved into another section, open, check and reminders no longer see it.
+    listed = Counter(fact_check.squash(t) for done, t in nf.action_items(after) if not done)
+    moved = Counter(fact_check.squash(t) for done, t in nf.action_items(note['body']) if not done) - listed
+    lost = sorted(set(lost) | set(moved.elements()))
     if missing or lost or added:
         raise GateError(missing, lost, added)
     return {'after': after, 'children': children, 'dropped': dropped}

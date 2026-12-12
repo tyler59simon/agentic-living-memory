@@ -29,7 +29,12 @@ MUTATING_SUBCOMMANDS = {
     'off', 'on', 'undo', 'archive', 'rewrite', 'restructure', 'remap', 'promote', 'source', 'project', 'system', 'type',
     'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',
     'sync', 'overlay-build', 'overlay-sync-all',
+    'batch', 'bind', 'unbind', 'housekeep', 'ingest-skip', 'rebuild', 'recover', 'semantic',
 }
+# Writes refused to subagents only when parsed as the subcommand: `export` is also a shell builtin, so the word scan of
+# chained command lines would refuse `export VAR=1 && alm search ...`. Every CLI command is read-only (cli.READ_ONLY),
+# propose, mcp, or in one of these two sets (tests/test_security_boundaries.py).
+EXACT_WRITES = {'export'}
 
 # `doc` actions that write. `doc propose` is missing on purpose: it only stages an edit for the user, so agents may run it.
 DOC_WRITE_ACTIONS = {'undo', 'folder'}
@@ -838,6 +843,7 @@ def memory_write(subcommand, text, grammar):
         return False
     return (
         subcommand in MUTATING_SUBCOMMANDS
+        or subcommand in EXACT_WRITES
         or (subcommand == 'views' and views_write(text, grammar))
         or (subcommand == 'maintenance' and maintenance_write(text, grammar))
         or (subcommand == 'wiki' and wiki_write(text, grammar))

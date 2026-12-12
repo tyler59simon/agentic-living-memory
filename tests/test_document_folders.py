@@ -368,3 +368,19 @@ class WithheldReads(test_sources_document_folders.Notebooks):
         self.assertEqual(next(r for r in listed['notes'] if r['id']==note['id'])['title'],'Failover runbook digest')
         code,refused=self.cli('--json','--actor','subagent','read',note['id'],'--include-private')
         self.assertNotEqual(code,0);self.assertIn('not available to subagents',json.dumps(refused))
+
+    def test_session_start_shows_no_text_of_it(self):
+        # 2026-12-12 Codex whole-repo review H2: the WITHHELD flag came before the note's own title and summary.
+        from core.session_start import build_context
+        self.digest()
+        text=build_context(str(self.project),self.root)[0]
+        self.assertIn('Withheld note',text);self.assertNotIn('wombat',text)
+
+    def test_a_sibling_hit_carries_its_sources_so_the_hook_withholds_it(self):
+        # 2026-12-12 Codex whole-repo review R1: sibling_search left out sources, so digests.mark could not withhold the hit.
+        from core.search import rebuild_index,sibling_search
+        note=self.digest();rebuild_index('demo',self.root)
+        hit=next(h for h in sibling_search('standby wombat cluster','demo',self.root) if h['id']==note['id'])
+        self.assertTrue(hit.get('sources'),hit)
+        digests.mark([hit],self.root)
+        self.assertTrue(hit.get('withheld'),hit);self.assertEqual(hit['title'],'Withheld note');self.assertNotIn('wombat',hit['snippet'])

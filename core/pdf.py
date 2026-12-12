@@ -192,9 +192,9 @@ def document(domain,root,template,project=None,refs=(),query=None,limit=30,agent
             else:
                 from .search import search_domain
                 by_id={n['id']:n for n in model['notes']}
-                # Search wide, keep the notes of the model (its project; retired ones only with --archived), then cap: a cap before the
-                # filter would let other projects' notes take the places. Retired notes need a status filter, which needs a fresh index.
-                found=search_domain(query,domain,SEARCH_MAX,root,{'status':'any'} if archived else None,rebuild=archived)
+                # Search only the notes of the model (its project; retired ones only with --archived), then cap: filtered after the
+                # search, other projects' better matches would take its SEARCH_MAX places. A filtered search needs a fresh index.
+                found=search_domain(query,domain,SEARCH_MAX,root,{'id':set(by_id),**({'status':'any'} if archived else {})},rebuild=True)
                 hits=[by_id[h['id']] for h in found if h['id'] in by_id][:limit]
                 chapters=[{'id':'notes','title':'Search results','blurb':f'The notes that best match "{query}", best match first.','sections':[_section(domain,'notes',n) for n in hits]}]
                 default,subtitle=f'Notes on {query}',f'The notes that best match "{query}" in the {domain} domain.'

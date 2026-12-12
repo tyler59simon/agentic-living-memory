@@ -818,6 +818,8 @@ def _filter_matches(note,filters):
             if not file_matches(note.get('files'),v):return False
         elif k=='status':
             if v!='any' and note.get('status','active')!=v:return False
+        elif k=='id':   # a set of note ids (pdf: the notes of one project)
+            if note.get('id') not in v:return False
         elif note.get(k)!=v:return False
     return True
 
@@ -1029,7 +1031,7 @@ def sibling_search(query,domain,root=None,limit=5):
     """search_domain for another project's portable notes (knowledge, bug and runbook notes that are active and have no project/ tag),
     from its search.sqlite3 alone: nothing is parsed and nothing is rebuilt, so a hook can afford a few of these. A missing index
     gives []; a stale one may name a note that changed since, which the caller checks (_unchanged). Hits are search_domain's hits
-    (gate keys included) for the same query, without units or sources."""
+    (gate keys included) for the same query, without units, with sources and file_hashes for digests.mark."""
     from .notes import is_interim
     root=Path(root or memory_root()).resolve()
     tokens=query_terms(query)
@@ -1066,6 +1068,9 @@ def sibling_search(query,domain,root=None,limit=5):
                         rarity[note['id']]=weighted.get(rowids[note['id']],0.0)
             ranked=ranked[:max(1,min(100,limit))]
             bodies={i:(b,t) for i,b,t in db.execute(f"SELECT id,body,tags FROM notes WHERE id IN ({','.join('?'*len(ranked))})",[n['id'] for n,_ in ranked])} if ranked else {}
+            # Where a note was made from: digests.mark withholds a hit whose file is now in a hidden document folder, as for local hits.
+            try:made={i:(s,f) for i,s,f in db.execute(f"SELECT id,sources,file_hashes FROM notes WHERE id IN ({','.join('?'*len(ranked))})",[n['id'] for n,_ in ranked])} if ranked else {}
+            except sqlite3.OperationalError:made={}   # an index from before these columns
         finally:db.close()
     except (sqlite3.Error,TypeError,IndexError):return []
     wanted={stem(t) for t in tokens if t not in common}
@@ -1083,6 +1088,10 @@ def sibling_search(query,domain,root=None,limit=5):
         _judge_by_block(output[-1],body,informative,df,total,root)
         if is_interim({'type':note['type'],'title':note['title'],'body':body}):output[-1]['interim']=True
         if similarity is not None:output[-1].update(similarity=round(similarity.get(note['id'],0.0),4),similarityScored=note['id'] in similarity)
+        for key,raw in zip(('sources','file_hashes'),made.get(note['id'],('',''))):
+            if raw and raw!='[]':
+                try:output[-1][key]=json.loads(raw)
+                except ValueError:pass
     return output
 
 _queries={}

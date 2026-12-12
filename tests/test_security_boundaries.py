@@ -82,6 +82,17 @@ class SecurityBoundaries(StoreFixture):
         cmd = f'echo ok && {self.cmd_prefix} capture --title x --summary y'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))
 
+    def test_every_cli_command_is_read_only_or_denied_to_subagents(self):
+        # 2026-12-12 Codex review H1: bind, recover, batch and others reached the store from a subagent shell.
+        import argparse
+        from core import cli, shell_guard
+        commands = set().union(*(a.choices for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction)))
+        writes = shell_guard.MUTATING_SUBCOMMANDS | shell_guard.EXACT_WRITES
+        self.assertEqual(commands - cli.READ_ONLY - {'propose'} - shell_guard.SERVER_COMMANDS - writes, set())
+        for verb in ('bind demo .', 'unbind demo', 'recover', 'semantic build', 'export --out x.json'):
+            self.assertIn('deny', self._pre('Bash', {'command': f'{self.cmd_prefix} {verb}'}, agent_id='sub-1'), verb)
+        self.assertNotIn('deny', self._pre('Bash', {'command': f'export X=1 && {self.cmd_prefix} search cache'}, agent_id='sub-1'))
+
     def test_config_set_denied_to_subagent(self):
         cmd = f'{self.cmd_prefix} config set auto_resolve false'
         self.assertIn('deny', self._pre('Bash', {'command': cmd}, agent_id='sub-1'))

@@ -144,6 +144,14 @@ class CodexFindings(unittest.TestCase):
         out=nf.digest(body,200)
         self.assertEqual(out.count('```'),2,out)
 
+    def test_action_items_skip_a_fenced_example(self):
+        # 2026-12-12 Codex review F1: an example of the layout in a fence is not work, and check must not tick it.
+        body='Sum.\n\n## How notes look\n```md\n## Action items\n- [ ] Demo\n```\n\n## Action items\n- [ ] Real work'
+        self.assertEqual(nf.action_items(body),[(False,'Real work')])
+        out=nf.set_action(body,0)
+        self.assertIn('```md\n## Action items\n- [ ] Demo\n```',out)
+        self.assertIn('- [x] Real work',out)
+
 
 class Files(StoreFixture):
     def test_file_has_ordered_frontmatter_and_derived_title_heading(self):

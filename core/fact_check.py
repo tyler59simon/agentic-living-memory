@@ -69,9 +69,10 @@ def tokens(body):
 
 
 def _whole(token, text):
-    """True when `token` appears in `text` as a whole: not as part of a longer word or number (30 s is not in 130 s)."""
+    """True when `token` appears in `text` as a whole: not as part of a longer word, number, path or flag (30 s is not in 130 s,
+    core/api.py is not in core/api.py.bak, --force is not in --force-with-lease). Sentence punctuation after it is fine."""
     before = r'(?<![\w.,])' if re.match(r'[\w.]', token) else ''
-    after = r'(?![\w])' if re.search(r'\w$', token) else ''
+    after = r'(?![\w]|[.\-/\\]\w)' if re.search(r'\w$', token) else ''
     return re.search(before + re.escape(token) + after, text) is not None
 
 

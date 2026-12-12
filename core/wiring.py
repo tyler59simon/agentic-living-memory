@@ -209,6 +209,14 @@ def check(harness,setup,root=None):
         result['note']='the hooks run another copy of this package; run doctor from that copy to check its handlers and instruction block'
     return result
 
+def has_handlers(harness,setup):
+    """Whether the harness config holds hook handlers of ours; True when the config cannot be read, so a rewire keeps --hooks."""
+    from .repository import read_json
+    path=harness_home(harness)/setup.CONFIG[harness]
+    try:config=read_json(path,{}) if path.is_file() else {}
+    except ValueError:return True
+    return not isinstance(config,dict) or bool(setup.managed_handlers(config,harness))
+
 def needs_rewire(harness,setup,package_root):
     """Whether integrations/setup.py HARNESS, run from package_root with this interpreter, would change the harness's hook
     handlers or managed instruction block: True or False, or None when the harness was never wired (no handlers of ours

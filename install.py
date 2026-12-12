@@ -250,7 +250,7 @@ def next_steps() -> tuple:
     homes = [h for h in HARNESSES if harness_home(h).is_dir()]
     if installed_stamp(INSTALL_DIR) is None:
         return [f'"{sys.executable}" "{setup_path}" {h} --hooks' for h in homes], []
-    from core.wiring import needs_rewire
+    from core.wiring import has_handlers, needs_rewire
     from integrations import setup
     steps, current = [], []
     for h in homes:
@@ -259,7 +259,9 @@ def next_steps() -> tuple:
         except Exception:   # cannot tell: list it, as every update did before
             state = True
         if state:
-            steps.append(f'"{sys.executable}" "{setup_path}" {h} --hooks')
+            # Factory wired with instructions only (no handlers of ours) is rewired the same way, never given hooks.
+            hooks = '' if h == 'factory' and not has_handlers(h, setup) else ' --hooks'
+            steps.append(f'"{sys.executable}" "{setup_path}" {h}{hooks}')
         elif state is False:
             current.append(h)
     return steps, current
@@ -379,7 +381,7 @@ def wire_harnesses(steps, python=None) -> tuple:
         harness = next((t for t in tokens if t in HARNESSES), None)
         if not harness:
             continue
-        argv = [exe, str(setup_path), harness, '--hooks']
+        argv = [exe, str(setup_path), harness] + (['--hooks'] if '--hooks' in tokens else [])   # as next_steps wrote it
         try:
             done = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
             if done.returncode == 0:

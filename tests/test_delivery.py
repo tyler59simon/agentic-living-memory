@@ -93,6 +93,20 @@ class Delivery(StoreFixture):
             with patch.object(setup,'ROOT',package):setup.setup(name,home)   # Factory: instructions only
             self.assertIs(needs_rewire(name,setup,package),False,name)
             self.assertIs(needs_rewire(name,setup,moved),True,name)   # the block or the handlers name the package path
+    def test_upgrade_rewires_factory_instructions_only_without_hooks(self):
+        # 2026-12-12 Codex whole-repo review I2: a stale instruction block made the upgrade's rewire add Factory hooks.
+        import install
+        from integrations import setup
+        package,moved=self.base/'pkg',self.base/'moved'
+        with patch.object(setup,'ROOT',package):setup.setup('factory',Path(os.environ['FACTORY_HOME']))   # instructions only
+        with patch.object(install,'INSTALL_DIR',moved),patch('core.installer_lifecycle.installed_stamp',return_value={'commit':'x'}):
+            steps,_=install.next_steps()
+        step=next(s for s in steps if s.endswith('factory') or ' factory ' in s)
+        self.assertNotIn('--hooks',step)
+        ran=[]
+        done=type('Done',(),{'returncode':0,'stdout':'','stderr':''})
+        with patch.object(install.subprocess,'run',lambda argv,**kw:ran.append(argv) or done()):install.wire_harnesses([step])
+        self.assertEqual(ran[0][2:],['factory'])
     def test_install_refuses_python_older_than_3_11(self):
         import install
         self.assertIsNone(install.python_error((3,11)));self.assertIsNone(install.python_error((3,15,1)))

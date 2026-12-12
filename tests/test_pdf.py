@@ -116,6 +116,14 @@ class Templates(Fixture):
         self.assertEqual(sorted(self.titles(d)['notes']),['Hive animals','Zebra retired'])
         self.assertEqual(next(s for s in d['chapters'][0]['sections'] if s['title']=='Zebra retired')['status'],'resolved');self.assertTrue(hive)
 
+    def test_query_finds_the_project_note_behind_more_than_the_search_cap(self):
+        # 2026-12-12 Codex whole-repo review F5: the project filter ran after the search kept its SEARCH_MAX best hits.
+        self.report()
+        for i in range(3):self.add(f'Zebra stripes {i}','Zebra zebra stripes, zebra crossing.',L)
+        self.add('Hive animals','The hive keeps one zebra among other things.',H)
+        with patch.object(pdf,'SEARCH_MAX',2):d=pdf.document('demo',self.root,'notes',project='hive',query='zebra')
+        self.assertEqual(self.titles(d),{'notes':['Hive animals']})
+
     def test_wiki_book_groups_by_section(self):
         self.report();d=pdf.document('demo',self.root,'wiki')
         self.assertEqual([c['id'] for c in d['chapters']],[p['slug'] for p in wiki.wiki_model('demo',self.root)['projects']])
