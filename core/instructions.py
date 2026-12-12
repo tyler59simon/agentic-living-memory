@@ -89,6 +89,29 @@ TOPICS={
  'ask':('Asking about the project',
   "Ask: CMD ask 'question' (notes, then cited excerpts from the project's docs and code). For a broad question about the project, run CMD ask before reading files. For several questions, CMD ask them together; each gets its own results."),
  'history':('Operation history',"History: CMD log [--project P] [--since DATE]."),
+ 'pdf':('Pick and print the right kind of PDF',
+  "PDF: when the user asks for a PDF, follow CMD help pdf: it picks the kind (CMD pdf suggest) and prints it."
+  "\nWhen the user asks for a PDF of what they are working on (or part of it, or about it), choose the kind yourself and print it without asking; afterwards say which kind you chose and why, the runner-up, what it cost, and where the file is."
+  "\n1. Work the notes do not hold yet: if it is durable (a decision, plan, design or fix a later session needs), capture it first, then export the notes. If it is a one-off (a summary of this session, a quick write-up), write it as Markdown and print it as a session document (step 4)."
+  "\n2. Run CMD pdf suggest --request '<the user's words>' with the narrowest scope you know: --project SLUG, --ref REF (repeatable) or --query 'words'. It ranks every kind from the request's words and the notes in scope, with reasons, cost and the commands to run (argument lists after CMD)."
+  "\n3. Run the commands of the top viable choice in order. Add --out PATH (in the working folder or your scratchpad) to the last command to put the PDF where the user wants it. A choice with paid: true calls a model (budget_usd is its cap); the harness may ask the user to approve the build."
+  "\n4. Session document: write Markdown (a '# Title' line, then '## ' sections; tables, code and ```mermaid diagrams print) to a file in your scratchpad, then CMD pdf print --file PATH [--project SLUG] [--cover] [--out PATH]."
+  "\nThe kinds:"
+  "\n  template:project  project report: overview, codebase, decisions, open work and known issues of one project (free)"
+  "\n  template:decisions  decision log: decisions, policies and preferences, newest first (free)"
+  "\n  template:runbooks  runbook handbook: step-by-step procedures (free)"
+  "\n  template:notes  selected notes: the notes picked by --ref or --query, as they are (free)"
+  "\n  template:wiki  wiki book: every note, organised by project (free; a whole domain can be hundreds of pages)"
+  "\n  agent:document  agent-written document: a brief written to the request from up to 60 notes, with citations (paid build, saved)"
+  "\n  view:status  stakeholder status for a manager or sponsor (paid build, saved; facts stay live)"
+  "\n  view:onboarding  onboarding guide for a new contributor (paid build)"
+  "\n  view:decisions  decision log written for reviewers, by theme (paid build)"
+  "\n  view:roadmap  roadmap and timeline: done, now, next and later, with dates (paid build)"
+  "\n  view:slide  slide deck, one idea per slide (paid build)"
+  "\n  view:architecture  architecture overview for engineers (paid build)"
+  "\n  view:design  design document: problem, goals, design, alternatives, risks (paid build)"
+  "\n  session  session document: Markdown you write, printed as is (free; nothing is saved to rebuild it from)"
+  "\nPrint options for every kind: --cover, --contents, --theme purple|emerald|emerald-light, --paper letter|a4; export, print and agent export also take --tone white|warm and --no-brand."),
  'pages':('Document folder pages (doc commands)',
   "Subagents are read-only and stage proposals; pages change only via doc propose (`--file PATH` for document folders). "
   "Document folder files (in folders the user registered) are not notes: read any of them with CMD doc read --file PATH, and change a text file only with CMD doc propose --file PATH (binary, PDF, Word and rich files are read-only); only the user accepts or rejects a page edit, with alm proposals accept|reject (in Claude Code the user approves it in the permission prompt; elsewhere ask the user to run it)."
@@ -120,6 +143,7 @@ def usage(session='SESSION'):
             "\n  Use single quotes, literal in Bash and PowerShell (write ' as '' in PowerShell, '\\'' in Bash). Long body: --content-file FILE."
             f"\nKeep current: CMD update REF --expected-revision REV --session {session} --section 'Heading' 'whole new text' (rewrites that section), --add 'Heading' 'bullet' (appends, e.g. Open questions or History), --drop-section 'Heading', --add-link/--add-action '...' (--link/--action/--body overwrite) [--title '...']; replaced: capture ... --supersedes REF@REV; still true: CMD confirm REF --expected-revision REV; due notes: CMD review (confirm, update, supersede, archive or merge them)."
             "\nHistory: CMD log [--project P] [--since DATE]."
+            "\nPDF: when the user asks for a PDF, follow CMD help pdf: it picks the kind (CMD pdf suggest) and prints it."
             f"\nResuming: CMD open first; tick a done item: CMD check REF 'item' --expected-revision REV --session {session}; finished: CMD resolve REF --expected-revision REV."
             f'\nNo per-turn receipt unless Stop asks (then: CMD capture-finalize --session {session}).')
 

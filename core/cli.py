@@ -1442,6 +1442,19 @@ def build_parser():
     common(q,True)
     q.add_argument('name',help='Document name')
     pdf_output(q)
+    q=ps.add_parser('suggest',description='Rank the kinds of PDF for a request, from its words and the notes in scope (read-only, no model calls); alm help pdf says how to use it',help='Pick the kind of PDF')
+    common(q,True)
+    q.add_argument('--request',required=True,help="What the user asked for, in their words")
+    q.add_argument('--project',help='One project slug')
+    q.add_argument('--ref',action='append',default=[],help='A note the PDF is about (REF, ID prefix or exact title); repeatable')
+    q.add_argument('--query',help='The notes a search finds')
+    q.add_argument('--limit',type=int,default=30,help='--query: most notes (default 30)')
+    q=ps.add_parser('print',description='Print a Markdown file the agent wrote as a session document (no model calls); ## headings start sections',help='Print Markdown')
+    common(q,True)
+    q.add_argument('--file',type=Path,required=True,help='The Markdown file; a leading "# Title" line is the title')
+    q.add_argument('--title',help='Document title (default: the file\'s "# Title" line)')
+    q.add_argument('--project',help='The project it is about (shown on the cover; picks the project brand)')
+    pdf_output(q)
     q=ps.add_parser('browser',description='Show which Edge or Chrome prints PDFs (set LIVING_MEMORY_BROWSER to choose one)',help='Find the browser')
     common(q,True)
     p=sub('batch')
@@ -1655,9 +1668,9 @@ def main(argv=None):
         if cmd=='pdf' and hasattr(args,'format'):args.format=pdf_format(args.format,args.out)
         if cmd=='pdf' and args.actor=='subagent':
             sub_action=getattr(args,'agent_action',None)
-            reads=args.action=='browser' or sub_action in {'list','show'} or (
-                (args.action=='export' or sub_action=='export') and args.format=='json' and not args.out)
-            if not reads:raise ValueError('Subagents are read-only: pdf export --format json (no --out), pdf agent list and show, and pdf browser are allowed; run the rest as --actor main')
+            reads=args.action in {'browser','suggest'} or sub_action in {'list','show'} or (
+                (args.action in {'export','print'} or sub_action=='export') and args.format=='json' and not args.out)
+            if not reads:raise ValueError('Subagents are read-only: pdf suggest, pdf export and print --format json (no --out), pdf agent list and show, and pdf browser are allowed; run the rest as --actor main')
         if cmd=='restructure' and args.action=='build' and not args.archive_done and os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):
             raise ValueError('Notes cannot be restructured from inside a model call')
         if cmd=='pdf' and getattr(args,'agent_action',None)=='build':
@@ -2640,6 +2653,29 @@ def _cmd_pdf(args,root,domain,cwd,session,subs):
             if args.format=='json' and not args.out:
                 return {'ok':True,'document':pdf.document(domain,root,args.template,args.project,refs,args.query,args.limit,args.agent,args.archived,args.title)}
             return pdf.export(domain,root,args.template,project=args.project,refs=refs,query=args.query,limit=args.limit,agent=args.agent,archived=args.archived,title=args.title,**out)
+        if args.action=='suggest':
+            from . import pdf_suggest
+            return pdf_suggest.suggest(domain,root,args.request,args.project,[note_id(r) for r in args.ref],args.query,args.limit)
+        if args.action=='print':
+            if args.project:
+                from . import projects
+                if args.project not in {p['slug'] for p in projects.load(root)['projects']}:
+                    raise ValueError(f'unknown project {args.project}: the projects command lists the registered ones')
+            from . import private_reach
+            source=Path(os.path.abspath(args.file))
+            try:
+                hidden=private_reach.inside(str(source),private_reach.folders(root))
+            except ValueError:
+                raise ValueError('the document folder registry is damaged (doctor says how to fix it); pdf print reads no file until it is') from None
+            if hidden:raise ValueError(f'--file is in the hidden document folder {hidden[2]}; agents never read hidden folders')
+            try:
+                with source.open(encoding='utf-8-sig') as fh:text=fh.read(pdf.SESSION_MAX+1)   # bounded: markdown_document refuses more
+            except (OSError,UnicodeDecodeError) as exc:
+                raise ValueError(f'cannot read --file {args.file}: {exc}') from None
+            doc=pdf.markdown_document(domain,text,args.title,args.project)
+            if args.format=='json' and not args.out:
+                return {'ok':True,'document':doc}
+            return pdf.export_document(domain,root,doc,name=doc['name'],stem=f'session-{doc["name"]}',**out)
         action=args.agent_action
         if action=='list':
             return {'ok':True,'documents':pdf_agent.list_documents(root,domain)}

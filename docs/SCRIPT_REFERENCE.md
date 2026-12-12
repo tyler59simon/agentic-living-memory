@@ -491,6 +491,33 @@ Mermaid diagrams are drawn before printing. A left-to-right flowchart that would
 
 A PDF export returns `{ok, domain, template|name, project?, path, format, theme, paper, chapters, sections, diagrams, pages, browser: {name, path}, diagram_results?: {drawn, failed, turned, landscape}, contents_numbered?}`.
 
+### Choosing a PDF
+
+`pdf suggest --request '...' [--project SLUG] [--ref REF ...] [--query Q] [--limit N]` ranks every kind of PDF for a request, with no model calls. `alm help pdf` tells agents to run it when the user asks for a PDF, and to print the top choice without asking. The kinds:
+
+| Kind | What it is | Cost |
+| --- | --- | --- |
+| `template:project`, `template:decisions`, `template:runbooks`, `template:notes`, `template:wiki` | The structured templates above | Free |
+| `agent:document` | A new `pdf agent build` document written to the request | Paid build |
+| `view:status`, `view:onboarding`, `view:decisions`, `view:roadmap`, `view:slide`, `view:architecture`, `view:design` | An agent view printed with `views render NAME --target pdf` (see Agent views) | Paid build, or free when a written view of the same preset and project is current |
+| `session` | Markdown the agent writes, printed with `pdf print` | Free |
+
+Each kind scores 10 points for every signal phrase of `SIGNALS` (`core/pdf_suggest.py`) that starts a word of the request, such as `status` and `manager` for `view:status` or `slide` and `meeting` for `view:slide`. The decisions view gets 5 more when the request names a reader (`READERS`), so a plain "why did we choose" request gets the free decision log. The project report scores 2 when `--project` is given, and the selected notes template scores 6 with `--ref` or `--query`.
+
+A kind is not viable, and has no commands, when following it would fail or print the wrong notes:
+
+- `--ref` or `--query` rules out every kind that prints the whole project or domain: the project report, decision log, runbook handbook and wiki templates, and every agent view (a view's `--ref` only adds a required note).
+- The project report needs `--project` and a note it prints (a brief, context, map, decision, policy, status, bug, risk or a plan with open items). The notes template needs `--ref` or `--query`. The runbook handbook needs runbook notes, and the decision log template decision, policy or preference notes.
+- An agent view needs a note of its preset's types (the decisions view: decision or policy). An agent document needs `--ref`, `--query` or a request whose search finds a note.
+- Paid builds are not viable when `model_runner` is `none`; a current saved view still prints.
+- When nothing is in scope (a registered project with no notes, or a query that finds none), only `session` is viable, and it scores 50.
+
+A roadmap with no dated note and an architecture view with no map or diagram lose 5 points. Ties go to free kinds, then to the order of the kinds above. A saved agent view is reused when it has the definition a new one would get: the same preset and project, and no tags, types, refs or `--request` of its own. It is built first when its notes changed, new notes are in scope, or a section is unwritten.
+
+The result is `{ok, domain, request, scope, existing, top, choices}`. `scope` has `project`, `refs`, `query`, `notes`, `types` (count by type), `with_diagrams`, `dated`, `open_items`, `done_items`, `overdue_items` and `last_updated`. `existing` lists the domain's agent views and saved agent documents. Each choice is `{kind, label, score, viable, paid, budget_usd, reuse, reasons, commands}`; `commands` are the argument lists to run after `alm`, in order (empty when the kind is not viable), and `reuse` names the saved view a view choice prints.
+
+`pdf print --file PATH.md [--title T] [--project SLUG]` prints a session document with the output flags above. A leading `# Title` line is the title unless `--title` is given; each `## ` heading outside a code fence starts a section, and text before the first one is an Overview section. The document prints as one chapter, like an agent document, and cites no notes. The default path is `<store>/.views/<domain>/pdf/session-<name>.pdf`. The file is read as UTF-8 (a BOM is dropped), at most 500,000 characters; a file inside a hidden document folder is refused. The hook auto-allows `pdf print` only when `--file` and `--out` are in the working folder or the session scratchpad.
+
 ## Binding
 
 `bind NAME PREFIX... [--include OTHER]` registers folders for a domain. `unbind NAME` removes the domain's binding, as a journaled change to `bindings.json` (to reverse it, run `bind` again). It is refused for a global domain, an unknown name, and while the domain's `notes` or `archive` folder holds any note: the error names `remap`, which moves the notes to another domain first. The domain's folders stay on disk.
@@ -1104,6 +1131,8 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `pdf agent show` | none |
 | `pdf browser` | none |
 | `pdf export` | `--agent`, `--archived`, `--contents`, `--cover`, `--format`, `--history`, `--limit`, `--no-brand`, `--out`, `--paper`, `--project`, `--query`, `--ref`, `--show-refs`, `--template`, `--theme`, `--title`, `--tone` |
+| `pdf print` | `--contents`, `--cover`, `--file`, `--format`, `--history`, `--no-brand`, `--out`, `--paper`, `--project`, `--show-refs`, `--theme`, `--title`, `--tone` |
+| `pdf suggest` | `--limit`, `--project`, `--query`, `--ref`, `--request` |
 | `project create/update/archive` | `--payload-file` |
 | `projects` | `--status` |
 | `promote` | `--only`, `--suggest` |

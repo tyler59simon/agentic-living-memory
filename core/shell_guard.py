@@ -754,30 +754,31 @@ def pdf_prompted(text, grammar):
 
 
 def pdf_write(text, grammar):
-    """True when a `pdf` command writes a file, deletes a saved document or spends money: anything but `export` or `agent export`
-    with `--format json` and no --out, `agent list`, `agent show` and `browser`. A command that does not parse counts as a write."""
+    """True when a `pdf` command writes a file, deletes a saved document or spends money: anything but `export`, `print` or
+    `agent export` with `--format json` and no --out, `agent list`, `agent show`, `suggest` and `browser`. A command that does not
+    parse counts as a write."""
     for args in _pdf_commands(text, grammar):
         if args is None:
             return True
         sub = getattr(args, 'agent_action', None)
-        if args.action == 'browser' or sub in {'list', 'show'}:
+        if args.action in {'browser', 'suggest'} or sub in {'list', 'show'}:
             continue
-        if (args.action == 'export' or sub == 'export') and args.format == 'json' and args.out is None:
+        if (args.action in {'export', 'print'} or sub == 'export') and args.format == 'json' and args.out is None:
             continue
         return True
     return False
 
 
 def _pdf_outs(words):
-    """The --out value of a `pdf` command as the CLI reads it, as a list ([] for none); ['']: the command does not parse."""
+    """The --out value of a `pdf` command, and the --file that `pdf print` reads, as the CLI reads them, as a list ([] for none);
+    ['']: the command does not parse."""
     rest = _subcommand_rest(words, 'pdf')
     if rest is None:
         return []
     args = _pdf_namespace(rest)
     if args is None:
         return ['']
-    out = getattr(args, 'out', None)
-    return [] if out is None else [str(out)]
+    return [str(v) for v in (getattr(args, 'out', None), getattr(args, 'file', None)) if v is not None]
 
 
 def maintenance_write(text, grammar):

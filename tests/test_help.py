@@ -18,6 +18,7 @@ ROOT=Path(__file__).resolve().parents[1]
 # The MCP tools (alm-read, alm-write) were named as an equal path on 2026-12-06 at the user's request.
 # The Writing style section and the update line were rewritten on 2026-12-10 for the 1.1.0 note standard, at the user's request:
 # a Summary, sections headed by content, tables, code blocks, diagrams, Open questions, References and History.
+# The PDF line (help pdf, pdf suggest) was added on 2026-12-12 at the user's request.
 OLD_BLOCK=r"""Living Memory applies only when this session's context contains a "Living Memory session=" line with a domain (hooks inject it at session start in bound projects); otherwise ignore this section. That hook context also gives CMD, the exact script command for the session's pinned domain, and the tag list; never work out the domain yourself.
 Living Memory: use the Living Memory script (CMD) for memory actions. Where the session lists the alm-read and alm-write MCP tools, they are an equal path for what they cover: they run the same commands, and the hook adds the session to alm-write calls; anything they have no argument for (--rule, --pin, doc, review, proposals, bulk writes) stays on CMD. Change memory only through CMD or alm-write: never create, edit, move or delete files in the memory store any other way, neither with editor tools nor with shell writes (Set-Content, Out-File, >, Move-Item, Remove-Item, cp, mv, rm, or a Python or Node one-liner); direct writes skip the revision check and can overwrite another agent's edit. Read relevant memory before decisions.
 
@@ -40,6 +41,7 @@ Capture: CMD capture --session SESSION [--global] --type TYPE [--concern CONCERN
   Use single quotes, literal in Bash and PowerShell (write ' as '' in PowerShell, '\'' in Bash). Long body: --content-file FILE.
 Keep current: CMD update REF --expected-revision REV --session SESSION --section 'Heading' 'whole new text' (rewrites that section), --add 'Heading' 'bullet' (appends, e.g. Open questions or History), --drop-section 'Heading', --add-link/--add-action '...' (--link/--action/--body overwrite) [--title '...']; replaced: capture ... --supersedes REF@REV; still true: CMD confirm REF --expected-revision REV; due notes: CMD review (confirm, update, supersede, archive or merge them).
 History: CMD log [--project P] [--since DATE].
+PDF: when the user asks for a PDF, follow CMD help pdf: it picks the kind (CMD pdf suggest) and prints it.
 Resuming: CMD open first; tick a done item: CMD check REF 'item' --expected-revision REV --session SESSION; finished: CMD resolve REF --expected-revision REV.
 No per-turn receipt unless Stop asks (then: CMD capture-finalize --session SESSION).
 Where Living Memory applies, it is the durable memory system: do not also write Claude auto-memory files for the same facts."""

@@ -10,7 +10,7 @@ footnotes, and Mermaid diagrams drawn before printing. export() writes the page,
 The page needs no network: styles, script, font and emblem are inline, and the data is a JSON block that the script turns into
 elements with textContent only. Note text is agent-written, so it never goes into markup unescaped."""
 from __future__ import annotations
-import html,json
+import html,json,re
 from pathlib import Path
 from .common import atomic_write
 from . import wiki
@@ -573,6 +573,50 @@ def export(domain,root,template,project=None,refs=(),query=None,limit=30,agent=F
     doc=document(domain,root,template,project,refs,query,limit,agent,archived,title)
     name=template+('-agent' if agent else '')+(f'-{project}' if project else '')
     return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template},history,show_refs,tone,no_brand)
+
+SESSION_MAX=500_000   # characters of a session document's Markdown
+
+def markdown_document(domain,text,title=None,project=None):
+    """A session document (`pdf print`): Markdown the agent wrote, as the document model. A leading `# Title` line is the title
+    unless `title` is given; each `## ` heading outside a code fence starts a section, and text before the first one is an
+    Overview section. It prints as one chapter, like an agent-written document, and cites no notes."""
+    text=str(text or '').replace('\r\n','\n').replace('\r','\n')
+    if not text.strip():raise ValueError('the Markdown file is empty')
+    if len(text)>SESSION_MAX:raise ValueError(f'the Markdown file is over {SESSION_MAX:,} characters')
+    lines=text.split('\n')
+    while lines and not lines[0].strip():lines.pop(0)
+    def heading(line,level):   # the text of an ATX heading, less an optional closing run of #s after a space
+        return re.sub(r'(?:^|[ \t]+)#+[ \t]*$','',line[level:].strip()).strip()
+    if lines and re.match(r'#[ \t]+\S',lines[0]):
+        first=heading(lines.pop(0),1)
+        title=title or first
+    title=' '.join(str(title or '').split())
+    if not title:raise ValueError('give --title, or start the file with a "# Title" line')
+    sections,current,fence=[],['Overview',[]],None
+    for line in lines:
+        m=re.match(r'[ \t]{0,3}(`{3,}|~{3,})',line)
+        if m and (fence is None or (m.group(1)[0]==fence[0] and len(m.group(1))>=len(fence) and not line.strip()[len(m.group(1)):].strip())):
+            fence=None if fence else m.group(1)
+        if fence is None and re.match(r'##[ \t]+\S',line):
+            sections.append(current)
+            current=[heading(line,2),[]]
+            continue
+        current[1].append(line)
+    sections.append(current)
+    sections=[(t,'\n'.join(b).strip('\n')) for t,b in sections if '\n'.join(b).strip()]
+    if not sections:raise ValueError('the Markdown file has headings but no text')
+    used=set()
+    out=[]
+    for t,body in sections:
+        base=re.sub(r'[^a-z0-9]+','-',t.lower()).strip('-') or 'section'
+        sid,n=base,2
+        while sid in used:sid,n=f'{base}-{n}',n+1
+        used.add(sid)
+        out.append({'id':sid,'title':t,'lead':'','body':body,'type':None,'ref':None,'updated':None,'sources':[]})
+    name='-'.join(re.findall(r'[a-z0-9]+',title.lower())[:6])[:40].strip('-') or 'document'   # the default file is session-<name>
+    return {'version':1,'kind':'session','template':None,'name':name,'title':title,'subtitle':'','domain':domain,'project':project,'generated':_now(),
+            'chapters':[{'id':'document','title':title,'blurb':'','sections':out}],
+            'notes':[{'id':s['id'],'ref':s['id'],'title':s['title'],'type':'section'} for s in out]}
 
 def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
                     history=False,show_refs=False,tone='white',no_brand=False,stem=None):
