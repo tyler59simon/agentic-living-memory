@@ -1,6 +1,6 @@
 """Session jobs (NOCLI-1): model work that the main agent of the current session does when the model runner is session (core/runner.py).
 
-A model-backed feature (maintenance, the digest refresh, the agent wiki and PDF builds) that would call `claude -p` writes a job instead:
+A model-backed feature (maintenance, the digest refresh, the agent wiki, PDF and view builds) that would call `claude -p` writes a job instead:
 the instructions, the JSON schema of the answer and the packet it would have sent. The agent reads it with `job show ID`, writes its answer
 to a file and runs `job submit ID --payload-file FILE`. The submit stores the answer and runs the feature again: the feature rebuilds its
 packet, finds the answer stored for exactly that packet (the job key is a hash of the kind and the packet) and checks and applies it as it
@@ -17,7 +17,7 @@ from .common import atomic_write, file_lock
 from .repository import canonical_json, now, read_json
 
 PREFIX = 'job-'
-KINDS = ('maintenance', 'wiki-outline', 'wiki-place', 'wiki-page', 'pdf-outline', 'pdf-place', 'pdf-section', 'digest', 'retrieval-labels', 'note-restructure')
+KINDS = ('maintenance', 'wiki-outline', 'wiki-place', 'wiki-page', 'pdf-outline', 'pdf-place', 'pdf-section', 'view-outline', 'view-place', 'view-section', 'digest', 'retrieval-labels', 'note-restructure')
 SHOW_CHARS = 60000   # packet characters per job show; --offset pages through a longer one
 ANSWER_MAX = 512 * 1024
 INSTRUCTIONS = ('This is model work Living Memory would otherwise send to a tool-free `claude -p` call. Follow the policy as your instructions. '
@@ -226,7 +226,7 @@ def resume(root, row):
     return getattr(importlib.import_module('.' + module, __package__), name)(root, owner)
 
 
-RESUME = {'maintenance': ('maintenance', 'resume_session'), 'wiki': ('wiki_agent', 'resume_session'), 'pdf': ('pdf_agent', 'resume_session'), 'digest': ('digest_refresh', 'resume_session'),
+RESUME = {'maintenance': ('maintenance', 'resume_session'), 'wiki': ('wiki_agent', 'resume_session'), 'pdf': ('pdf_agent', 'resume_session'), 'view': ('agent_views', 'resume_session'), 'digest': ('digest_refresh', 'resume_session'),
           'learning': ('learning', 'resume_session'), 'restructure': ('restructure', 'resume_session')}   # owner kind -> (core module, function(root, owner))
 
 

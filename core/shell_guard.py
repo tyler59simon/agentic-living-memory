@@ -652,14 +652,25 @@ def remote_sync(text, grammar, root):
     return False
 
 
+def views_build(text, grammar):
+    """True when a `views` command is `build` (it calls a model and costs money, so it is never auto-allowed, --dry-run included)."""
+    for words in _parsed(text, grammar) or []:
+        rest = _subcommand_rest(words, 'views')
+        if rest and 'build' in rest:   # any `build` word: a value that happens to be "build" only costs a prompt
+            return True
+    return False
+
+
 def views_write(text, grammar):
-    """True when a `views` command writes: add, remove, published, or render except `--format json` with no --out."""
+    """True when a `views` command writes: add, remove, published, build, or render except `--format json` with no --out."""
+    if views_build(text, grammar):
+        return True
     for words in _parsed(text, grammar) or []:
         rest = _subcommand_rest(words, 'views')
         if not rest:
             continue
         action = next((w for w in rest if not w.startswith('-')), 'list')
-        if action in {'add', 'remove', 'published'}:
+        if action in {'add', 'remove', 'published', 'build'}:
             return True
         if action == 'render' and (_option_values(rest, ('--out',)) or not _json_format(rest)):
             return True
@@ -891,7 +902,7 @@ def subagent_write_verb(text, grammar):
         return 'job'
     if 'maintenance' in tokens and {'run', 'enable', 'disable'} & set(tokens):
         return 'maintenance'
-    if 'views' in tokens and {'add', 'remove', 'published', 'render'} & set(tokens):
+    if 'views' in tokens and {'add', 'remove', 'published', 'render', 'build'} & set(tokens):
         return 'views'
     if 'wiki' in tokens:
         return 'wiki'
@@ -907,7 +918,7 @@ def subagent_write_verb(text, grammar):
 def auto_allowed(text, grammar, root, cwd, scratch=None):
     """True when an allow-listed memory command may skip the permission prompt."""
     parsed = _parsed(text, grammar)
-    if not parsed or wiki_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar, ('drop',)):
+    if not parsed or wiki_build(text, grammar) or views_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar, ('drop',)):
         return False
     try:
         from .paths import is_within

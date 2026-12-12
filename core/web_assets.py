@@ -194,7 +194,7 @@ def script_json(model):
 
 def out_path(root, out):
     """Resolve an explicit --out path; refuse writing inside the store except under .views/, and refuse the saved agent documents
-    (.views/<domain>/agent-pdf/ and agent-wiki/) and any lock file, which an export must not overwrite."""
+    (.views/<domain>/agent-pdf/, agent-wiki/ and agent-view/) and any lock file, which an export must not overwrite."""
     path = Path(out).resolve()
     root_resolved = Path(root).resolve()
     views = root_resolved / '.views'
@@ -204,6 +204,6 @@ def out_path(root, out):
         raise ValueError('--out must not be a .lock file')
     if is_within(path, views):
         parts = Path(os.path.relpath(path, views)).parts
-        if len(parts) > 1 and parts[1].lower() in {'agent-pdf', 'agent-wiki'}:
+        if len(parts) > 1 and parts[1].lower() in {'agent-pdf', 'agent-wiki', 'agent-view'}:
             raise ValueError(f'--out must not be inside .views/{parts[0]}/{parts[1]}, where the saved agent documents are')
     return path

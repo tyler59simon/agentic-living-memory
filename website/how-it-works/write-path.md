@@ -123,7 +123,7 @@ The note's `after_hash` is its revision.
 1. Rewrites `INDEX.md` and `ARCHIVE.md`.
 2. Runs `search.update_index`.
 3. Marks `.derived-dirty` clean.
-4. Schedules an Obsidian overlay sync when a vault is managed, and refreshes note views.
+4. Schedules an Obsidian overlay sync when a vault is managed, and refreshes note views and the live facts of agent views (no model call).
 
 A failure there leaves the note committed and adds `canonical_committed_index_dirty` to the receipt.
 

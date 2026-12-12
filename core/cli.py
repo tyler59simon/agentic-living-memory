@@ -158,7 +158,7 @@ def _type_name(value):
     raise argparse.ArgumentTypeError(f'invalid note type {value!r}; built-in types: '+', '.join(NOTE_TYPES))
 
 # Commands whose --type is a note type (log has a --type of its own).
-NOTE_TYPE_ARGS={'capture','propose','update','timeline','export','search'}
+NOTE_TYPE_ARGS={'capture','propose','update','timeline','export','search','views'}
 
 def _check_type_args(args,root):
     """Unknown --type values name the store's types, built-in and custom (argparse cannot: custom types live in the store)."""
@@ -1322,23 +1322,44 @@ def build_parser():
     q=vs.add_parser('list',description='List registered views (default)',help='List views (default)')
     common(q,True)
     q.add_argument('--all-domains',action='store_true',help='Every domain, not only --domain')
-    q=vs.add_parser('add',description='Register a note view',help='Add a view')
+    q=vs.add_parser('add',description='Register a note view (REF), or an agent view of a project for an audience (--preset)',help='Add a view')
     common(q,True)
-    q.add_argument('reference',help='The note (REF, ID prefix or exact title)')
-    q.add_argument('--title',help="The view's short title (default: the note title)")
+    q.add_argument('reference',nargs='?',help='The note (REF, ID prefix or exact title); leave out with --preset')
+    q.add_argument('--title',help="The view's short title (default: the note title, or the preset's name and the project)")
+    q.add_argument('--preset',choices=['status','onboarding','decisions','roadmap','slide','architecture','design'],
+                   help='An agent view: a model writes it for this audience from the project\'s notes (see views build)')
+    q.add_argument('--name',help='The agent view\'s name (lowercase letters, digits and hyphens; default PRESET or PRESET-PROJECT)')
+    q.add_argument('--project',help='--preset: the project slug whose notes it covers (default: the whole domain)')
+    q.add_argument('--tag',action='append',default=[],help='--preset: only notes with this tag (repeatable: all must match)')
+    q.add_argument('--type',action='append',default=[],help="--preset: only notes of this type (repeatable; default: the preset's types)")
+    q.add_argument('--ref',action='append',default=[],help='--preset: a note the view must use (repeatable)')
+    q.add_argument('--request',help='--preset: what the user adds to the preset\'s brief (subject, reader, tone)')
+    q=vs.add_parser('build',description='Write the text of an agent view with a model (only the sections whose notes changed)',help='Build an agent view')
+    common(q,True)
+    q.add_argument('reference',help='The agent view\'s name')
+    q.add_argument('--restructure',action='store_true',help='Plan the sections again (a changed definition does this on its own)')
+    q.add_argument('--model',help='The Claude model alias (default sonnet)')
+    q.add_argument('--budget',help='Most to spend, in USD (default 3.00); the build stops when it is used and the next one continues')
+    q.add_argument('--dry-run',action='store_true',help='Print the calls it would make; spends nothing')
+    q.add_argument('--progress',action='store_true',help='One JSON line per finished call on stderr')
+    q.add_argument('--runner',choices=['claude','session','none'],help='The model runner (default: the model_runner setting; session writes jobs for this session)')
     q=vs.add_parser('remove',description='Remove a registered view',help='Remove a view')
     common(q,True)
-    q.add_argument('reference',help='Note REF, ID or title')
+    q.add_argument('reference',help='Note REF, ID or title, or an agent view\'s name')
     q=vs.add_parser('render',description='Render one view or all views',help='Render views')
     common(q,True)
-    q.add_argument('reference',nargs='?',help='The note (REF, ID prefix or exact title)')
+    q.add_argument('reference',nargs='?',help='The note (REF, ID prefix or exact title), or an agent view\'s name')
     q.add_argument('--all',action='store_true',help='Render every registered view')
-    q.add_argument('--target',choices=['local','artifact'],default='local',help="local (dark, reloads itself) or artifact (follows the viewer's theme)")
+    q.add_argument('--target',choices=['local','artifact','pdf'],default='local',help="local (dark, reloads itself), artifact (follows the viewer's theme) or pdf (agent views)")
     q.add_argument('--format',choices=['html','json'],default='html',help='The page, or the view model as JSON')
     q.add_argument('--out',type=Path,help='Write here instead of the standard path')
+    q.add_argument('--paper',choices=['letter','a4'],default='letter',help='--target pdf: paper size (default letter)')
+    q.add_argument('--theme',choices=['purple','emerald','emerald-light'],default='emerald-light',help='--target pdf: page theme (default emerald-light)')
+    q.add_argument('--cover',action='store_true',help='--target pdf: start with a cover page')
+    q.add_argument('--contents',action='store_true',help='--target pdf: add a contents page')
     q=vs.add_parser('published',description='Record where an artifact view was published',help='Record published URL')
     common(q,True)
-    q.add_argument('reference',help='The note (REF, ID prefix or exact title)')
+    q.add_argument('reference',help='The note (REF, ID prefix or exact title), or an agent view\'s name')
     q.add_argument('--url',required=True,help='Where the artifact page lives')
     p=sub('wiki')
     p.add_argument('--archived',action='store_true',help='Include retired notes')
@@ -1501,7 +1522,7 @@ def build_parser():
 _DEFAULT_SUBACTION={'proposals':({'list','show','accept','reject'},'list'),'job':({'list','show','submit','drop'},'list'),
                     'learning':({'status','run','accept','reject','resolve'},'status'),
                     'aliases':({'list','remove'},'list'),
-                    'views':({'list','add','update','remove','render','published'},'list'),
+                    'views':({'list','add','build','remove','render','published'},'list'),
                     'taxonomy':({'show','add'},'show')}
 _GLOBAL_VAL_OPTS={'--root','--domain','--cwd','--actor'}
 
@@ -1616,6 +1637,12 @@ def main(argv=None):
             raise ValueError('Subagents only read document folder pages; stage an edit with doc propose; run writes as --actor main')
         if cmd=='views' and (args.action or 'list')!='list' and args.actor=='subagent' and not (args.action=='render' and getattr(args,'format',None)=='json' and not getattr(args,'out',None)):
             raise ValueError('Subagents are read-only: views list and render --format json (no --out) are allowed; run the rest as --actor main')
+        if cmd=='views' and args.action=='build' and os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):
+            raise ValueError('An agent view cannot be built from inside a model call')
+        if cmd=='views' and args.action=='add':
+            stray=[f for f,v in (('--name',args.name),('--project',args.project),('--tag',args.tag),('--type',args.type),('--ref',args.ref),('--request',args.request)) if v and not args.preset]
+            if stray:raise ValueError(', '.join(stray)+(' only applies' if len(stray)==1 else ' only apply')+' with --preset')
+            if bool(args.preset)==bool(args.reference):raise ValueError('views add takes a note (REF) or --preset, not both')
         if cmd=='wiki':
             stray=[f for f,v in (('--restructure',args.restructure),('--model',args.model),('--budget',args.budget),('--dry-run',args.dry_run),('--progress',args.progress),('--runner',args.runner)) if v and not args.build]
             if args.build and not args.agent:raise ValueError('--build needs --agent')
@@ -1660,7 +1687,7 @@ def main(argv=None):
         # recorded is refused before anything changes, not after (MCP-1 stage 2 review S1).
         if cmd in RECEIPT_COMMANDS and getattr(args,'session',None):args.turn=_turn(root,args.session,getattr(args,'turn',None))
         result=handler(args,root,domain,cwd,session,subs)
-        code=1 if cmd in {'wiki','pdf'} and isinstance(result,dict) and result.get('ok') is False else 0   # a build that stopped on an error
+        code=1 if cmd in {'wiki','pdf','views'} and isinstance(result,dict) and result.get('ok') is False else 0   # a build that stopped on an error
         invocation['result']=result
         invocation['code']=code
         _emit(result,args)
@@ -2494,15 +2521,51 @@ def _cmd_views(args,root,domain,cwd,session,subs):
         if not domain and not args.all_domains:
             raise ValueError(UNBOUND)
         return views.listing(root,None if args.all_domains else domain)
+    pdf_opts=dict(paper=args.paper,theme=args.theme,cover=args.cover,contents=args.contents) if action=='render' else None
     if action=='render' and args.all:
         if ref:
             raise ValueError('Name one note or pass --all, not both')
         if args.out:
             raise ValueError('--out needs exactly one view')
-        rows=views.render(root,views.note_rows(root),args.target,None,args.format)
+        if args.target=='pdf':
+            raise ValueError('--target pdf prints one agent view; name it')
+        rows=views.render(root,views.rows(root),args.target,None,args.format)
         return {'ok':True,'count':len(rows),**({'models':[r['model'] for r in rows]} if args.format=='json' else {'rendered':rows})}
+    if action=='add' and args.preset:
+        if not domain:
+            raise ValueError(UNBOUND)
+        from . import agent_views
+        scope,request=agent_views.check_scope(root,domain,args.preset,args.project,args.tag,args.type,args.ref,args.request)
+        name=args.name or (f'{args.preset}-{args.project}' if args.project else args.preset)[:48].rstrip('-')
+        return views.add_agent(root,domain,name,args.preset,scope,request,args.title)
     if not ref:
-        raise ValueError(f'views {action} needs a note: REF, ID prefix or exact title')
+        raise ValueError(f'views {action} needs a note (REF, ID prefix or exact title) or the name of an agent view')
+    agent=next((v for v in views.agent_rows(root) if v['domain']==domain and v['name']==ref),None) if domain else None
+    if action=='build':
+        if not domain:
+            raise ValueError(UNBOUND)
+        from . import agent_views
+        def progress(event):
+            print(json.dumps(event,separators=(',',':')),file=sys.stderr,flush=True)
+        return agent_views.build(root,domain,ref,args.restructure,args.model or agent_views.DEFAULT_MODEL,agent_views.DEFAULT_BUDGET if args.budget is None else args.budget,
+                                 args.dry_run,progress if args.progress else None,runner=args.runner)
+    if agent is not None and action!='add':   # `views add REF` registers a note view even when REF is also an agent view's name
+        if action=='remove':
+            return views.remove(root,views.key(agent))
+        if action=='published':
+            if not args.url:
+                raise ValueError('views published needs --url')
+            return views.published(root,views.key(agent),args.url,views.project_key(cwd))
+        from . import browser_print
+        try:
+            rows=views.render(root,[agent],args.target,args.out,args.format,pdf_opts)
+        except browser_print.PrintError as exc:
+            raise ValueError(f'{exc.reason_code}: {exc.detail}') from None
+        if args.format=='json':
+            return {'ok':True,'model':rows[0]['model'],**({'path':rows[0]['path']} if 'path' in rows[0] else {})}
+        return dict(rows[0],ok=True) if args.target=='pdf' else {'ok':True,'target':args.target,'path':rows[0]['path'],**({'warning':rows[0]['warning']} if rows[0].get('warning') else {})}
+    if action=='render' and args.target=='pdf':
+        raise ValueError('--target pdf is for agent views; print a note with pdf export --template notes --ref REF')
     try:
         d,n=_reference(ref,domain,root)
     except ValueError:

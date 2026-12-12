@@ -46,7 +46,7 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Note types | types [--all] (read-only): `{ok, types:[{name,builtin,status,description,summary,sections,actions,review_days,concern,subject,created?,updated?}], warnings}`, built-in types first; `--all` adds retired custom types; warnings name note types in use that are not registered. type create\|update\|retire [--payload-file FILE] (payload on stdin otherwise; direct, journaled, undoable): create takes `name`, `description` and optionally `summary`, `sections`, `actions`, `review_days`, `concern`, `subject`; update takes `name` and any of those plus `status` (active\|retired); retire takes `name`. See [NOTE_TYPES.md](NOTE_TYPES.md#custom-types). |
 | Knowledge base | ask QUESTION [--limit 5]; search QUERY --sources; sources; source-sync [NAME] [--rebuild] [--all-remote]; source add\|remove\|implicit [--payload-file FILE] (see Knowledge base commands below) |
 | Digest notes | ingest-scan [--source NAME] [--limit 50] [--changed] (`--changed`: neither current nor skipped files; read-only, subagents may run it; needs a synced index): `{ok, domain, total, counts:{new,stale,current,skipped}, shown, items:[{path, source, kind, size, status, abs, digest?, file?}]}`, ranked; capture\|update `--source PATH` (repeatable; stores `sources: [{path, sha256}]`); `scripts/ingest_run.py` (below); ingest-skip [--payload-file FILE] (`{"skipped": [{"path", "reason"}, ...], "clear": ["path", ...]}`) |
-| Views | views [--all-domains] (read-only): `{ok, views:[...]}`, one row per view (`{note,domain,title,note_title,path,fresh,artifact_url,artifact_current,exists}`); views add REF [--title SHORT]; views remove REF; views render REF\|--all [--target local\|artifact] [--format html\|json] [--out FILE]; views published REF --url URL (see Views below) |
+| Views | views [--all-domains] (read-only): `{ok, views:[...]}`, one row per view (note view: `{note,domain,title,note_title,path,fresh,artifact_url,artifact_current,exists}`; agent view: `{kind:"agent",name,preset,scope,...}`); views add REF [--title SHORT]; views add --preset status\|onboarding\|decisions\|roadmap\|slide\|architecture\|design [--name NAME] [--project SLUG] [--tag TAG]... [--type TYPE]... [--ref REF]... [--request TEXT] [--title SHORT]; views build NAME [--restructure] [--model M] [--budget USD] [--dry-run] [--progress] [--runner R]; views remove REF\|NAME; views render REF\|NAME\|--all [--target local\|artifact\|pdf] [--format html\|json] [--out FILE] [--paper] [--theme] [--cover] [--contents]; views published REF\|NAME --url URL (see Views below) |
 | Wiki | wiki [--project SLUG] [--archived] [--format html\|json] [--out FILE] [--theme purple\|emerald\|emerald-light]; `wiki --agent [--project SLUG] [--format html\|json] [--out FILE] [--theme T]`; `wiki --agent --build [--project SLUG] [--restructure] [--model ALIAS] [--budget USD] [--dry-run] [--progress]` (see Wiki commands and Wiki below) |
 | Import/export | ingest [--source DIR] [--redact] [--allow-similar]; export --out FILE [--type T]... [--tag TAG]... [--all]; import FILE [--domain D] |
 | Derived views | sync VAULT; overlay-build VAULT; overlay-teardown VAULT; overlay-sync-all [--primary DOMAIN] (every domain with a managed vault; the Claude Code SessionEnd hook runs it) |
@@ -298,9 +298,9 @@ Auto-attribution works as for projects (above), by the system's `repos`, for act
 
 ## Views
 
-A view shows one note as a self-contained HTML dashboard.
+A view is a self-contained HTML dashboard of one of two kinds. A note view shows one note's action items as a work board. An agent view presents a project's notes to an audience: a model writes its text, and the page fills in counts, item lists, dates, statuses and diagrams from the notes (see [Agent views](#agent-views)).
 
-The registry is `<store>/views.json`: `{"version":2,"views":[{"note":"<full id>","domain":"...","title":"<short title>","added":"<iso>","artifact_url":null,"published_revision":null}]}`. A version 1 file still loads.
+The registry is `<store>/views.json`: `{"version":2,"views":[{"note":"<full id>","domain":"...","title":"<short title>","added":"<iso>","artifact_url":null,"published_revision":null}]}`. A version 1 file still loads. Once an agent view is added the file is version 3, which ALM 1.1.0 and earlier refuse to read; removing the last agent view writes version 2 again.
 
 It is protected config and part of `backup`, and its writes are journaled (kinds `views_add`, `views_remove`, `views_published`), so `undo` reverts them. The commands are direct: they change only derived output, never a note, so there is no plan or digest step.
 
@@ -328,7 +328,9 @@ The model (`views render --format json`): `id`, `domain`, `title`, `type`, `stat
 
 Action items are read as described in [WRITING.md](WRITING.md). The page has no network access: styles, script, the Plus Jakarta Sans font (SIL OFL, `assets/OFL-plus-jakarta-sans.txt`) and the logo are inline, and note text only reaches the page as JSON that the script turns into text nodes.
 
-The page lists the items under Open, Done and All tabs, with a search box, a sort (written order, priority, ID) and one chip per tag. Chips combine by kind: tags of one kind (priority `P1`-`P3`, status words such as `approved` or `failed`, and any other tag) match with OR, and different kinds match with AND.
+Each item also carries `due`, `owner` and `priority` from its tail (`(due: YYYY-MM-DD, owner: NAME, priority: high)`, see [WRITING.md](WRITING.md)), and its `text` leaves the tail out. The page shows them as chips; a due date is marked overdue or due soon from the date the page is read, not the date it was rendered.
+
+The page lists the items under Open, Done and All tabs, with a search box, a sort (written order, priority, due date, ID) and one chip per tag. A `[P1]` tag sets the priority order; an item without one sorts by its tail's priority. Chips combine by kind: tags of one kind (priority `P1`-`P3`, status words such as `approved` or `failed`, and any other tag) match with OR, and different kinds match with AND.
 
 The local page is dark, reloads itself every 15 seconds while visible, and keeps its filters in `location.hash`; the artifact page follows the viewer's light or dark theme and never reloads. Both use the Emerald Enterprise Dark colours; the artifact page uses Emerald Enterprise Light for light-mode viewers.
 
@@ -339,6 +341,54 @@ A page published as a Claude artifact is a copy: nothing local can push to claud
 Claude's session start and prompt context therefore carry one line per view whose `artifact_url` is set and whose `published_revision` differs from the note's current revision (read from `.cache/views.json`) and whose `project` is unset or is the session's repo: run `views render REF --target artifact`, publish the printed file to the URL with the Artifact tool, then run `views published REF --url URL`.
 
 Other agents never see the line.
+
+### Agent views
+
+An agent view is a project's notes written up for one audience by a model, as a page you can open locally, publish as an artifact or print. `core/agent_views.py` holds the presets and the engine, `core/view_layouts.py` the page.
+
+| Preset | Audience and form | Sections | Blocks | Default types |
+| --- | --- | --- | --- | --- |
+| `status` | A manager or sponsor: where things stand, what changed, what is next, risks | 2-6 | facts, items, cards, prose | all |
+| `onboarding` | A new contributor, in reading order, with a contents rail | 3-12 | prose, cards, diagram | all |
+| `decisions` | Reviewers: a searchable register of decisions by theme | 1-6 | register, prose | decision, policy |
+| `roadmap` | Done, now, next and later on a timeline | 2-8 | timeline, items, cards, prose | all |
+| `slide` | A deck, one idea per screen; arrow keys, Page Up and Down, Space, Home, End or a swipe move between slides | 3-12 | facts, cards, timeline, diagram, prose | all |
+| `architecture` | Engineers: overview diagram, components, data, integrations, decisions, constraints | 3-10 | diagram, cards, register, prose | map, knowledge, decision, policy, brief |
+| `design` | A design document: context, goals, proposed design, alternatives, decisions, risks, open questions | 4-10 | prose, cards, diagram, register, items | decision, plan, research, knowledge, risk, brief |
+
+`views add --preset P` registers the view (journaled as `views_add`) and renders a page that says it is not built yet. `--name` defaults to the preset, or `PRESET-PROJECT` with `--project`. The scope is the active notes of `--project` (the wiki's project rule; the whole domain without it), narrowed to `--type` (default: the preset's types) and to notes that carry every `--tag`; each `--ref` note is always in scope, even a note of another project. `--request` adds to the preset's brief (subject, reader, tone, at most 2,000 characters). Running `views add --preset` again with the same name changes the definition, and the next build plans the text again; the result says `status: changed`.
+
+`views build NAME` writes the text with the agent PDF engine (outline call, a place call for new notes, one call per section; `--budget` default 3.00 USD, `--model` default sonnet, `--runner session` writes jobs of kinds `view-outline`, `view-place` and `view-section`). A rebuild calls the model only for sections whose cited notes changed, plus one place call when new notes are in scope. It is never auto-allowed (the harness asks first, `--dry-run` included), subagents cannot run it, and it is refused inside a model call. The text is saved to `<store>/.views/<domain>/agent-view/view-<name>.json` (derived, not journaled; `--out` may not point there). `views remove NAME` keeps that file, so `undo` brings the view back built.
+
+### Agent view blocks
+
+Each section is a lead (its headline) and one to six blocks. The model writes the text; the page fills in what the notes say now:
+
+| Block | The model writes | The page fills in |
+| --- | --- | --- |
+| prose | Markdown with [N] citations (no Mermaid) | nothing |
+| cards | a title and text per card, optionally the note it is about | that note's type, status and updated date |
+| timeline | a date, title and text per entry; the date must appear in one of the section's sources (a quarter, YYYY-Qn, needs a date in it or the quarter written out) | nothing |
+| facts | a metric and an optional label, never a value | the value: `open_items`, `done_items`, `overdue_items`, `due_soon_items` (7 days), `notes`, `decisions`, `open_risks`, `open_bugs`, `last_updated` |
+| register | one row per note, with what was decided and why | the note's date, status and successor |
+| items | a state (`open`, `overdue`, `due_soon`, `done`, `all`), a limit and optionally some notes | the action items, with due, owner and priority |
+| diagram | a cited note and which of its Mermaid diagrams to show, and a caption | the diagram's source, read from the note |
+
+Validation refuses a block kind the preset does not use, a facts entry with a value, a timeline date no source states, a diagram index the note does not have, a Mermaid fence in prose and a section that cites nothing. Citation markers across the lead and every block share one footnote order. Overdue and due-soon counts are worked out in the page from the day it is read.
+
+### Agent view staleness
+
+`reconcile` re-renders the local page of every agent view in the written domain with no model call, so figures, lists, statuses and diagrams follow every write. It also records in `.cache/views.json` how many written sections cite a changed or retired note (`changed`) and how many notes in scope the last build did not see (`new`). Between builds a note counts as in the project when it carries the `project/<slug>` tag; the build saves the tagged notes the exact project rule left out (`passed`), so they are not counted as new.
+
+A note tagged for another project since the build leaves the view at once. A note made from a file now in a hidden document folder is left out of the page, with every section that cites it, as the build leaves it out.
+
+The page shows a banner when either is above zero, and Claude's session start and prompt context carry `View "T" is behind its notes (...): run alm views build NAME`, once per state, under the same repo rule as published views. A published agent view also gets the republish line whenever its rendered page changed.
+
+`views render NAME --target pdf` prints the view through the PDF pipeline to `<store>/.views/<domain>/pdf/views/<name>.pdf` (or `--out`), with `--paper`, `--theme`, `--cover` and `--contents`; facts become a table with the values of the day, items a checklist and diagrams Mermaid figures. A slide deck prints as continuous sections. `views render NAME --format json` prints the page model and is allowed for subagents.
+
+Each preset has its own page in the emerald palette, the same in light and dark viewers: `status` opens with a done-versus-open ring and the first facts block; `decisions` is one ledger with a search and status filter for every register; `roadmap` has a dated track of every timeline entry, coloured by section; `onboarding` is a route of numbered stops with reading times; `architecture` is a blueprint with the first diagram on its first screen and a contents rail; `design` is a paper document with a document table and numbered sections; `slide` is the deck.
+
+`views render` (and the render at the end of `views build`) draws the page's Mermaid diagrams once in a headless browser and keeps them in `<store>/.cache/view-diagrams/`, so the page carries SVG images and not the Mermaid library (about 5.5 MB). The refresh after a write only reuses drawings already there; a diagram with none is drawn in the reader's browser, and the page then carries the library. Drawing runs before the store lock is taken, so other writes do not wait for the browser; printing a PDF does too. With no usable browser the result (of `views render` or `views build`) has a `warning` and the page draws its diagrams itself.
 
 ## Wiki
 
@@ -1108,10 +1158,11 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `validate` | none |
 | `version` | none |
 | `views` | none |
-| `views add` | `--title` |
+| `views add` | `--name`, `--preset`, `--project`, `--ref`, `--request`, `--tag`, `--title`, `--type` |
+| `views build` | `--budget`, `--dry-run`, `--model`, `--progress`, `--restructure`, `--runner` |
 | `views list` | `--all-domains` |
 | `views published` | `--url` |
 | `views remove` | none |
-| `views render` | `--all`, `--format`, `--out`, `--target` |
+| `views render` | `--all`, `--contents`, `--cover`, `--format`, `--out`, `--paper`, `--target`, `--theme` |
 | `wiki` | `--agent`, `--archived`, `--budget`, `--build`, `--dry-run`, `--format`, `--model`, `--out`, `--progress`, `--project`, `--restructure`, `--runner`, `--theme` |
 <!-- flags:end -->

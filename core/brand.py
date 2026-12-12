@@ -119,6 +119,6 @@ def note_project(note,known):
 def refresh_views(root):
     """Re-render the local dashboard pages after a brand change (their cache records the brand they show). It never raises."""
     from . import views
-    try:domains=sorted({v['domain'] for v in views.note_rows(root)})
+    try:domains=sorted({v['domain'] for v in views.rows(root)})
     except Exception:return
     for domain in domains:views.refresh(domain,root)

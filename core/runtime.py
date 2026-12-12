@@ -19,7 +19,7 @@ from .shell_guard import (
     active,_norm,shell_command,shell_grammar,argv_grammar,_words,_parsed,_option_width,_subcommand,memory_subcommand,
     _names_memory,_doc_action,doc_write,serve_command,_command_words,_memory_option_words,include_private,
     _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,_option_values,remote_sync,
-    views_write,_json_format,wiki_build,wiki_write,pdf_build,pdf_prompted,pdf_write,maintenance_write,maintenance_paid,rebaseline_write,
+    views_write,views_build,_json_format,wiki_build,wiki_write,pdf_build,pdf_prompted,pdf_write,maintenance_write,maintenance_paid,rebaseline_write,
     proposals_write,taxonomy_write,memory_write,subagent_write_verb,auto_allowed,
     _positional,_sed_script_safe,_sed_readonly,_awk_readonly,_xargs_command,_readonly_segment,_shell_pipelines,
     readonly_shell,writing_shell_text,shell_write_targets,

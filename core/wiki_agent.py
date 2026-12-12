@@ -630,16 +630,10 @@ def case_warnings(title, body):
     return [case_warning(h) for h in heads if h and title_case(h)]
 
 
-def validate_page(report, manifest, titles):
-    """{lead, body, sources: [note ids in order of first citation]}. The model's [N3] markers become [^k], numbered in order of first
-    appearance (the lead first), and [[P4]] becomes [[Page title]]. `titles` maps the packet's P keys to page titles."""
-    _shape(report, ('lead', 'body', 'cited'), 'page')
-    notes = manifest['notes']
-    # The page drops every carriage return before it renders, so the check must see the text the same way.
-    lead, body = (_text(report[k], k, limit).replace('\r', '') for k, limit in (('lead', LEAD_MAX), ('body', BODY_MAX)))
-    _keys(report['cited'], notes, 'cited', SOURCES_MAX, NOTE_KEY)
-    if FOOTNOTE.search(_blank_code(lead, True)) or FOOTNOTE.search(_blank_code(body)):
-        raise WikiError('the text has [^k] footnotes of its own; it must cite with [N1] markers')
+def number_citations(fields, notes, titles):
+    """(texts, order) for [(text, is_lead)]: each [N3] marker outside code becomes [^k], numbered in order of first appearance across
+    all the fields in turn, and [[P4]] becomes [[Page title]]. `notes` maps the packet's N keys and `titles` its P keys; order lists
+    the N keys cited, first appearance first. A field with is_lead is drawn as one run of text, with no blocks."""
     order = []
 
     def rewrite(match):
@@ -657,14 +651,27 @@ def validate_page(report, manifest, titles):
             marks += f'[^{order.index(key) + 1}]'
         return marks, starts
     numbered = []
-    for text, is_lead in ((lead, True), (body, False)):
+    for text, is_lead in fields:
         text, made = _number(text, is_lead, rewrite)
         # Numbering can change what the page reads as code: a [N1] link label becomes a citation whose URL backtick pairs with
         # a later one, or a marker split over two lines joins them. The page must show exactly the citations made, where made.
         if _shown(text, is_lead) != made:
             raise WikiError('numbering the citations changes what the page shows as code; keep each [N1] marker on one line and out of link labels')
         numbered.append(text)
-    lead, body = numbered
+    return numbered, order
+
+
+def validate_page(report, manifest, titles):
+    """{lead, body, sources: [note ids in order of first citation]}. The model's [N3] markers become [^k], numbered in order of first
+    appearance (the lead first), and [[P4]] becomes [[Page title]]. `titles` maps the packet's P keys to page titles."""
+    _shape(report, ('lead', 'body', 'cited'), 'page')
+    notes = manifest['notes']
+    # The page drops every carriage return before it renders, so the check must see the text the same way.
+    lead, body = (_text(report[k], k, limit).replace('\r', '') for k, limit in (('lead', LEAD_MAX), ('body', BODY_MAX)))
+    _keys(report['cited'], notes, 'cited', SOURCES_MAX, NOTE_KEY)
+    if FOOTNOTE.search(_blank_code(lead, True)) or FOOTNOTE.search(_blank_code(body)):
+        raise WikiError('the text has [^k] footnotes of its own; it must cite with [N1] markers')
+    (lead, body), order = number_citations(((lead, True), (body, False)), notes, titles)
     if not order:
         raise WikiError('the page cites no source')
     if len(lead) > LEAD_MAX or len(body) > BODY_MAX:
@@ -1061,7 +1068,7 @@ class Build:
         if packet is None:
             self.failed.append({'page': pid, 'reason': 'none of its source notes is in scope any more'})
             return self.tick('page', pid, title, False)
-        value, reason, skipped, cost = self.ask('page', packet, lambda r: validate_page(r, manifest, titles), title)
+        value, reason, skipped, cost = self.ask('page', packet, lambda r: self.validate_answer(r, manifest, titles), title)
         if skipped:
             return
         with self.mu:
@@ -1075,6 +1082,10 @@ class Build:
                 self.save()
                 self.written.append(pid)
         self.tick('page', pid, title, value is not None)
+
+    def validate_answer(self, report, manifest, titles):
+        """A page call's answer, validated (a subclass, core/agent_views.py, checks its own answer shape)."""
+        return validate_page(report, manifest, titles)
 
     def apply_page(self, pid, value, cost):
         from .style import style_warnings

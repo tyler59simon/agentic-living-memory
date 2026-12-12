@@ -225,7 +225,7 @@ class RegistryFile(Fixture):
         note_id=self.plan_note();self.add(note_id);registry=self.raw();registry['version']=1;(self.root/'views.json').write_text(json.dumps(registry))
         self.assertEqual([r['note'] for r in self.ok('views')['views']],[note_id])
         row={'note':note_id,'domain':'demo','title':'t'}
-        for broken in ({'version':3,'views':[]},{'version':2,'views':[dict(row,domain='../x')]},{'version':2,'views':[{'title':'t'}]},{'version':2,'views':[row,row]}):
+        for broken in ({'version':4,'views':[]},{'version':2,'views':[dict(row,domain='../x')]},{'version':2,'views':[{'title':'t'}]},{'version':2,'views':[row,row]}):
             with self.subTest(broken=broken):
                 (self.root/'views.json').write_text(json.dumps(broken));self.assertEqual(self.cli('views')[0],2)
 

@@ -575,8 +575,9 @@ def export(domain,root,template,project=None,refs=(),query=None,limit=30,agent=F
     return _write(root,doc,name,theme,paper,cover,contents,fmt,out,{'template':template},history,show_refs,tone,no_brand)
 
 def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
-                    history=False,show_refs=False,tone='white',no_brand=False):
-    """Write a document model built elsewhere (pdf_agent.to_document): default path <store>/.views/<domain>/pdf/agent-<name>.<ext>."""
+                    history=False,show_refs=False,tone='white',no_brand=False,stem=None):
+    """Write a document model built elsewhere (pdf_agent.to_document, agent_views.to_document): default path
+    <store>/.views/<domain>/pdf/<stem>.<ext>, where stem is agent-<name> unless given (an agent view's is views/<name>)."""
     if doc.get('domain')!=domain:raise ValueError('the document belongs to another domain')
     if out is None and not name:raise ValueError('export_document needs a name or --out')
-    return _write(root,doc,f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone,no_brand)
+    return _write(root,doc,stem or f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone,no_brand)

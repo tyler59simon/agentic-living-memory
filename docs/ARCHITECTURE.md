@@ -167,9 +167,28 @@ The page is derived and never read back:
 
 The single hook point is the end of `repository.reconcile()`, after the overlay block and whether or not `sync_overlay` is set. Agent writes, bulk writes and Obsidian sync therefore all reach `views.refresh(domain, root)`. With no `views.json` it costs one stat. Otherwise it re-renders the local page of each view in that domain whose note revision differs from the one cached in `.cache/views.json`. It catches and logs its own errors (`logs.swallowed`), so a rendering failure never changes the write's receipt.
 
-Pages live under `.views/<domain>/`. That folder and `.cache/views.json` are excluded from snapshots and relocation (`views render --all` rebuilds them) and denied to agent writes. `views.json` itself is protected config, backed up, journaled through `repository.transaction` (kinds `views_add`, `views_update`, `views_remove`, `views_published`) and reverted by `undo`.
+Pages live under `.views/<domain>/`. That folder and `.cache/views.json` are excluded from snapshots and relocation (`views render --all` rebuilds them) and denied to agent writes. `views.json` itself is protected config, backed up, journaled through `repository.transaction` (kinds `views_add`, `views_remove`, `views_published`) and reverted by `undo`.
 
 The `artifact` target is a copy that someone else hosts. A local hook cannot push to claude.ai, so an artifact is refreshed only when a Claude session sees the hint in its session-start or prompt context, republishes it with the Artifact tool, then records it with `views published`. The hint is decided from `views.json` and the cache alone, with no note parsed, and appears only in the repo that published the view when the entry records one.
+
+An agent view (`kind: 'agent'` in `views.json`, which makes the file version 3) presents a project's notes to an audience. Its text is model-written and its facts are live, so the two parts go stale on different clocks:
+
+```mermaid
+flowchart LR
+  A["views add --preset P"] --> R["views.json entry"]
+  R --> B["views build NAME: model calls"]
+  B --> D[".views/D/agent-view/view-NAME.json"]
+  W["Committed write"] --> F["views.refresh: no model call"]
+  D --> F
+  F --> L["Local page: live counts, items, statuses, diagrams"]
+  F --> C[".cache/views.json: changed, new"]
+  C --> H["behind(): build and republish hints"]
+```
+
+- `core/agent_views.py` holds the presets, the section policy and schema per preset, `validate_section` and `ViewBuild`, a subclass of `pdf_agent.PdfBuild`. A section is a lead and typed blocks; `wiki_agent.Build.validate_answer` and `wiki_agent.number_citations` let the subclass check its own answer shape with the same citation numbering.
+- The model never writes a value that changes between builds. A facts block names a metric, an items block a filter, a register row or card a note, and a diagram block a note's Nth Mermaid fence; `page_model` fills them from inventory records when the page is rendered. Timeline dates must appear in a cited source.
+- `refresh` handles agent views in the written domain from the same inventory read as note views. It decides scope without the wiki model: the view's types and tags, and the project by its `project/<slug>` tag or by the `seen` list the last build saved with the exact rule. It renders only when a hash of the page model changes, and saves `changed` and `new` for `behind()`.
+- `core/view_layouts.py` draws the page with the wiki's Markdown renderer, one layout per preset. `diagram_images` draws a page's Mermaid sources in one `browser_print.dump_dom` run and caches each SVG under `.cache/view-diagrams/` by a hash of the source, the Mermaid version and the palette; the page shows them as data-URI images. Only `views render` draws (refresh never starts a browser), and the Mermaid bundle is inlined only for a diagram that has no drawing.
 
 ### Domain wiki
 
