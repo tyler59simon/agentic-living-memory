@@ -15,6 +15,11 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 - `views.json` becomes version 3 once an agent view is added. ALM 1.1.0 and earlier refuse to read a version 3 file; removing the last agent view writes version 2 again.
 - Note view pages carry a Content-Security-Policy that blocks every network request, as wiki and PDF pages already did.
+- `alm upgrade` and the one-line installers follow the `latest` branch instead of release tags. A clone left on a release tag moves onto `latest` at its next upgrade. A checkout on another branch, such as a development clone on `main`, is never touched: upgrade installs `latest` from a temporary worktree, and never installs a commit older than the installed one. The SessionStart and `doctor` install notices compare against the fetched `latest`, so commits on `main` no longer trigger them.
+
+### Fixed
+
+- Eight findings of a Codex whole-repository review: subagents could run `bind`, `unbind`, `recover`, `batch`, `semantic`, `rebuild`, `housekeep`, `ingest-skip` and `export` through a shell; SessionStart and cross-project prompt hits could show text of a digest withheld for a hidden document folder; `alm upgrade --rewire` gave hooks to an instructions-only Factory install; `open` and `check` read checkboxes in fenced examples as work; the restructure fact gate kept `core/api.py` in `core/api.py.bak` and accepted open items moved out of Action items; and `alm pdf --query --project` found nothing when other projects held the top 100 matches.
 
 ## [1.1.0] - 2026-12-11
 

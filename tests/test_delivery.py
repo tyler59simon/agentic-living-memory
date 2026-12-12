@@ -479,11 +479,17 @@ class LauncherInstall(StoreFixture):
         (source/'core/a.py').write_text('b')
         with patch.object(self.install,'SOURCE',source):self.inst()
         self.assertTrue(lifecycle.installed_stamp(self.home/'app')['dirty'])   # installed from an uncommitted tree
-        git('commit','-qam','two');moved=lifecycle.source_warning(lifecycle.installed_stamp(self.home/'app'))
-        self.assertIn('newer than the installed copy',moved);self.assertIn(first[:12],moved)
+        git('commit','-qam','two');self.assertIsNone(lifecycle.source_warning(lifecycle.installed_stamp(self.home/'app')))   # a commit on main is no release
+        git('update-ref','refs/remotes/origin/latest','HEAD');moved=lifecycle.source_warning(lifecycle.installed_stamp(self.home/'app'))   # as a fetch of latest
+        self.assertIn('newer than the installed copy',moved);self.assertIn(first[:12],moved);self.assertIn('latest in',moved)
         with patch.object(lifecycle,'installed_stamp',return_value=lifecycle.installed_stamp(self.home/'app')):
             shown=self.doctor();self.assertEqual(shown['install']['commit'],first);self.assertEqual(shown['release'],lifecycle.CORE_RELEASE)
             self.assertTrue(any(w.startswith('install: ') for w in shown['warnings']),shown['warnings'])
+    def test_record_source_names_the_checkout_an_upgrade_worktree_came_from(self):
+        from core import installer_lifecycle as lifecycle
+        source,git=self.stamped_source();clone=self.base/'clone';clone.mkdir()
+        with patch.object(self.install,'SOURCE',source),patch.object(self.install,'RECORDED_SOURCE',clone):self.inst()
+        stamp=lifecycle.installed_stamp(self.home/'app');self.assertEqual((stamp['source'],stamp['commit']),(str(clone),git('rev-parse','HEAD')))
     def test_a_failed_git_status_leaves_dirty_unknown(self):   # INST-5.1
         from core import installer_lifecycle as lifecycle
         source,_=self.stamped_source();real=lifecycle._git

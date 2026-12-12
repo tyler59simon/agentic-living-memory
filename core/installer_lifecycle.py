@@ -102,14 +102,18 @@ def installed_stamp(root: str | Path | None = None) -> dict[str, Any] | None:
     return {"release": record.get("installedRelease"), "commit": record.get("sourceCommit"), "dirty": record.get("sourceDirty"), "source": record.get("source"), "interpreter": record.get("interpreter")}
 
 
+# The branch alm upgrade installs (core/upgrade.py); release.yml moves it to each release.
+LATEST = "latest"
+
+
 def source_warning(stamp: dict[str, Any] | None) -> str | None:
-    """A doctor warning when the source checkout's HEAD is newer than the commit the install was made from."""
+    """A doctor warning when the source checkout's origin/latest, as last fetched, is newer than the commit the install was made from."""
     if not stamp or not stamp.get("commit") or not stamp.get("source"):
         return None
-    head = source_stamp(stamp["source"]).get("commit")
+    head = _git(stamp["source"], "rev-parse", "--verify", "-q", f"refs/remotes/origin/{LATEST}^{{commit}}")
     if not head or head == stamp["commit"] or _git(stamp["source"], "merge-base", "--is-ancestor", stamp["commit"], head) is None:
         return None
-    return f"install: the source checkout {stamp['source']} is at {head[:12]}, newer than the installed copy ({stamp['commit'][:12]}); run alm upgrade (or install.py from it) to update"
+    return f"install: {LATEST} in {stamp['source']} is at {head[:12]}, newer than the installed copy ({stamp['commit'][:12]}); run alm upgrade to update"
 
 
 def _digest(value: Any) -> str:

@@ -921,11 +921,13 @@ Generic batch payload: `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`.
 ### Domains, upgrade and version
 
 - `domains` lists bound domains and any domain folder on disk. Each has `bound`, `prefixes`, `include`, `active` and `archived` note counts. The result also includes `aliases`, `global_domains` and `foreign_domains`.
-- `upgrade` updates the installed copy from the git checkout it was installed from (`install.source` in `version`). It refuses unless that checkout has no uncommitted changes and is either on the branch `origin/HEAD` names (else `main`) or detached at a release tag. On a release it runs `git fetch --tags` and checks out the newest stable `vX.Y.Z` tag (`channel: release`); on the branch it runs `git pull --ff-only` (`channel: branch`). Then it runs the checkout's `install.py` with the Python recorded in the install (one journaled write in the install folder).
+- `upgrade` installs the `latest` branch of `origin` in the git checkout the installed copy came from (`install.source` in `version`); `channel` is `latest`. It fetches `origin/latest` and runs its `install.py` with the Python recorded in the install (one journaled write in the install folder).
+
+  A checkout on `latest` is fast-forwarded (`git merge --ff-only`), and one detached at a release tag is moved onto `latest`; both refuse uncommitted changes. A checkout on any other branch is left as it is: `origin/latest` goes into a temporary `git worktree`, whose `install.py` runs with `--record-source` naming the checkout, and the worktree is removed (`worktree: true`).
 
   `--pdf` passes `--pdf` to `install.py`, which installs the optional pypdf package (PDF text in document folders). With a current copy, `--pdf` installs pypdf through the installed copy's `install.py`, run with the recorded Python. `--no-pdf` passes `--no-pdf`. Without either, `install.py` runs without a terminal and does not ask.
 
-  It returns `{ok, status, source, branch, channel, tag?, from, to, commits, files, next_steps, wiring_current, operation_id, undo, warnings?, notice?, pdf_text?, restart}` (`pdf_text` is install.py's `{enabled, version?, reason?}`): `status` is `upgraded` or `current` (the checkout is at the installed commit, so nothing is installed). `undo i-...` puts the previous package files back.
+  It returns `{ok, status, source, branch, channel, worktree?, ahead?, from, to, commits, files, next_steps, wiring_current, operation_id, undo, warnings?, notice?, pdf_text?, restart}` (`pdf_text` is install.py's `{enabled, version?, reason?}`): `status` is `upgraded` or `current` (`origin/latest` is the installed commit, or with `ahead: true` one of its ancestors, so nothing is installed: upgrade never installs an older commit). `undo i-...` puts the previous package files back.
 
   `next_steps` are the `setup.py HARNESS --hooks` commands for the agents whose wiring the new copy changes. `--hooks` matters only for Factory, which gets only the instruction block without it; setup writes the hooks for the other agents with or without the flag. It needs no store, is not auto-allowed for agents (it reaches the network), and subagents are refused.
 

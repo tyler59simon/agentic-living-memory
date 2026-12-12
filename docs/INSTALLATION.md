@@ -11,7 +11,7 @@ The scripts check for git and a Python and print the command that installs a mis
 
 They clone into `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere (`ALM_SOURCE_DIR` overrides; `ALM_REPO` names another repository), or update an existing clone there, then run its `install.py --wire-all` with the options you pass. A folder there that is not a git clone stops them. For a person at a terminal they discard `install.py`'s JSON result; a scripted run keeps it on stdout.
 
-The scripts install the newest release. They check out a new clone, or one that sits on a release, at the newest `vX.Y.Z` tag (skipping pre-releases such as `v1.1.0-rc1`), and pull a clone on a branch with `git pull --ff-only`. When the repository has no release tag, a new clone stays on the default branch. `ALM_REF` names a branch or tag to install instead.
+The scripts install the newest release from the `latest` branch. They check out a new clone, or one left detached at a release tag by an earlier version of the scripts, on `latest`, and pull a clone on a branch with `git pull --ff-only`. When the repository has no `latest` branch, they check out the newest `vX.Y.Z` tag instead (skipping pre-releases such as `v1.1.0-rc1`), or leave a new clone on the default branch when there is no tag either. `ALM_REF` names a branch or tag to install instead.
 
 From a clone, run `py install.py`. Before it imports anything, it checks the Python that runs it: it refuses a Python older than 3.11, or a SQLite without FTS5, with `python_version` or `sqlite_fts5`. It then looks for one that works (the `py -0p` list on Windows; `python3.15` to `python3.11` on PATH, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` and python.org builds elsewhere). At a terminal it asks whether to use the newest one found and reruns itself with it; otherwise the error names the command to run, or how to install Python when none was found.
 
@@ -57,21 +57,23 @@ On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is Python 3.9. In
 
 ## Updating
 
-Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring commands that step 4 lists). It works from the installed copy and the checkout it was installed from, and follows the channel that checkout is on:
+Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring commands that step 6 lists). It works from the installed copy and the checkout it was installed from, and installs the `latest` branch of that checkout's `origin`, which each release moves forward (the result says `channel: latest`):
 
-1. It refuses while that checkout has uncommitted changes. It also refuses a checkout on another branch than the one `origin/HEAD` names (else `main`), or detached at a commit that is no release tag, so work in progress is never installed.
-2. On a release (the checkout is detached at a `vX.Y.Z` tag, where the quick install leaves it), it runs `git fetch --tags` and checks out the newest stable release tag; the result says `channel: release` and names the `tag`. On the default branch, it runs `git pull --ff-only`; the result says `channel: branch`. Nothing new and the checkout already at the installed commit means `status: current`, and nothing is installed.
-3. It runs the checkout's `install.py` with the Python recorded in the install, which installs directly (one journaled write; the result carries `operation_id` and `undo`).
-4. It lists `next_steps`: the `integrations/setup.py HARNESS --hooks` commands for agents whose wiring the new copy changes, or says the wiring is current.
-5. It relays `pdf_text` from the install. `install.py` has no terminal here, so it never asks about pypdf: `alm upgrade --pdf` installs it (also when the copy is current: then the installed copy's `install.py` helper runs with the recorded Python, so pip and the check use that interpreter) and `--no-pdf` passes `--no-pdf` on.
+1. It fetches `origin/latest`. A repository without a `latest` branch stops it with the fetch error.
+2. A checkout on `latest` (where the quick install leaves it) is fast-forwarded with `git merge --ff-only origin/latest`. A checkout detached at a `vX.Y.Z` tag (where the quick install left it before 2026-12-12) is moved onto `latest` once. Either refuses while the checkout has uncommitted changes.
+3. A checkout on any other branch, such as a clone you develop in on `main`, is never touched: `origin/latest` is checked out into a temporary `git worktree`, its `install.py` runs from there with `--record-source` naming your checkout, and the worktree is removed afterwards. Unpushed commits and uncommitted files in the checkout do not matter; the result has `worktree: true`.
+4. It never installs an older commit. Nothing new means `status: current`. A copy installed by hand from `main` already holds `latest` when `latest` is one of its ancestors; then the result is `status: current` with `ahead: true`.
+5. It runs `install.py` with the Python recorded in the install, which installs directly (one journaled write; the result carries `operation_id` and `undo`).
+6. It lists `next_steps`: the `integrations/setup.py HARNESS --hooks` commands for agents whose wiring the new copy changes, or says the wiring is current.
+7. It relays `pdf_text` from the install. `install.py` has no terminal here, so it never asks about pypdf: `alm upgrade --pdf` installs it (also when the copy is current: then the installed copy's `install.py` helper runs with the recorded Python, so pip and the check use that interpreter) and `--no-pdf` passes `--no-pdf` on.
 
-Then restart running agent sessions. When you pull or commit on the default branch without installing, each session start says so with a `Living Memory install:` line; it reads the `.git` files only, so it never fetches and never runs git. `doctor` reports the same drift as a warning. The manual route still works: `git pull`, then `install.py` from the checkout. A store schema change is still the separate `migrate --schema` step.
+Then restart running agent sessions. When the checkout has fetched a `latest` newer than the installed commit, each session start says so with a `Living Memory install:` line. It reads `origin/latest` from the `.git` files, so it never fetches, and runs git only to check that the installed commit is an ancestor; commits on `main` or another branch never show it. `doctor` reports the same drift as a warning. To install work that is not released yet, run `install.py` from your checkout. A store schema change is still the separate `migrate --schema` step.
 
 An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs the new `install.py` with that interpreter, which refuses it (`python_version`). Run the checkout's installer with a supported Python instead, which also rewires the hooks to it: `py install.py` on Windows, `python3 install.py` elsewhere.
 
 ## Versions and compatibility
 
-ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags, which the installers and `alm upgrade` follow. Each release also has a branch, `agentic-living-memory-X.Y.Z`, and the `latest` branch points at the newest release; both hold the tagged commit. Within 1.x these stay compatible:
+ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags. Each release also has a branch, `agentic-living-memory-X.Y.Z`, and the `latest` branch points at the newest release, which the installers and `alm upgrade` follow; both hold the tagged commit. Within 1.x these stay compatible:
 
 - **Notes:** the Markdown note files, their front matter fields and their body sections. New notes are written with `schema_version: 3`; notes from earlier versions (schema 1 and 2) are still read, and `alm migrate --note-types` rewrites them.
 - **Store configuration:** `bindings.json` (`version` 2), `sources.json` and `~/.config/agentic-living-memory/config.json` (`version` 1) keep their fields. A release that needs to change them does it as a journaled migration you can undo, such as `alm migrate --schema`.
@@ -126,7 +128,7 @@ Edit the sections freely; setup changes only its own block. Credits: the Behavio
 - **The summary says `Command:  none`:** on Windows the launcher needs pip (`py -m ensurepip`, then run the installer again), or Smart App Control blocked `alm.exe`. Agents keep working with the full command.
 - **An agent was not wired:** the installer wires only agents whose home folder exists. Start the agent once so it creates its folder (or install it), then run the installer again, or run the `integrations/setup.py HARNESS --hooks` line the summary prints.
 - **The quick install says the source folder is not a git clone:** something else is in `%LOCALAPPDATA%\agentic-living-memory-src` (or `~/.local/lib/agentic-living-memory-src`). Move it away, or set `ALM_SOURCE_DIR` to another folder.
-- **`git pull failed`:** the clone the scripts use has local changes or another branch checked out. `alm upgrade` refuses in that state too; restore the clone to its default branch, or check out the newest release tag (`git checkout --detach vX.Y.Z`).
+- **`git pull failed`:** the clone the scripts use has local changes or another branch checked out. Restore the clone to `latest` (`git checkout latest`, then `git reset --hard origin/latest` if it has commits of its own).
 
 ## Upgrading from a CODEX_HOME install
 

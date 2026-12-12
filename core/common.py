@@ -175,6 +175,20 @@ def head_oid(repo) -> str|None:
     except OSError:pass
     return None
 
+def ref_oid(repo,ref) -> str|None:
+    """The commit a full ref name (refs/remotes/origin/latest) points to, read from the .git files (loose ref, then packed-refs)
+    without running git; None when the clone does not have it."""
+    gd=git_dir(repo)
+    if gd is None:return None
+    common=_common_dir(gd)
+    try:return (common/ref).read_text(encoding='utf-8',errors='replace').strip() or None
+    except OSError:pass
+    try:
+        for line in (common/'packed-refs').read_text(encoding='utf-8',errors='replace').splitlines():
+            if line.endswith(' '+ref):return line.split(' ',1)[0]
+    except OSError:pass
+    return None
+
 def head_branch(repo) -> str|None:
     """The branch HEAD is on, read from .git/HEAD without running git; None when HEAD is detached or repo is not a checkout."""
     gd=git_dir(repo)

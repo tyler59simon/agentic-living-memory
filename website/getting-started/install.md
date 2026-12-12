@@ -50,7 +50,7 @@ These limits decide whether ALM fits; the [limitations page](../evaluation/limit
 
 The script checks for git and Python 3.11 or later. When one is missing, it prints the command that installs it (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`) and stops; run that, then run the installer again. The scripts never install git or Python themselves.
 
-The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere, checked out at the newest release (a `vX.Y.Z` tag; the default branch when there is no release tag). A second run updates that clone to the newest release. `ALM_SOURCE_DIR` chooses another folder, and `ALM_REF` names a branch or tag to install instead.
+The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere, checked out on the `latest` branch, which points at the newest release. A second run updates that clone to the newest release. `ALM_SOURCE_DIR` chooses another folder, and `ALM_REF` names a branch or tag to install instead.
 
 ## From a clone
 
@@ -159,7 +159,7 @@ Update and reinstall in one command:
 alm upgrade --rewire
 ```
 
-`alm upgrade` refuses while the checkout you installed from has uncommitted changes or sits on another branch. A checkout from the quick install sits on a release tag: upgrade fetches tags and moves it to the newest release. A checkout on the default branch gets `git pull --ff-only`. Then it runs that checkout's `install.py` with the recorded Python, and lists the agents whose wiring the new copy changes. `--rewire` runs those wiring commands too. With nothing new it reports `status: current`. Running the quick install again also updates.
+`alm upgrade` installs the newest release from the `latest` branch. It fast-forwards a quick-install checkout, which sits on `latest`. A checkout you work in on another branch is never touched: upgrade installs `latest` from a temporary worktree, and never an older commit. It lists the agents whose wiring the new copy changes. `--rewire` runs those wiring commands too. With nothing new it reports `status: current`. Running the quick install again also updates.
 
 Restart running agent sessions afterwards. A store schema change is a separate step, `alm migrate --schema`. Within 1.x, notes, store configuration and the `--json` results stay compatible; see [Versions and compatibility](../reference/installation.md#versions-and-compatibility).
 

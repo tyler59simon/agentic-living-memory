@@ -13,7 +13,7 @@ Agentic Living Memory (ALM) is a single-user, local store. It runs only when a h
 - **Network use is opt-in.** Only these reach the network, and only when you run them:
   - `semantic install` downloads the embedding model and checks its hashes.
   - Confluence and Notion sources (`source-sync` on a remote source) fetch pages over https. The token is read from the environment variable the source names and is never stored.
-  - `alm upgrade` runs `git fetch --tags` (a checkout on a release tag) or `git pull --ff-only` (a checkout on its default branch) in the git checkout the installed copy came from, which reaches that checkout's remote.
+  - `alm upgrade` runs `git fetch origin latest` in the git checkout the installed copy came from, which reaches that checkout's remote.
 - **Model calls are opt-in.** None of these runs until you turn it on or start it, and each runs the `claude` CLI, which sends note text and file contents to the model provider:
   - note maintenance (`maintenance enable`);
   - the daily digest refresh (`config set digest_refresh`);

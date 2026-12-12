@@ -9,8 +9,8 @@
 # It checks for git and Python and only says how to get them; it installs neither. It clones the repository into
 # ~/.local/lib/agentic-living-memory-src (ALM_SOURCE_DIR overrides; ALM_REPO overrides the repository), or updates that
 # clone, and runs its install.py, which asks for the memory folder, wires the agents it finds and offers to bind a project.
-# It installs the newest release (a v1.2.3 tag; the default branch when there is no release tag), and `alm upgrade` later moves
-# the clone to newer releases. ALM_REF names a branch or tag to install instead.
+# It installs the latest branch (the newest release; the newest v1.2.3 tag when the repository has no latest branch), and
+# `alm upgrade` later follows latest. ALM_REF names a branch or tag to install instead.
 
 repo=${ALM_REPO:-https://github.com/tyler59simon/agentic-living-memory.git}
 src=${ALM_SOURCE_DIR:-$HOME/.local/lib/agentic-living-memory-src}
@@ -60,14 +60,20 @@ else
   fresh=1
 fi
 
-# The version to install: ALM_REF when set; else, for a new clone or one that sits on a release, the newest release tag.
+# The version to install: ALM_REF when set; else, for a new clone or one detached at a release (installed before 2026-12-12),
+# the latest branch, which alm upgrade then follows; a repository without it gives the newest release tag.
 if [ -n "${ALM_REF:-}" ]; then
   git -C "$src" -c advice.detachedHead=false checkout -q "$ALM_REF" || fail "git checkout $ALM_REF failed in $src."
 elif [ -n "$fresh" ] || ! git -C "$src" symbolic-ref -q HEAD >/dev/null; then
-  tag=$(git -C "$src" tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
-  if [ -n "$tag" ]; then
-    say "Installing release $tag"
-    git -C "$src" -c advice.detachedHead=false checkout -q --detach "$tag" || fail "git checkout $tag failed in $src."
+  if git -C "$src" rev-parse -q --verify refs/remotes/origin/latest >/dev/null; then
+    say "Installing the latest release"
+    git -C "$src" checkout -q -B latest --track origin/latest || fail "git checkout latest failed in $src."
+  else
+    tag=$(git -C "$src" tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
+    if [ -n "$tag" ]; then
+      say "Installing release $tag"
+      git -C "$src" -c advice.detachedHead=false checkout -q --detach "$tag" || fail "git checkout $tag failed in $src."
+    fi
   fi
 fi
 

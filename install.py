@@ -151,6 +151,7 @@ from core.installer_lifecycle import build_plan as build_lifecycle_plan
 from core.instructions import CONFIG_FILES as CONFIG_NAMES, HARNESSES, harness_home
 
 SOURCE = Path(__file__).resolve().parent
+RECORDED_SOURCE = None   # the checkout the ownership record names, when not SOURCE (--record-source)
 CODEX_HOME = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")).expanduser().resolve()
 
 
@@ -506,7 +507,12 @@ def main() -> int:
     parser.add_argument('--plan', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--apply-plan', help=argparse.SUPPRESS)
     parser.add_argument('--expected-plan-sha256', help=argparse.SUPPRESS)
+    # alm upgrade installs origin/latest from a temporary worktree of the checkout and records the checkout as the source.
+    parser.add_argument('--record-source', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.record_source:
+        global RECORDED_SOURCE
+        RECORDED_SOURCE = args.record_source.resolve()
     from core.storage import refuse_agent_setup
     refuse_agent_setup()
     homes = []
@@ -868,7 +874,7 @@ def _package_changes(target: Path, uninstall: bool) -> dict:
     else:
         record = {'schema': lifecycle.OWNERSHIP_SCHEMA,
                   'installationId': (proposal['ownership'] or {}).get('installationId', uuid.uuid4().hex),
-                  'installedRelease': lifecycle.CORE_RELEASE, 'source': str(SOURCE), 'entries': entries, 'updatedAt': now(),
+                  'installedRelease': lifecycle.CORE_RELEASE, 'source': str(RECORDED_SOURCE or SOURCE), 'entries': entries, 'updatedAt': now(),
                   'interpreter': sys.executable}   # the Python the launcher and hooks use; alm upgrade runs install.py with it
         stamp = lifecycle.source_stamp(SOURCE)
         if stamp:

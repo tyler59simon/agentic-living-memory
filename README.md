@@ -69,7 +69,7 @@ The installer says how to get git or Python when one is missing, finds a newer P
 ```sh
 alm bind my-project ~/path/to/project   # give another project memory
 alm doctor --cwd ~/path/to/project      # check the install
-alm upgrade --rewire                    # update to the newest release (or pull the branch), install, rewire
+alm upgrade --rewire                    # install the newest release (the latest branch), rewire
 ```
 
 See [Install](https://tyler59simon.github.io/agentic-living-memory/getting-started/install/) for what the installer asks and its options for unattended installs.

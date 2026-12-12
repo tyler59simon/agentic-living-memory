@@ -564,23 +564,23 @@ def _weights_line(root):
     return [f'Living Memory semantic weights come from {moved[0]} notes and the store now has {moved[1]}; the user can refresh them with alm semantic reweight.'] if moved else []
 
 def _install_line(root):
-    """One line when the installed copy was made from a checkout whose default branch has since moved (commits pulled or made
-    but not installed). It reads the .git files only: no git run and no network. A feature branch never shows it."""
-    from .common import default_branch,head_branch,head_oid
-    from .installer_lifecycle import installed_stamp
+    """One line when the installed copy's source checkout has fetched a newer `latest` than the installed commit, which alm upgrade
+    would install. No network: it reads origin/latest as last fetched, from the .git files; git runs only when that differs from
+    the installed commit. Commits on main or a feature branch never show it, and a copy installed from main by hand (latest is its
+    ancestor) does not either."""
+    from .common import ref_oid
+    from .installer_lifecycle import LATEST,_git,installed_stamp
     try:
         stamp=installed_stamp() or {}
         source,commit=stamp.get('source'),stamp.get('commit')
         if not source or not commit:return []
-        branch=head_branch(source)
-        if not branch or branch!=default_branch(source):return []
-        head=head_oid(source)
-        if not head or head==commit:return []
+        head=ref_oid(source,f'refs/remotes/origin/{LATEST}')
+        if not head or head==commit or _git(source,'merge-base','--is-ancestor',commit,head) is None:return []
     except Exception as exc:
         from .logs import swallowed
         swallowed('session_start.install_line',exc,root)
         return []
-    return [f'Living Memory install: the source checkout ({branch} at {head[:12]}) is not what is installed ({commit[:12]}); the user can update with alm upgrade.']
+    return [f'Living Memory install: {LATEST} ({head[:12]}) is newer than what is installed ({commit[:12]}); the user can update with alm upgrade.']
 
 def _problem_line(domain,root,found=None):
     if found is None:

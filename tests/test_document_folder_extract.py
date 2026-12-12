@@ -354,12 +354,12 @@ class Install(unittest.TestCase):
             with self.subTest(argv=argv),contextlib.redirect_stderr(io.StringIO()),patch.object(sys,'argv',['install.py',*argv]),self.assertRaises(SystemExit):self.install.main()
 
 
-class UpgradePdf(test_upgrade.Upgrade):
+class UpgradePdf(test_upgrade.LatestClone):
     def test_upgrade_passes_the_flag_and_relays_pdf_text(self):
         from core import upgrade
         on={'enabled':True,'version':'7.2.0'}
         with patch.object(upgrade,'_install',side_effect=lambda python,source,*args:self.calls.append(args) or {**test_upgrade.RECEIPT,'pdf_text':on}):
-            self.push_from_other();result=upgrade.run(pdf=True)
+            self.release('v2');result=upgrade.run(pdf=True)
             self.assertEqual((self.calls,result['pdf_text']),([('--pdf',)],on))
             self.calls.clear();upgrade.run(pdf=False);self.assertEqual(self.calls,[('--no-pdf',)])   # the stamp still names the old commit
         from core.render import render

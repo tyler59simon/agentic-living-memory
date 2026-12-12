@@ -8,8 +8,8 @@
 # It checks for git and Python and only says how to get them; it installs neither. It clones the repository into
 # %LOCALAPPDATA%\agentic-living-memory-src (ALM_SOURCE_DIR overrides; ALM_REPO overrides the repository), or updates that
 # clone, and runs its install.py, which asks for the memory folder, wires the agents it finds and offers to bind a project.
-# It installs the newest release (a v1.2.3 tag; the default branch when there is no release tag), and `alm upgrade` later moves
-# the clone to newer releases. ALM_REF names a branch or tag to install instead. Runs on Windows PowerShell 5.1 and
+# It installs the latest branch (the newest release; the newest v1.2.3 tag when the repository has no latest branch), and
+# `alm upgrade` later follows latest. ALM_REF names a branch or tag to install instead. Runs on Windows PowerShell 5.1 and
 # PowerShell 7.
 
 $almState = @{ code = 0 }   # the inner block sets it: its output stays on screen, never captured
@@ -68,15 +68,23 @@ $almState = @{ code = 0 }   # the inner block sets it: its output stays on scree
         $fresh = $true
     }
 
-    # The version to install: ALM_REF when set; else, for a new clone or one that sits on a release, the newest release tag.
+    # The version to install: ALM_REF when set; else, for a new clone or one detached at a release (installed before 2026-12-12),
+    # the latest branch, which alm upgrade then follows; a repository without it gives the newest release tag.
     $ref = $null
     if ($env:ALM_REF) {
         $ref = $env:ALM_REF
     } else {
         $null = & git -C $src symbolic-ref -q HEAD
         if ($fresh -or $LASTEXITCODE -ne 0) {
-            $ref = & git -C $src tag --list 'v*' --sort=-v:refname | Where-Object { $_ -match '^v\d+(\.\d+)*$' } | Select-Object -First 1
-            if ($ref) { Write-Host "Installing release $ref" }
+            $null = & git -C $src rev-parse -q --verify refs/remotes/origin/latest
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host 'Installing the latest release'
+                & git -C $src checkout -q -B latest --track origin/latest
+                if ($LASTEXITCODE -ne 0) { Write-Host "git checkout latest failed in $src."; $almState.code = 1; return }
+            } else {
+                $ref = & git -C $src tag --list 'v*' --sort=-v:refname | Where-Object { $_ -match '^v\d+(\.\d+)*$' } | Select-Object -First 1
+                if ($ref) { Write-Host "Installing release $ref" }
+            }
         }
     }
     if ($ref) {

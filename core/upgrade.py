@@ -1,19 +1,26 @@
 """`alm upgrade`: update the installed copy from the git checkout it was installed from.
 
-It updates the checkout (no uncommitted changes allowed), then runs that checkout's install.py, which installs the package as one journaled write (undo OPERATION reverses it). install.py runs in its
-own process, with the Python that made the install: the checkout's new code must do the install, and install.py refuses to run
+It runs the install.py of origin/latest, which installs the package as one journaled write (undo OPERATION reverses it). install.py runs in its
+own process, with the Python that made the install: the new code must do the install, and install.py refuses to run
 from inside the installed copy. The result relays the install's `next_steps` (the harnesses whose wiring the new copy changes)
 and `wiring_current`, and `pdf_text` (whether the optional pypdf package gives PDF text; install.py asks only on a terminal, so
 here only --pdf installs it).
 
-Two channels, read from the checkout. On the remote's default branch it pulls (fast-forward only). Detached at a release tag
-(v1.0.0; the one-line installers leave a new clone there) it fetches tags and moves to the newest stable release tag. Any other
-branch or a detached HEAD that is no release tag is refused, so work in progress is never installed."""
+It installs the `latest` branch of origin, which release.yml moves to each release (the user's decision of 2026-12-12; before
+that it followed release tags). It fetches origin/latest first, then:
+
+- a checkout on `latest` (where the one-line installers leave a new clone) fast-forwards and installs itself;
+- a checkout detached at a release tag (where the installers left clones before 2026-12-12) moves onto `latest` once;
+- a checkout on any other branch, such as a maintainer's clone on main, is left as it is: origin/latest is installed from a
+  temporary worktree, and install.py records the checkout as the source (--record-source).
+
+It never installs an older commit: when the installed commit already holds origin/latest (a copy installed from main by hand),
+it reports the copy current."""
 from __future__ import annotations
-import json,re,sys
+import json,re,shutil,sys,tempfile
 from pathlib import Path
-from .common import default_branch,head_branch
-from .installer_lifecycle import _git,installed_stamp
+from .common import head_branch
+from .installer_lifecycle import LATEST,_git,installed_stamp
 
 PULL_TIMEOUT=300
 INSTALL_TIMEOUT=600
@@ -47,6 +54,20 @@ def _install(python,source,*args):
         raise ValueError(f'{" ".join(["install.py",*args])} failed in {source}: '+(lines[-1] if lines else f'exit {code}'))
     return result
 
+def _install_worktree(python,source,commit,args):
+    """_install from a temporary detached worktree of `source` at `commit`, recording `source` as the install's source. The
+    checkout's own branch and files are never touched; the worktree is removed afterwards, also when the install fails."""
+    folder=Path(tempfile.mkdtemp(prefix='alm-latest-'))
+    tree=folder/'agentic-living-memory'
+    try:
+        code,out,err=_run(['git','-C',source,'worktree','add','-q','--detach',str(tree),commit],source,PULL_TIMEOUT)
+        if code:raise ValueError(f'git worktree add failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
+        return _install(python,tree,*args,'--record-source',str(source))
+    finally:
+        _run(['git','-C',source,'worktree','remove','--force',str(tree)],source,PULL_TIMEOUT)
+        shutil.rmtree(folder,ignore_errors=True)
+        _run(['git','-C',source,'worktree','prune'],source,PULL_TIMEOUT)
+
 def _rewire(python,steps):
     """Run each setup.py --hooks step reported by install.next_steps(); returns (rewired_harnesses, errors)."""
     import install
@@ -76,27 +97,27 @@ def run(rewire=False,pdf=None):
     if not Path(source).is_dir():raise ValueError(f'The checkout this copy was installed from ({source}) is gone; clone it again and run install.py from it.')
     status=_git(source,'status','--porcelain')
     if status is None:raise ValueError(f'{source} is not a git checkout git can read')
-    if status:raise ValueError(f'{source} has uncommitted changes; commit or stash them first')
     branch=head_branch(source)
-    release=None if branch else next(iter(release_tags(source,'HEAD')),None)
-    tag=None
-    if release:
-        code,out,err=_run(['git','-C',source,'fetch','--tags'],source,PULL_TIMEOUT)
-        if code:raise ValueError(f'git fetch --tags failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
-        tag=next(iter(release_tags(source)),release)
-        if tag!=release:
-            code,out,err=_run(['git','-C',source,'-c','advice.detachedHead=false','checkout','--detach',tag],source,PULL_TIMEOUT)
-            if code:raise ValueError(f'git checkout {tag} failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
-    else:
-        wanted=default_branch(source)
-        if branch!=wanted:raise ValueError(f'{source} is on {branch or "a detached HEAD that is no release tag"}; upgrade installs only from {wanted}, or from the newest release tag when the checkout sits on one. Switch to {wanted} first.')
-        code,out,err=_run(['git','-C',source,'pull','--ff-only'],source,PULL_TIMEOUT)
-        if code:raise ValueError(f'git pull --ff-only failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
-    new=_git(source,'rev-parse','HEAD')
-    if not new:raise ValueError(f'Cannot read HEAD in {source} after the pull')
+    # The checkout itself follows latest when it is on latest, or detached at a release tag (moved onto latest once); any other
+    # branch is never touched, and latest is installed from a worktree.
+    follows=branch==LATEST or (branch is None and bool(release_tags(source,'HEAD')))
+    if follows and status:raise ValueError(f'{source} has uncommitted changes; commit or stash them first')
+    def fail(what,code,out,err):
+        return ValueError(f'{what} failed in {source}: '+((err or out).strip().splitlines() or [f'exit {code}'])[-1])
+    code,out,err=_run(['git','-C',source,'fetch','origin',f'+refs/heads/{LATEST}:refs/remotes/origin/{LATEST}'],source,PULL_TIMEOUT)
+    if code:raise fail(f'git fetch origin {LATEST}',code,out,err)
+    new=_git(source,'rev-parse','--verify','-q',f'refs/remotes/origin/{LATEST}^{{commit}}')
+    if not new:raise ValueError(f'Cannot read origin/{LATEST} in {source} after the fetch')
+    if follows:
+        move=['merge','--ff-only',f'origin/{LATEST}'] if branch==LATEST else ['checkout','-q','-B',LATEST,'--track',f'origin/{LATEST}']
+        code,out,err=_run(['git','-C',source,*move],source,PULL_TIMEOUT)
+        if code:raise fail('git '+' '.join(move[:2]),code,out,err)
     python=stamp.get('interpreter') if stamp.get('interpreter') and Path(stamp['interpreter']).is_file() else sys.executable
-    result={'ok':True,'source':source,'branch':branch,'channel':'release' if release else 'branch','from':old[:12],'to':new[:12],**({'tag':tag} if tag else {})}
-    if new==old:
+    result={'ok':True,'source':source,'branch':LATEST if follows else branch,'channel':LATEST,'from':old[:12],'to':new[:12]}
+    if not follows:result['worktree']=True
+    # Never back: a copy installed by hand from main already holds latest when latest is one of its ancestors.
+    if new!=old and _git(source,'merge-base','--is-ancestor',new,old) is not None:result['ahead']=True
+    if new==old or result.get('ahead'):
         import install   # the installed copy's own install.py: its next_steps() checks wiring against this copy
         steps,current=install.next_steps()
         result['next_steps'],result['wiring_current']=steps,current
@@ -113,7 +134,8 @@ def run(rewire=False,pdf=None):
         return {**result,'status':'current','commits':0}
     count=_git(source,'rev-list','--count',f'{old}..{new}')
     result['commits']=int(count) if count and count.isdigit() else None
-    receipt=_install(python,source,*({True:['--pdf'],False:['--no-pdf']}.get(pdf,[])))
+    args=[*{True:['--pdf'],False:['--no-pdf']}.get(pdf,[])]
+    receipt=_install(python,source,*args) if follows else _install_worktree(python,source,new,args)
     summary=receipt.get('summary') or {}
     steps=summary.get('next_steps') or []
     current=summary.get('wiring_current') or []
