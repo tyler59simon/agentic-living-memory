@@ -4,6 +4,10 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
+A domain can search the notes of another domain, a model can write pages about a project for one reader, the agent picks the kind of PDF, and notes record the feature branch they were written on. ALM now writes and checks text with the Simplified Technical English rules.
+
 ### Features
 
 - **Included domains:** `alm bind NAME --include OTHER` makes a domain search another domain's notes and document folder pages beside its parent and child domains, at the same half weight. Including is one-way and one level, and a domain can include several. `alm unbind NAME --include OTHER` removes one; `domains` lists them, search marks their hits `included`, and `doctor` warns when an included domain's folder is gone.
@@ -26,6 +30,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 - `views.json` becomes version 3 once an agent view is added. ALM 1.1.0 and earlier refuse to read a version 3 file; removing the last agent view writes version 2 again.
 - Note view pages carry a Content-Security-Policy that blocks every network request, as wiki and PDF pages already did.
 - `alm upgrade` and the one-line installers follow the `latest` branch instead of release tags. A clone left on a release tag moves onto `latest` at its next upgrade. A checkout on another branch, such as a development clone on `main`, is never touched: upgrade installs `latest` from a temporary worktree, and never installs a commit older than the installed one. The SessionStart and `doctor` install notices compare against the fetched `latest`, so commits on `main` no longer trigger them.
+- The documentation site has two new how-to pages, Write agent views and Print PDFs. Its concept pages cover included domains and notes from a feature branch.
 
 ### Fixed
 
