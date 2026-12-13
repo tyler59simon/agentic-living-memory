@@ -155,6 +155,61 @@ class CorruptJournals(Cli):
         with self.assertRaisesRegex(ValueError, 'Operation unavailable'):
             undo(self.root, 'nosuchop')
 
+    def last_journal(self):
+        newest = max((self.root / '.operations').glob('*/journal.json'), key=lambda p: json.loads(p.read_text(encoding='utf-8'))['created'])
+        return newest.parent.name, newest, json.loads(newest.read_text(encoding='utf-8'))
+
+    def test_undo_refuses_before_content_that_does_not_match_its_hash(self):
+        self.ok('capture', '--type', 'knowledge', '--concern', 'architecture', '--title', 'First fact', '--summary', 'One.')
+        op, path, journal = self.last_journal()
+        journal['effects'][0]['before'] = repository._encode(b'tampered')   # readable, but not what before_hash names
+        path.write_text(canonical_json(journal), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, f'corrupt_journal {op}: journal content failed integrity validation; this operation cannot be undone'):
+            undo(self.root, op)
+
+    def test_recover_reports_a_structurally_damaged_journal(self):
+        self.ok('capture', '--type', 'knowledge', '--concern', 'architecture', '--title', 'First fact', '--summary', 'One.')
+        op, path, journal = self.last_journal()
+        journal['state'] = 'prepared'
+        del journal['effects'][0]['after_hash']   # valid JSON, wrong shape: once a KeyError
+        path.write_text(canonical_json(journal), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, f'corrupt_journal {op}: malformed journal effect'):
+            repository.recover(self.root, op)
+        marker = repository._pending_marker(self.root, op)
+        marker.parent.mkdir(exist_ok=True)
+        marker.write_text('')
+        results = repository.roll_forward_pending(self.root)   # reported, not raised: it must not block every write
+        self.assertEqual([(r['ok'], r['operation_id']) for r in results], [(False, op)])
+
+    def test_damaged_fields_are_reported_before_any_file_changes(self):
+        self.ok('capture', '--type', 'knowledge', '--concern', 'architecture', '--title', 'First fact', '--summary', 'One.')
+        op, path, good = self.last_journal()
+        marker = repository._pending_marker(self.root, op)
+        marker.parent.mkdir(exist_ok=True)
+        cases = {'state is a list': lambda j: j.update(state=[]), 'no kind': lambda j: (j.update(state='prepared'), j.pop('kind')),
+                 'mode is text': lambda j: (j.update(state='prepared'), j['effects'][0].update(after_mode='0600'))}
+        for name, damage in cases.items():
+            with self.subTest(name):
+                journal = json.loads(canonical_json(good)); damage(journal)
+                path.write_text(canonical_json(journal), encoding='utf-8'); marker.write_text('')
+                note = self.root / journal['effects'][0]['path']; before = note.read_bytes() if note.exists() else None
+                results = repository.roll_forward_pending(self.root)
+                self.assertEqual([(r['ok'], 'corrupt_journal' in r['error']) for r in results], [(False, True)], results)
+                self.assertEqual(note.read_bytes() if note.exists() else None, before)
+                with self.assertRaisesRegex(ValueError, f'corrupt_journal {op}'):
+                    undo(self.root, op)
+
+    def test_a_committed_operation_clears_its_marker_even_with_damaged_content(self):
+        self.ok('capture', '--type', 'knowledge', '--concern', 'architecture', '--title', 'First fact', '--summary', 'One.')
+        op, path, journal = self.last_journal()
+        self.assertEqual(journal['state'], 'committed')
+        journal['effects'][0]['before'] = repository._encode(b'tampered')
+        path.write_text(canonical_json(journal), encoding='utf-8')
+        marker = repository._pending_marker(self.root, op)
+        marker.parent.mkdir(exist_ok=True); marker.write_text('')
+        self.assertEqual(repository.roll_forward_pending(self.root)[0]['state'], 'committed')
+        self.assertFalse(marker.exists())
+
     def test_remove_leftover_plans(self):
         plans = self.root / '.plans'
         plans.mkdir(exist_ok=True)

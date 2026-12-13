@@ -30,6 +30,9 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 ### Fixed
 
 - Eight findings of a Codex whole-repository review: subagents could run `bind`, `unbind`, `recover`, `batch`, `semantic`, `rebuild`, `housekeep`, `ingest-skip` and `export` through a shell; SessionStart and cross-project prompt hits could show text of a digest withheld for a hidden document folder; `alm upgrade --rewire` gave hooks to an instructions-only Factory install; `open` and `check` read checkboxes in fenced examples as work; the restructure fact gate kept `core/api.py` in `core/api.py.bak` and accepted open items moved out of Action items; and `alm pdf --query --project` found nothing when other projects held the top 100 matches.
+- Recovery reports a pending journal that is valid JSON but has the wrong shape as `corrupt_journal`. Before, a missing field raised `KeyError` and blocked every later write.
+- `undo` checks each restored file against the hash in its journal and refuses a journal whose content does not match.
+- A test no longer fails on a slow CI runner because the sources benchmark missed its time targets. `evaluation/benchmark.py --sources` still checks those targets.
 
 ## [1.1.0] - 2026-12-11
 

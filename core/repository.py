@@ -919,7 +919,7 @@ def roll_forward_pending(root):
                     shutil.rmtree(op_dir, ignore_errors=True)
                 continue
             journal = read_json(journal_path)  # a damaged journal is reported below, not raised: it must not block every write
-            if not isinstance(journal, dict) or not isinstance(journal.get("effects"), list):
+            if not isinstance(journal, dict) or not isinstance(journal.get("effects"), list) or not isinstance(journal.get("state"), str):
                 # A journal that is there but damaged keeps its folder.
                 results.append({"ok": False, "operation_id": operation_id, "error": f"corrupt_journal {operation_id}: see docs/RECOVERY.md"})
                 continue
@@ -952,6 +952,27 @@ def abandon(root, operation_id):
                 "files": [effect["path"] for effect in journal["effects"]]}
 
 
+def journal_problem(journal):
+    """Why a journal cannot be replayed (not the shape commit writes, or content that does not match its hash), or None."""
+    effects = journal.get("effects") if isinstance(journal, dict) else None
+    if not isinstance(effects, list) or not isinstance(journal.get("state"), str) or not isinstance(journal.get("kind"), str):
+        return "malformed journal"
+    for effect in effects:
+        if not isinstance(effect, dict) or not isinstance(effect.get("path"), str) \
+                or any(key not in effect for key in ("before", "after", "before_hash", "after_hash")) \
+                or any(effect.get(key) is not None and type(effect[key]) is not int for key in ("before_mode", "after_mode")):   # older journals have no modes
+            return "malformed journal effect"
+        for side in ("before", "after"):
+            if effect[side] is not None and not isinstance(effect[side], str):
+                return "malformed journal effect"
+            try:
+                if digest(_decode(effect[side])) != effect[side + "_hash"]:
+                    return "journal content failed integrity validation"
+            except ValueError:
+                return "journal content failed integrity validation"
+    return None
+
+
 def recover(root, operation_id, direction="forward"):
     root = Path(root).resolve()
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", operation_id):
@@ -963,9 +984,12 @@ def recover(root, operation_id, direction="forward"):
             raise ValueError("Operation is unavailable")
         desired = "after" if direction == "forward" else "before"
         final_state = "committed" if direction == "forward" else "rolled_back"
-        if journal["state"] == final_state:
+        if isinstance(journal, dict) and journal.get("state") == final_state:   # before the content check: a finished operation replays nothing
             _clear_pending(root, operation_id)
             return {"ok": True, "operation_id": operation_id, "state": final_state, "idempotent": True}
+        problem = journal_problem(journal)
+        if problem:
+            raise ValueError(f"corrupt_journal {operation_id}: {problem}; see docs/RECOVERY.md")
         if journal["state"] == "abandoned":
             raise ValueError("Operation was abandoned")
         if journal["state"] == "committed":
@@ -978,9 +1002,6 @@ def recover(root, operation_id, direction="forward"):
             current = digest(_bytes(path))
             if current not in {effect["before_hash"], effect["after_hash"]}:
                 raise ValueError(f"Recovery conflicts with a user edit: {effect['path']}")
-            for side in ("before", "after"):
-                if digest(_decode(effect[side])) != effect[side + "_hash"]:
-                    raise ValueError("Journal content failed integrity validation")
         journal["state"] = "applying" if direction == "forward" else "rolling_back"
         atomic_write(journal_path, canonical_json(journal))
         effects = journal["effects"] if direction == "forward" else list(reversed(journal["effects"]))

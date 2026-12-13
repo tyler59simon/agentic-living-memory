@@ -187,6 +187,9 @@ def undo(root,operation_id,include_private=False,revert_files=True):
         if journal.exists():raise ValueError(f'corrupt_journal {operation_id}: this operation cannot be undone; see docs/RECOVERY.md') from None
         raise
     if not value:raise ValueError('Operation unavailable')
+    from .repository import journal_problem
+    problem=journal_problem(value)   # undo writes each effect's before: it must match before_hash
+    if problem:raise ValueError(f'corrupt_journal {operation_id}: {problem}; this operation cannot be undone; see docs/RECOVERY.md')
     import base64
     # The derived-state marker is rewritten by every reconcile; it is not part of what is being undone.
     value['effects']=[e for e in value['effects'] if Path(e['path']).name!='.derived-dirty']
