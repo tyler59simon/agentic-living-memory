@@ -61,7 +61,7 @@ Fixed 30 s retries flooded the partner API during the 2026-11-28 outage.
 - **Dates:** `created` and `updated` are UTC timestamps. `updated` moves only when the content changes, so tag and review-date edits leave it alone.
 - **Revision:** the revision is the sha256 of the whole file. It is not stored in the frontmatter (the `sha256` field there hashes the body only); `read` prints it as `rev e3729417b18b`. See [Revisions, journal and undo](revisions.md).
 
-Optional fields appear only when set, such as `files`, `review_by`, `confirmed`, `superseded_by` and `pinned`. The file name is the type in capitals, the title as a slug and the first eight characters of the ID.
+Optional fields appear only when set, such as `files`, `review_by`, `confirmed`, `superseded_by`, `pinned` and `branch` (a note written on a git feature branch; see [Notes from a feature branch](recall.md#notes-from-a-feature-branch)). The file name is the type in capitals, the title as a slug and the first eight characters of the ID.
 
 ## The thirteen types
 

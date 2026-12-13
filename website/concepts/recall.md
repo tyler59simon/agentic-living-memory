@@ -7,7 +7,7 @@ The diagram shows what the prompt hook does with each prompt before the agent se
 ```mermaid
 flowchart TD
   P["Your prompt"] --> T["Stem the words, drop filler and very common words"]
-  T --> S["Search the domain, its parent and child domains, and _global"]
+  T --> S["Search the domain, its parent, child and included domains, and _global"]
   S --> G{"Relevance gate, judged per domain"}
   G -- passes --> N["Inject up to three notes not yet shown this session"]
   G -- "fewer than two answers" --> X["Up to two cited source excerpts"]
@@ -24,7 +24,7 @@ flowchart TD
 `search` ranks notes with SQLite FTS5.
 
 - **Ranking:** BM25 with the title weighted above the body, and stemmed words (webcams finds webcam).
-- **Scope:** the active domain, its parent and child domains and the global domains, each checked for relevance before the results are merged.
+- **Scope:** the active domain, its parent, child and [included](domains.md#including-another-domain) domains and the global domains, each checked for relevance before the results are merged.
 - **Results:** five by default. Each hit carries its revision, so the agent can write to it next.
 
 ```text title="alm search 'why did the webhook backoff change' --limit 3 (trimmed: document folder pages left out)"
@@ -114,6 +114,25 @@ You do not need to ask for most of this. The hooks run the searches:
 - **After compaction:** for five prompts, the hook also searches the session's own transcript from before the compaction.
 
 [Retrieval](../how-it-works/retrieval.md) has the ranking and the gate in detail, and [Hooks and injection](../how-it-works/hooks.md) has the budgets.
+
+## Notes from a feature branch
+
+A note about code that an agent writes on a git feature branch records the branch in its `branch` field. A session on another branch, or in another worktree, sees a label before the note's text:
+
+```text title="alm search 'webhook retry limit' --limit 2 (run on main; the note was written on retry-queue)"
+1. Webhook retry limit is 12 on the retry queue branch  [knowledge, 2026-12-13, active]  payments:1537d59a  rev f5d4757651df
+   ON BRANCH retry-queue (not merged): STALE: retry.py changed since this note — The
+   retry-queue branch raises RETRY_LIMIT in retry.py from 9 to 12.
+```
+
+The note is also `STALE` here, because `retry.py` on main is not the file the note was written against.
+
+- **Rank:** a note from an open branch ranks a little lower (score times 0.95), and it is never SessionStart guidance.
+- **Merge:** once a day the housekeep worker finds merged branches, a squash merge too, and removes the field in an undoable update.
+- **Gone branches:** a branch that is gone and not found merged shows `BRANCH N GONE (merged or abandoned?):`, and `review` lists the note with kind `branch`.
+- **By hand:** `capture`, `propose` and `update` take `--branch auto` or `--branch none`.
+
+Maps, briefs and global notes never get the field. [Protocol](../reference/protocol.md) has every branch state.
 
 ## Next
 

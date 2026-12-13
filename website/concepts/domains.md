@@ -10,7 +10,7 @@ flowchart TD
   B -- no --> C["No memory context (one bind hint in a git repo)"]
   B -- yes --> D["Longest bound folder wins: domain payments"]
   D --> E["SessionStart pins the domain for the session"]
-  E --> F["Search: payments, its parent and child domains, _global"]
+  E --> F["Search: payments, its parent, child and included domains, _global"]
   classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
   classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
   class A ext
@@ -68,6 +68,34 @@ A folder bound inside another bound folder makes a parent and a child domain. Th
 ```
 
 The prompt hook judges relevance within each domain before it merges the results. A parent or child domain's notes count half; global notes rank like the project's own.
+
+## Including another domain
+
+A domain can also search a domain that is not its parent or child, such as a shared platform team's notes. Run `bind NAME --include OTHER`:
+
+```text title="alm bind payments --include platform"
+domain: payments
+include:
+  - platform
+status: bound
+```
+
+A search from `payments` then finds the platform decision beside the project's own note:
+
+```text title="alm search 'where do service logs go' --limit 3 (run in the payments folder)"
+1. Payments service: logs go out through the platform collector  [knowledge, 2026-12-13, active]  payments:6d8e4848  rev e2051b6ebba6
+   The payments service ships its logs with the OpenTelemetry exporter in logging.py.
+2. Platform: every service sends logs to the shared collector  [decision, 2026-12-13, active]  platform:12e191e7  rev d4224fe99dc4
+   On 2026-12-02 the platform team decided that every service sends its logs to the
+   shared OpenTelemetry collector at otel.internal:4317. One collector gives one
+   retention rule and one place to search.
+```
+
+- **One way, one level:** `platform` does not see the notes of `payments`. The domains that `platform` includes are not searched from `payments`.
+- **Weight:** included notes count half, as a parent's notes do. They come in search, prompt injection, session start, `open` and duplicate checks, together with their searchable document folder pages.
+- **Several domains:** repeat `--include`, or run `bind` again. `alm domains` shows `includes platform` under the domain, and the JSON form of `search` marks each hit `"sourceScope": "included"`.
+- **No file hints:** the hooks' file hints and `search --file` do not reach an included domain, because its notes name files relative to its own folders.
+- **Remove one:** `alm unbind payments --include platform` removes one included domain and keeps the others. `doctor` warns when an included domain's folder is gone.
 
 ## Global notes
 

@@ -208,7 +208,8 @@ class RepositoryDocs(unittest.TestCase):
     # The pages a new user reads first are in Simplified Technical English since 1.2.0 (the user's choice of 2026-12-12);
     # the reference pages follow in a later release. Add a page here once it passes.
     STE_PAGES = ('README.md', 'docs/INSTALLATION.md', 'docs/WRITING.md', 'website/index.md', 'website/getting-started/index.md',
-                 'website/getting-started/install.md', 'website/getting-started/connect.md', 'website/getting-started/first-session.md')
+                 'website/getting-started/install.md', 'website/getting-started/connect.md', 'website/getting-started/first-session.md',
+                 'website/how-to/agent-views.md', 'website/how-to/pdfs.md')
 
     def test_first_read_pages_follow_the_ste_rules(self):
         from core.ste import ste_warnings
