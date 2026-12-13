@@ -15,6 +15,16 @@ sequenceDiagram
   M-->>S2: the notes that match
 ```
 
+## Gallery
+
+The pictures come from a fictional payments service in a throwaway store. No model made them.
+
+| A new session gets an old bug and decision back | A plan as a work board |
+| --- | --- |
+| ![The prompt hook adds a bug note and a decision note to a new session](website/images/gallery/recall.png) | ![A work board with three open items, each with a due date, owner and priority](website/images/gallery/work-board.png) |
+| The domain wiki | A page of the project report PDF |
+| ![The wiki main page with the project card and recent changes](website/images/gallery/wiki.png) | ![The first page of a project report PDF with the overview chapter](website/images/gallery/pdf-page.png) |
+
 ## What a session sees
 
 One session saved a decision:
