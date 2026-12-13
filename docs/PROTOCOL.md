@@ -138,7 +138,9 @@ An interim note is never a known gotcha at SessionStart. Every line that shows o
 
 The same `quality_warnings` list carries writing advice from [WRITING.md](WRITING.md). A `style:` line names one habit and quotes where it occurs: an em or en dash, curly quotes, emoji, chat phrasing, a stock AI word, inflated or staged phrasing, bold used for emphasis, a summary or bullet over 60 words, or a summary that stops mid-sentence.
 
-The style checks skip code, paths, URLs and `[[links]]`. A `shape:` line says a section the type expects is missing: Why on a decision, a Cause or Fix on a bug, Sources on research, or sections instead of only labelled bullets on knowledge. Maps and briefs get neither length nor shape advice. Like the rest of the list, these never block a write.
+An `ste:` line names one Simplified Technical English rule and quotes where the text breaks it: a descriptive sentence over 25 words, a paragraph over 6 sentences, a step over 20 words, a step with more than one instruction, a step that does not start with the verb, a passive step, an -ing verb form, or a warning that does not start with a command. With the `ste_dictionary` setting, a line also names up to five words that are not on the STE word list. [WRITING.md](WRITING.md#simplified-technical-english-rules) has the rules.
+
+The style checks skip code, paths, URLs and `[[links]]`. A `shape:` line says a section the type expects is missing: Why on a decision, a Cause or Fix on a bug, Sources on research, or sections instead of only labelled bullets on knowledge. Maps and briefs get neither length nor shape advice, but the `ste:` sentence and paragraph checks apply to every type. Like the rest of the list, these never block a write.
 
 ## The managed block
 

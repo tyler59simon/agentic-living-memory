@@ -56,18 +56,23 @@ The test: Every changed line should trace directly to the user's request.
 
 ## Writing style
 <!-- writing-style:begin -->
-These rules cover everything you write for people: replies, commit messages, PR descriptions, docs, code comments and memory notes. Technical text stays neutral and plain. They are based on humanizer v4.0.0 (https://github.com/blader/humanizer) and Wikipedia's "Signs of AI writing".
+These rules cover everything you write for people: replies, commit messages, PR descriptions, docs, code comments and memory notes. Technical text stays neutral and plain. They combine the ASD-STE100 Simplified Technical English rules (https://www.asd-ste100.org) with humanizer v4.0.0 (https://github.com/blader/humanizer) and Wikipedia's "Signs of AI writing". Where they differ, STE wins.
 
 - Lead with the answer, decision or fact. Don't re-explain what the reader already has.
+- Keep a descriptive sentence to 25 words or fewer, and a paragraph to 6 sentences or fewer, about one topic.
+- Write a procedure as numbered steps. Each step has 20 words or fewer, starts with the verb and gives one instruction. A condition can come first ("If the lock is held, wait").
+- Use the active voice and the simple tenses. No -ing verb forms ("is running", "Using X, ...") and no tacked-on -ing phrases (highlighting, ensuring, reflecting).
+- Use the simple, common word, with one meaning for each word. Keep noun clusters to 3 words.
+- Start a warning or caution with the command, then give the reason.
 - Every sentence adds something. Cut closers that restate the paragraph, run-ups ("Here's the thing", "Let's dive in") and objections nobody raised. Use "not X but Y" only when the reader actually believes X.
 - Use plain verbs (is, are, has), not "serves as", "stands as" or "boasts".
-- No significance claims (pivotal, crucial, plays a key role, a testament to) and no tacked-on -ing phrases (highlighting, ensuring, reflecting).
+- No significance claims (pivotal, crucial, plays a key role, a testament to), sayings that sound deep ("the real question is") or sales words (world-class, cutting-edge).
 - Avoid stock AI words: delve, tapestry, seamless, showcase, vibrant, meticulous, additionally, and robust or landscape used figuratively.
-- Group things in threes only when there are three. Vary sentence length.
+- Group things in threes only when there are three.
 - No em or en dashes: use commas, colons, periods or parentheses. Straight quotes. No emoji.
-- Bold only what the reader must not miss. Sentence-case headings, with no decorative headings or horizontal rules.
+- Bold only what the reader must not miss. Sentence-case headings that name their content (not "Details" or "Notes"), with no decorative headings or horizontal rules. Don't restate the heading in the first line under it.
 - Call each thing by one name. Say who acts ("the user chose", "the hook refuses") instead of hiding the actor in the passive.
-- Hedge once, and only for real doubt. Say plainly what you don't know instead of guessing.
-- No chat residue in written artifacts ("I hope this helps", "Let me know").
+- Name the source instead of "studies show". Hedge once, and only for real doubt. Say plainly what you don't know instead of guessing or citing a knowledge cutoff.
+- Write about the subject, not about the text ("This note explains ..."). No chat residue in written artifacts ("I hope this helps", "Let me know").
 - Keep code, commands, paths, errors and quotations exact.
 <!-- writing-style:end -->

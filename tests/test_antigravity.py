@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from core import runtime, wiring
 from core.capture import finalize, status
-from core.instructions import BEGIN, installed
+from core.instructions import BEGIN, WRITING_BLOCK, WRITING_STYLE, installed
 from core.init_domain import init_domain
 from core.notes import capture
 from core.repository import read_json
@@ -198,7 +198,8 @@ class AntigravitySetup(unittest.TestCase):
             setup.setup('antigravity', home, uninstall=True)
         apply_setup(uninstall=True, adopt=True)
         self.assertEqual(read_json(path), {**unrelated, 'added-later': document['added-later']})
-        self.assertFalse((home / 'GEMINI.md').exists())
+        # Uninstall keeps the Writing style block (1.2.0), so GEMINI.md holds only that.
+        self.assertEqual((home / 'GEMINI.md').read_text(encoding='utf-8').strip(), '## Writing style\n' + WRITING_STYLE)
 
     def test_gemini_instruction_block(self):
         folder = tempfile.TemporaryDirectory(prefix='antigravity config ')
@@ -237,7 +238,9 @@ class AntigravitySetup(unittest.TestCase):
         self.assertEqual(rules.read_text(encoding='utf-8'), text)
 
         apply_setup(uninstall=True)
-        self.assertEqual(rules.read_text(encoding='utf-8').strip(), '# My rules\n\nUse tabs.')
+        after = rules.read_text(encoding='utf-8')
+        self.assertEqual(WRITING_BLOCK.findall(after), [WRITING_STYLE])   # uninstall keeps the Writing style block (1.2.0)
+        self.assertEqual(WRITING_BLOCK.sub('', after).replace('## Writing style', '').strip(), '# My rules\n\nUse tabs.')
         self.assertNotIn(setup.ANTIGRAVITY_GROUP, read_json(home / 'hooks.json'))
 
 

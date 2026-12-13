@@ -6,7 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from core.common import retry_sharing
 from core.repository import read_json,canonical_json,digest
 from core.governance import commit
-from core.instructions import BLOCK,INSTRUCTION_FILE,harness_home,instruction_block as _block,merge_block
+from core.instructions import BLOCK,INSTRUCTION_FILE,WRITING_BLOCK,WRITING_STYLE,harness_home,instruction_block as _block,merge_block,merge_writing,writing_state
 ROOT=Path(__file__).resolve().parents[1]
 EVENTS={'SessionStart':'session-start','UserPromptSubmit':'user-prompt','SubagentStart':'subagent-start','PreToolUse':'pre-tool-use','Stop':'stop','PreCompact':'pre-compact'}
 # Tools that can write files or run the memory script need the guard. Read, Glob, Grep and subagent spawns
@@ -276,6 +276,25 @@ def _write(home,harness,changes,uninstall,summary,read_set):
         receipt['undo']=f'--root {_quote(str(home))} undo {receipt["operation_id"]}'
     return receipt
 
+def _writing(text,owned,uninstall,adopt,instruction,adopted):
+    """(text, owned, warning): the instruction file with the current Writing style block (core/instructions.py
+    WRITING_STYLE), whether this package owns the block after the write, and a warning when an edited block was kept.
+    An edited block never stops the rest of the setup: it is kept unless --adopt, which replaces it and prints the diff."""
+    if uninstall:return text,False,None   # uninstall keeps the block and never parses it
+    state=writing_state(text,owned)
+    merged,ours=merge_writing(text,owned,uninstall,adopt)
+    if state in ('edited','unmarked','overlap'):
+        if adopt:
+            found=WRITING_BLOCK.findall(text)
+            adopted[instruction+' (Writing style)']=(found[0],WRITING_STYLE) if found else (text,merged)
+        elif state=='overlap':
+            return merged,False,(f'The Writing style markers in {instruction} enclose the Living Memory block, so setup kept them; '
+                                 'move one marker so the blocks do not overlap')
+        else:
+            return merged,False,(f'The Writing style section in {instruction} was edited, so setup kept it; run setup again with --adopt '
+                                 'to replace it with the current rules (it prints the difference)')
+    return merged,ours,None
+
 def _quote(text):
     """Double quotes as before; a path with $, a backtick or a double quote, or on POSIX a backslash (double quotes collapse
     a doubled one), gets single quotes, which PowerShell and POSIX shells read literally (an apostrophe is then doubled for
@@ -309,10 +328,14 @@ def _antigravity(home,uninstall,adopt):
         if not adopt:_refuse('Unknown or modified managed instructions',home/instruction,'antigravity',uninstall)
         adopted[instruction]=(found[0],'' if uninstall else block);owned_hash=digest(found[0].encode())
     text=merge_block(original,block,owned_hash,digest,uninstall)
+    text,writing,warning=_writing(text,state.get('writing_hash'),uninstall,adopt,instruction,adopted)
+    if warning:summary['warning']=warning
     if adopted:summary['adopt']={path:_diff(path,*texts) for path,texts in adopted.items()}
     updated={k:v for k,v in current.items() if k!=ANTIGRAVITY_GROUP}
     updated.update(wanted)
-    changes={ANTIGRAVITY_OWNERSHIP:None if uninstall else canonical_json({'hooks_hash':digest(canonical_json(wanted).encode()),'instruction_hash':digest(block.encode())})}
+    record={'hooks_hash':digest(canonical_json(wanted).encode()),'instruction_hash':digest(block.encode())}
+    if writing:record['writing_hash']=digest(WRITING_STYLE.encode())
+    changes={ANTIGRAVITY_OWNERSHIP:None if uninstall else canonical_json(record)}
     if wanted or previous:
         changes[name]=pretty(updated)
     if data is not None or not uninstall:
@@ -340,6 +363,7 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
         if not adopt:_refuse('Unknown or modified managed instructions',path,harness,uninstall)
         adopted[instruction]=(found[0],'' if uninstall else block);owned_hash=digest(found[0].encode())
     text=merge_block(original,block,owned_hash,digest,uninstall)
+    text,writing,writing_warning=_writing(text,state.get('writing_hash'),uninstall,adopt,instruction,adopted)
     changes={instruction:text};owned=dict(state.get('files',{}));config_name=CONFIG[harness]
     config_path=home/config_name
     if harness!='factory' or enable_hooks or config_name in owned:
@@ -391,6 +415,7 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
     handler_state=dict(state.get('handlers',{}))
     if config_name in changes and not uninstall:handler_state[config_name]=digest(canonical_json(managed_handlers(updated,harness)).encode())
     record={'schema':2,'files':owned,'handlers':handler_state,'instruction_hash':digest(block.encode())}
+    if writing:record['writing_hash']=digest(WRITING_STYLE.encode())
     if mode=='hookless':record.update(mode='hookless',forced=forced,permissions=rules)
     changes[OWNERSHIP]=None if uninstall else canonical_json(record)
     summary={'harness':harness,'hooks':(harness!='factory' or enable_hooks) and mode=='hooks','package':str(ROOT),'interpreter':sys.executable,'sandbox':'unchanged','trust':'native user review required'}
@@ -406,6 +431,7 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
             summary['warning']=('; '.join(reasons)+', so setup installed hookless mode and no hooks. A bound project imports its '
                                 'Living Memory context through CLAUDE.local.md, and the agent runs `alm start` in each session; there is no automatic recall or save reminder. '
                                 'docs/INTEGRATION.md, Managed Claude Code, has the details.')
+    if writing_warning:summary['warning']=' '.join(w for w in (summary.get('warning'),writing_warning+'.') if w)
     receipt=_write(home,harness,changes,uninstall,summary,read_set)
     if harness=='claude' and store is not None:
         # The project links live in the user's folders, outside the journaled write: core/hookless.py writes and removes only its own block.

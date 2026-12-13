@@ -22,7 +22,7 @@ class Config(StoreFixture):
 
     def test_get_shows_defaults_and_stored_values(self):
         settings=self.ok('get')['settings']
-        self.assertEqual(set(settings),{'search_scope','repo_aliases','suggest_bind','auto_resolve','auto_rebaseline','cross_project','digest_refresh','brand','model_runner','retrieval_traces','retrieval_tuning','retrieval_learning','learned_aliases','semantic_weighting','document_max_mb'})
+        self.assertEqual(set(settings),{'search_scope','repo_aliases','suggest_bind','auto_resolve','auto_rebaseline','cross_project','digest_refresh','brand','model_runner','retrieval_traces','retrieval_tuning','retrieval_learning','learned_aliases','semantic_weighting','document_max_mb','ste_dictionary'})
         self.assertEqual(settings['auto_resolve'],{'value':True,'default':True})
         self.assertEqual(settings['search_scope']['value']['global_domains'],['_global'])
         self.assertEqual(self.ok('get','cross_project')['settings'],{'cross_project':{'value':True,'default':True}})
@@ -36,6 +36,14 @@ class Config(StoreFixture):
                 self.assertEqual((result['value'],result['default']),(value,False));self.assertTrue(result['operation_id'])
                 self.assertEqual(self.bindings()[key],value);self.assertEqual(self.ok('get',key)['settings'][key]['value'],value)
         self.assertIn('demo',self.bindings()['domains'])   # the domain bindings are kept
+
+    def test_ste_dictionary_takes_a_readable_word_list_path(self):
+        words=Path(self.tmp.name)/'ste words.txt';words.write_text('# test list\nrun\nthe\nuse\tuse\n',encoding='utf-8')
+        result=self.ok('set','ste_dictionary',str(words))   # a bare path, as typed at a terminal
+        self.assertEqual(result['value'],str(words.resolve()));self.assertEqual(self.bindings()['ste_dictionary'],str(words.resolve()))
+        self.assertTrue(self.error('set','ste_dictionary',str(words.with_name('none.txt')))['message'].startswith('invalid_value: ste_dictionary names'))
+        self.assertTrue(self.error('set','ste_dictionary','""')['message'].startswith('invalid_value: ste_dictionary is the path'))
+        self.assertTrue(self.ok('set','ste_dictionary','null')['default'])
 
     def test_null_restores_the_default_and_an_unchanged_value_writes_nothing(self):
         self.ok('set','auto_resolve','false')

@@ -129,7 +129,7 @@ class Delivery(StoreFixture):
             undo(home,removed['operation_id']);self.assertTrue((home/'app/living_memory.py').exists())   # the journal in INSTALL_HOME puts the package back
     def test_codex_setup_and_uninstall_preserve_other_hooks(self):
         from integrations.setup import setup
-        from core.instructions import instruction_block
+        from core.instructions import WRITING_BLOCK,WRITING_STYLE,instruction_block
         home=self.base/'codex';home.mkdir();hooks=home/'hooks.json'
         original={'hooks':{'Stop':[{'hooks':[{'type':'command','command':'other.exe'}]}]},'custom':True}
         hooks.write_text(json.dumps(original));(home/'AGENTS.md').write_text('# my codex rules\n',encoding='utf-8')
@@ -143,7 +143,9 @@ class Delivery(StoreFixture):
         self.assertEqual((home/'AGENTS.md').read_text(encoding='utf-8').count('agentic-living-memory:begin'),1)
         setup('codex',home,uninstall=True)
         self.assertEqual(read_json(hooks)['hooks'],original['hooks']);self.assertTrue(read_json(hooks)['custom'])
-        self.assertEqual((home/'AGENTS.md').read_text(encoding='utf-8').strip(),'# my codex rules')
+        agents=(home/'AGENTS.md').read_text(encoding='utf-8')
+        self.assertEqual(WRITING_BLOCK.findall(agents),[WRITING_STYLE])   # uninstall keeps the Writing style block (1.2.0)
+        self.assertEqual(WRITING_BLOCK.sub('',agents).replace('## Writing style','').strip(),'# my codex rules')
         self.assertFalse((home/'.living-memory-ownership.json').exists())
     def test_adapter_rerun_preserves_later_unrelated_changes(self):
         from integrations.setup import setup

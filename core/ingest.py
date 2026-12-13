@@ -139,7 +139,7 @@ def _ingest(root,domain,source,redact=False,allow_similar=False):
         entry={'file':name,'ref':f"{domain}:{note['id']}",'title':note['title'],'type':note_type,'tags':note['tags']}
         if inferred:entry['inferred_tags']=inferred
         if redacted:entry['redacted']=sorted(set(redacted))
-        warnings=quality_warnings(note)
+        warnings=quality_warnings(note,root)
         if warnings:entry['quality_warnings']=warnings
         created.append(entry)
     result={'ok':True,'source':str(source),'domain':domain,'created':created,'unchanged':unchanged,'skipped':skipped}

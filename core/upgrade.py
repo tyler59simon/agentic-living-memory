@@ -68,10 +68,11 @@ def _install_worktree(python,source,commit,args):
         shutil.rmtree(folder,ignore_errors=True)
         _run(['git','-C',source,'worktree','prune'],source,PULL_TIMEOUT)
 
-def _rewire(python,steps):
-    """Run each setup.py --hooks step reported by install.next_steps(); returns (rewired_harnesses, errors)."""
+def _rewire(python,steps,warnings=None):
+    """Run each setup.py --hooks step reported by install.next_steps(); returns (rewired_harnesses, errors). warnings gets
+    each successful setup's own warning."""
     import install
-    return install.wire_harnesses(steps,python=python)
+    return install.wire_harnesses(steps,python=python,warnings=warnings)
 
 PDF_CODE='import json,sys;sys.path.insert(0,sys.argv[1]);import install;print(json.dumps(install.pdf_text(True)))'
 
@@ -125,8 +126,9 @@ def run(rewire=False,pdf=None):
             result['pdf_text'],warning=_pdf_text(python,Path(install.__file__).resolve().parent)
             if warning:result['warnings']=[warning]
         if rewire and steps:
-            wired,errors=_rewire(python,steps)
+            notes=[];wired,errors=_rewire(python,steps,notes)
             result['rewired']=wired
+            if notes:result.setdefault('warnings',[]).extend(notes)
             if errors:result.setdefault('warnings',[]).extend('rewire failed: '+e for e in errors)   # after a pypdf warning, if any
             else:
                 result['next_steps']=[]
@@ -144,8 +146,9 @@ def run(rewire=False,pdf=None):
     for key in ('warnings','notice','pdf_text'):
         if receipt.get(key):result[key]=receipt[key]
     if rewire and steps:
-        wired,errors=_rewire(python,steps)
+        notes=[];wired,errors=_rewire(python,steps,notes)
         result['rewired']=wired
+        if notes:result.setdefault('warnings',[]).extend(notes)
         if errors:result.setdefault('warnings',[]).extend('rewire failed: '+e for e in errors)
         else:
             result['next_steps']=[]

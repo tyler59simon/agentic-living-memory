@@ -7,7 +7,7 @@ what the handlers point at. Nothing here writes."""
 from __future__ import annotations
 import os,re,shlex,shutil,subprocess
 from pathlib import Path
-from .instructions import harness_home,installed
+from .instructions import INSTRUCTION_FILE,harness_home,installed
 
 ROOT=Path(__file__).resolve().parents[1]
 COMMAND_KEYS=('command','commandWindows','bash','powershell')
@@ -109,7 +109,9 @@ def _hookless(home,path,record,setup,root):
     except ValueError:config={}
     blocked=_claude_blocked(setup,config,path)
     result={'config':str(path),'wired':False,'mode':'hookless','forced':bool(record.get('forced')),'blocked':blocked,
-            'instructions':'current' if installed('claude') else 'stale_or_missing','problems':[]}
+            'instructions':'current' if installed('claude') else 'stale_or_missing','problems':[],'writing':writing('claude',setup,home)}
+    problem=_writing_problem('claude',result['writing'],home/'CLAUDE.md')
+    if problem:result['problems'].append(problem)
     if not blocked and not result['forced']:
         result['problems'].append(f'no setting switches the Claude Code hooks off any more; run integrations/setup.py claude from {ROOT} to wire the hooks again')
     if any(policy.get('allowManagedPermissionRulesOnly') is True for _,policy in setup._managed_policies()):
@@ -133,6 +135,27 @@ def claude_record(setup,home=None):
     try:value=read_json(Path(home or harness_home('claude'))/setup.OWNERSHIP,{})
     except ValueError:return {}
     return value if isinstance(value,dict) else {}
+
+def writing(harness,setup,home=None):
+    """The Writing style block in the harness's instruction file (core/instructions.py writing_state): 'current', 'ours' (an
+    older block setup replaces), 'edited', 'unmarked' or 'missing'; 'unreadable' when the file or record cannot be read."""
+    from .instructions import INSTRUCTION_FILE,writing_state
+    from .repository import read_json
+    home=Path(home or harness_home(harness))
+    try:
+        record=read_json(home/(setup.ANTIGRAVITY_OWNERSHIP if harness=='antigravity' else setup.OWNERSHIP),{})
+        path=home/INSTRUCTION_FILE[harness]
+        text=path.read_text(encoding='utf-8-sig').replace('\r\n','\n') if path.is_file() else ''
+        return writing_state(text,record.get('writing_hash') if isinstance(record,dict) else None)
+    except (OSError,ValueError):return 'unreadable'
+
+def _writing_problem(harness,state,path):
+    """The doctor line for a Writing style block that setup would write, or None."""
+    if state in ('ours','missing'):
+        return f'the Writing style block in {path} is {"out of date" if state=="ours" else "missing"}; run alm upgrade, or integrations/setup.py {harness} from {ROOT}'
+    if state=='overlap':return f'the Writing style markers in {path} enclose the Living Memory block; move one marker so the blocks do not overlap'
+    if state=='unreadable':return f'the Writing style block in {path} cannot be read, or the file holds more than one; keep one block between the writing-style markers'
+    return None
 
 def check(harness,setup,root=None):
     """One harness's wiring, or None when it has no hook handlers of ours."""
@@ -172,7 +195,7 @@ def check(harness,setup,root=None):
     here=_same(script,ROOT/'hooks'/(harness+'_hooks.py'))
     result={'config':str(path),'wired':True,'handlers':len(ours),'script':script,'script_exists':Path(script).is_file(),
             'interpreter':' '.join(part for part in (program,argument if LAUNCHER_VERSION.fullmatch(argument or '') else '') if part),
-            'interpreter_ok':runs,'this_copy':here,'problems':[]}
+            'interpreter_ok':runs,'this_copy':here,'problems':[],'writing':writing(harness,setup,home)}
     fix=(f'run integrations/setup.py {harness} --hooks from {ROOT} with the Python you use now, then restart the harness')
     if not result['script_exists']:
         result['problems'].append(f'the hook script {script} is missing, so every hooked event fails; {fix}')
@@ -205,6 +228,8 @@ def check(harness,setup,root=None):
             result['problems'].append(f"the hook handlers differ from what this copy and interpreter would write (events, matcher or timeouts changed); {fix}")
         if result.get('instructions')=='stale_or_missing':
             result['problems'].append(f'the managed instruction block is missing or out of date, so each session start injects the full protocol instead; {fix}')
+        problem=_writing_problem(harness,result['writing'],home/INSTRUCTION_FILE[harness])
+        if problem:result['problems'].append(problem)
     else:
         result['note']='the hooks run another copy of this package; run doctor from that copy to check its handlers and instruction block'
     return result
@@ -225,13 +250,17 @@ def needs_rewire(harness,setup,package_root):
     from .repository import read_json
     home=harness_home(harness)
     path=home/setup.CONFIG[harness]
+    # alm upgrade runs every step this reports, so a harness counts as wired only with handlers of ours or setup's own
+    # ownership record; a config it cannot read is listed only when setup wired the harness before.
+    owned=(home/(setup.ANTIGRAVITY_OWNERSHIP if harness=='antigravity' else setup.OWNERSHIP)).is_file()
     try:config=read_json(path,{}) if path.is_file() else {}
-    except ValueError:return True
-    if not isinstance(config,dict):return True
+    except ValueError:return True if owned else None
+    if not isinstance(config,dict):return True if owned else None
     handlers=setup.managed_handlers(config,harness)
     try:text=(home/INSTRUCTION_FILE[harness]).read_text(encoding='utf-8-sig').replace('\r\n','\n')
     except (OSError,ValueError):text=''
-    if not handlers and BEGIN not in text:return None
+    if not handlers and not (owned and BEGIN in text):return None
+    if writing(harness,setup,home) in ('ours','missing'):return True   # setup would write the current Writing style block
     if harness=='claude' and setup.claude_mode(claude_record(setup,home),None,config)[0]=='hookless':
         # Hookless mode (core/hookless.py): no handlers of ours, and the hookless block.
         return bool(handlers) or setup.instruction_block(harness,False,package_root,mode='hookless') not in text

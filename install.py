@@ -371,8 +371,9 @@ def bind_project(root, given=None) -> tuple:
     return {'domain': name, 'path': str(folder)}, None
 
 
-def wire_harnesses(steps, python=None) -> tuple:
-    """Run each setup.py wiring step from next_steps(). Returns (wired_harnesses, errors)."""
+def wire_harnesses(steps, python=None, warnings=None) -> tuple:
+    """Run each setup.py wiring step from next_steps(). Returns (wired_harnesses, errors). warnings: a list that gets the
+    warning of each setup that succeeded (an edited Writing style block it kept, for example), as 'HARNESS: text'."""
     import shlex
     wired, errors = [], []
     setup_path = INSTALL_DIR / "integrations" / "setup.py"
@@ -387,12 +388,27 @@ def wire_harnesses(steps, python=None) -> tuple:
             done = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
             if done.returncode == 0:
                 wired.append(harness)
+                receipt = _last_receipt(done.stdout)
+                warning = ((receipt or {}).get('summary') or {}).get('warning')
+                if warnings is not None and warning:
+                    warnings.append(f'{harness}: {warning}')
             else:
                 msg = ((done.stderr or done.stdout).strip().splitlines() or [f'exit {done.returncode}'])[-1]
                 errors.append(f'{harness}: {msg}')
         except (OSError, subprocess.SubprocessError) as exc:
             errors.append(f'{harness}: {exc}')
     return wired, errors
+
+
+def _last_receipt(text):
+    """The JSON object setup.py prints last on stdout, or None."""
+    for line in reversed((text or '').strip().splitlines()):
+        try:
+            found = json.loads(line)
+        except ValueError:
+            continue
+        return found if isinstance(found, dict) else None
+    return None
 
 
 PIP_TIMEOUT = 300
@@ -579,8 +595,11 @@ def main() -> int:
             # earlier, which run this checkout's install.py) wires only with --wire-all: a plain upgrade never rewires.
             wire = args.wire_all or (not args.no_wire and not args.apply_plan and _interactive())
             if wire and summary.get('next_steps'):
-                wired, wire_errors = wire_harnesses(summary['next_steps'])
+                wire_warnings = []
+                wired, wire_errors = wire_harnesses(summary['next_steps'], warnings=wire_warnings)
                 result['wired'] = wired
+                if wire_warnings:
+                    result.setdefault('warnings', []).extend(wire_warnings)
                 if wire_errors:
                     result.setdefault('warnings', []).extend('wire failed: ' + e for e in wire_errors)
                 else:

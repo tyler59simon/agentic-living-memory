@@ -426,10 +426,11 @@ def quality_checks(note):
             if not done:found+=[f'action item {task[:60]!r}: {problem}' for problem in problems]
     return found
 
-def quality_warnings(note):
-    # Writing habits and type shape (WRITING.md); advisory like the checks above.
+def quality_warnings(note,root=None):
+    # Writing habits and type shape (WRITING.md) and the STE checks; advisory like the checks above. root: the store whose
+    # ste_dictionary setting names the STE word list.
     from .style import style_warnings
-    return quality_checks(note)+style_warnings(note)
+    return quality_checks(note)+style_warnings(note,root=root)
 
 # Below this many active notes, document frequencies say little; the overlap rule above is used instead.
 IDF_MIN_NOTES=8
@@ -1075,7 +1076,7 @@ def capture(title,body,tags,domain,root=None,**metadata):
         result['related']=related_list
         mine=(result.get('revisions') or {}).get(f"{domain}:{note['id']}") or 'REV'
         result['related_hint']=f"if this replaces one of them: supersede REF --expected-revision ITS_REV --by {domain}:{note['id']}@{mine}; a different subject: nothing to do"
-    warnings=quality_warnings(note)
+    warnings=quality_warnings(note,root)
     if warnings:result['quality_warnings']=warnings
     if supersedes:
         result['superseded']=[f'{domain}:{old}' for old in supersedes]
@@ -1352,7 +1353,7 @@ def change(note_id,domain,action,root=None,expected_revision=None,rehash=True,ac
         if action=='delete':result.update(path=None,undo='undo '+result['operation_id'])
         if action=='update' and ('body' in values or 'title' in values):
             from .repository import parse
-            warnings=quality_warnings(parse(target) or {})
+            warnings=quality_warnings(parse(target) or {},root)
             if warnings:result['quality_warnings']=warnings
         if action=='update':
             from .repository import parse
@@ -1388,7 +1389,7 @@ def _rewrite_step(item,domain,root,changes,seen):
     else:after.pop('review_by',None)
     text=serialize(after)
     entry={'ref':ref,'title':note['title'],'type':note['type']}
-    warnings=quality_warnings(after)
+    warnings=quality_warnings(after,root)
     if warnings:entry['quality_warnings']=warnings
     return ref,d,note,rel,(None if text==path.read_bytes().decode('utf-8') else text),entry
 

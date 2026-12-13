@@ -12,7 +12,7 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 
 | Purpose | Commands |
 | --- | --- |
-| Setup/health | setup [--location PATH] [--non-interactive] [--source PATH]; upgrade [--rewire] [--pdf\|--no-pdf]; bind, unbind, config get\|set, doctor, migrate --schema\|--note-types\|--baseline, taxonomy, validate, rebuild |
+| Setup/health | setup [--location PATH] [--non-interactive] [--source PATH]; upgrade [--rewire\|--no-rewire] [--pdf\|--no-pdf]; bind, unbind, config get\|set, doctor, migrate --schema\|--note-types\|--baseline, taxonomy, validate, rebuild |
 | Semantic search | semantic status; semantic install [--model NAME] [--from DIR]; semantic remove; semantic rebuild; semantic native on\|off |
 | Retrieval | search QUERY [--limit 5] --scope active|fallback|all [--file PATH] [--explain]; search --file PATH; search QUERY --sources; search QUERY --pages [--all-domains] [--limit 10] (pages of document folders; at most 50); search --links [--all-domains] [--status active\|any]; search [--type T]... [--tag T]... [--status S] [--all-domains] [--with-summary] [--offset N] [--limit 200] (no query: a list of notes; at most 1000); read REF --max-chars N [--section HEADING] (see Read results below); query SQL |
 | New notes | capture TITLE BODY [--global] [--subject SUBJECT] [--concern CONCERN] [--supersedes REF@REVISION [--drop-links]] [--review-by DATE] [--pin] [--rule] [--redact] [--file PATH]... [--files auto]; capture --title TITLE --summary TEXT [--section HEADING TEXT]... [--detail TEXT]... [--link TEXT]... [--action TEXT]... [--done TEXT]... [--important TEXT] (each value needs its own flag: with --title a positional value is refused, since read as TITLE BODY it would replace the title or body); capture --payload-file FILE |
@@ -679,6 +679,7 @@ The settings:
 - `retrieval_learning`: off by default; turns on retrieval learning (see `retrieval_learning` below).
 - `retrieval_traces`: off by default; `true` keeps the retrieval trace journal (see `retrieval_traces` below).
 - `retrieval_tuning`: none by default; per-store values for retrieval constants (see `retrieval_tuning` below).
+- `ste_dictionary`: none by default; the path of an STE word list that you keep. `config set ste_dictionary PATH` takes a bare path or a JSON string and refuses a file it cannot read. Note checks then name up to five words that are not on the list (see [WRITING.md](WRITING.md#the-ste-word-list)). ALM reads the file where it is and never copies it.
 - `document_max_mb`: default 50, a whole number from 1 to 2048. It is the largest PDF or Word file of a document folder, in MB, whose text `doc read` and the source index read. A larger file, or a Word part that unpacks to more, reports `too_large`.
 
 ### model_runner
@@ -1185,7 +1186,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `unbind` | `--include`, `--prefix` |
 | `undo` | `--include-hidden`, `--include-private` |
 | `update` | `--action`, `--add`, `--add-action`, `--add-detail`, `--add-link`, `--add-tag`, `--body`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--distinct`, `--done`, `--drop-section`, `--due`, `--expected-revision`, `--file`, `--files`, `--important`, `--item`, `--item-index`, `--link`, `--no-rule`, `--not-distinct`, `--owner`, `--payload-file`, `--pin`, `--platform`, `--priority`, `--project`, `--redact`, `--remove-tag`, `--replace-actions`, `--review-by`, `--rule`, `--section`, `--session`, `--set-detail`, `--source`, `--subject`, `--summary`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type`, `--unpin`, `--why` |
-| `upgrade` | `--no-pdf`, `--pdf`, `--rewire` |
+| `upgrade` | `--no-pdf`, `--no-rewire`, `--pdf`, `--rewire` |
 | `validate` | none |
 | `version` | none |
 | `views` | none |

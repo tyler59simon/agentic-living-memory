@@ -760,7 +760,7 @@ def _propose(root,data,domain,session,to_global,redact=False):
     unknown=[t for t in data.get('tags') or [] if t not in known]
     if unknown:raise ValueError('Unknown tags: '+', '.join(unknown)+'; use tags that taxonomy lists')
     data=dict(data,title=title,body=format_body(data['body']))
-    warnings=quality_warnings({'title':title,'body':data['body'],'type':data.get('type') or 'knowledge'})
+    warnings=quality_warnings({'title':title,'body':data['body'],'type':data.get('type') or 'knowledge'},root)
     row=proposals.write(root,session,target,data,warnings)
     from .usage import record
     record(root,'propose',[None],session,kind=data.get('type') or 'knowledge')
@@ -948,7 +948,9 @@ def build_parser():
     p.add_argument('--non-interactive',action='store_true')
     p.add_argument('--source',type=Path,help='Move the store from this folder (default: the configured store) to --location')
     p=sub('upgrade')
-    p.add_argument('--rewire',action='store_true',help='Also run any harness wiring updates reported by the install')
+    w=p.add_mutually_exclusive_group()
+    w.add_argument('--rewire',action='store_true',help='Run the harness wiring updates the install reports (the default since 1.2.0)')
+    w.add_argument('--no-rewire',action='store_true',help='Only list the harness wiring updates (hooks, the Living Memory block and the Writing style block) instead of running them')
     g=p.add_mutually_exclusive_group()
     g.add_argument('--pdf',dest='pdf',action='store_const',const=True,default=None,help='Also install the optional pypdf package (PDF text in document folders) with pip')
     g.add_argument('--no-pdf',dest='pdf',action='store_const',const=False,help='Pass --no-pdf to install.py: pypdf is not installed')
@@ -1612,7 +1614,7 @@ def main(argv=None):
         if args.command=='upgrade':
             if args.actor=='subagent':raise ValueError('Subagents are read-only')
             from .upgrade import run as upgrade
-            _emit(upgrade(rewire=args.rewire,pdf=args.pdf),args)
+            _emit(upgrade(rewire=not args.no_rewire,pdf=args.pdf),args)
             return 0
         if args.command=='version':   # needs no store, so it works before setup
             _emit(_cmd_version(args,None,None,cwd,None,subs),args)

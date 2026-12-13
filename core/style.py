@@ -75,7 +75,10 @@ def _words(text):
     return len(prose(text).split())
 
 
-def style_warnings(note):
+def style_warnings(note, dictionary=None, root=None):
+    """Advisory messages for a note: style: and shape: (WRITING.md), then ste: (core/ste.py). dictionary is the STE word list
+    as core.ste.load_dictionary returns it; without one, the ste_dictionary setting of the store at root is read (no root: no
+    word check)."""
     title = str(note.get('title') or '')
     # The layout's own markup (including an earlier layout's emoji headings) is not the writer's text.
     body = format_body(str(note.get('body') or ''))
@@ -113,6 +116,8 @@ def style_warnings(note):
     tail = summary.rstrip()
     if tail and not re.search(r'[.!?:;)\]`"\']$|\]\]$', tail) and not re.search(r'https?://\S+$', tail):
         found.append('style: the summary seems to stop mid-sentence ("...' + tail[-40:] + '"); check that the whole text was saved')
+    from .ste import configured_dictionary, ste_warnings
+    found += ste_warnings(note, dictionary if dictionary is not None or root is None else configured_dictionary(root))
     if note_type == NOTE_ONLY:
         return found
     found += structure_warnings(body, found_sections)

@@ -11,7 +11,7 @@ from .repository import canonical_json,digest,read_json,roll_forward_pending,sto
 DEFAULTS={'search_scope':{'global_domains':['_global'],'foreign_domains':[]},'repo_aliases':{},
           'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto',
           'retrieval_traces':False,'retrieval_tuning':None,'retrieval_learning':None,'learned_aliases':False,'semantic_weighting':False,
-          'document_max_mb':50}
+          'document_max_mb':50,'ste_dictionary':None}
 HELP={'search_scope':'global_domains and foreign_domains: the domains search adds beyond the active, parent and child ones',
       'repo_aliases':'{"REPO_FOLDER_NAME": ["alias", ...]}: other names a prompt may use for a repo',
       'suggest_bind':'false stops the one-line hint to bind an unbound git repo at session start',
@@ -25,6 +25,7 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'retrieval_learning':'{"mode": "auto", "daily_budget_usd": "0.25", "model": "haiku"} labels traced prompts with a model once a day, checks the labels against which notes the agent read, and tunes retrieval_tuning from them once enough exist: auto applies an accepted change and says so once, review asks first (alm learning). Turns the trace journal on; spends money; off by default',
       'semantic_weighting':'true weighs each word piece by how few of the store\'s notes hold it, so words in most notes count less in semantic matches; turning it on or off rebuilds the vectors, and semantic reweight takes a new snapshot as the store grows (needs a semantic model; off by default)',
       'learned_aliases':'true learns the agent\'s own words for a note: words it searched for before opening a note whose title lacks some of them, once two sessions agree; indexed like title words, listed and removed with aliases list and aliases remove (off by default)',
+      'ste_dictionary':'"C:/path/ste-words.txt": a local STE word list (one approved word per line, # comments, unapproved<TAB>approved lines) that note checks compare words with; ALM ships no STE dictionary and never copies this file (default: no word check)',
       'document_max_mb':'the largest PDF or Word file of a document folder, in MB, whose text doc read and the source index read (default 50); a larger one is listed but not read',
       'retrieval_traces':'true keeps a local journal of each prompt (private spans and credentials removed) and the notes the prompt hook weighed, for eval sample to turn into a fixture you label; kept 30 days in .turns, never backed up (off by default)'}
 
@@ -67,6 +68,13 @@ def validate(key,value):
     if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project','retrieval_traces','learned_aliases','semantic_weighting'):
         if not isinstance(value,bool):raise ValueError(f'invalid_value: {key} is true or false')
         return value
+    if key=='ste_dictionary':
+        if not isinstance(value,str) or not value.strip():raise ValueError('invalid_value: ste_dictionary is the path of a word list file, for example "C:/path/ste-words.txt"')
+        from .ste import load_dictionary
+        try:path=str(Path(value.strip()).expanduser().resolve())
+        except (OSError,ValueError):raise ValueError('invalid_value: ste_dictionary is not a usable file path') from None
+        if isinstance(load_dictionary(path),str):raise ValueError(f'invalid_value: ste_dictionary names {path}, which is not a readable UTF-8 text file of at most 5 MB')
+        return path
     if key=='document_max_mb':
         if isinstance(value,bool) or not isinstance(value,int) or not 1<=value<=2048:raise ValueError('invalid_value: document_max_mb is a whole number of MB from 1 to 2048')
         return value
@@ -113,7 +121,7 @@ def set_(root,key,text):
     _key(key)
     try:value=json.loads(text)
     except ValueError:
-        if key=='model_runner':value=text.strip()   # a bare word: config set model_runner session
+        if key in ('model_runner','ste_dictionary'):value=text.strip()   # a bare word or path: config set model_runner session
         else:raise ValueError(f'invalid_value: {key} takes JSON, for example true, false or {json.dumps(DEFAULTS[key])}') from None
     value=validate(key,value)
     root=Path(root).resolve()

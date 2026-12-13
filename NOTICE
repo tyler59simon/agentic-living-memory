@@ -36,3 +36,10 @@ This project includes or adapts the following third-party material:
   "Signs of AI writing"
   (https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing),
   CC BY-SA 4.0.
+
+- The Simplified Technical English checks (core/ste.py) and rules in
+  WRITING.md and the instruction templates are based on the rules of
+  ASD-STE100, stated in this project's own words. ASD-STE100 and
+  Simplified Technical English are trademarks of ASD, Brussels. This
+  project is not affiliated with ASD and includes no text or dictionary
+  from the standard.

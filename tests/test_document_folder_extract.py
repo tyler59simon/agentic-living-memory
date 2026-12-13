@@ -387,10 +387,11 @@ class UpgradePdf(test_upgrade.LatestClone):
 
     def test_the_command_takes_the_flags(self):
         from revision_fill import main
-        for argv,want in (([],None),(['--pdf'],True),(['--no-pdf'],False)):
+        # Since 1.2.0 upgrade rewires by default; --no-rewire only lists the wiring steps, and --rewire is still taken.
+        for argv,want,rewire in (([],None,True),(['--pdf'],True,True),(['--no-pdf'],False,True),(['--rewire'],None,True),(['--no-rewire'],None,False)):
             with self.subTest(argv=argv),patch('core.upgrade.run',return_value={'ok':True}) as run,contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(['--root',str(self.root),'--actor','main','--json','upgrade',*argv]),0)
-                run.assert_called_once_with(rewire=False,pdf=want)
+                run.assert_called_once_with(rewire=rewire,pdf=want)
 
 
 class Reporting(Folder):

@@ -2,11 +2,11 @@
 
 A note is read cold, often months later, by an agent or a person who was not there when it was written. Often they see only the summary, in a session-start line or a search snippet; when they open the note, they read it as a document. Write for that reader: say the thing plainly, in the words you would use to tell a colleague, and give them enough detail to act without asking anyone.
 
-The rules below adapt two sources to memory notes: [humanizer](https://github.com/blader/humanizer) v4.0.0 (MIT) and Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing). Both describe how model text drifts toward the most likely phrasing for the widest audience, so it comes out generic and inflated. Notes are reference text, so they stay neutral and plain: no humor, no opinions, no asides.
+The rules below adapt three sources to memory notes: the ASD-STE100 Simplified Technical English rules, [humanizer](https://github.com/blader/humanizer) v4.0.0 (MIT) and Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing). STE sets limits on sentences, steps and verb forms, so a reader with any level of English can follow the text. The other two describe how model text drifts toward the most likely phrasing, so it comes out generic and inflated. Where the sources differ, STE wins. Notes are reference text, so they stay neutral and plain: no humor, no opinions, no asides.
 
 Notes also follow any writing rules in the user's instruction files (`CLAUDE.md`, `AGENTS.md`, `copilot-instructions.md`). Where those rules differ from this page, the user's rules win, the way humanizer lets a writing sample override its patterns. [templates/](../templates/) has a starter instruction file whose Writing style section matches this page.
 
-`capture` and `update` check for most of these habits and return `style:` and `shape:` lines in `quality_warnings`. The warnings are advisory: the note is saved either way. A runbook without a "When not to use" section gets a `shape:` warning, because a runbook without one gets applied where it does not fit; say there what to do instead.
+`capture` and `update` check for most of these habits and return `style:`, `shape:` and `ste:` lines in `quality_warnings`. The warnings are advisory: the note is saved either way. A runbook without a "When not to use" section gets a `shape:` warning, because a runbook without one gets applied where it does not fit; say there what to do instead.
 
 ## The summary
 
@@ -115,8 +115,39 @@ A knowledge note reads as a short article. Name each section after what it expla
 - **Explain project words once**, or link to the note that does. "alm-simulation-benchmark (the simulation harness in sandbox/alm-simulation-benchmark)".
 - **Keep exact text exact.** Commands, paths, errors, IDs and quotations go in backticks and are never paraphrased.
 - **State doubt once.** A cause you haven't confirmed is a hypothesis: say so in one sentence, and update the note when you know. Don't stack qualifiers ("could potentially possibly", §9).
-- **Vary sentence length and openings.** A list of same-shaped sentences reads like a form, and so do three sentences in a row that start with the same subject (§7).
+- **Vary sentence openings.** Three sentences in a row that start with the same subject read like a form (§7). Keep sentences short, as [Simplified Technical English](#simplified-technical-english-rules) sets out; humanizer's advice to vary sentence length does not apply.
 - **Name the relationship.** "The hook calls `runtime.process`", not "the hook is associated with runtime" (§14).
+
+## Simplified Technical English rules
+
+ALM uses the ASD-STE100 Simplified Technical English (STE) rules for notes, for pages that a model writes, for agent instructions and for ALM's own docs. The rules apply to chat replies too, through the Writing style block that setup writes into each agent's instruction file. ALM states the rules in its own words and has no text from the standard.
+
+| Rule | What to do | `capture` warns |
+|---|---|---|
+| Descriptive sentence | Write 25 words or fewer. | Yes |
+| Paragraph | Write 6 sentences or fewer, about one topic. | Yes |
+| Procedure step | Write each step as a numbered item. Each sentence in a step has 20 words or fewer. | Yes |
+| One instruction | Give one instruction in each step. Put a note about the step in a separate sentence. | Yes |
+| Verb first | Start a step with the verb. A condition can come first: "If the lock is held, wait one minute." | Yes |
+| Active voice | Write steps in the active voice: "Remove the lock", not "The lock is removed". | Yes |
+| Verb forms | Use the simple tenses. Do not use -ing verb forms: "the hook runs", not "the hook is running". | Yes |
+| Warnings | Start a warning or caution with the command, then give the reason. | Yes |
+| Words | Use the simple, common word, with one meaning for each word. | With a word list |
+| Noun clusters | Use 3 words or fewer in a noun cluster. Write "the cache rebuild time", not "the search index cache rebuild time". | No |
+
+The checks are heuristics, because ALM has no part-of-speech tagger. A numbered item counts as a step in a runbook, and under a heading with "steps", "procedure", "how to" or "rollback" in other notes. An item that ends with a colon labels the items under it, and is not a step. Inline code counts as one word, and code blocks, tables and References are not checked. Capitalised -ing words in names ("Living Memory") and common -ing nouns ("setting", "string") are not flagged.
+
+### The STE word list
+
+The STE standard has a dictionary of approved words. ASD holds its copyright, so ALM does not include it. If you have a copy, put the words in a text file and set its path:
+
+```powershell
+alm config set ste_dictionary "C:/path/ste-words.txt"
+```
+
+The file has one approved word or word form on each line. Lines that start with `#` are comments. A line `utilize<TAB>use` names an unapproved word and its approved word. Add the technical names and technical verbs of your project to the same file, as STE permits. ALM reads the file where you keep it, and never copies it into the store or a backup. With the setting, `capture` names up to five words that are not on the list.
+
+ASD-STE100 and Simplified Technical English are trademarks of ASD (Brussels). ALM is not affiliated with ASD, and its checks do not certify conformance to the standard.
 
 ## What to cut
 

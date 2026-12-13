@@ -55,7 +55,8 @@ class Quality(StoreFixture):
         self.assertNotIn('quality_warnings', result)
 
     def test_plans_may_describe_unfinished_work(self):
-        self.assertEqual(quality_warnings({'type': 'plan', 'body': 'Pending approval: next steps are A then B.'}), [])
+        # The plan rules let a plan say what is pending; STE still flags the -ing form.
+        self.assertEqual([w for w in quality_warnings({'type': 'plan', 'body': 'Pending approval: next steps are A then B.'}) if not w.startswith('ste:')], [])
 
     def test_interim_hypotheses_in_bugs_knowledge_and_decisions_are_flagged(self):
         said = 'this reads as an interim hypothesis'

@@ -57,7 +57,7 @@ On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is Python 3.9. In
 
 ## Updating
 
-Run `alm upgrade` (or `alm upgrade --rewire`, which also runs the wiring commands that step 6 lists). It works from the installed copy and the checkout it was installed from, and installs the `latest` branch of that checkout's `origin`, which each release moves forward (the result says `channel: latest`):
+Run `alm upgrade`. It also runs the wiring commands that step 6 lists for each agent you wired before (`--no-rewire` only lists them). From 1.1.0 or earlier, run `alm upgrade --rewire`: the older command decides before it installs the new copy, and it rewires only with that flag. It works from the installed copy and the checkout it was installed from, and installs the `latest` branch of that checkout's `origin`, which each release moves forward (the result says `channel: latest`):
 
 1. It fetches `origin/latest`. A repository without a `latest` branch stops it with the fetch error.
 2. A checkout on `latest` (where the quick install leaves it) is fast-forwarded with `git merge --ff-only origin/latest`. A checkout detached at a `vX.Y.Z` tag (where the quick install left it before 2026-12-12) is moved onto `latest` once. Either refuses while the checkout has uncommitted changes.
@@ -84,7 +84,7 @@ ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are
 
 These can change in any release:
 
-- **Hook wiring and the instruction block:** `integrations/setup.py` writes them, including what Claude Code hookless mode adds (the `CLAUDE.local.md` block and the store's `hookless/` folder). `alm upgrade` lists the agents whose wiring a new copy changes; `alm upgrade --rewire`, or running the listed `integrations/setup.py HARNESS --hooks` commands, brings it up to date.
+- **Hook wiring and the instruction blocks:** `integrations/setup.py` writes them, including what Claude Code hookless mode adds (the `CLAUDE.local.md` block and the store's `hookless/` folder) and the Writing style block. `alm upgrade` brings the wiring of each agent you wired before up to date; with `--no-rewire` it lists the `integrations/setup.py HARNESS --hooks` commands instead.
 - **Derived files:** the SQLite indexes and their format version, `.cache/` and the views are rebuilt from the notes.
 - **MCP protocol revisions:** the revisions the servers speak follow the MCP specification; new ones are added as it changes.
 - **Python versions:** the supported range (now 3.11 to 3.15) follows the Python release cycle; `CHANGELOG.md` names each change.
@@ -93,12 +93,12 @@ A change that breaks something in the first list waits for 2.0.0 and comes with 
 
 ## Starter instruction file
 
-[templates/CLAUDE.md](../templates/CLAUDE.md), [templates/AGENTS.md](../templates/AGENTS.md) and [templates/GEMINI.md](../templates/GEMINI.md) are a starting point for each agent's global instruction file. All three have the same layout: an empty `## Agentic Living Memory` section that setup fills, then Behavior (coding guidelines) and Writing style (plain writing for replies, commits, docs and notes, matching [WRITING.md](WRITING.md)). ALM notes follow the Writing style rules too.
+[templates/CLAUDE.md](../templates/CLAUDE.md), [templates/AGENTS.md](../templates/AGENTS.md) and [templates/GEMINI.md](../templates/GEMINI.md) are a starting point for each agent's global instruction file. All three have the same layout: an empty `## Agentic Living Memory` section that setup fills, then Behavior (coding guidelines) and Writing style (Simplified Technical English and plain writing for replies, commits, docs and notes, matching [WRITING.md](WRITING.md)). ALM notes follow the Writing style rules too.
 
 - With no instruction file yet, copy the template before running `integrations/setup.py HARNESS --hooks`: `templates/CLAUDE.md` to `~/.claude/CLAUDE.md`, `templates/AGENTS.md` to `~/.codex/AGENTS.md` or `~/.factory/AGENTS.md`, and `templates/GEMINI.md` to `~/.gemini/config/GEMINI.md` (Antigravity CLI). Setup replaces the placeholder comment under the template's first heading, `## Agentic Living Memory`, with the ALM block. In a file with no such heading, setup adds the block at the end.
 - With an existing file, paste the sections you want into it. Keep them outside the `agentic-living-memory:begin` and `:end` markers: setup owns the text between them.
 
-Edit the sections freely; setup changes only its own block. Credits: the Behavior section is from [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (MIT), and the Writing style section adapts [humanizer](https://github.com/blader/humanizer) v4.0.0 (MIT) and Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing).
+Setup also writes the Writing style block between its `writing-style` markers, and adds it when the file has none. Setup keeps a block that you edited, with a warning, until you run it with `--adopt`. Uninstall keeps the block. Edit the other sections freely. Credits: the Behavior section is from [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (MIT), and the Writing style section adapts the ASD-STE100 Simplified Technical English rules (in ALM's own words; ASD-STE100 is a trademark of ASD), [humanizer](https://github.com/blader/humanizer) v4.0.0 (MIT) and Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing).
 
 ## The `alm` command
 

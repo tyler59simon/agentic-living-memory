@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from core.installer_lifecycle import ROOT_DOCUMENTS, SOFTWARE_ROOTS
-from core.instructions import BLOCK, PLACEHOLDER, instruction_block, merge_block
+from core.instructions import BLOCK, PLACEHOLDER, WRITING_BLOCK, WRITING_STYLE, instruction_block, merge_block
 from core.repository import digest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +23,36 @@ class Templates(unittest.TestCase):
                 self.assertEqual(claude.splitlines()[1:], text.splitlines()[1:])
         for marker in ('behavior:begin', 'behavior:end', 'writing-style:begin', 'writing-style:end'):
             self.assertIn(f'<!-- {marker} -->', claude)
+
+    def test_the_templates_hold_the_writing_style_block_that_setup_writes(self):
+        for rel in TEMPLATES:
+            with self.subTest(rel):
+                self.assertEqual(WRITING_BLOCK.findall(self.read(rel)), [WRITING_STYLE])
+
+    # Each habit that core/style.py or core/ste.py warns about, and the words the Writing style block must use to name it.
+    # A new check needs a line here and a rule in the block, so agents learn it before they write.
+    NAMED = {'DASH': 'em or en dashes', 'CURLY': 'Straight quotes', 'EMOJI': 'No emoji', 'RESIDUE': 'chat residue',
+             'AI_WORDS': 'stock AI words', 'STAGING': '"serves as"', 'SALES': 'sales words', 'BORROWED': '"studies show"',
+             'DISCLAIMER': 'knowledge cutoff', 'QUALIFIERS': 'Hedge once', 'bold': 'Bold only what', 'heading echo': 'restate the heading',
+             'generic headings': 'name their content', 'significance': 'significance claims', 'sayings': 'sound deep',
+             'ste long': '25 words or fewer', 'ste paragraph': '6 sentences or fewer', 'ste step long': '20 words or fewer',
+             'ste step verb': 'starts with the verb', 'ste one instruction': 'one instruction', 'ste passive': 'active voice',
+             'ste ing': '-ing verb forms', 'ste warning': 'warning or caution with the command', 'ste words': 'simple, common word'}
+
+    def test_the_writing_style_block_names_every_checked_habit(self):
+        from core import style
+        for name, words in self.NAMED.items():
+            with self.subTest(name):
+                self.assertIn(words, WRITING_STYLE)
+        checked = {n for n in dir(style) if n.isupper() and n in ('DASH', 'CURLY', 'EMOJI', 'RESIDUE', 'AI_WORDS', 'STAGING', 'SALES', 'BORROWED',
+                                                                   'DISCLAIMER', 'QUALIFIERS')}
+        self.assertEqual(checked - set(self.NAMED), set())
+        from core.ste import RULES   # every STE rule core/ste.py reports has a line in NAMED (key 'ste ' + rule)
+        named = {'step_long': 'ste step long', 'step_two': 'ste one instruction', 'step_verb': 'ste step verb', 'step_passive': 'ste passive',
+                 'warning': 'ste warning', 'long': 'ste long', 'paragraph': 'ste paragraph', 'ing': 'ste ing', 'words': 'ste words'}
+        self.assertEqual(set(RULES), set(named))
+        self.assertTrue(all(named[rule] in self.NAMED for rule in RULES))
+        self.assertNotIn('Vary sentence length', WRITING_STYLE)   # STE wins over humanizer here
 
     def test_the_templates_carry_the_script_only_rule(self):
         # The user asked on 2026-11-26 that a template copied without setup still says to change memory only through the script.

@@ -120,7 +120,8 @@ def needs_restructure(note):
     body = str(note.get('body') or '')
     if 'details' in nf.sections(body) or re.search(r'(?m)^## \W*(?:Executive Summary|Key Details|Resource Links)', body):
         return True
-    return any(w.startswith('shape:') or 'heading' in w for w in style_warnings(note))
+    # ste: lines (Simplified Technical English) never select a note, even when their quoted text says "heading".
+    return any(w.startswith('shape:') or (w.startswith('style:') and 'heading' in w) for w in style_warnings(note))
 
 
 def _has_done(note):

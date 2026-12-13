@@ -98,7 +98,8 @@ class Style(StoreFixture):
         self.assertEqual(result['status'], 'created')
         self.assertTrue(any(w.startswith('style: stock AI word') for w in result['quality_warnings']))
         self.assertTrue(any(w.startswith('shape: a decision') for w in result['quality_warnings']))
-        self.assertEqual(quality_warnings({'type': 'plan', 'body': 'Pending approval: next steps are A then B.'}), [])
+        # The plan rules let a plan say what is pending; STE still flags the -ing form.
+        self.assertEqual([w for w in quality_warnings({'type': 'plan', 'body': 'Pending approval: next steps are A then B.'}) if not w.startswith('ste:')], [])
 
 
 class Structure(StoreFixture):
