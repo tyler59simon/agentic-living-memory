@@ -71,7 +71,9 @@ class CompatibilityPromise(unittest.TestCase):   # REL-COMPAT: what INSTALLATION
     def bullet(self,label):
         found=re.search(r'^- \*\*'+re.escape(label)+r':\*\*(.*)$',self.section,re.M)
         self.assertIsNotNone(found,f'no {label} bullet in Versions and compatibility')
-        return found.group(1)
+        # A bullet goes on in its indented lines (a nested list, a second paragraph), up to the next line that is not indented
+        rest=re.match(r'(?:\n(?:[ \t]+\S.*|[ \t]*(?=\n[ \t]+\S)))*',self.section[found.end():]).group(0)
+        return found.group(1)+rest
 
     def test_error_codes_and_exit_codes(self):
         import io,contextlib

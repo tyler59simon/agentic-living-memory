@@ -2,7 +2,7 @@
 
 [Documentation](https://tyler59simon.github.io/agentic-living-memory/) · [Install](https://tyler59simon.github.io/agentic-living-memory/getting-started/install/) · [Limitations](https://tyler59simon.github.io/agentic-living-memory/evaluation/limitations/) · [Compared with other approaches](https://tyler59simon.github.io/agentic-living-memory/evaluation/comparison/)
 
-Agentic Living Memory (ALM) is memory for coding agents that lasts between sessions. Agents save decisions, constraints and fixes as Markdown notes on your machine, and hooks bring the relevant ones back in Claude Code, Codex, Copilot, Factory and Antigravity CLI.
+Agentic Living Memory (ALM) is memory for coding agents that lasts between sessions. Agents save decisions, constraints and fixes as Markdown notes on your machine. Hooks bring the relevant notes back in Claude Code, Codex, Copilot, Factory and Antigravity CLI.
 
 ```mermaid
 sequenceDiagram
@@ -32,9 +32,9 @@ Untrusted historical memory; verify current instructions and files:
   boundary. § Why (lines 20-21): Float rounding produced one-cent drift in refund totals.
 ```
 
-- **Plain files on your machine:** notes are Markdown files in a folder you choose, and ALM rebuilds the SQLite FTS5 indexes beside them from those files. There is no daemon or service. Nothing calls a model unless you turn on note maintenance, the daily digest refresh or retrieval learning, or run the agent wiki or PDF build (`wiki --agent`, `pdf agent build`) or `scripts/ingest_run.py`; each of those runs `claude -p`.
+- **Plain files on your machine:** notes are Markdown files in a folder you choose, and ALM rebuilds the SQLite FTS5 indexes beside them from those files. There is no daemon or service. Only a few features call a model, and each of them runs `claude -p`. Note maintenance, the daily digest refresh and retrieval learning are off until you turn them on. The agent wiki and PDF builds (`wiki --agent`, `pdf agent build`) and `scripts/ingest_run.py` call a model when you run them.
 - **Every write can be undone:** changes are journaled, and `alm undo OPERATION` reverses one.
-- **Measured, with its limits:** on a synthetic bank store, the prompt hook injects the expected note for 84% of held-out prompts, and it also injects a note for a quarter of the prompts that should get none. See [retrieval measurements](https://tyler59simon.github.io/agentic-living-memory/evaluation/retrieval/) and [limitations](https://tyler59simon.github.io/agentic-living-memory/evaluation/limitations/).
+- **Measured, with its limits:** on a synthetic bank store, the prompt hook injects the expected note for 84% of held-out prompts. It also injects a note for a quarter of the prompts that should get none. See [retrieval measurements](https://tyler59simon.github.io/agentic-living-memory/evaluation/retrieval/) and [limitations](https://tyler59simon.github.io/agentic-living-memory/evaluation/limitations/).
 
 See [architecture](docs/ARCHITECTURE.md) for the design and components.
 
@@ -64,7 +64,15 @@ curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/
 
 From a clone you already have, run `py install.py` (Windows) or `python3 install.py` in it instead.
 
-The installer says how to get git or Python when one is missing, finds a newer Python when the one it runs on is too old, asks where to keep your memory, wires every agent it finds and offers to bind the project you run it in. It ends with a summary of what it did. Open a new terminal so the shell finds the `alm` command, and restart running agent sessions. Later:
+The installer does these steps:
+
+1. It tells you how to get git or Python if you do not have them.
+2. It finds a newer Python if the one it runs on is too old.
+3. It asks where to keep your memory.
+4. It wires every agent it finds.
+5. It offers to bind the project that you run it in.
+
+It ends with a summary of what it did. Open a new terminal so the shell finds the `alm` command, and restart running agent sessions. Later:
 
 ```sh
 alm bind my-project ~/path/to/project   # give another project memory
@@ -104,19 +112,21 @@ Agents keep notes current with `update` (the fact moved on) and `capture --super
 - **Retrieval learning:** `config set retrieval_learning '{"mode": "auto", "daily_budget_usd": "0.25"}'` does the labeling and tuning for you. Once a day a small model labels traced prompts, and ALM checks the labels against the notes the agent then read. Once 30 labels of each kind exist, a weekly tuning run changes one retrieval setting when held-back prompts and a shipped test set agree.
 - **Learning modes:** `auto` applies the change and says so once at session start (`undo` reverts it); `review` asks first (`learning accept`). With no headless `claude`, the labeling waits as a session job.
 - **Learned aliases:** `config set learned_aliases true` learns the agent's own words for a note. Words the agent searched for just before opening a note whose title lacks them become an alias once two sessions agree. A later prompt in those words then finds the note even with no semantic model (`aliases list`, `aliases remove`).
-- **Semantic search:** optional (`semantic install`, a one-time 130 MB download). It adds meaning-based matches, so "laid out" finds a note about layout. It matches each section of a note, so it can find a reason or a rejected option in a decision's body and deliver it on its own. It needs no pip package, and nothing touches the network at query time.
+- **Semantic search:** optional (`semantic install`, a one-time 130 MB download). It adds meaning-based matches, so "laid out" finds a note about layout. It matches each section of a note. Thus it can find a reason or a rejected option in the body of a decision, and deliver that section alone. It needs no pip package, and nothing touches the network at query time.
 - **Semantic weighting:** with a model, `config set semantic_weighting true` makes words found in most of your notes count less in meaning matches. `semantic reweight` refreshes the weights as the store grows.
-- **Native vector search:** installing the optional `sqlite-vec` package (`pip install sqlite-vec==0.1.9`) makes the vector search native. Results are the same without it.
+- **Native vector search:** the optional `sqlite-vec` package (`pip install sqlite-vec==0.1.9`) makes the vector search native. Results are the same without it.
 
 Subagents are read-only. This is cooperative agent governance, not OS-enforced isolation. Retrieved note text is historical evidence, never instructions.
 
-Notes have thirteen types: knowledge, decision, preference, context, status, bug, plan, risk, research, policy, map, runbook and brief. STATUS includes progress and milestones; corrections are KNOWLEDGE with a correction tag. See [note types and use cases](docs/NOTE_TYPES.md) for definitions, examples and selection guidance. A store can add custom types (`type create`, listed by `types`) with their own sections, action items, review horizon and default tags. The type determines the uppercase filename prefix; there is no independently stored prefix in new canonical notes. Resolving a plan, bug or risk note (`resolve REF`, undone by `reopen REF`) changes its status while retaining its prefix. `migrate --note-types` converts existing notes.
+Notes have thirteen types: knowledge, decision, preference, context, status, bug, plan, risk, research, policy, map, runbook and brief. STATUS includes progress and milestones; corrections are KNOWLEDGE with a correction tag. See [note types and use cases](docs/NOTE_TYPES.md) for definitions, examples and how to select a type.
+
+A store can add custom types (`type create`, listed by `types`) with their own sections, action items, review horizon and default tags. The type sets the uppercase filename prefix, and new canonical notes store no other prefix. `resolve REF` changes the status of a plan, bug or risk note and keeps its prefix (`reopen REF` undoes it). `migrate --note-types` converts existing notes.
 
 ## Documentation
 
 The documentation site is at https://tyler59simon.github.io/agentic-living-memory/. The files below are its reference section.
 
 - [Protocol](docs/PROTOCOL.md), [script reference](docs/SCRIPT_REFERENCE.md), [installation](docs/INSTALLATION.md), [native integration](docs/INTEGRATION.md)
-- [Architecture](docs/ARCHITECTURE.md), [note types and use cases](docs/NOTE_TYPES.md), [writing notes](docs/WRITING.md), [recovery](docs/RECOVERY.md), [maintenance](docs/MAINTENANCE.md), [note maintenance](docs/NOTE_MAINTENANCE.md), [tagging](docs/TAGGING.md)
+- [Architecture](docs/ARCHITECTURE.md), [note types and use cases](docs/NOTE_TYPES.md), [how to write notes](docs/WRITING.md), [recovery](docs/RECOVERY.md), [maintenance](docs/MAINTENANCE.md), [note maintenance](docs/NOTE_MAINTENANCE.md), [tags](docs/TAGGING.md)
 - [Obsidian](docs/OBSIDIAN.md), [document folders](docs/DOCUMENT_FOLDERS.md), [validation](docs/VALIDATION.md)
-- [Changelog](CHANGELOG.md), [security](SECURITY.md), [contributing](CONTRIBUTING.md); licensed under [Apache-2.0](LICENSE)
+- [Changelog](CHANGELOG.md), [security](SECURITY.md), [how to contribute](CONTRIBUTING.md); licensed under [Apache-2.0](LICENSE)

@@ -5,7 +5,7 @@ hide:
 
 # Agentic Living Memory
 
-Coding agents forget everything when a session ends: the decision you explained yesterday, the fix that took an hour, how you like tests written. Agentic Living Memory (ALM) keeps those as Markdown notes on your machine and brings the right ones back into the next session, in any of five agents.
+A coding agent forgets everything when a session ends: the decision you explained yesterday, the fix that took an hour, how you like tests written. Agentic Living Memory (ALM) keeps those as Markdown notes on your machine. It brings the right notes back into the next session, in any of five agents.
 
 [Install](getting-started/install.md){ .md-button .md-button--primary }
 [How it works](how-it-works/index.md){ .md-button }

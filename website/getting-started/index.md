@@ -1,6 +1,8 @@
 # What ALM is
 
-Agentic Living Memory (ALM) is a local memory store for coding agents. Agents save what they learn as Markdown notes on your machine, and hooks in each coding agent bring the matching notes back in later sessions, so the next session starts with what the last one found.
+Agentic Living Memory (ALM) is a local memory store for coding agents. Agents save what they learn as Markdown notes on your machine. Hooks in each coding agent bring the matching notes back in later sessions.
+
+Thus the next session starts with what the last one found.
 
 ## The problem it solves
 
@@ -15,7 +17,7 @@ ALM keeps that knowledge as notes that agents write and read themselves. A decis
 - **One command-line interface:** `alm` (a launcher for `living_memory.py`) prints readable text in a terminal and compact JSON when piped or given `--json`. Agents and hooks use the same commands you do.
 - **Native hooks:** small adapter scripts in `hooks/` plug into the lifecycle events of Claude Code, Codex, Copilot CLI, Factory and Antigravity CLI. All five share one store.
 
-Each write to an existing note must name the revision the agent read, and ALM records every change in a journal, so `alm undo OPERATION` can reverse it.
+Each write to an existing note must name the revision that the agent read. ALM records every change in a journal, so `alm undo OPERATION` can reverse it.
 
 ## What it is not
 
@@ -60,7 +62,7 @@ flowchart TD
 - **Packages:** none required. The core and hooks use only the standard library. On Windows, building the `alm.exe` launcher needs pip, which python.org and winget installs include.
 - **Optional:** `pypdf` for PDF text in document folders, `sqlite-vec` for native vector search, and a one-time 130 MB model download for semantic search.
 
-On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is older than 3.11. The installer looks for a newer Python from Homebrew or python.org and offers to use it; when there is none it tells you to run `brew install python@3.13`.
+On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is older than 3.11. The installer looks for a newer Python from Homebrew or python.org and offers to use it. If it finds none, it tells you to run `brew install python@3.13`.
 
 ## Next
 

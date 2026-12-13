@@ -1,8 +1,10 @@
 # Connect your agent
 
-You connect an agent by running `integrations/setup.py HARNESS --hooks` from the installed copy of Agentic Living Memory (ALM). It adds ALM's hook handlers to the agent's hook configuration and a managed instruction block to its global instruction file, as one journaled write you can undo.
+You connect an agent by running `integrations/setup.py HARNESS --hooks` from the installed copy of Agentic Living Memory (ALM). It adds ALM's hook handlers to the hook configuration of the agent, and two blocks to its global instruction file.
 
-`install.py --wire-all` runs this command for every agent it finds, so you need this page only to wire one agent by hand, check the result or remove it.
+The two blocks are the managed Living Memory block and the Writing style block. All of this is one journaled write that you can undo.
+
+`install.py --wire-all` runs this command for every agent it finds. Use this page only to wire one agent by hand, to check the result or to remove the wiring.
 
 The diagram shows what one wiring run writes in the agent's home folder.
 
@@ -88,7 +90,7 @@ alm doctor --cwd ~/Projects/MyProject
 ```
 
 - **`Hooks:` line:** each wired agent as `ok` or `needs attention`.
-- **`alm --json doctor`, under `hooks.wiring`:** the config file, the script and interpreter the handlers run, and any `problems`, such as a missing interpreter, an out-of-date instruction block or (Claude Code) a setting that blocks hooks.
+- **`alm --json doctor`, under `hooks.wiring`:** the config file, and the script and interpreter that the handlers run. It also lists `problems`: for example, no interpreter, an old instruction block or (Claude Code) a setting that blocks hooks.
 - **Hook trust:** reported as `unknown`, because trust is the agent's own decision.
 - **`hooks.last_delivery`:** after a session in the bound project, the agent and event of the last hook call ALM received.
 

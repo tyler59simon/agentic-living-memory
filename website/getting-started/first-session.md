@@ -31,7 +31,7 @@ Add `--root C:/Temp/alm-try --domain payments` to each command below, or run the
 
 ## Capture a decision
 
-A decision note has a title, a summary of one to three sentences, and sections headed by what they explain: here, why the old retries had to go and the options the team compared. On a fresh store, `capture` also needs a subject tag and a concern tag.
+A decision note has a title, a summary of one to three sentences, and sections headed by what they explain. Here, the sections say why the old retries had to go and which options the team compared. On a fresh store, `capture` also needs a subject tag and a concern tag.
 
 ```sh
 alm capture --type decision --subject project --concern decision \
@@ -110,7 +110,7 @@ alm update payments:ca1f508c --expected-revision f18b28160be8 \
   --section 'Why fixed retries had to go' 'Fixed 30 s retries sent 2,400 requests a minute to the partner during the 2026-11-28 outage.'
 ```
 
-The update writes a new revision, and its JSON receipt returns it under `revisions`, so the next write can pass it without reading again. Running the same command a second time, still with `f18b28160be8`, changes nothing:
+The update writes a new revision, and its JSON receipt returns it under `revisions`, so the next write can pass it without reading again. If you run the same command a second time, still with `f18b28160be8`, nothing changes:
 
 ```text title="alm update payments:ca1f508c --expected-revision f18b28160be8 ... (second time)"
 alm: error (stale): stale_revision: payments:ca1f508c-5c19-4e92-9573-939e1c0bbe63 changed since revision f18b28160be8; read it again and redo the change
@@ -140,7 +140,7 @@ Done (undo:e2acaabd105240139333372daa20831f), operation d-8411e4a277014064a8d0aa
 Undo it with: alm undo d-8411e4a277014064a8d0aa5b2fcfdea6
 ```
 
-`undo` puts back the bytes the journal recorded: the revision in the receipt is the one you read before the update, and `history` gains an `undone` row with the summary `undid e2acaabd`. The undo is an operation of its own, with an ID that starts `d-`, so it can be undone too. `undo` refuses when a later edit conflicts with the one you reverse.
+`undo` puts back the bytes that the journal recorded. The revision in the receipt is the one you read before the update. `history` gets an `undone` row with the summary `undid e2acaabd`. The undo is an operation of its own, with an ID that starts `d-`, so it can be undone too. `undo` refuses when a later edit conflicts with the one you reverse.
 
 !!! note "Agents do this for you"
     In a wired agent you rarely type these commands. The agent captures and updates notes, and the hooks search on every prompt. The managed instruction block tells it when to save.

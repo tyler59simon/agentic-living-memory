@@ -205,6 +205,23 @@ class RepositoryDocs(unittest.TestCase):
         problems = {name: found for name, found in problems.items() if found}
         self.assertEqual(problems, {}, '\n' + '\n'.join(f'{name}: {line}' for name, found in problems.items() for line in found))
 
+    # The pages a new user reads first are in Simplified Technical English since 1.2.0 (the user's choice of 2026-12-12);
+    # the reference pages follow in a later release. Add a page here once it passes.
+    STE_PAGES = ('README.md', 'docs/INSTALLATION.md', 'docs/WRITING.md', 'website/index.md', 'website/getting-started/index.md',
+                 'website/getting-started/install.md', 'website/getting-started/connect.md', 'website/getting-started/first-session.md')
+
+    def test_first_read_pages_follow_the_ste_rules(self):
+        from core.ste import ste_warnings
+        problems = {}
+        for rel in self.STE_PAGES:
+            text = re.sub(r'\A---\n.*?\n---\n', '', (ROOT / rel).read_text(encoding='utf-8-sig'), flags=re.S)
+            if rel == 'docs/WRITING.md':   # its Before and After examples are quoted; a Before example breaks the rules on purpose
+                text = re.sub(r'(?m)^>.*$', '', text)
+            found = ste_warnings({'type': 'knowledge', 'title': rel, 'body': text})
+            if found:
+                problems[rel] = found
+        self.assertEqual(problems, {}, '\n' + '\n'.join(f'{name}: {line}' for name, found in problems.items() for line in found))
+
     def test_the_checks_catch_each_habit(self):
         sample = ROOT / 'build' / 'style-sample' / 'docs' / 'SAMPLE.md'
         sample.parent.mkdir(parents=True, exist_ok=True)

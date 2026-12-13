@@ -48,7 +48,7 @@ These limits decide whether ALM fits; the [limitations page](../evaluation/limit
     curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh | sh
     ```
 
-The script checks for git and Python 3.11 or later. When one is missing, it prints the command that installs it (`winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`) and stops; run that, then run the installer again. The scripts never install git or Python themselves.
+The script checks for git and Python 3.11 or later. If one of them is not there, the script prints the command that installs it and stops. The commands are `winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`. Run the command, then run the installer again. The scripts never install git or Python themselves.
 
 The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere, checked out on the `latest` branch, which points at the newest release. A second run updates that clone to the newest release. `ALM_SOURCE_DIR` chooses another folder, and `ALM_REF` names a branch or tag to install instead.
 
@@ -72,12 +72,18 @@ It does the same as the quick install from here on.
 
 ## What the installer asks
 
-1. **Python, only when needed.** When the Python that runs `install.py` is older than 3.11 or its SQLite has no FTS5, the installer looks for one that works (the `py` launcher's list on Windows; `python3.11` to `python3.15`, Homebrew and python.org builds on macOS) and asks `Use Python 3.13 at PATH for Living Memory? [Y/n]`. That Python is the one the hooks use.
+1. **Python, only when needed.** The Python that runs `install.py` can be older than 3.11, or its SQLite can have no FTS5. Then the installer looks for a Python that works and asks `Use Python 3.13 at PATH for Living Memory? [Y/n]`. On Windows it looks in the list of the `py` launcher. On macOS it looks for `python3.11` to `python3.15`, Homebrew and python.org builds. That Python is the one the hooks use.
 2. **The memory folder.** The first install suggests `~/LivingMemory`; press Enter or type another absolute local folder. The choice goes to `~/.config/agentic-living-memory/config.json`. An existing valid store is connected, never merged with another.
 3. **PDF text.** Whether to install the optional `pypdf` package, which reads PDF files in document folders.
-4. **A project to bind.** A project folder gets memory only once it is bound to a domain. When you run the installer inside a git repository, that repository is the suggestion; press Enter to accept it and Enter again for the domain name it suggests, or `-` to skip. The installer asks only while no folder is bound yet.
+4. **A project to bind.** A project folder gets memory only once it is bound to a domain. If you run the installer inside a git repository, it suggests that repository. Press Enter to accept it, and Enter again for the domain name it suggests. Type `-` to skip. The installer asks only while no folder is bound yet.
 
-Without questions, it then copies the package to a per-user folder (`%LOCALAPPDATA%\agentic-living-memory\app` on Windows, `~/.local/lib/agentic-living-memory/app` elsewhere), puts the `alm` launcher in `~/.local/bin` and adds that folder to your PATH, and wires every agent whose home folder exists: Claude Code, Codex, Copilot, Factory and Antigravity CLI. The install is one journaled write: `alm undo i-...` puts the previous package files back.
+Then, without more questions, the installer does these steps:
+
+1. It copies the package to a per-user folder: `%LOCALAPPDATA%\agentic-living-memory\app` on Windows, `~/.local/lib/agentic-living-memory/app` on other systems.
+2. It puts the `alm` launcher in `~/.local/bin` and adds that folder to your PATH.
+3. It wires every agent whose home folder exists: Claude Code, Codex, Copilot, Factory and Antigravity CLI.
+
+The install is one journaled write: `alm undo i-...` puts the previous package files back.
 
 It ends with a summary:
 
@@ -90,7 +96,7 @@ Living Memory is installed.
 Next: restart running agent sessions. To check the install: alm doctor --cwd "C:\Projects\my-app"
 ```
 
-Open a new terminal so `alm` is found, and restart agent sessions that were running. Codex asks you to review the new hooks in `/hooks` the first time.
+Open a new terminal so that the shell finds `alm`, and restart the agent sessions that were open. Codex asks you to review the new hooks in `/hooks` the first time.
 
 ## Unattended installs
 
@@ -132,11 +138,11 @@ domain: my-project
 status: bound
 ```
 
-When folders nest, the longest matching path wins. An unbound folder gets no memory context; when a session starts in an unbound git repository, the session start hook adds one line with the `bind` command and asks the agent to check with you first. Nothing is bound automatically.
+When folders nest, the longest matching path wins. An unbound folder gets no memory context. If a session starts in an unbound git repository, the session start hook adds one line with the `bind` command. That line tells the agent to ask you first. Nothing is bound automatically.
 
 ## Check with doctor
 
-`alm doctor --cwd PATH` checks the interpreter, FTS5, the store, the binding, the index, pending recovery and each wired agent. This run is from a new store with one bound project (store path shortened):
+`alm doctor --cwd PATH` checks the interpreter, FTS5, the store, the binding, the index, any recovery that waits and each wired agent. This run is from a new store with one bound project (store path shortened):
 
 ```text title="alm doctor --cwd C:/Projects/MyProject"
 Living Memory doctor: OK
@@ -156,12 +162,14 @@ The `Hooks` line names each wired agent and says `needs attention` when a hook p
 Update and reinstall in one command:
 
 ```sh
-alm upgrade --rewire
+alm upgrade
 ```
 
-`alm upgrade` installs the newest release from the `latest` branch. It fast-forwards a quick-install checkout, which sits on `latest`. A checkout you work in on another branch is never touched: upgrade installs `latest` from a temporary worktree, and never an older commit. It lists the agents whose wiring the new copy changes. `--rewire` runs those wiring commands too. With nothing new it reports `status: current`. Running the quick install again also updates.
+`alm upgrade` installs the newest release from the `latest` branch, and never an older commit. Then it rewires each agent that setup wired before, if the new copy changes its wiring. `--no-rewire` only lists those agents.
 
-Restart running agent sessions afterwards. A store schema change is a separate step, `alm migrate --schema`. Within 1.x, notes, store configuration and the `--json` results stay compatible; see [Versions and compatibility](../reference/installation.md#versions-and-compatibility).
+From 1.1.0 or earlier, run `alm upgrade --rewire`. The older command rewires only with that flag.
+
+Then restart the agent sessions that are open. A store schema change is a separate step, `alm migrate --schema`. Within 1.x, notes, store configuration and the `--json` results stay compatible; see [Versions and compatibility](../reference/installation.md#versions-and-compatibility).
 
 !!! note "Python 3.10 installs"
     An install recorded with Python 3.10 cannot upgrade itself. Run the checkout's `install.py` with a supported Python instead (`py install.py` or `python3 install.py`), which also rewires the hooks to it.
