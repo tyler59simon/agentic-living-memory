@@ -203,6 +203,8 @@ class Print(Fake):
     def test_cleanup_runs_when_the_job_object_fails_or_an_interrupt_comes(self):
         # The browser hangs; the job object raises (or the wait is interrupted): the browser and its child are still killed.
         def boom(process):raise KeyboardInterrupt
+        def written():   # both fake processes have written their pid (the parent writes after it starts the child)
+            return all((self.dir/n).exists() and (self.dir/n).read_text().strip().isdigit() for n in ('parent.pid','child.pid'))
         for target in ('_Job','wait') if os.name=='nt' else ('wait',):   # the job object exists only on Windows
             with self.subTest(target=target):
                 for name in ('parent.pid','child.pid'):(self.dir/name).unlink(missing_ok=True)
@@ -215,13 +217,13 @@ class Print(Fake):
                             calls[0]+=1
                             if calls[0]==1:
                                 end=time.monotonic()+30
-                                while not (self.dir/'child.pid').exists() and time.monotonic()<end:time.sleep(0.05)
+                                while not written() and time.monotonic()<end:time.sleep(0.05)
                                 raise KeyboardInterrupt
                             return real_wait(timeout)
                         p.wait=wait
                     else:
                         end=time.monotonic()+30
-                        while not (self.dir/'child.pid').exists() and time.monotonic()<end:time.sleep(0.05)
+                        while not written() and time.monotonic()<end:time.sleep(0.05)
                     return p
                 patches=[patch.object(bp.subprocess,'Popen',popen)]+([patch.object(bp.agent,'_Job',side_effect=boom)] if target=='_Job' else [])
                 for p in patches:p.start()
