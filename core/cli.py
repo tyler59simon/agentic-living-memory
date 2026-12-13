@@ -182,10 +182,11 @@ def _branch_of(item,domain,root,cwd,mode=None):
     return branches.record(co,item.get('type') or 'knowledge',item.get('files'),domain,bindings,mode)
 
 def _branch_mode(args,data):
-    """--branch, else a payload's branch when it is 'auto' or 'none' (taken out of data)."""
-    given=data.get('branch') if isinstance(data,dict) else None
-    if given in ('auto','none'):data.pop('branch')
-    return getattr(args,'branch',None) or (given if given in ('auto','none') else None)
+    """--branch, else a payload's branch when it is 'auto' or 'none' (taken out of data). Any other payload value is refused: the field
+    is system-managed."""
+    given=data.pop('branch',None) if isinstance(data,dict) else None
+    if given is not None and given not in ('auto','none'):raise ValueError('branch takes auto or none: ALM records the branch itself')
+    return getattr(args,'branch',None) or given
 
 def _infer_tags(item,root,user=False):
     """Adds the default subject and concern tags the taxonomy knows; user marks the user brief (a global brief with no files), which is about the user."""
@@ -779,9 +780,8 @@ def _propose(root,data,domain,session,to_global,redact=False,cwd=None,branch_mod
     unknown=[t for t in data.get('tags') or [] if t not in known]
     if unknown:raise ValueError('Unknown tags: '+', '.join(unknown)+'; use tags that taxonomy lists')
     data=dict(data,title=title,body=format_body(data['body']))
-    branch=None if isinstance(data.get('branch'),dict) else _branch_of(data,target,root,cwd,_branch_mode(None,data) or branch_mode)   # the subagent's checkout; accepting keeps it
+    branch=_branch_of(data,target,root,cwd,_branch_mode(None,data) or branch_mode)   # the subagent's checkout; accepting keeps it
     if branch:data['branch']=branch
-    elif not isinstance(data.get('branch'),dict):data.pop('branch',None)
     warnings=quality_warnings({'title':title,'body':data['body'],'type':data.get('type') or 'knowledge'},root)
     row=proposals.write(root,session,target,data,warnings)
     from .usage import record
@@ -1870,6 +1870,8 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
         tags=args.tag+[t.strip() for t in args.tags.split(',') if t.strip()]
         tags+=_facet_tags(args,CAPTURE_FACETS)
         data={'title':title,'body':body,'tags':tags,'prefix':args.prefix,'type':args.type or 'knowledge','context':args.context,'idempotency_key':args.idempotency_key,'domain':domain}
+        if proposal and isinstance(proposal['note'].get('branch'),dict):
+            data['branch']=proposal['note']['branch']   # an edited proposal keeps the branch the subagent wrote it on
         if args.turn and not args.session:
             raise ValueError('--turn needs --session')
         if args.session and cmd=='capture':
@@ -1956,8 +1958,10 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
                 from .private import check as private_check
                 private_check(_session_state(root,session),item)
                 item['origin']=_origin(root,session)
-            if selected in _global_names(root):item.pop('branch',None)
-            elif not isinstance(item.get('branch'),dict):item['branch']=_branch_of(item,selected,root,cwd,_branch_mode(args,item))   # a staged proposal keeps the subagent's branch
+            if proposal:   # a staged proposal keeps the subagent's branch, or its absence
+                staged=item.pop('branch',None)
+                item['branch']=staged if isinstance(staged,dict) and selected not in _global_names(root) else None
+            else:item['branch']=_branch_of(item,selected,root,cwd,_branch_mode(args,item))
             outcome=capture(domain=selected,root=root,**item)
             outcome.pop('path',None)
             landed=outcome.get('domain') or selected
@@ -2100,6 +2104,8 @@ def _cmd_search(args,root,domain,cwd,session,subs):
             for hit in hits:
                 if hit.get('withheld'):
                     hit['snippet']=hit['stale']
+                elif hit.get('branchMark'):
+                    hit['snippet']=hit['branchMark']+hit.get('snippet','')
             return {'ok':True,'mode':'file','file':wanted,'domains':domains,'fallback':fallback,'results':hits}
         filters['file']={'*':wanted,**{k:child_path(wanted,domain,k,config) for k in kids_of},**{k:None for k in foreign_files}} if kids_of or foreign_files else wanted
     result=_note_hits(root,domain,args.query,args.scope,args.limit,args.rebuild,filters,config,globals_,primary,foreign,args.explain,view)
@@ -2225,13 +2231,17 @@ def _cmd_update(args,root,domain,cwd,session,subs):
             new=[describe(root,d,v,cwd) for v in args.source]
             values['sources']=[s for s in find_note(n,d,root)[1].get('sources') or [] if s['path'] not in {x['path'] for x in new}]+new
         mode=_branch_mode(args,values)
-        if mode or (set(values)&{'body','files','type'} and not _item_only(args,values)):   # a rewrite says which branch the facts hold on; a checkbox tick does not
+        if mode or (set(values)&{'body','files','type','sources'} and not _item_only(args,values)):   # a rewrite says which branch the facts hold on; a checkbox tick does not
             from . import branches
             bindings=load_bindings(root)
             kept=values.get('files',current.get('files'))
-            co=None if d in _global_names(root) else branches.writer_checkout(cwd,kept,d,bindings)
-            branch=branches.for_update(current,co,values.get('type') or current.get('type'),kept,d,bindings,mode)
+            if values.get('sources',current.get('sources')) or d in _global_names(root):branch=None if current.get('branch') else branches.KEEP   # a digest or a global note never carries one
+            else:branch=branches.for_update(current,branches.writer_checkout(cwd,kept,d,bindings,strict=True),values.get('type') or current.get('type'),kept,d,bindings,mode)
             if branch is not branches.KEEP:values['branch']=branch
+            elif not values:   # --branch alone, and nothing to change
+                from .notes import check_revision
+                check_revision(current['revision'],revision,f'{d}:{n}')
+                return {'ok':True,'id':n,'status':'unchanged','branch':current.get('branch')}
         if 'actor' in values:
             raise ValueError('Cannot update: actor')
         other=None
@@ -2414,7 +2424,7 @@ def _cmd_state_change(args,root,domain,cwd,session,subs):
         from . import branches
         d,n=_reference(args.reference,domain,root)
         note=find_note(n,d,root)[1]
-        co=branches.writer_checkout(cwd,note.get('files'),d,load_bindings(root)) if note.get('branch') else None
+        co=branches.writer_checkout(cwd,note.get('files'),d,load_bindings(root),strict=True) if note.get('branch') else None   # never the file's checkout when cwd is in another repo
         result=confirm(n,d,root,_need_revision(args.expected_revision,args.reference),co)
         result.pop('path',None)
         _receipt(args,d,n,root,'confirm' if result.get('status')!='unchanged' else None)

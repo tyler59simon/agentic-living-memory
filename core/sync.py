@@ -152,7 +152,8 @@ def _vault_only(vault_text,canonical_text):
     mine=FRONTMATTER.match(vault_text)
     theirs=FRONTMATTER.match(canonical_text)
     if not mine or not theirs:return []
-    known={k for k,_ in _frontmatter_keys(theirs[2])}|set(EDITABLE)|{'status','prefix'}
+    from .repository import SYSTEM_KEYS
+    known={k for k,_ in _frontmatter_keys(theirs[2])}|set(EDITABLE)|set(SYSTEM_KEYS)|{'status','prefix'}   # a system field memory removed (a cleared branch) is not the user's
     return [line for key,lines in _frontmatter_keys(mine[2]) if key not in known for line in lines]
 
 def _with_vault_only(canonical_text,vault_text):

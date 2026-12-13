@@ -13,7 +13,7 @@ from .repository import canonical_json,read_json,now
 PREFIX='proposal-'
 # What a proposal carries into capture. Supersedes and allow_similar stay the main agent's call; a digest keeps its
 # sources and the idempotency key derived from them, so the saved note still goes stale when its file changes.
-FIELDS=('title','body','tags','type','context','files','commands','review_by','sources','idempotency_key','rule','pinned')
+FIELDS=('title','body','tags','type','context','files','commands','review_by','sources','idempotency_key','rule','pinned','branch')   # branch: the subagent's, which accepting keeps
 
 def kind_of(pid):
     """'note' for a staged note's ID (8 hex digits), 'page' for a page edit's (12, core/docs.py), None for anything else."""

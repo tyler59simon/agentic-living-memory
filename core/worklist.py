@@ -129,11 +129,11 @@ def _interim(pool,today):
             found[_ref(n)]=f"still an unconfirmed belief, unchanged since {known}: confirm it, record the cause, or say it is still a hypothesis"
     return found
 
-def _branch(pool,root):
-    """Notes whose branch is gone and that housekeep did not find merged (squash-merged with other file contents, or abandoned). Reads ref files only."""
+def _branch(pool,root,view=None):
+    """Notes whose branch is gone and that housekeep did not find merged (squash-merged with other file contents, or abandoned). Reads ref files
+    only. view: the caller's branches.View, so one hook judges each branch once."""
     from . import branches
     found={}
-    view=None
     for n in pool:
         field=branches.parse(n.get('branch'))
         if field is None:continue
@@ -281,7 +281,7 @@ def _action(kinds,note,pair):
     if first=='due':return 'resolve' if _acts(note) else 'archive' if note.get('type')=='status' else 'confirm'
     return 'update'   # stale, interim, branch, warned and noisy (a sharper title or summary; or confirm it): never an archive
 
-def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,today=None,working_tree=False):
+def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,today=None,working_tree=False,view=None):
     """{'items': rows, 'counts': {kind: notes}, 'total': distinct notes} for the active notes of these domains. Each row is one note with all
     its kinds (in KINDS order), a reason, an action (confirm, update, supersede, resolve, merge, archive) and for a duplicate its
     `pair`. kinds limits what is computed; cheap skips the duplicate scan. notes are already loaded active notes carrying their `domain`
@@ -323,7 +323,7 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
     if 'interim' in wanted:
         for ref,text in _interim(pool,today).items():add('interim',ref,text)
     if 'branch' in wanted:
-        for ref,text in _branch(pool,root).items():add('branch',ref,text)
+        for ref,text in _branch(pool,root,view).items():add('branch',ref,text)
     if 'duplicate' in wanted:
         for ref,row in _duplicates(pool).items():add('duplicate',ref,row['reason'],pair={k:row[k] for k in ('ref','title','score')},_same=row['same'])
     if 'warned' in wanted:

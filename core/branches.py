@@ -2,14 +2,15 @@
 on another branch, or in another worktree, reads it labelled and ranked a little lower until the branch reaches the default branch.
 
 The field is {"repo": checkout identity, "name": branch, "head": commit}. `head` is there only when HEAD had commits the default
-branch lacks when the note was written; without it a note saved before the branch's first commit would look merged at once.
-Hooks judge a note's branch from the ref files alone (no git process). The daily housekeep worker runs git to find merged
-branches (by ancestry, or by a squash merge that left the note's files as the branch had them) and clears their notes' field."""
+branch lacks when the note was written. Hooks judge a note's branch from the ref files alone (no git process). The daily housekeep
+worker runs git to find merged branches and clears their notes' field. A merge is proven only by commits that carried the branch's own
+work (the note's `head`, or a tip housekeep saw ahead of the default branch): a branch whose tip still equals the default branch has
+merged nothing. A squash merge counts when the branch changed the note's files and those files on the default branch are as the branch has them."""
 from __future__ import annotations
 import json,os,re,subprocess
 from pathlib import Path
-from .common import git_root,head_branch,head_oid,ref_oid,default_branch,checkout_identity,resolve_domain,atomic_write,parse_iso
-from .repository import read_json,canonical_json,now
+from .common import git_root,head_branch,head_oid,ref_oid,default_branch,checkout_identity,resolve_domain,domain_prefixes,atomic_write,parse_iso
+from .repository import read_json,canonical_json,now,clean_files
 from . import clock
 
 BRANCH_TYPES=frozenset({'bug','plan','decision','knowledge','runbook'})
@@ -42,19 +43,33 @@ def checkout(folder):
 def _paths(files,domain,bindings):
     from .maps import _resolve
     found=[]
-    for raw in files or []:
+    for raw in clean_files(files) if files else []:   # a payload may give one path as a string
         path=_resolve(raw,domain,bindings)
         if path is not None:found.append(path)
     return found
 
-def writer_checkout(cwd,files,domain,bindings):
+def _domain_identities(domain,bindings):
+    """Identities of the repos a domain is bound to: the repo enclosing each bound folder and the repos directly under it."""
+    found=set()
+    for prefix in domain_prefixes(domain,bindings):
+        co=checkout(prefix)
+        if co and co['identity']:found.add(co['identity'])
+        try:children=[c for c in prefix.iterdir() if c.is_dir() and (c/'.git').exists()]
+        except OSError:continue
+        found.update(i for i in (checkout_identity(c) for c in children) if i)
+    return found
+
+def writer_checkout(cwd,files,domain,bindings,strict=False):
     """The checkout a note is written from: the one holding cwd when it is a checkout of the repo the note's first file is in (a worktree
     wins over the bound main checkout its paths resolve to), else that file's checkout. A note without files in a repo takes cwd's checkout
-    only when cwd belongs to the note's domain. None when there is no checkout (the maintenance worker, the vault)."""
+    when cwd belongs to the note's domain or is a checkout (a linked worktree anywhere) of a repo the domain is bound to. strict (update and
+    confirm, which may clear the field) refuses the file's checkout when cwd is in another repo. None when there is no checkout."""
     here=checkout(cwd)
     there=next((c for c in (checkout(p) for p in _paths(files,domain,bindings)) if c and c['identity']),None)
-    if there:return here if here and here['identity']==there['identity'] else there
-    if here and cwd and resolve_domain(cwd,bindings)==domain:return here
+    if there:
+        if here and here['identity']==there['identity']:return here
+        return None if strict and here else there
+    if here and cwd and here['identity'] and (resolve_domain(cwd,bindings)==domain or here['identity'] in _domain_identities(domain,bindings)):return here
     return None
 
 def files_in(co,files,domain,bindings):
@@ -62,9 +77,9 @@ def files_in(co,files,domain,bindings):
     return any((c:=checkout(p)) and c['identity']==co['identity'] for p in _paths(files,domain,bindings))
 
 def _run(root,*args):
-    """(returncode, stdout) of a git command, or (None, '') when git could not run in time."""
+    """(returncode, stdout) of a git command, or (None, '') when git could not run in time. Pathspecs are literal (a file named a[b].py is that file)."""
     try:
-        done=subprocess.run(['git','-c','core.quotepath=off','-C',str(root),*args],capture_output=True,timeout=GIT_TIMEOUT,env={**os.environ,'GIT_TERMINAL_PROMPT':'0'})
+        done=subprocess.run(['git','--literal-pathspecs','-c','core.quotepath=off','-C',str(root),*args],capture_output=True,timeout=GIT_TIMEOUT,env={**os.environ,'GIT_TERMINAL_PROMPT':'0'})
         return done.returncode,done.stdout.decode('utf-8','replace')
     except (OSError,ValueError,subprocess.SubprocessError):return None,''
 
@@ -96,29 +111,32 @@ def stamp(co,old=None):
 def _feature(co):
     return bool(co and co['identity'] and co['name'] and valid_name(co['name']) and co['name']!=co['default'])
 
+def _eligible(co,note_type,files,domain,bindings,mode=None):
+    """Whether a note of this type and files, written in co, records co's branch (before looking at git)."""
+    from .note_types import KEYED_TYPES
+    if mode=='none' or note_type in KEYED_TYPES or not _feature(co):return False
+    return mode=='auto' or note_type in BRANCH_TYPES or files_in(co,files,domain,bindings)
+
 def record(co,note_type,files,domain,bindings,mode=None):
     """The branch a new note records, else None. Only code-tied notes (files in co's repo, or a type in BRANCH_TYPES) written on a
     feature branch; never a map or brief. mode 'none' records nothing, 'auto' records whatever the note's type and files."""
-    from .note_types import KEYED_TYPES
-    if mode=='none' or note_type in KEYED_TYPES or not _feature(co):return None
-    if mode!='auto' and note_type not in BRANCH_TYPES and not files_in(co,files,domain,bindings):return None
-    return stamp(co)
+    return stamp(co) if _eligible(co,note_type,files,domain,bindings,mode) else None
 
 def for_update(note,co,note_type,files,domain,bindings,mode=None):
     """The branch an update that rewrites a note's body, files or type writes, or KEEP. The writer's checkout decides: a feature branch
-    sets it, the default branch clears it. A checkout of another repo than the one recorded, or none, keeps it (unless mode is given)."""
+    sets it, the default branch clears it. A detached HEAD, a checkout of another repo than the one recorded, or none, keeps it (unless mode says)."""
     old=parse(note.get('branch'))
     if mode=='none':return None if note.get('branch') else KEEP
-    if co is None or not co['identity'] or (old and old['repo']!=co['identity'] and mode!='auto'):return KEEP
-    if old and co['name']==old['name']:new=stamp(co,old) if record(co,note_type,files,domain,bindings,mode) else None
-    else:new=record(co,note_type,files,domain,bindings,mode)
+    if co is None or not co['identity'] or not co['name'] or (old and old['repo']!=co['identity'] and mode!='auto'):return KEEP
+    if not _eligible(co,note_type,files,domain,bindings,mode):new=None
+    else:new=stamp(co,old if old and co['name']==old['name'] else None)
     return KEEP if new==(old or None) and bool(note.get('branch'))==bool(new) else new
 
 def for_confirm(note,co):
     """What confirming a note writes, or KEEP: confirmed on its repo's default branch clears the field (the fact holds there now),
     confirmed on its own branch refreshes head, anywhere else leaves it."""
     old=parse(note.get('branch'))
-    if not old or co is None or co['identity']!=old['repo']:return KEEP
+    if not old or co is None or co['identity']!=old['repo'] or not co['name']:return KEEP
     if co['name']==co['default']:return None
     if co['name']==old['name']:
         new=stamp(co,old)
@@ -126,21 +144,21 @@ def for_confirm(note,co):
     return KEEP
 
 def _cache(root):
-    data=read_json(Path(root)/'.cache'/CACHE,{})
+    """The worker's git answers and the tips it saw ahead of the default branch. An unreadable file is an empty cache."""
+    try:data=read_json(Path(root)/'.cache'/CACHE,{})
+    except (OSError,ValueError):data={}
     data=data if isinstance(data,dict) else {}
-    return {k:(data.get(k) if isinstance(data.get(k),dict) else {}) for k in ('landed','tips','git')}
+    return {k:(data.get(k) if isinstance(data.get(k),dict) else {}) for k in ('tips','git')}
 
 def _save(root,data):
-    for k in ('landed','tips','git'):
+    for k in ('tips','git'):
         if len(data[k])>CACHE_MAX:data[k]=dict(list(data[k].items())[-CACHE_MAX:])
     try:atomic_write(Path(root)/'.cache'/CACHE,canonical_json(data),fsync=False)
     except OSError:pass
 
-def _key(field):return f"{field['repo']}|{field['name']}|{field.get('head') or ''}"
-
 class View:
-    """Where a reader stands: the checkout holding cwd, and on demand other checkouts of the repos notes name (bound folders and the
-    git repos directly under them). Reads ref files only; never runs git."""
+    """Where a reader stands: the checkout holding cwd, and on demand other checkouts of the repos notes name (the repo enclosing each bound
+    folder, the git repos directly under it, and cwd's). Reads ref files only and never runs git; each branch is judged once per view."""
     def __init__(self,cwd,root=None,bindings=None):
         from .common import memory_root,load_bindings
         self.root=Path(root or memory_root())
@@ -148,28 +166,31 @@ class View:
         self.cwd=cwd
         self.here=checkout(cwd)
         self._known=None
-        self._landed=None
+        self._states={}
+    def _discover(self):
+        from .common import _entries
+        self._known={}
+        def add(folder):
+            co=checkout(folder)
+            if co and co['identity']:self._known.setdefault(co['identity'],co)
+        for _,_,prefixes in _entries(self.bindings):
+            for raw in prefixes:
+                try:prefix=Path(os.path.expandvars(str(raw))).expanduser().resolve()
+                except (OSError,ValueError):continue
+                add(prefix)
+                try:children=[c for c in prefix.iterdir() if c.is_dir() and (c/'.git').exists()]
+                except OSError:continue
+                for child in children:add(child)
     def checkout_for(self,identity):
         if self.here and self.here['identity']==identity:return self.here
-        if self._known is None:
-            from .maps import candidate_repos
-            self._known={}
-            try:repos=candidate_repos(self.cwd or self.root,self.bindings)
-            except (OSError,ValueError):repos={}
-            for repo in repos:
-                co=checkout(repo)
-                if co and co['identity']:self._known.setdefault(co['identity'],co)
+        if self._known is None:self._discover()
         return self._known.get(identity)
-    def landed(self,field):
-        if self._landed is None:self._landed=_cache(self.root)['landed']
-        return _key(field) in self._landed
+    def state(self,field):
+        key=(field['repo'],field['name'])
+        if key not in self._states:self._states[key]=_judge(field,self)
+        return self._states[key]
 
-def state(field,view):
-    """here, landed, open, gone or unknown for a note's branch field as the viewer sees it; None for a note without one."""
-    field=parse(field)
-    if field is None:return None
-    if view is None:return 'unknown'
-    if view.landed(field):return 'landed'
+def _judge(field,view):
     co=view.checkout_for(field['repo'])
     if co is None:return 'unknown'
     if co['name']==field['name'] and co is view.here:return 'here'
@@ -177,28 +198,44 @@ def state(field,view):
     if ref_oid(co['root'],'refs/heads/'+field['name']) or ref_oid(co['root'],'refs/remotes/origin/'+field['name']):return 'open'
     return 'gone'
 
+def state(field,view):
+    """here, landed (a branch named like the default branch), open, gone or unknown for a note's branch field as the viewer sees it;
+    None for a note without one."""
+    field=parse(field)
+    if field is None:return None
+    if view is None:return 'unknown'
+    return view.state(field)
+
 def label(field,found):
     field=parse(field)
     return LABELS[found].format(field['name']) if field and found in LABELS else ''
 
 def attach(hits,root):
     """Fill `branch` on hits that do not carry it (search rows leave it out) from their domain's index: one read-only query per domain.
-    An index from before the column, or none, leaves them without."""
+    A row whose revision is not the hit's, or an index without the column, gives way to the note file itself."""
     import sqlite3
     from .search import domain_dir
     wanted={}
     for hit in hits or []:
         if isinstance(hit,dict) and 'branch' not in hit and hit.get('id') and hit.get('domain'):wanted.setdefault(hit['domain'],[]).append(hit)
     for domain,group in wanted.items():
+        found=None
         try:
             db=sqlite3.connect((domain_dir(domain,root)/'search.sqlite3').as_uri()+'?mode=ro',uri=True)
-            try:found=dict(db.execute(f"SELECT id,branch FROM notes WHERE branch<>'' AND id IN ({','.join('?'*len(group))})",[h['id'] for h in group]).fetchall())
+            try:found={i:(b,r) for i,b,r in db.execute(f"SELECT id,branch,revision FROM notes WHERE id IN ({','.join('?'*len(group))})",[h['id'] for h in group])}
             finally:db.close()
-        except (sqlite3.Error,ValueError,OSError):continue
+        except (sqlite3.Error,ValueError,OSError):found=None
         for hit in group:
-            field=parse(found.get(hit['id']))
+            row=(found or {}).get(hit['id'])
+            if row is not None and (not hit.get('revision') or row[1]==hit['revision']):field=parse(row[0])
+            else:field=_from_file(hit)
             if field:hit['branch']=field
     return hits
+
+def _from_file(hit):
+    from .repository import parse as parse_note
+    try:return parse((parse_note(Path(hit['path'])) or {}).get('branch')) if hit.get('path') else None
+    except (OSError,ValueError):return None
 
 def mark(hits,view):
     """Set branchState and branchMark on each hit that carries a branch (none on the reader's own branch or a landed one)."""
@@ -220,11 +257,13 @@ def factor(root):
 # Housekeep: merge detection and the clear.
 
 def _git_cached(data,root,identity,*args):
+    """(returncode, stdout) of a git command whose answer hangs on commit IDs only, from the cache when known. Only the answers 0 and 1 are kept:
+    an error (a commit this clone lacks before a fetch) is asked again."""
     key='\x00'.join((identity,*args))
     if key in data['git']:return data['git'][key]
     code,out=_run(root,*args)
     if code is None:return None   # git could not tell: ask again next time
-    if code in (0,1):data['git'][key]=[code,out]   # an error (a commit this clone lacks before a fetch) is asked again
+    if code in (0,1):data['git'][key]=[code,out.strip()[:100]]   # an answer is a code or one commit ID, never a file list
     return [code,out]
 
 def _repo_paths(co,files,domain,bindings):
@@ -238,23 +277,30 @@ def _repo_paths(co,files,domain,bindings):
     return sorted(set(out))
 
 def landed(co,field,files,domain,bindings,data):
-    """True when the branch reached the default branch: a known tip of it is an ancestor of a default-branch tip, or (squash merge) the branch
-    changed the note's files and those files are now as the branch has them. Results hang on commit IDs only, so they are cached for good."""
+    """True when the branch reached the default branch. Ancestry proves it only for commits that carried the branch's own work: the note's
+    head, or the tip housekeep last saw ahead of the default branch (when the note has a head, only a tip that contains it). A squash merge
+    counts when such a tip, or a live tip that contains the head, changed the note's files and those files on the default branch are as the
+    tip has them. Answers hang on commit IDs only, so they are cached for good."""
     root=co['root'];ident=co['identity'];name=field['name']
     if name==co['default']:return True
-    tips=[t for t in dict.fromkeys((ref_oid(root,'refs/heads/'+name),ref_oid(root,'refs/remotes/origin/'+name),data['tips'].get(f'{ident}|{name}'),field.get('head'))) if t]
+    head=field.get('head')
+    yes=lambda found:bool(found) and found[0]==0
+    holds=lambda tip:not head or tip==head or yes(_git_cached(data,root,ident,'merge-base','--is-ancestor',head,tip))
+    seen=data['tips'].get(f'{ident}|{name}')
+    work=[t for t in dict.fromkeys((head,seen)) if t and holds(t)]
+    live=[t for t in dict.fromkeys((ref_oid(root,'refs/heads/'+name),ref_oid(root,'refs/remotes/origin/'+name))) if t and holds(t)]
     defaults=_default_tips(root,co['default'])
+    for tip in work:
+        if any(yes(_git_cached(data,root,ident,'merge-base','--is-ancestor',tip,dtip)) for dtip in defaults):return True
     paths=_repo_paths(co,files,domain,bindings)
-    for tip in tips:
+    if not paths:return False
+    for tip in dict.fromkeys(work+live):
         for dtip in defaults:
-            found=_git_cached(data,root,ident,'merge-base','--is-ancestor',tip,dtip)
-            if found and found[0]==0:return True
-            if not paths:continue
             base=_git_cached(data,root,ident,'merge-base',tip,dtip)
-            if not base or base[0]!=0 or not base[1].strip():continue
-            touched=_git_cached(data,root,ident,'diff','--name-only','--no-renames',base[1].strip(),tip,'--',*paths)
+            if not yes(base) or not base[1].strip():continue
+            touched=_git_cached(data,root,ident,'diff','--quiet','--no-renames',base[1].strip(),tip,'--',*paths)
             same=_git_cached(data,root,ident,'diff','--quiet',tip,dtip,'--',*paths)
-            if touched and touched[0]==0 and touched[1].strip() and same and same[0]==0:return True
+            if touched and touched[0]==1 and yes(same):return True
     return False
 
 def land_due(root):
@@ -265,7 +311,8 @@ def land_due(root):
 
 def auto_land(root,bindings=None):
     """Clear the branch of every active note whose branch reached its default branch: a journaled, undoable update that leaves `updated`
-    alone (actor auto_land). Records each open branch's tip, so a later squash merge is judged against the branch's last state. Never raises."""
+    alone (actor auto_land). Records each open branch's tip while it is ahead of the default branch, so a later merge or squash merge is
+    judged against the branch's own work. Never raises."""
     from .common import global_domains,load_bindings
     from .notes import change,short_ref
     from .repository import inventory
@@ -283,10 +330,13 @@ def auto_land(root,bindings=None):
                 if field is None or note.get('status','active')!='active':continue
                 co=view.checkout_for(field['repo'])
                 if co is None:continue
-                tip=ref_oid(co['root'],'refs/heads/'+field['name']) or ref_oid(co['root'],'refs/remotes/origin/'+field['name'])
-                if tip:data['tips'][f"{field['repo']}|{field['name']}"]=tip
+                key=f"{field['repo']}|{field['name']}"
+                for tip in dict.fromkeys((ref_oid(co['root'],'refs/heads/'+field['name']),ref_oid(co['root'],'refs/remotes/origin/'+field['name']))):
+                    defaults=_default_tips(co['root'],co['default'])
+                    if tip and defaults and all((found:=_git_cached(data,co['root'],co['identity'],'merge-base','--is-ancestor',tip,d)) and found[0]==1 for d in defaults):
+                        data['tips'][key]=tip   # ahead of the default branch: this tip carries the branch's own work
+                        break
                 if not landed(co,field,note.get('files'),domain,bindings,data):continue
-                data['landed'][_key(field)]=now()
                 try:change(note['id'],domain,'update',root,expected_revision=note.get('revision'),rehash=False,actor='auto_land',branch=None)
                 except (OSError,ValueError,TimeoutError) as exc:   # one stale or locked note must not stop the rest
                     from .logs import swallowed

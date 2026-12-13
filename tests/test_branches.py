@@ -327,5 +327,170 @@ class Landing(BranchCase):
         self.assertIsNone(runtime.housekeep(self.root)['landed'])
 
 
+class ReviewFixes(BranchCase):
+    """Regression tests for the 2026-12-12 Codex review of branch-aware notes."""
+    def gone_note(self):
+        """A bug written on feat/dead with its own commit, then the branch deleted unmerged while main moved on."""
+        git(self.project, 'checkout', '-q', '-b', 'feat/dead')
+        commit(self.project, {'core/a.py': 'a = 9\n'})
+        ref = self.capture('Tax rate constant is hardcoded', '--file', 'core/a.py')
+        self.on('main')
+        git(self.project, 'branch', '-D', 'feat/dead')
+        return ref
+
+    def test_r1_a_proposal_keeps_the_subagent_branch_or_its_absence_when_accepted_elsewhere(self):
+        out = self.ok('--cwd', str(self.project), 'propose', '--session', 's1', '--type', 'bug', '--title', 'Parser drops empty lines', '--summary', 'It drops them.')
+        none = self.ok('--cwd', str(self.project), 'propose', '--session', 's1', '--type', 'bug', '--branch', 'none', '--title', 'Lexer drops tabs', '--summary', 'It drops tabs.')
+        self.on('main')
+        saved = self.ok('--cwd', str(self.project), 'proposals', 'accept', out['id'])
+        self.assertEqual(self.stored(saved.get('note_id') or saved['id'])['branch']['name'], 'feat/x')
+        git(self.project, 'checkout', '-q', '-b', 'feat/other')
+        saved = self.ok('--cwd', str(self.project), 'proposals', 'accept', none['id'])
+        self.assertNotIn('branch', self.stored(saved.get('note_id') or saved['id']))
+
+    def test_r2_adding_a_source_removes_the_branch(self):
+        ref = self.capture('Parser drops empty lines', '--file', 'core/a.py')
+        self.ok('--cwd', str(self.project), 'update', f'demo:{ref}', '--expected-revision', self.stored(ref)['revision'], '--source', 'core/b.py')
+        self.assertNotIn('branch', self.stored(ref))
+
+    def test_r3_a_payload_cannot_set_the_field(self):
+        from core.cli import _branch_mode
+        with self.assertRaises(ValueError):
+            _branch_mode(None, {'branch': {'repo': 'x', 'name': 'y'}})
+        self.assertEqual(_branch_mode(None, {'branch': 'none'}), 'none')
+
+    def test_r4_a_rewrite_on_a_detached_head_keeps_the_branch(self):
+        ref = self.capture('Parser drops empty lines')
+        git(self.project, 'checkout', '-q', '--detach')
+        self.ok('--cwd', str(self.project), 'update', f'demo:{ref}', '--expected-revision', self.stored(ref)['revision'], '--summary', 'Seen on a detached head too.')
+        self.assertEqual(self.stored(ref)['branch']['name'], 'feat/x')
+
+    def test_r6_one_path_given_as_text_is_one_file(self):
+        bindings = load_bindings(self.root)
+        self.assertEqual(len(branches._paths('core/a.py', 'demo', bindings)), 1)
+
+    def test_r7_branch_none_on_a_note_without_one_is_unchanged(self):
+        self.on('main')
+        ref = self.capture('Written on main')
+        out = self.ok('--cwd', str(self.project), 'update', f'demo:{ref}', '--expected-revision', self.stored(ref)['revision'], '--branch', 'none')
+        self.assertEqual(out['status'], 'unchanged')
+
+    def test_w1_a_worktree_outside_the_bound_folder_records_a_fileless_bug(self):
+        outside = self.base / 'elsewhere' / 'wt'
+        git(self.project, 'worktree', 'add', '-q', '-b', 'feat/y', str(outside))
+        self.assertEqual(self.stored(self.capture('Seen outside', cwd=outside))['branch']['name'], 'feat/y')
+
+    def test_w2_confirming_from_another_repo_keeps_the_branch(self):
+        ref = self.capture('Parser drops empty lines', '--file', 'core/a.py')
+        self.on('main')
+        other = self.base / 'other'
+        other.mkdir()
+        git(other, 'init', '-q', '-b', 'main')
+        self.ok('--cwd', str(other), 'confirm', f'demo:{ref}', '--expected-revision', self.stored(ref)['revision'])
+        self.assertEqual(self.stored(ref)['branch']['name'], 'feat/x')
+
+    def test_w3_a_binding_inside_a_repo_finds_the_enclosing_checkout(self):
+        view = branches.View(None, self.root, {'domains': {'demo': {'prefixes': [str(self.project / 'core')]}}})
+        self.assertIsNotNone(view.checkout_for(IDENTITY))
+
+    def test_m1_a_note_written_before_the_first_commit_is_not_cleared_while_the_branch_equals_main(self):
+        ref = self.capture('Parser drops empty lines', '--file', 'core/a.py')
+        self.assertNotIn('head', self.stored(ref)['branch'])
+        self.assertEqual(branches.auto_land(self.root), [])
+        self.assertEqual(self.stored(ref)['branch']['name'], 'feat/x')
+
+    def test_m1_a_tip_seen_ahead_by_housekeep_proves_a_later_merge(self):
+        ref = self.capture('Parser drops empty lines', '--file', 'core/a.py')
+        commit(self.project, {'core/a.py': 'a = 2\n'})
+        self.on('main')
+        self.assertEqual(branches.auto_land(self.root), [])   # sees feat/x ahead and keeps its tip
+        git(self.project, 'merge', '-q', '--no-ff', '-m', 'merge', 'feat/x')
+        self.assertEqual(branches.auto_land(self.root), [f'demo:{ref[:8]}'])
+
+    def test_m2_a_stale_remote_tip_already_merged_does_not_clear_newer_work(self):
+        first = commit(self.project, {'core/a.py': 'a = 2\n'})
+        git(self.project, 'update-ref', 'refs/remotes/origin/feat/x', first)
+        self.on('main')
+        git(self.project, 'merge', '-q', '--no-ff', '-m', 'merge first', 'feat/x')
+        self.on('feat/x')
+        commit(self.project, {'core/a.py': 'a = 3\n'})
+        ref = self.capture('Parser drops empty lines', '--file', 'core/a.py')
+        self.on('main')
+        self.assertEqual(branches.auto_land(self.root), [])
+        self.assertEqual(self.stored(ref)['branch']['name'], 'feat/x')
+
+    def test_m4_after_undo_the_note_is_labelled_again(self):
+        commit(self.project, {'core/a.py': 'a = 2\n'})
+        ref = self.capture('Parser drops empty lines', '--file', 'core/a.py')
+        self.on('main')
+        git(self.project, 'merge', '-q', '--squash', 'feat/x')
+        git(self.project, 'commit', '-q', '-m', 'squashed')
+        self.assertEqual(branches.auto_land(self.root), [f'demo:{ref[:8]}'])
+        from core import governance
+        governance.undo(self.root, governance.history(self.root, limit=1)[0]['operation_id'])
+        self.assertEqual(self.ok('--cwd', str(self.project), 'read', f'demo:{ref}')['branch_state'], 'open')
+
+    def test_m5_pathspecs_are_literal(self):
+        base = git(self.project, 'rev-parse', 'HEAD')
+        tip = commit(self.project, {'core/a.py': 'a = 2\n'})
+        self.assertEqual(branches._run(self.project, 'diff', '--quiet', base, tip, '--', 'core/[a].py')[0], 0)
+        self.assertEqual(branches._run(self.project, 'diff', '--quiet', base, tip, '--', 'core/a.py')[0], 1)
+
+    def test_m7_an_unreadable_cache_is_an_empty_one(self):
+        ref = self.gone_note()
+        (self.root / '.cache').mkdir(exist_ok=True)
+        (self.root / '.cache' / 'branches.json').write_text('{not json', encoding='utf-8')
+        self.assertEqual(branches.auto_land(self.root), [])
+        self.assertEqual(self.ok('--cwd', str(self.project), 'read', f'demo:{ref}')['branch_state'], 'gone')
+
+    def test_h2_a_view_judges_each_branch_once(self):
+        view = branches.View(str(self.project), self.root)
+        field = {'repo': IDENTITY, 'name': 'feat/gone'}
+        with patch('core.branches.ref_oid', wraps=branches.ref_oid) as reads:
+            for _ in range(50):
+                branches.state(field, view)
+        self.assertLessEqual(reads.call_count, 2)
+
+    def test_i1_a_missing_index_gives_way_to_the_note_file(self):
+        ref = self.capture('Parser drops empty lines')
+        note = self.stored(ref)
+        (self.root / 'domains' / 'demo' / 'search.sqlite3').unlink()   # no index to read, as before the first rebuild
+        hit = {'id': ref, 'domain': 'demo', 'revision': note['revision'], 'path': note['path']}
+        branches.attach([hit], self.root)
+        self.assertEqual(hit['branch']['name'], 'feat/x')
+
+    def test_i3_file_search_puts_the_label_in_the_snippet(self):
+        ref = self.capture('Parser drops empty lines', '--file', 'core/a.py')
+        self.on('main')
+        hits = self.ok('--cwd', str(self.project), 'search', '--file', 'core/a.py', '')['results']
+        self.assertTrue(next(h for h in hits if h['id'] == ref)['snippet'].startswith('ON BRANCH feat/x (not merged): '))
+
+    def test_o1_maintenance_never_takes_a_gone_branch_note(self):
+        from core import maintenance, maintenance_state as ms
+        from datetime import datetime, timezone
+        ref = self.gone_note()
+        rev = self.stored(ref)['revision']
+        from core.notes import change
+        change(ref, 'demo', 'update', self.root, rev, review_by='2020-01-01')   # also due
+        cfg = ms.validate({'enabled': True, 'domains': ['demo'], 'min_interval_seconds': 1})
+        now = datetime.now(timezone.utc)
+        found = maintenance.candidates(self.root, cfg, ms.state(self.root, now), now, 10)
+        self.assertNotIn(f'demo:{ref}', [c['ref'] for c in found])
+
+    def test_o2_open_work_on_another_branch_is_labelled(self):
+        out = self.ok('--cwd', str(self.project), 'capture', '--type', 'plan', '--title', 'Rounding rework plan', '--summary', 'Rework rounding.', '--action', 'Switch to half even')
+        self.on('main')
+        from core.session_start import build_context
+        text, _, _ = build_context(str(self.project), self.root)
+        line = next(l for l in text.splitlines() if out['id'][:8] in l and 'Switch to half even' in l)   # the open-work line, not the index line
+        self.assertIn('ON BRANCH feat/x (not merged): Rounding rework plan', line)
+
+    def test_o3_the_vault_drops_a_cleared_branch(self):
+        from core.sync import _vault_only
+        vault = '---\ntitle: "A"\nbranch: {"repo": "x", "name": "y"}\ncssclasses: ["wide"]\n---\nBody\n'
+        canonical = '---\ntitle: "A"\n---\nBody\n'
+        self.assertEqual(_vault_only(vault, canonical), ['cssclasses: ["wide"]'])
+
+
 if __name__ == '__main__':
     unittest.main()
