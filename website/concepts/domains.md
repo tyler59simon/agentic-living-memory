@@ -92,9 +92,10 @@ A search from `payments` then finds the platform decision beside the project's o
 ```
 
 - **One way, one level:** `platform` does not see the notes of `payments`. The domains that `platform` includes are not searched from `payments`.
-- **Weight:** included notes count half, as a parent's notes do. They come in search, prompt injection, session start, `open` and duplicate checks, together with their searchable document folder pages.
+- **Weight:** included notes count half, as a parent's notes do. They come in search, prompt injection, session start, `open` and duplicate checks.
+- **Pages:** the included domain's searchable document folder pages come in `search`, `ask` and `open`, after the pages of the domain itself.
 - **Several domains:** repeat `--include`, or run `bind` again. `alm domains` shows `includes platform` under the domain, and the JSON form of `search` marks each hit `"sourceScope": "included"`.
-- **No file hints:** the hooks' file hints and `search --file` do not reach an included domain, because its notes name files relative to its own folders.
+- **No file hints:** the hooks' file hints and `search --file` do not reach an included domain, because its notes name files relative to its own folders. Only `search --file PATH --scope all` looks in every domain.
 - **Remove one:** `alm unbind payments --include platform` removes one included domain and keeps the others. `doctor` warns when an included domain's folder is gone.
 
 ## Global notes

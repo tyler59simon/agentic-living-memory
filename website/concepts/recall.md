@@ -128,7 +128,7 @@ A note about code that an agent writes on a git feature branch records the branc
 The note is also `STALE` here, because `retry.py` on main is not the file the note was written against.
 
 - **Rank:** a note from an open branch ranks a little lower (score times 0.95), and it is never SessionStart guidance.
-- **Merge:** once a day the housekeep worker finds merged branches, a squash merge too, and removes the field in an undoable update.
+- **Merge:** once a day the housekeep worker finds merged branches and removes the field in an undoable update. A squash merge counts when the note's files on the default branch now match the branch.
 - **Gone branches:** a branch that is gone and not found merged shows `BRANCH N GONE (merged or abandoned?):`, and `review` lists the note with kind `branch`.
 - **By hand:** `capture`, `propose` and `update` take `--branch auto` or `--branch none`.
 

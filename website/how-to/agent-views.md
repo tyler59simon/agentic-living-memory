@@ -1,6 +1,6 @@
 # Write agent views
 
-An agent view is a page about a project's notes for one reader, such as a manager, a new contributor or a reviewer. A model writes the text once. The page reads counts, item lists, dates, statuses and diagrams from the notes each time it is rendered, so those stay current between builds.
+An agent view is a page about a project's notes for one reader, such as a manager, a new contributor or a reviewer. A model writes the text once. The page reads counts, item lists, statuses and diagrams from the notes each time it is rendered, so those stay current between builds.
 
 ## From notes to a page
 
@@ -38,7 +38,7 @@ flowchart TD
 ## Add and build a view
 
 1. Add the view with `alm views add --preset decisions`.
-2. Count the model calls with `alm views build decisions --dry-run`.
+2. See the planned model calls with `alm views build decisions --dry-run`.
 3. Build the text with `alm views build decisions`.
 
 The first step registers the view and writes a page that says the view is not built yet:
@@ -55,10 +55,10 @@ built: false
 next: views build decisions (calls a model; add --dry-run to count the calls first)
 ```
 
-- **Scope:** `--project SLUG` limits the view to one project, and the name becomes `PRESET-PROJECT`. `--type` and `--tag` narrow the notes, and `--ref REF` always adds one note.
+- **Scope:** `--project SLUG` limits the view to one project, and the name becomes `PRESET-PROJECT` (`--name` sets another). `--type` replaces the preset's note types, and `--tag` keeps only notes with every tag given. `--ref REF` always adds a note, also a note of another project.
 - **Brief:** `--request TEXT` adds the subject, reader and tone, at most 2,000 characters.
 
-The build has a model write an outline, then one call for each section. The default model is sonnet, and `--budget` (default 3.00 USD) stops the build at that cost. A later build calls the model only for sections whose notes changed, plus one call when new notes are in scope.
+The build has a model write an outline, then one call for each section. The outline sets the number of sections, so a dry run before the first build counts only the outline call. The default model is sonnet. `--budget` (default 3.00 USD) stops new calls at that cost, but one call can take the total a little over it. A later build calls the model only for sections whose notes changed, plus one call when new notes are in scope.
 
 `views build` costs money, so it is never auto-allowed, and subagents cannot run it. `--runner session` writes the calls as session jobs instead.
 
@@ -72,16 +72,16 @@ Each preset has its own page layout. For example, `status` opens with a done-aga
 
 ## What the model writes and what the page reads
 
-The model writes headlines, prose with citations, cards and timeline entries. It may not write a figure. A facts block names a metric, such as `open_items` or `overdue_items`. The page reads its value from the notes on the day the page is read. Items, statuses and diagrams come from the notes in the same way.
+The model writes headlines, prose with citations, cards and timeline entries. It may not write a figure. A facts block names a metric, such as `open_items` or `overdue_items`. The page reads its value from the notes on the day the page is read. Items, statuses and diagrams come from the notes in the same way. Timeline dates are part of the written text, so they change only at the next build.
 
-The build refuses a timeline date that no cited note states, and a section that cites no note.
+The build refuses a timeline date that no source note of the section states, and a section that cites no note.
 
 ## Keep a view current
 
 Every write re-renders the local pages with no model call. When a cited note changes, or a new note comes into scope, the page shows a banner. Claude's session start then says:
 
 ```text
-View "Decision log" is behind its notes (...): run alm views build decisions
+View "Decision log" is behind its notes (2 sections changed): run alm views build decisions (it calls a model; ask the user first)
 ```
 
 Run `views build` again to rewrite only those sections.
