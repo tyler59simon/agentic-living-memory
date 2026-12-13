@@ -258,7 +258,7 @@ def parse_text(raw, path=""):
 
 # Frontmatter order: the properties a person reads first, then bookkeeping.
 FRONT_KEYS = ("title", "type", "status", "tags", "context", "files", "commands", "sources")
-SYSTEM_KEYS = ("id", "domain", "created", "updated", "review_by", "confirmed", "supersedes", "superseded_by", "schema_version", "capture_key", "origin", "repo", "file_hashes", "checked", "pinned", "rule", "distinct_from", "last_retirement")
+SYSTEM_KEYS = ("id", "domain", "created", "updated", "review_by", "confirmed", "supersedes", "superseded_by", "schema_version", "capture_key", "origin", "repo", "branch", "file_hashes", "checked", "pinned", "rule", "distinct_from", "last_retirement")
 MAX_FILES = 30
 # A rule (`rule: true`) is a policy or preference note that every SessionStart shows in full.
 RULE_TYPES = ("policy", "preference")
@@ -543,6 +543,12 @@ def validate(note, domain, root=None, new=False, extra_tags=()):
         check_retirement(note["last_retirement"])
     if "repo" in note and not isinstance(note["repo"], str):
         raise ValueError("repo must be text (the git identity of the folder a map or brief is about)")
+    if "branch" in note:
+        from .branches import valid_name
+        branch = note["branch"]
+        if (not isinstance(branch, dict) or set(branch) - {"repo", "name", "head"} or not isinstance(branch.get("repo"), str) or not branch["repo"] or len(branch["repo"]) > 300
+                or not valid_name(branch.get("name")) or ("head" in branch and not (isinstance(branch["head"], str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", branch["head"])))):
+            raise ValueError('branch must be {"repo": identity, "name": branch name, "head": optional commit id}')
     if "commands" in note:
         from .commands import MAX_COMMANDS, MAX_CHARS
         if not isinstance(note["commands"], list) or any(not isinstance(c, str) or not c.strip() or len(c) > MAX_CHARS for c in note["commands"]) or len(note["commands"]) > MAX_COMMANDS:

@@ -328,8 +328,11 @@ def build_context(cwd: str,root: Path|None=None,budget: int=BUDGET,session: str|
     rules=rule_notes(notes,scope,root)
     ruled={id(n) for n in rules}  # the Rules block shows them: no guidance slot, no index line
     notes=[n for n in notes if id(n) not in ruled]
-    guidance=[n for n in notes if n.get('type') in PRIORITY][:GUIDANCE]
-    gotchas=[n for n in notes if n.get('type') not in PRIORITY and is_gotcha(n)][:GOTCHAS]
+    from . import branches
+    branches.mark([n for n in notes+rules if n.get('branch')],branches.View(cwd,root,bindings))   # branchMark and branchState on notes written on another branch
+    off_branch=lambda n:n.get('branchState')=='open'   # a branch that has not merged: listed with its label, never as guidance or a gotcha
+    guidance=[n for n in notes if n.get('type') in PRIORITY and not off_branch(n)][:GUIDANCE]
+    gotchas=[n for n in notes if n.get('type') not in PRIORITY and is_gotcha(n) and not off_branch(n)][:GOTCHAS]
     chosen={id(n) for n in guidance+gotchas}
     index=[n for n in notes if id(n) not in chosen][:INDEX]
     small=len(notes)<=SMALL_STORE
@@ -340,6 +343,9 @@ def build_context(cwd: str,root: Path|None=None,budget: int=BUDGET,session: str|
     flagged={}
     policy=[]
     def flag(n):
+        """`ON BRANCH N (not merged): ` and the like for a note written on another branch (branches.mark), then the file flags of file_flag."""
+        return n.get('branchMark','')+file_flag(n)
+    def file_flag(n):
         """`STALE: a.md changed since this digest — ` before the title of a digest whose source file changed, or `since this note` for a note
         whose hashed file changed (core/digests.py), then `UNCONFIRMED (as of date): ` for a note still holding an unconfirmed belief; '' for any other note."""
         if not n.get('sources') and not n.get('file_hashes'):return unconfirmed(n)
@@ -354,7 +360,7 @@ def build_context(cwd: str,root: Path|None=None,budget: int=BUDGET,session: str|
     from .digests import CLOSED
     def withheld(n):
         """A note made from a file now in a hidden document folder keeps no text of its own (its title came from the file too), as in search."""
-        return {**n,'title':'Withheld note','body':''} if flag(n).startswith(CLOSED) else n
+        return {**n,'title':'Withheld note','body':''} if file_flag(n).startswith(CLOSED) else n
     rules,guidance,gotchas,index=([withheld(n) for n in group] for group in (rules,guidance,gotchas,index))
     # Pre-compute per-note lines and project charter once outside the degrade loop (REL-P4).
     proj_full=_project_line(project,root,True) if project else None

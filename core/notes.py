@@ -11,7 +11,7 @@ from .note_format import format_body,without_actions,summary_text,note_takes_act
 from .digests import stale_note
 
 # Fields an agent may change directly (journaled and undoable, no plan) with `update`.
-UPDATABLE=('title','body','tags','type','context','review_by','files','commands','sources','pinned','rule','distinct_from')
+UPDATABLE=('title','body','tags','type','context','review_by','files','commands','sources','pinned','rule','distinct_from','branch')
 LINK_UPDATE_MAX=100   # notes whose links one move may rewrite; a larger move needs its own reviewed operation
 
 def slug(value):return re.sub(r'[^a-z0-9]+','-',value.casefold()).strip('-')[:64] or 'note'
@@ -243,10 +243,10 @@ def scope_hint(note):
     return None
 
 def promotion_cleaned(note):
-    """A copy of a project note as it reads in the global domain: no project/ tags and no `files`, `repo` or `file_hashes`."""
+    """A copy of a project note as it reads in the global domain: no project/ tags and no `files`, `repo`, `branch` or `file_hashes`."""
     note=dict(note)
     note['tags']=[t for t in note.get('tags',[]) if not str(t).startswith('project/')]
-    for key in ('files','repo','file_hashes'):note.pop(key,None)
+    for key in ('files','repo','branch','file_hashes'):note.pop(key,None)
     return note
 
 def _project_folders(root):
@@ -591,7 +591,7 @@ def _set_identity(note,files,domain,root,moved=True):
     if identity:note['repo']=identity
     elif moved or (folder is not None and folder.is_dir()):note.pop('repo',None)
 
-def build_note(title,body,tags,domain,root,note_type='knowledge',context='',key=None,review_by=None,supersedes=(),files=None,origin=None,note_id=None,extra_tags=(),commands=None,sources=None,pinned=False,rule=False):
+def build_note(title,body,tags,domain,root,note_type='knowledge',context='',key=None,review_by=None,supersedes=(),files=None,origin=None,note_id=None,extra_tags=(),commands=None,sources=None,pinned=False,rule=False,branch=None):
     """(path, note, file text) for a new active note, validated like every capture. Writes nothing; capture and
     ingest both create notes through it."""
     stamp=now()
@@ -610,6 +610,7 @@ def build_note(title,body,tags,domain,root,note_type='knowledge',context='',key=
     _set_file_hashes(note,domain,root)
     if origin:note['origin']=str(origin)
     if note_type in KEYED_TYPES:_set_identity(note,files,domain,root)
+    elif branch:note['branch']=dict(branch)   # the feature branch a code-tied note was written on (branches.record); never on a map or brief
     validate(note,domain,root,new=True,extra_tags=extra_tags)
     path=Path(root)/'domains'/domain/'notes'/f"{note['prefix']} - {slug(title)}-{note['id'][:8]}.md"
     return path,note,serialize(note)
@@ -1036,6 +1037,7 @@ def capture(title,body,tags,domain,root=None,**metadata):
         commands=metadata.pop('commands',None)
         sources=metadata.pop('sources',None)
         pinned=metadata.pop('pinned',False)
+        branch=metadata.pop('branch',None)
         if metadata:raise ValueError('Unsupported capture metadata: '+', '.join(metadata))
         carried=carried_files=[]
         if supersedes and not drop_links:
@@ -1046,7 +1048,7 @@ def capture(title,body,tags,domain,root=None,**metadata):
             conflict=capture_conflict(clean_files(files),domain,root,read_json(root/'bindings.json',{}),set(supersedes),selected_type)
             if conflict:raise ValueError(conflict)
         replaces=supersedes+([absorbed[1]['id']] if absorbed else [])
-        path,note,text=build_note(title,body,tags,domain,root,selected_type,context=context,key=key,review_by=review_by,supersedes=replaces,files=files,origin=origin,commands=commands,sources=sources,pinned=pinned,rule=rule)
+        path,note,text=build_note(title,body,tags,domain,root,selected_type,context=context,key=key,review_by=review_by,supersedes=replaces,files=files,origin=origin,commands=commands,sources=sources,pinned=pinned,rule=rule,branch=branch)
         changes={path.relative_to(root).as_posix():text}
         expected={}
         for old in supersedes:
@@ -1151,7 +1153,12 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
             # Updating a time-sensitive note makes it current again.
             review=default_review_by(note['type'],root=root)
             if review:note['review_by']=review
-        if note['type'] in KEYED_TYPES:_set_identity(note,clean_files(note.get('files')),domain,root,'files' in values or 'type' in values)
+        if 'branch' in values:
+            if values['branch']:note['branch']=dict(values['branch'])   # validate checks the shape
+            else:note.pop('branch',None)
+        if note['type'] in KEYED_TYPES:
+            _set_identity(note,clean_files(note.get('files')),domain,root,'files' in values or 'type' in values)
+            note.pop('branch',None)   # a map or brief is the repo's, whatever branch it was written on
         else:note.pop('repo',None)
         if note['type'] in KEYED_TYPES and note.get('status','active')=='active' and ('type' in values or 'files' in values):
             # One map per repo (brief per project folder) holds for updates too: retyping a note, or pointing one at another folder, must not make a second.
@@ -1167,6 +1174,9 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
         if note.get('sources'):note['sources']=_rehashed(note,domain,root)   # still true of the file as it is now
         _set_file_hashes(note,domain,root,{h['path']:h['sha256'] for h in note.get('file_hashes') or []},fresh=True)  # a map or brief reads current from here until the next commit
         note['checked']=now()
+        if 'branch' in values:   # branches.for_confirm: confirmed on the default branch clears it, on its own branch refreshes head
+            if values['branch']:note['branch']=dict(values['branch'])
+            else:note.pop('branch',None)
         review=default_review_by(note['type'],root=root)
         if review:note['review_by']=review
         elif note.get('review_by'):
@@ -1208,7 +1218,7 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
     target=path if action=='delete' else folder/f"{note['prefix']} - {slug(note['title'])}-{note_id[:8]}.md"
     # `updated` means the content changed; it drives recency and review age. A tag-, snooze- or files-only edit
     # (triage, backfill) must not reorder recency lists or reset the review clock; confirm never bumps it either.
-    if action!='confirm' and not (action=='update' and set(values)<={'tags','review_by','files','commands','sources','pinned','rule','distinct_from'}):
+    if action!='confirm' and not (action=='update' and set(values)<={'tags','review_by','files','commands','sources','pinned','rule','distinct_from','branch'}):
         verifying=action=='update' and 'body' in values and rehash   # a checkbox tick or a prose rewrite (rehash=False) says nothing about the facts
         if action!='delete' and not verifying:keep_baseline(note)   # `updated` moves; what was checked does not
         note['updated']=now()
@@ -1482,17 +1492,21 @@ def unresolved_bugs(domains,root=None):
 
 CONFIRM_KEEP=8
 
-def confirm(note_id,domain,root=None,expected_revision=None):
+def confirm(note_id,domain,root=None,expected_revision=None,co=None):
     """Record that an active note is still true today: a journaled, undoable change that appends the date to
     `confirmed` (the last CONFIRM_KEEP kept) and moves a time-sensitive note's review date out. `expected_revision`, the
-    revision the caller read, is checked first, so a note that changed since is not confirmed unread."""
+    revision the caller read, is checked first, so a note that changed since is not confirmed unread. co, the confirming
+    checkout (branches.checkout), clears a branch note's field on the default branch and refreshes it on its own branch."""
+    from .branches import for_confirm,KEEP
     root=Path(root or memory_root()).resolve()
     with store_lock(root):
         _,note=find_note(note_id,domain,root)
         if expected_revision:check_revision(note['revision'],expected_revision,f'{domain}:{note_id}')
-        if clock.today().isoformat() in (note.get('confirmed') or []) and note.get('type') not in KEYED_TYPES and not stale_note(note,root) and not (note.get('checked') and note['checked']<=str(note.get('updated') or '')):   # a map or brief, a note whose file changed since, or one edited since its last confirmation, is confirmed again
+        branch=for_confirm(note,co)
+        values={} if branch is KEEP else {'branch':branch}
+        if not values and clock.today().isoformat() in (note.get('confirmed') or []) and note.get('type') not in KEYED_TYPES and not stale_note(note,root) and not (note.get('checked') and note['checked']<=str(note.get('updated') or '')):   # a map or brief, a note whose file changed since, or one edited since its last confirmation, is confirmed again
             return {'ok':True,'id':note['id'],'status':'unchanged','confirmed':note['confirmed'],'review_by':note.get('review_by')}
-        result=change(note['id'],domain,'confirm',root,note['revision'])
+        result=change(note['id'],domain,'confirm',root,note['revision'],**values)
         after=find_note(note['id'],domain,root)[1]
         result.update(confirmed=after.get('confirmed',[]),review_by=after.get('review_by'))
         return result

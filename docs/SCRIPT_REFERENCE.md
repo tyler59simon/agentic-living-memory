@@ -1066,7 +1066,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `backup` | `--keep` |
 | `batch` | `--payload-file` |
 | `bind` | `--include` |
-| `capture` | `--action`, `--allow-similar`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
+| `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `capture-finalize` | `--note`, `--session`, `--turn` |
 | `check` | `--expected-revision`, `--index`, `--session`, `--turn`, `--undo` |
 | `config` | none |
@@ -1142,7 +1142,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `proposals list` | `--folder-id`, `--include-hidden`, `--include-private`, `--kind`, `--session`, `--status` |
 | `proposals reject` | `--include-hidden`, `--include-private`, `--reason`, `--session` |
 | `proposals show` | `--include-hidden`, `--include-private` |
-| `propose` | `--action`, `--allow-similar`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
+| `propose` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `query` | none |
 | `read` | `--include-hidden`, `--include-private`, `--max-chars`, `--metadata-only`, `--section`, `--session` |
 | `rebaseline` | `--dry-run` |
@@ -1185,7 +1185,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `types` | `--all` |
 | `unbind` | `--include`, `--prefix` |
 | `undo` | `--include-hidden`, `--include-private` |
-| `update` | `--action`, `--add`, `--add-action`, `--add-detail`, `--add-link`, `--add-tag`, `--body`, `--body-file`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--distinct`, `--done`, `--drop-section`, `--due`, `--expected-revision`, `--file`, `--files`, `--important`, `--item`, `--item-index`, `--link`, `--no-rule`, `--not-distinct`, `--owner`, `--payload-file`, `--pin`, `--platform`, `--priority`, `--project`, `--redact`, `--remove-tag`, `--replace-actions`, `--review-by`, `--rule`, `--section`, `--session`, `--set-detail`, `--source`, `--subject`, `--summary`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type`, `--unpin`, `--why` |
+| `update` | `--action`, `--add`, `--add-action`, `--add-detail`, `--add-link`, `--add-tag`, `--body`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--distinct`, `--done`, `--drop-section`, `--due`, `--expected-revision`, `--file`, `--files`, `--important`, `--item`, `--item-index`, `--link`, `--no-rule`, `--not-distinct`, `--owner`, `--payload-file`, `--pin`, `--platform`, `--priority`, `--project`, `--redact`, `--remove-tag`, `--replace-actions`, `--review-by`, `--rule`, `--section`, `--session`, `--set-detail`, `--source`, `--subject`, `--summary`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type`, `--unpin`, `--why` |
 | `upgrade` | `--no-pdf`, `--no-rewire`, `--pdf`, `--rewire` |
 | `validate` | none |
 | `version` | none |

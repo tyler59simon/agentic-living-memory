@@ -41,8 +41,9 @@ def _rt(name, default):
 
 
 def hit_marks(hit):
-    """Where a hit came from or stands: `[from DOMAIN] ` for a sibling project's portable note, `[resolved] ` for a finished bug or risk."""
-    return (f"[from {hit['domain']}] " if hit.get('sibling') else '') + ('[resolved] ' if hit.get('status') == 'resolved' else '')
+    """Where a hit came from or stands: `[from DOMAIN] ` for a sibling project's portable note, `[resolved] ` for a finished bug or risk,
+    `ON BRANCH N (not merged): ` and the like for a note written on another git branch (branches.mark)."""
+    return (f"[from {hit['domain']}] " if hit.get('sibling') else '') + ('[resolved] ' if hit.get('status') == 'resolved' else '') + hit.get('branchMark', '')
 
 
 def hit_line(hit, width=HIT_SNIPPET):
@@ -164,6 +165,8 @@ def context(cwd, prompt, root, active=None, shown=(), overview_done=False, deliv
     if delivery_on and injection.is_ack(prompt):
         trace['path'] = 'ack'
         return None, [], False
+    from . import branches
+    view = branches.View(cwd, root, bindings)
     query = {stem(t) for t in query_terms(prompt)}
     trace['terms'] = len(query)
     role = injection.follow_up(prompt, query) if delivery_on and topic else None
@@ -180,7 +183,7 @@ def context(cwd, prompt, root, active=None, shown=(), overview_done=False, deliv
         trace['path'] = 'no_terms'
         return None, [], False
     if not query:
-        return _deliver(prompt, root, topic_hits, [], shown, delivered, trace, session_delivered, units_out, role, False, set(), room)
+        return _deliver(prompt, root, topic_hits, [], shown, delivered, trace, session_delivered, units_out, role, False, set(), room, view)
     scope = bindings.get('search_scope', {})
     global_domains = [canonical_domain(d, root) for d in scope.get('global_domains', ['_global'])]
     global_domains = [d for d in global_domains if (root / 'domains' / d).exists()]
@@ -204,15 +207,15 @@ def context(cwd, prompt, root, active=None, shown=(), overview_done=False, deliv
         trace['queries'] = len(queries)
         best = {}
         for text, (body, least, limit) in queries.items():
-            for h in search_domains(text, domains, limit, root, weights=weights, keep=gate_fn(text, root, trace['candidates'], body, least), resolved=True, ensure_fresh=False):
+            for h in search_domains(text, domains, limit, root, weights=weights, keep=gate_fn(text, root, trace['candidates'], body, least), resolved=True, ensure_fresh=False, view=view):
                 key = (h['domain'], h['id'])
                 if key not in best or h['score'] > best[key]['score']:
                     best[key] = h
         found = sorted(best.values(), key=lambda h: (-h['score'], -h.get('relevance', 0) if items else 0, h['domain'], h['id']))
     else:
-        found = search_domains(prompt, domains, 10, root, weights=weights, keep=relevant, resolved=True, ensure_fresh=False)
+        found = search_domains(prompt, domains, 10, root, weights=weights, keep=relevant, resolved=True, ensure_fresh=False, view=view)
     if not found and scope.get('foreign_domains'):
-        found = search_domains(prompt, scope['foreign_domains'], 10, root, keep=relevant, ensure_fresh=False)
+        found = search_domains(prompt, scope['foreign_domains'], 10, root, keep=relevant, ensure_fresh=False, view=view)
     if bindings.get('cross_project', True) is not False:
         try:
             from .search import strong
@@ -230,7 +233,7 @@ def context(cwd, prompt, root, active=None, shown=(), overview_done=False, deliv
         trace['topic'] = [f"{h['domain']}:{h['id']}" for h in found][:injection.TOPIC_REFS]
         if found or topic_hits:
             listed = {(h['domain'], h['id']) for h in topic_hits}
-            return _deliver(prompt, root, topic_hits, [h for h in found if (h['domain'], h['id']) not in listed], shown, delivered, trace, session_delivered, units_out, role, bool(items), query, room)
+            return _deliver(prompt, root, topic_hits, [h for h in found if (h['domain'], h['id']) not in listed], shown, delivered, trace, session_delivered, units_out, role, bool(items), query, room, view)
     seen = set(shown)
     ref = lambda h: f"{h['domain']}:{h['id']}"
     unseen = [h for h in found if _unseen(h, shown)]
@@ -248,6 +251,7 @@ def context(cwd, prompt, root, active=None, shown=(), overview_done=False, deliv
         trace['path'] = 'injected'
         from . import digests
         digests.mark(hits, root, bindings)
+        branches.mark(hits, view)
         if isinstance(delivered, dict):
             delivered.update({f"{h['domain']}:{h['id']}": revision_key(h) for h in hits})
         return (
@@ -323,7 +327,7 @@ def sibling_hit(prompt, root, bindings, skip, body=True, trace=None):
         return None
 
 
-def _deliver(prompt, root, topic_hits, found, shown, delivered, trace, session_delivered, units_out, role, listy, query, room=None):
+def _deliver(prompt, root, topic_hits, found, shown, delivered, trace, session_delivered, units_out, role, listy, query, room=None, view=None):
     """context() with the delivery controller: per hit, the unit to deliver and its level."""
     from . import digests, injection
     from .semantic import threshold
@@ -347,6 +351,8 @@ def _deliver(prompt, root, topic_hits, found, shown, delivered, trace, session_d
     width = LIST_SNIPPET if listy else HIT_SNIPPET
     if picked:
         digests.mark([h for h, _, _, _ in picked], root, load_bindings(root))
+        from . import branches
+        branches.mark([h for h, _, _, _ in picked], view)
     lines = [injection.line(h, None if h.get('withheld') else u, 'pointer' if h.get('withheld') else level, width) for h, u, level, _ in picked]
     room = injection.PROMPT_CAP if room is None else room
     keep = injection.within(lines, injection.HEADING, min(list_budget, room) if listy else room)

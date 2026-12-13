@@ -145,6 +145,7 @@ def _file_flags(p):
     p.add_argument('--files',choices=['auto','none'],help="auto: add the files changed this turn (needs --session); none: clear the list")
     p.add_argument('--command',dest='shell_command',action='append',help='A shell command this note warns about, so running it surfaces the note (repeatable; update adds to the list)')
     p.add_argument('--source',action='append',help='A file this note digests (relative to the project, or absolute; repeatable): its path and current hash are stored, and the note reads STALE once the file changes')
+    p.add_argument('--branch',choices=['auto','none'],help="auto: record the git branch this is written on whatever the note's type; none: record no branch (clears it on update)")
 
 FACET_FLAGS=('subject','concern','platform','technology')
 CAPTURE_FACETS=FACET_FLAGS+('project','system')
@@ -171,6 +172,20 @@ def _check_type_args(args,root):
 def _global_names(root):
     from .common import global_domains
     return global_domains(root)
+
+def _branch_of(item,domain,root,cwd,mode=None):
+    """The branch a note about to be captured records (branches.record): None for a global note or a digest."""
+    from . import branches
+    if mode=='none' or domain in _global_names(root) or item.get('sources'):return None
+    bindings=load_bindings(root)
+    co=branches.writer_checkout(cwd,item.get('files'),domain,bindings)
+    return branches.record(co,item.get('type') or 'knowledge',item.get('files'),domain,bindings,mode)
+
+def _branch_mode(args,data):
+    """--branch, else a payload's branch when it is 'auto' or 'none' (taken out of data)."""
+    given=data.get('branch') if isinstance(data,dict) else None
+    if given in ('auto','none'):data.pop('branch')
+    return getattr(args,'branch',None) or (given if given in ('auto','none') else None)
 
 def _infer_tags(item,root,user=False):
     """Adds the default subject and concern tags the taxonomy knows; user marks the user brief (a global brief with no files), which is about the user."""
@@ -491,7 +506,7 @@ def list_domains(root):
     return {'ok':True,'domains':[{'name':n,'bound':n in bound,'prefixes':(bound.get(n) or {}).get('prefixes',[]),'include':(bound.get(n) or {}).get('include',[]),'active':count(n,'notes'),'archived':count(n,'archive')} for n in names],
             'aliases':config.get('domain_aliases',{}),'global_domains':scope.get('global_domains',['_global']),'foreign_domains':scope.get('foreign_domains',[])}
 
-def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,primary,foreign,explain=False):
+def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,primary,foreign,explain=False,view=None):
     """The search command's answer: relevance-gated notes across the active, parent and global domains (foreign ones as a fallback).
     explain adds why: the semantic backend per domain and why it fell back, each candidate's gate verdict and scores, and
     for each result the section and level the prompt hook would deliver (refs, headings and numbers; no note text)."""
@@ -510,12 +525,12 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
         # cannot bury a strong match in a parent or global domain. An explicit search still answers:
         # when nothing passes the gate, the best ungated matches are returned and marked.
         nonlocal gated
-        hits=search_domains(query,domains,limit,root,filters or None,rebuild,weights=weights,keep=gate)
+        hits=search_domains(query,domains,limit,root,filters or None,rebuild,weights=weights,keep=gate,view=view)
         if hits:
             gated=True
             return hits
         gated=False
-        return search_domains(query,domains,limit,root,filters or None,rebuild,weights=weights)
+        return search_domains(query,domains,limit,root,filters or None,rebuild,weights=weights,view=view)
     if scope=='all':
         disk_domains=[d['name'] for d in list_domains(root)['domains'] if (root/'domains'/d['name']/'notes').is_dir()]
         domains=list(dict.fromkeys(disk_domains+sorted(load_bindings(root).get('domains',{}))+globals_))
@@ -527,11 +542,13 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
         domains=foreign
         hits=run(domains)
         fallback=True
-    from . import digests
+    from . import digests,branches
     digests.mark(hits,root,config)
+    branches.mark(hits,view)
     for hit in hits:
         if hit.get('withheld'):hit['snippet']=hit['stale']
         elif hit.get('stale'):hit['snippet']=f"{hit['stale']} — {hit.get('snippet','')}"
+        if hit.get('branchMark') and not hit.get('withheld'):hit['snippet']=hit['branchMark']+hit.get('snippet','')
     for hit in hits:
         hit['sourceScope']='active' if domain and hit['domain']==domain else 'global' if hit['domain'] in globals_ else 'parent' if hit['domain'] in parents else 'child' if hit['domain'] in children else 'included' if hit['domain'] in included else 'foreign'
         hit.pop('path',None)
@@ -624,14 +641,16 @@ def _page_hits(root,domains,query,limit):
                           'score':h['score'],'relevance':h['relevance'],'label':'document'})
     return pages[:limit]
 
-def _ask(root,domain,query,limit):
+def _ask(root,domain,query,limit,cwd=None):
     """Notes first (the search command's ranking), then source excerpts from the project knowledge base, each labelled.
     A query of several questions is also answered one by one: `questions` holds each question's own notes and sources."""
     from . import sources
     if not query.strip():raise ValueError('ask needs a question')
     limit=max(1,min(20,limit))
     config,globals_,primary,foreign=_search_scope(root,domain)
-    found=_note_hits(root,domain,query,'fallback',limit,False,{},config,globals_,primary,foreign)
+    from .branches import View
+    view=View(cwd,root,config) if cwd else None
+    found=_note_hits(root,domain,query,'fallback',limit,False,{},config,globals_,primary,foreign,view=view)
     notes=[dict(h,label='note') for h in found['results']]
     excerpts=sources.search(root,domain,query,limit)
     info=sources.state(root,domain)
@@ -642,7 +661,7 @@ def _ask(root,domain,query,limit):
     if not info:result['knowledge_base']['hint']='No knowledge-base index yet: run source-sync (it also starts at session start). Sources: `sources`.'
     elif not excerpts:result['knowledge_base']['hint']='No source excerpt matched; try other words, or read the files.'
     def one(q,n):
-        found=_note_hits(root,domain,q,'fallback',n,False,{},config,globals_,primary,foreign)
+        found=_note_hits(root,domain,q,'fallback',n,False,{},config,globals_,primary,foreign,view=view)
         return {'notes':[dict(h,label='note') for h in found['results']],'sources':sources.search(root,domain,q,n),'pages':_page_hits(root,primary,q,n),'relevant':found['relevant']}
     each=_each_question(query,limit,one)
     if each:result['questions']=each
@@ -726,7 +745,7 @@ def run_inprocess(root,cwd,argv,stdin='',given=False,where='cli.run_inprocess'):
     elif isinstance(failure,dict) and 'error' in failure:failure=failure['error']
     return code,decode(out.getvalue()),failure
 
-def _propose(root,data,domain,session,to_global,redact=False):
+def _propose(root,data,domain,session,to_global,redact=False,cwd=None,branch_mode=None):
     """Stage one draft note for the main agent: checked like a capture where that is cheap, written only to .turns/.
     Credentials and text the user marked <private> are refused (or redacted) before anything reaches disk."""
     from . import proposals
@@ -760,6 +779,9 @@ def _propose(root,data,domain,session,to_global,redact=False):
     unknown=[t for t in data.get('tags') or [] if t not in known]
     if unknown:raise ValueError('Unknown tags: '+', '.join(unknown)+'; use tags that taxonomy lists')
     data=dict(data,title=title,body=format_body(data['body']))
+    branch=None if isinstance(data.get('branch'),dict) else _branch_of(data,target,root,cwd,_branch_mode(None,data) or branch_mode)   # the subagent's checkout; accepting keeps it
+    if branch:data['branch']=branch
+    elif not isinstance(data.get('branch'),dict):data.pop('branch',None)
     warnings=quality_warnings({'title':title,'body':data['body'],'type':data.get('type') or 'knowledge'},root)
     row=proposals.write(root,session,target,data,warnings)
     from .usage import record
@@ -1103,7 +1125,7 @@ def build_parser():
     p.add_argument('--session')
     p.add_argument('--turn')
     p=sub('review')
-    p.add_argument('--kind',action='append',choices=['stale','due','interim','duplicate','warned','noisy'],help='Only this kind of row (repeatable): stale, due, interim, duplicate, warned, noisy')
+    p.add_argument('--kind',action='append',choices=['stale','due','interim','branch','duplicate','warned','noisy'],help='Only this kind of row (repeatable): stale, due, interim, branch, duplicate, warned, noisy')
     p.add_argument('--limit',type=int,default=20)
     p.add_argument('--all-domains',action='store_true',help='Every domain folder, not only --domain')
     p.add_argument('--tag',action='append',default=[],help='Only notes with this tag (repeatable: all must match)')
@@ -1896,7 +1918,7 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
         for given in ([old] if isinstance(old,str) else old or []):
             _with_revision(given,'--supersedes')
     if cmd=='propose':
-        return _propose(root,data,domain,session,getattr(args,'to_global',False),args.redact)
+        return _propose(root,data,domain,session,getattr(args,'to_global',False),args.redact,cwd,getattr(args,'branch',None))
     batch=data if isinstance(data,list) else [data]
     if not 1<=len(batch)<=20:
         raise ValueError('Capture batch must contain 1..20 items')
@@ -1934,6 +1956,8 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
                 from .private import check as private_check
                 private_check(_session_state(root,session),item)
                 item['origin']=_origin(root,session)
+            if selected in _global_names(root):item.pop('branch',None)
+            elif not isinstance(item.get('branch'),dict):item['branch']=_branch_of(item,selected,root,cwd,_branch_mode(args,item))   # a staged proposal keeps the subagent's branch
             outcome=capture(domain=selected,root=root,**item)
             outcome.pop('path',None)
             landed=outcome.get('domain') or selected
@@ -2003,6 +2027,8 @@ def _cmd_search(args,root,domain,cwd,session,subs):
     if not domain and not args.all_domains:
         raise ValueError(UNBOUND)
     config=load_bindings(root)
+    from .branches import View
+    view=View(cwd,root,config)   # labels notes written on another branch, and ranks those on an unmerged one a little lower
     scope=config.get('search_scope',{})
     globals_=scope.get('global_domains',['_global'])
     globals_=[canonical_domain(g,root) for g in globals_]
@@ -2068,20 +2094,21 @@ def _cmd_search(args,root,domain,cwd,session,subs):
                 domains=foreign
                 hits=file_notes(wanted,domains,root,max(1,min(100,args.limit)))
                 fallback=True
-            from . import digests
+            from . import digests,branches
             digests.mark(hits,root,config)
+            branches.mark(hits,view)
             for hit in hits:
                 if hit.get('withheld'):
                     hit['snippet']=hit['stale']
             return {'ok':True,'mode':'file','file':wanted,'domains':domains,'fallback':fallback,'results':hits}
         filters['file']={'*':wanted,**{k:child_path(wanted,domain,k,config) for k in kids_of},**{k:None for k in foreign_files}} if kids_of or foreign_files else wanted
-    result=_note_hits(root,domain,args.query,args.scope,args.limit,args.rebuild,filters,config,globals_,primary,foreign,args.explain)
+    result=_note_hits(root,domain,args.query,args.scope,args.limit,args.rebuild,filters,config,globals_,primary,foreign,args.explain,view)
     if args.actor=='main':
         from .aliases import record_search
         record_search(root,session,args.query,[f"{h['domain']}:{h['id']}" for h in result.get('results',[])])   # learned_aliases
     if not filters:
         result['pages']=_page_hits(root,page_domains,args.query,max(1,min(20,args.limit)))
-    each=None if filters else _each_question(args.query,max(1,min(20,args.limit)),lambda q,n:dict({k:v for k,v in _note_hits(root,domain,q,args.scope,n,args.rebuild,filters,config,globals_,primary,foreign).items() if k in {'results','relevant'}},pages=_page_hits(root,page_domains,q,n)))
+    each=None if filters else _each_question(args.query,max(1,min(20,args.limit)),lambda q,n:dict({k:v for k,v in _note_hits(root,domain,q,args.scope,n,args.rebuild,filters,config,globals_,primary,foreign,view=view).items() if k in {'results','relevant'}},pages=_page_hits(root,page_domains,q,n)))
     if each:
         result['questions']=each
     return result
@@ -2104,6 +2131,11 @@ def _cmd_read(args,root,domain,cwd,session,subs):
     except Exception as exc:
         from .logs import swallowed
         swallowed('cli.read.currency',exc,root)
+    if note.get('branch'):
+        from . import branches
+        result['branch_state']=branches.state(note['branch'],branches.View(cwd,root))
+        label=branches.label(note['branch'],result['branch_state'])
+        if label:result['branch_label']=label.strip().rstrip(':')
     if args.section:
         from .units import extract,_norm,_sections,role_of
         from .repository import parse_text
@@ -2143,7 +2175,7 @@ def _cmd_update(args,root,domain,cwd,session,subs):
     d,n=_reference(args.reference,domain,root)
     if args.tag and (args.add_tag or args.remove_tag):
         raise ValueError('--tag replaces all tags and cannot be combined with --add-tag or --remove-tag')
-    values=_payload(args) if args.payload_file or not any(getattr(args,k) is not None for k in ('title','body','body_file','tag','add_tag','remove_tag','type','context','review_by','pin','rule','file','files','shell_command','source','subject','concern','platform','technology','project','system','distinct','not_distinct')+SECTION_ARGS+AMEND_ARGS+ITEM_ARGS) else {}
+    values=_payload(args) if args.payload_file or not any(getattr(args,k) is not None for k in ('title','body','body_file','tag','add_tag','remove_tag','type','context','review_by','pin','rule','file','files','shell_command','source','branch','subject','concern','platform','technology','project','system','distinct','not_distinct')+SECTION_ARGS+AMEND_ARGS+ITEM_ARGS) else {}
     if args.title is not None:
         values['title']=args.title
     if args.body is not None:
@@ -2192,6 +2224,14 @@ def _cmd_update(args,root,domain,cwd,session,subs):
             from .digests import describe
             new=[describe(root,d,v,cwd) for v in args.source]
             values['sources']=[s for s in find_note(n,d,root)[1].get('sources') or [] if s['path'] not in {x['path'] for x in new}]+new
+        mode=_branch_mode(args,values)
+        if mode or (set(values)&{'body','files','type'} and not _item_only(args,values)):   # a rewrite says which branch the facts hold on; a checkbox tick does not
+            from . import branches
+            bindings=load_bindings(root)
+            kept=values.get('files',current.get('files'))
+            co=None if d in _global_names(root) else branches.writer_checkout(cwd,kept,d,bindings)
+            branch=branches.for_update(current,co,values.get('type') or current.get('type'),kept,d,bindings,mode)
+            if branch is not branches.KEEP:values['branch']=branch
         if 'actor' in values:
             raise ValueError('Cannot update: actor')
         other=None
@@ -2279,6 +2319,7 @@ def _cmd_review(args,root,domain,cwd,session,subs):
     found=worklist(root,domains,args.kind or None,max(1,min(100,args.limit)),args.tag,working_tree=True)
     return {'ok':True,'domain':None if args.all_domains else domain,'due':found['total'],'stale_digests':found['counts'].get('stale',0),'kinds':list(KINDS),'counts':found['counts'],'notes':found['items'],
             'hint':_maintenance_hint(root)+'Each note lists why (kinds, reason) and an action (each row carries its revision; pass --expected-revision REV on every write). Still true -> confirm REF --expected-revision REV; changed -> update REF --expected-revision REV; replaced -> supersede REF --expected-revision REV --by NEW@REV; finished -> resolve REF --expected-revision REV. A STALE note: read its files, then update REF --expected-revision REV (or confirm REF --expected-revision REV if it still holds). '
+                   'A branch note: its branch is gone; if it merged, update REF --expected-revision REV --branch none, else archive REF. '
                    'For an obsolete note, archive REF (undo OPERATION reverses it); for a duplicate (pair), merge them (the harness asks the user first; undo OPERATION reverses it). Stale notes come first, never-confirmed notes nobody has read lately lead the due ones.'}
 
 def _cmd_open(args,root,domain,cwd,session,subs):
@@ -2369,9 +2410,12 @@ def _cmd_timeline(args,root,domain,cwd,session,subs):
 def _cmd_state_change(args,root,domain,cwd,session,subs):
     cmd=args.command
     if cmd=='confirm':
-        from .notes import confirm
+        from .notes import confirm,find_note
+        from . import branches
         d,n=_reference(args.reference,domain,root)
-        result=confirm(n,d,root,_need_revision(args.expected_revision,args.reference))
+        note=find_note(n,d,root)[1]
+        co=branches.writer_checkout(cwd,note.get('files'),d,load_bindings(root)) if note.get('branch') else None
+        result=confirm(n,d,root,_need_revision(args.expected_revision,args.reference),co)
         result.pop('path',None)
         _receipt(args,d,n,root,'confirm' if result.get('status')!='unchanged' else None)
         return result
@@ -2979,7 +3023,7 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
     if cmd=='ask':
         if not domain:
             raise ValueError(UNBOUND)
-        return _ask(root,domain,' '.join(args.query),args.limit)
+        return _ask(root,domain,' '.join(args.query),args.limit,cwd)
     if cmd=='capture-finalize':
         from .capture import finalize
         fin_session=args.session or os.environ.get(SESSION_ENV)

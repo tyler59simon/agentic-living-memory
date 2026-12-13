@@ -60,7 +60,7 @@ def _direct(r):
     rest={k:v for k,v in r.items() if k not in ('ok','operation_id','state','kind','undo','idempotent')+TRAILER}
     return [f"Done ({r.get('kind') or 'change'}), operation {r['operation_id']}"]+_kv(rest,1)
 
-NOTE_HEAD=('ok','title','type','status','updated','tags','id','domain','body','truncated','stale','currency','revision')
+NOTE_HEAD=('ok','title','type','status','updated','tags','id','domain','body','truncated','stale','currency','revision','branch','branch_state','branch_label')
 def _read(r):
     parts=[str(r[k]) for k in ('type','status') if r.get(k)]
     if r.get('updated'):parts.append(f"updated {_ts(r['updated'])}")
@@ -68,6 +68,8 @@ def _read(r):
     if _rev(r):parts.append(_rev(r))
     lines=[str(r['title']),'  '+'  '.join(parts)]
     if r.get('tags'):lines.append('  tags: '+', '.join(r['tags']))
+    if r.get('branch_label'):lines.append('  '+str(r['branch_label']))
+    elif isinstance(r.get('branch'),dict) and r['branch'].get('name'):lines.append(f"  branch: {r['branch']['name']}")
     if r.get('stale'):lines.append('  '+str(r['stale']))
     elif isinstance(r.get('currency'),dict) and r['currency'].get('state') not in (None,'current'):lines.append(f"  source: {r['currency']['state']}")
     if 'body' not in r:return lines+_kv({k:v for k,v in r.items() if k not in NOTE_HEAD+TRAILER},1)   # read --metadata-only

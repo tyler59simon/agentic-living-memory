@@ -196,15 +196,26 @@ def head_branch(repo) -> str|None:
     try:head=(gd/'HEAD').read_text(encoding='utf-8',errors='replace').strip()
     except OSError:return None
     prefix='ref: refs/heads/'
-    return head[len(prefix):] or None if head.startswith(prefix) else None
+    name=head[len(prefix):] if head.startswith(prefix) else ''
+    return name if name and name!='.invalid' else None   # a reftable repo keeps 'refs/heads/.invalid' in HEAD
 
 def default_branch(repo) -> str:
-    """The branch origin/HEAD names, read from the git files without running git; main when the clone does not record one."""
+    """The branch origin/HEAD names, read from the git files without running git. A clone that records none falls back to
+    main, then master, when the clone has that branch (local or origin/), and to main when it has neither."""
     gd=git_dir(repo)
     prefix='ref: refs/remotes/origin/'
     try:ref=(_common_dir(gd)/'refs'/'remotes'/'origin'/'HEAD').read_text(encoding='utf-8',errors='replace').strip() if gd else ''
     except OSError:ref=''
-    return ref[len(prefix):] or 'main' if ref.startswith(prefix) else 'main'
+    if ref.startswith(prefix) and ref[len(prefix):]:return ref[len(prefix):]
+    if gd is None:return 'main'
+    return next((name for name in ('main','master') for where in ('refs/heads/','refs/remotes/origin/') if ref_oid(repo,where+name)),'main')
+
+def checkout_identity(repo) -> str|None:
+    """repo_identity, or for a repository with no origin `local:` plus its casefolded common git folder, which every worktree
+    of it shares. None for a folder that is not a work tree root."""
+    gd=git_dir(repo)
+    if gd is None:return None
+    return repo_identity(repo) or 'local:'+_common_dir(gd).resolve().as_posix().casefold()
 
 def safe_domain(name: str) -> str:
     if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*",name) or name in {".",".."}:

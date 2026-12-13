@@ -26,7 +26,7 @@ class IndexV3(StoreFixture):
         self.cwd = str(self.base / 'project')
 
     def test_schema_has_commands_repo_and_a_vocabulary_of_active_notes(self):
-        self.assertEqual(search.INDEX_VERSION, 7)
+        self.assertEqual(search.INDEX_VERSION, 8)
         a = self.note('Cache rebuild', 'The cache rebuilds from canonical notes.')
         gone = self.note('Webcam driver', 'Reinstall the webcam driver.', type='knowledge')
         change(gone['id'], 'demo', 'archive', self.root)
@@ -35,7 +35,8 @@ class IndexV3(StoreFixture):
         self.assertIn('commands', columns)
         self.assertIn('file_hashes', columns)
         self.assertIn('repo', columns)
-        self.assertEqual(table(self.root, 'SELECT commands, repo FROM notes WHERE id=?', a['id']), [('[]', '')])
+        self.assertIn('branch', columns)
+        self.assertEqual(table(self.root, 'SELECT commands, repo, branch FROM notes WHERE id=?', a['id']), [('[]', '', '')])
         vocab = dict(table(self.root, 'SELECT stem, df FROM vocab'))
         self.assertEqual(vocab['cache'], 1)
         self.assertNotIn('webcam', vocab)   # archived notes add nothing

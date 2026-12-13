@@ -83,6 +83,8 @@ Recall reads the agent's transcript (Claude Code JSONL or Codex rollout) on dema
 
 ALM keeps one `map` note per repo, keyed by its folder in `files` and by repo identity. Repo identity is the normalized `origin` url, stored as the system-managed `repo` property and the index's `repo` column, so every clone and worktree of one origin shares the map. Maps are found by repo rather than search scope (a child domain's map is visible from the parent).
 
+`core/branches.py` makes notes git-branch aware. `branches.record` gives a code-tied note written on a feature branch its `branch` field at capture. `branches.View` is where a reader stands: the checkout that holds the hook's working folder, and other checkouts of the same repo among the bound folders. `branches.mark` gives each hit a state and a label from the ref files only, and `search_domains(view=...)` multiplies the score of an open-branch hit by `BRANCH_FACTOR`. The daily `housekeep` worker runs `branches.auto_land`, which uses git to find merged branches and removes their notes' field. It keeps the git answers, which depend only on commit IDs, in `.cache/branches.json`.
+
 Prompts that name a repo get its map body once per revision, outside the hit cap, with its update date. When a file the map cites (its `files`, paths its body names, build files, decision documents) changed since, a `STALE:` line names those files.
 
 - The changes come from `git diff` between the last commit before the update and HEAD.
@@ -301,7 +303,7 @@ The user brief is the one personal-memory note: a `brief` in a global domain wit
 
 ### SQLite FTS5
 
-The index has twenty-two note columns (including `commands` and `repo`, the identity of a map's or brief's repo) and a `vocab` table (stem to document frequency, built from active notes; index schema version 7, `INDEX_VERSION`), with a composite domain/ID key.
+The index has twenty-three note columns (including `commands`, `repo`, the identity of a map's or brief's repo, and `branch`, the git branch a note was written on, as JSON) and a `vocab` table (stem to document frequency, built from active notes; index schema version 8, `INDEX_VERSION`), with a composite domain/ID key.
 
 - Weighted FTS5 with a strict-to-broad query fallback.
 - Stemmed title/body coverage that ignores tags and very common words.

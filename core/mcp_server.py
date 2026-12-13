@@ -51,6 +51,7 @@ def _write_tools():
                                              'Open questions, References, History, Action items. Tables for comparisons and field lists, '
                                              'code blocks for commands, payloads and schemas, a mermaid diagram after a sentence saying what it shows'),
           'files':{'type':'string','enum':['auto'],'description':'auto: add the files changed this turn'},
+          'branch':{'type':'string','enum':['auto','none'],'description':"auto: record the git branch this is written on whatever the note's type; none: record no branch"},
           'file':dict(strings,description='Files this note is about, relative to the project folder')}
     def write(command,description,extra=None,required=('reference','expected_revision'),positional=('reference',)):
         return _tool(command,description,dict({'reference':reference,'expected_revision':revision},**(extra or {})),required,positional,hidden=True)

@@ -134,6 +134,22 @@ A note is interim when it has that wording or is said to be a hypothesis (a `**H
 
 An interim note is never a known gotcha at SessionStart. Every line that shows one (prompt hits, file and command hints, the repo and brief note lines, SessionStart guidance and index lines) starts its title with `UNCONFIRMED (as of YYYY-MM-DD):`, where the date is the note's last update.
 
+### Notes written on a feature branch
+
+A note about code that an agent writes on a git feature branch records that branch (see [NOTE_TYPES.md](NOTE_TYPES.md)). A reader on another branch, or in another worktree, sees a label before the title on the same lines as `UNCONFIRMED`, and in `read` (`branch_state`, `branch_label`):
+
+| State | When | Label | Rank |
+| --- | --- | --- | --- |
+| here | The reader is on that branch | None | Unchanged |
+| landed | Housekeep found the branch merged and has not removed the field yet | None | Unchanged |
+| open | The branch exists, locally or as `origin/BRANCH` | `ON BRANCH N (not merged):` | Score times 0.95 (`BRANCH_FACTOR`) |
+| gone | The branch does not exist | `BRANCH N GONE (merged or abandoned?):` | Unchanged |
+| unknown | No checkout of the repo is known | `ON BRANCH N:` | Unchanged |
+
+An open note is never SessionStart guidance or a known gotcha. It shows in the index with its label. The hooks read only the ref files and run no git.
+
+Once a day the housekeep worker runs git to find merged branches. A branch merged when a commit of it is an ancestor of the default branch. A squash merge counts when the branch changed the note's files and those files on the default branch are now the same as on the branch. Then housekeep removes the note's `branch` field in a journaled update that does not move `updated` (`undo OPERATION` reverses it). The git answers are kept in `.cache/branches.json`. `review` lists a note whose branch is gone and not found merged as kind `branch`.
+
 ### Writing advice
 
 The same `quality_warnings` list carries writing advice from [WRITING.md](WRITING.md). A `style:` line names one habit and quotes where it occurs: an em or en dash, curly quotes, emoji, chat phrasing, a stock AI word, inflated or staged phrasing, bold used for emphasis, a summary or bullet over 60 words, or a summary that stops mid-sentence.
@@ -487,9 +503,9 @@ Memory is only useful if it stays true, so agents keep notes current instead of 
 
   For each note: if it is still true, run `confirm REF`; if it changed, update it; if it was replaced, supersede it; if it is obsolete, `archive REF` (undoable with `undo OPERATION`; maintenance the user enabled archives, resolves and supersedes within its policy and records why; `restore REF` undoes an archive).
 
-- **Review worklist:** `review` goes beyond the due list: each note appears once with its kinds (stale, due, interim, duplicate, warned, noisy), a reason and an action.
+- **Review worklist:** `review` goes beyond the due list: each note appears once with its kinds (stale, due, interim, branch, duplicate, warned, noisy), a reason and an action.
 
-  `review` lists a note that stays UNCONFIRMED for 14 days (interim), a same-type note with a similar title or a nearly identical body together with its older twin (duplicate), and a note that trips a content check, until it is updated or confirmed (warned).
+  `review` lists a note whose git branch is gone and that housekeep did not find merged (branch: if it merged, `update REF --branch none`, else archive it; maintenance leaves these rows to the user), a note that stays UNCONFIRMED for 14 days (interim), a same-type note with a similar title or a nearly identical body together with its older twin (duplicate), and a note that trips a content check, until it is updated or confirmed (warned).
 
   Agents confirm, update, supersede, archive or merge; the agent's permission prompt asks the user before a merge (maintenance the user enabled archives within its policy and records why; `restore REF` undoes an archive). A noisy note (retrieved often, never used) gets a sharper title or summary, never an archive. SessionStart shows one line of counts by kind and two notes.
 

@@ -97,7 +97,7 @@ def query_terms(text,vocab=None):
 
 def domain_dir(domain,root=None):return Path(root or memory_root())/'domains'/canonical_domain(domain,Path(root or memory_root()))
 # Bump when the index schema changes, so an index built by older code counts as stale and is rebuilt.
-INDEX_VERSION=7
+INDEX_VERSION=8
 # bm25 weight of the aliases column (learned aliases, core/aliases.py): below the title's 5.0, above the body's 1.0.
 ALIAS_WEIGHT=2.0
 BM25=f'bm25(notes_fts,5.0,3.0,1.0,{ALIAS_WEIGHT})'
@@ -271,8 +271,8 @@ def _index_note(db,domain,n,model,kept,reuse,fresh,aliases=None):
     """Insert one note into a new search index (row, full-text row, lookup tables and vector); return its stems for the vocabulary."""
     from . import semantic
     cmds=note_commands(n)
-    values=(domain,n['id'],n.get('prefix','NOTE'),n['title'],n.get('type','knowledge'),n.get('status','active'),n.get('created'),n.get('updated'),n.get('review_by'),n.get('context',''),json.dumps(n.get('tags',[])),n['body'],n['path'],n['digest'],n['revision'],n.get('schema_version',1),json.dumps(n.get('files') or []),json.dumps(cmds),n.get('repo') or '',json.dumps(n.get('sources') or []),json.dumps(n.get('file_hashes') or []),n.get('checked') or '')
-    cursor=db.execute('INSERT INTO notes VALUES('+','.join('?'*22)+')',values)
+    values=(domain,n['id'],n.get('prefix','NOTE'),n['title'],n.get('type','knowledge'),n.get('status','active'),n.get('created'),n.get('updated'),n.get('review_by'),n.get('context',''),json.dumps(n.get('tags',[])),n['body'],n['path'],n['digest'],n['revision'],n.get('schema_version',1),json.dumps(n.get('files') or []),json.dumps(cmds),n.get('repo') or '',json.dumps(n.get('sources') or []),json.dumps(n.get('file_hashes') or []),n.get('checked') or '',json.dumps(n['branch']) if n.get('branch') else '')
+    cursor=db.execute('INSERT INTO notes VALUES('+','.join('?'*23)+')',values)
     alias=(aliases or {}).get(n['id'],'') if n.get('status','active')=='active' else ''
     words=stems(n['title']+' '+n['body']+' '+alias) if n.get('status','active')=='active' else []
     db.execute('INSERT INTO notes_fts(rowid,title,tags,body,aliases) VALUES(?,?,?,?,?)',(cursor.lastrowid,n['title'],' '.join(n.get('tags',[])),n['body'],alias))
@@ -328,7 +328,7 @@ def rebuild_index(domain,root=None,skipped=None):
         try:
             db.execute('PRAGMA journal_mode=WAL')
             db.execute('PRAGMA synchronous=NORMAL')
-            db.execute('CREATE TABLE notes(domain TEXT,id TEXT PRIMARY KEY,prefix TEXT,title TEXT,type TEXT,status TEXT,created TEXT,updated TEXT,review_by TEXT,context TEXT,tags TEXT,body TEXT,path TEXT,sha256 TEXT,revision TEXT,schema_version INTEGER,files TEXT,commands TEXT,repo TEXT,sources TEXT,file_hashes TEXT,checked TEXT)')
+            db.execute('CREATE TABLE notes(domain TEXT,id TEXT PRIMARY KEY,prefix TEXT,title TEXT,type TEXT,status TEXT,created TEXT,updated TEXT,review_by TEXT,context TEXT,tags TEXT,body TEXT,path TEXT,sha256 TEXT,revision TEXT,schema_version INTEGER,files TEXT,commands TEXT,repo TEXT,sources TEXT,file_hashes TEXT,checked TEXT,branch TEXT)')
             db.execute('CREATE INDEX notes_status_type ON notes(status,type)')
             db.execute('CREATE TABLE note_files(path_cf TEXT NOT NULL,note_id TEXT NOT NULL)')
             db.execute('CREATE INDEX note_files_path ON note_files(path_cf)')
@@ -1183,10 +1183,11 @@ def _fuse(ranked,similarity,ids):
     order=sorted(fused,key=lambda i:(-round(fused[i],12),lexical.get(i,len(ranked)+1),i))
     return [(notes[i],fused[i]) for i in order]
 
-def search_domains(query,domains,limit=3,root=None,filters=None,rebuild=False,weights=None,keep=None,resolved=False,ensure_fresh=True):
+def search_domains(query,domains,limit=3,root=None,filters=None,rebuild=False,weights=None,keep=None,resolved=False,ensure_fresh=True,view=None):
     """Rank-fused results across domains; the first domain counts double unless weights say otherwise.
     keep filters each domain's hits before the merge, so weak local hits cannot crowd out a strong
-    match from another domain before relevance is judged."""
+    match from another domain before relevance is judged. view (branches.View, where the reader stands) labels hits written on
+    another branch and scores the ones on a branch that has not merged a little lower (branches.BRANCH_FACTOR)."""
     hits=[]
     for index,domain in enumerate(dict.fromkeys(domains)):
         weight=(weights or {}).get(domain,2 if index==0 else 1)
@@ -1201,6 +1202,12 @@ def search_domains(query,domains,limit=3,root=None,filters=None,rebuild=False,we
             boost=hit.pop('titleBoost',1)   # not for a weak resolved hit: its half score must stay below the active ones
             hit['score']=weight/(60+hit['rank'])*(RESOLVED_FACTOR if hit.get('status')=='resolved' and not placed else boost)
             hits.append(hit)
+    if view is not None and hits:
+        from . import branches
+        branches.mark(hits,view)
+        drop=branches.factor(root or memory_root())
+        for hit in hits:
+            if hit.get('branchState')=='open':hit['score']*=drop
     # Fused scores sit close together (rank 1 is 2/61, rank 10 is 2/70; the strength nudge below is worth several places), so the half
     # score sinks a resolved note below every kept active hit. One that strongly matches is scored in full and merged by domain weight;
     # its position there, before reinforcement (a retired note gathers none), plus RESOLVED_DEMOTION is where it goes in the final order.

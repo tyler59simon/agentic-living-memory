@@ -225,7 +225,7 @@ def candidates(root, cfg, state, now=None, limit=10):
     queues, queued = {}, set()
     for position, row in enumerate(rows):
         note = notes.get(row['ref'])
-        if note is None or _excluded(note):
+        if note is None or _excluded(note) or row['kinds'] == ['branch']:   # whether a gone branch merged is the user's call: the model cannot tell either
             continue
         completed = _completed(note)
         files = _file_entries(root, note, note['domain'], bindings, row.get('currency'))

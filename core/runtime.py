@@ -338,7 +338,11 @@ def _backup_due(root):
     except (KeyError,TypeError,ValueError):return True
     return age>=INTERVAL_HOURS
 
-def _housekeeping_due(root):return _backup_due(root) or _prune_due(root)
+def _land_due(root):
+    from .branches import land_due
+    return land_due(root)
+
+def _housekeeping_due(root):return _backup_due(root) or _prune_due(root) or _land_due(root)
 
 HOUSEKEEP_COOLDOWN=600
 
@@ -368,7 +372,8 @@ def schedule_housekeeping(root):
         return 'error'
 
 def housekeep(root):
-    """Run daily backup and pruning under a non-blocking worker lock; one worker at a time."""
+    """Run daily backup, pruning and the branch check (branches.auto_land: notes whose branch merged lose their `branch`) under a
+    non-blocking worker lock; one worker at a time."""
     from contextlib import ExitStack
     root=Path(root).resolve()
     with ExitStack() as stack:
@@ -376,7 +381,11 @@ def housekeep(root):
         except (TimeoutError,OSError):return {'ok':True,'skipped':'already_running','backup':False,'pruned':False}
         backup=_daily_backup(root)
         pruned=_prune_journals(root)
-        return {'ok':True,'backup':bool(backup),'pruned':pruned is not None,'counts':pruned}
+        landed=None
+        if _land_due(root):
+            from .branches import auto_land
+            landed=auto_land(root)
+        return {'ok':True,'backup':bool(backup),'pruned':pruned is not None,'counts':pruned,'landed':landed}
 
 def _prune_journals(root):
     """At most once a day, drop old sync-bookkeeping journals from the store and each managed vault.
@@ -529,14 +538,15 @@ MAX_DOCS=10
 MAX_DOCS_REMINDED=50
 MAX_SETTLED=50   # approvals (approved_decisions keys) already reminded about or receipted this session
 
-def file_hints(paths,state,root,domain,bindings,session=None,trace=None,follow=None,digested=None):
+def file_hints(paths,state,root,domain,bindings,session=None,trace=None,follow=None,digested=None,cwd=None):
     """(context naming notes about files about to be changed, paths looked up). Each file is looked up
     once per session; a missing or stale index gives no hint rather than slowing the tool call. follow, when a
     dict, receives path -> refs of the notes a later update should be asked of: those listing the file, and
     bug or decision notes naming it in the body. digested, when a list, receives the refs that are digests of an edited file."""
     try:
         from .search import file_matches
-        from . import digests
+        from . import digests,branches
+        view=branches.View(cwd,root,bindings) if cwd else None
         seen=set(state.get('file_hints',[]))
         wanted=[p for p in paths if p not in seen][:HINT_FILES_PER_CALL]
         blocks=[]  # a resolved bug's fix is still worth knowing before the file is changed
@@ -548,6 +558,7 @@ def file_hints(paths,state,root,domain,bindings,session=None,trace=None,follow=N
                 if isinstance(digested,list):   # read before mark() drops `sources`; only digests get the "digest" wording at Stop
                     digested+=[f"{h['domain']}:{h['id']}" for h in hits if file_matches([s['path'] for s in h.get('sources') or []],h.get('file',path))]
                 digests.mark(hits,root,bindings)
+                branches.mark(hits,view)
                 blocks.append(f'Living Memory notes about {path}:\n'+'\n'.join(hit_line(h) for h in hits))
                 refs+=[f"{h['domain']}:{h['id']}" for h in hits]
                 if isinstance(follow,dict):
@@ -568,7 +579,7 @@ MAX_COMMAND_SEEN=200
 MAX_COMMAND_HINTED=100
 HINT_NOTES_PER_COMMAND=2
 
-def command_hints(text,state,root,domain,bindings,session,trace=None):
+def command_hints(text,state,root,domain,bindings,session,trace=None,cwd=None):
     """Context naming notes that warn about the shell command about to run, or None. A command shape (wrapper, program,
     subcommands, a generic program's long flags) whose hint was shown is not looked up again in the session, and a note is shown once per session. Like file hints, it reads the
     index without refreshing it: a missing or stale index gives no hint rather than slowing the tool call."""
@@ -584,8 +595,9 @@ def command_hints(text,state,root,domain,bindings,session,trace=None):
         domains=list(dict.fromkeys([domain]+scope_domains(domain,bindings)+global_domains(root)))
         hits=[h for h in command_notes(text,domains,root,HINT_NOTES_PER_COMMAND+len(hinted)) if f"{h['domain']}:{h['id']}" not in hinted][:HINT_NOTES_PER_COMMAND]
         if not hits:return None   # a lookup is about a millisecond and a state write several: only a shown hint is remembered
-        from . import digests
+        from . import digests,branches
         digests.mark(hits,root,bindings)
+        if cwd:branches.mark(hits,branches.View(cwd,root,bindings))
         refs=[f"{h['domain']}:{h['id']}" for h in hits]
         def seen_now(s):
             s['command_seen']=list(dict.fromkeys(list(s.get('command_seen',[]))+keys))[-MAX_COMMAND_SEEN:]
@@ -1859,7 +1871,7 @@ def _process(harness,event,payload,root=None,info=None):
         # What the agent is about to run is looked up even when the command only reads: a note may warn that a build exits 0 and builds nothing.
         if name in SHELL_TOOLS and text and not subcommand and session!='unknown' and domain and harness in FILE_HINT_HARNESSES and bindings.get('command_hints',True) is not False:
             detail['command_hints']=[]
-            hint=command_hints(text,state,root,domain,bindings,session,detail['command_hints'])
+            hint=command_hints(text,state,root,domain,bindings,session,detail['command_hints'],cwd)
             if hint:result['context']='\n'.join(filter(None,[result.get('context'),hint]))
         if not skip and name not in SHELL_TOOLS:
             try:created=created_top_level(args,cwd,root,bindings)
@@ -1882,7 +1894,7 @@ def _process(harness,event,payload,root=None,info=None):
             detail['hints']=[]
             follow={}
             digested=[]
-            hints,looked=file_hints(paths,state,root,domain,bindings,session,detail['hints'],follow,digested) if harness in FILE_HINT_HARNESSES else (None,[])
+            hints,looked=file_hints(paths,state,root,domain,bindings,session,detail['hints'],follow,digested,cwd) if harness in FILE_HINT_HARNESSES else (None,[])
             # Files past the per-call hint cap were never looked up; Stop looks them up in one batch (follow_pending).
             unlooked=[p for p in paths if p not in looked and p not in set(state.get('file_hints',[]))] if harness in FILE_HINT_HARNESSES else []
             if hints:result['context']='\n'.join(filter(None,[result.get('context'),hints]))

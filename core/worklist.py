@@ -1,7 +1,7 @@
 """The review worklist: notes that need a person's or agent's decision, by kind, each note once.
 
 Kinds, in this order: stale (a hashed file or a map's cited file changed or is missing), due (review date or age), interim (an unconfirmed
-belief left for INTERIM_DAYS), duplicate (a same-type note with a similar title or body), warned (a content check of
+belief left for INTERIM_DAYS), branch (written on a git branch that is gone and was not found merged, core/branches.py), duplicate (a same-type note with a similar title or body), warned (a content check of
 notes.QUALITY_CHECKS), noisy (retrieved often, never used). The worklist only proposes: it writes no note (only the derived quality cache, see _quality) and runs no git
 (maps and briefs are judged from the currency cache SessionStart and prompts keep, while its fingerprint and the git head still match;
 only the explicit `review` path, working_tree=True, runs one bounded `git diff HEAD` per map for uncommitted edits to cited files). A merge and an archive are direct, undoable commands; the harness asks the user before a merge."""
@@ -11,7 +11,7 @@ from . import clock
 from datetime import timedelta
 from pathlib import Path
 
-KINDS=('stale','due','interim','duplicate','warned','noisy')
+KINDS=('stale','due','interim','branch','duplicate','warned','noisy')
 INTERIM_DAYS=14
 DUPLICATE_TITLE=0.6       # the lower bound of the capture-time `similar` list
 STEM_CAP=40               # a word in more notes than this (per domain and type) does not pair notes up
@@ -127,6 +127,21 @@ def _interim(pool,today):
         known=effective_date(n)
         if known and known<today-timedelta(days=INTERIM_DAYS) and is_interim(n):
             found[_ref(n)]=f"still an unconfirmed belief, unchanged since {known}: confirm it, record the cause, or say it is still a hypothesis"
+    return found
+
+def _branch(pool,root):
+    """Notes whose branch is gone and that housekeep did not find merged (squash-merged with other file contents, or abandoned). Reads ref files only."""
+    from . import branches
+    found={}
+    view=None
+    for n in pool:
+        field=branches.parse(n.get('branch'))
+        if field is None:continue
+        view=view or branches.View(None,root)
+        if branches.state(field,view)!='gone':continue
+        co=view.checkout_for(field['repo'])
+        ref=_ref(n)
+        found[ref]=f"branch {field['name']} is gone: if it reached {co['default'] if co else 'the default branch'}, run update {ref} --branch none; if it was abandoned, archive {ref}"
     return found
 
 QUALITY_CACHE_MAX=5000
@@ -264,7 +279,7 @@ def _action(kinds,note,pair):
     first=kinds[0]
     if first=='duplicate':return 'supersede' if pair and pair.get('same') else 'merge'
     if first=='due':return 'resolve' if _acts(note) else 'archive' if note.get('type')=='status' else 'confirm'
-    return 'update'   # stale, interim, warned and noisy (a sharper title or summary; or confirm it): never an archive
+    return 'update'   # stale, interim, branch, warned and noisy (a sharper title or summary; or confirm it): never an archive
 
 def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,today=None,working_tree=False):
     """{'items': rows, 'counts': {kind: notes}, 'total': distinct notes} for the active notes of these domains. Each row is one note with all
@@ -307,6 +322,8 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
         for ref,text in _due(pool,root,domains[0] if len(domains)==1 else None,today,rows):add('due',ref,text)
     if 'interim' in wanted:
         for ref,text in _interim(pool,today).items():add('interim',ref,text)
+    if 'branch' in wanted:
+        for ref,text in _branch(pool,root).items():add('branch',ref,text)
     if 'duplicate' in wanted:
         for ref,row in _duplicates(pool).items():add('duplicate',ref,row['reason'],pair={k:row[k] for k in ('ref','title','score')},_same=row['same'])
     if 'warned' in wanted:

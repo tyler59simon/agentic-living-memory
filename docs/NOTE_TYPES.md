@@ -182,10 +182,15 @@ Optional bookkeeping fields appear only when set, in this order:
 8. `distinct_from`: the pairs of same-domain notes judged to be different subjects, at most 20 `{ref, why, by, at}` entries. `update --distinct` or maintenance sets it, and a change to it does not move `updated`.
 9. `last_retirement`: action, actor, time and successor. ALM writes it when a note is archived, resolved or superseded, and it is not editable.
 10. `repo`, on maps and briefs (see below).
+11. `branch`, on a note written on a git feature branch (see below).
 
 `checked` records when the note's facts were last checked. `confirm` sets it, and so does a body rewrite of a note that has it. A map or brief is current from it; a note without it is verified as of `updated`. Some edits move `updated` without checking the facts: a title, type or context change, a link rewrite or a lifecycle move. For a map, a brief or a note with `sources` or `file_hashes`, such an edit first writes the old baseline into `checked`, so it does not reset the age.
 
 `repo` is the git identity of the folder `files[0]` names: its `origin` remote normalized to `host/owner/repo`, or `file:` plus the resolved local path. Capture and update set it, and it is not editable. Clones and worktrees of one origin share one map and one brief; a map or brief matches by identity first, then by folder. A note whose folder has no origin carries no `repo`.
+
+`branch` is `{"repo": IDENTITY, "name": BRANCH, "head": COMMIT}`. A note gets it when an agent writes it in a checkout on a branch other than the default branch, and the note is about code: it lists files in that repo, or its type is bug, plan, decision, knowledge or runbook. Maps, briefs, digests and global notes never get it. `head` is present only when the branch had commits that the default branch did not have. `IDENTITY` is the `repo` identity, or `local:` plus the git folder for a repo without an origin. The checkout that holds the working folder wins over the bound folder, so a note written in a worktree records the branch of that worktree.
+
+`--branch auto` records the branch for any type, and `--branch none` records no branch or removes it. An update that rewrites the body, files or type reads the branch again: on the default branch it removes the field, and on a feature branch it sets the field. `confirm` on the default branch removes the field. A change to `branch` alone does not move `updated`. The daily housekeep worker removes the field when the branch reached the default branch.
 
 ## Type, lifecycle status and tags
 
