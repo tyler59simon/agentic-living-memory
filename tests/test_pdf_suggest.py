@@ -62,7 +62,8 @@ class Suggest(Fixture):
 
     def test_a_model_document_takes_a_query_but_not_a_pick_of_refs(self):
         r=self.suggest('slides for the meeting','--project','hive','--query','crashed')   # compose --query uses only what the search finds
-        self.assertEqual(top(r),'compose:deck');self.assertEqual(choice(r,'compose:deck')['commands'][0][-4:],['--query','crashed','--format','pdf'])
+        self.assertEqual(top(r),'compose:deck');self.assertEqual(choice(r,'compose:deck')['commands'][0][-6:],['--query','crashed','--limit','30','--format','pdf'])
+        self.assertIn('--limit 1 ',' '.join(choice(self.suggest('slides','--project','hive','--query','hive','--limit','1'),'compose:deck')['commands'][0]))
         r=self.suggest('slides for the meeting','--project','hive','--ref','Use SQLite')   # compose --ref only adds a note
         self.assertEqual([c['kind'] for c in r['choices'] if c['viable'] and c['kind'].startswith('compose:')],['compose:report'])
 

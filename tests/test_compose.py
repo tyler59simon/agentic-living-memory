@@ -204,6 +204,12 @@ class Runs(Base):
         self.assertEqual(len(found(scope(None))),4)
         self.assertEqual(found(scope('zebra xylophone',[ids['map']])),[ids['map']])
         with self.assertRaisesRegex(ValueError,'matches --query'):found(scope('zebra xylophone'))
+        limited=lambda n,q='hive':co.check_scope(self.root,'demo','hive',query=q,limit=n)
+        self.assertGreater(len(found(scope('hive'))),1);self.assertEqual(len(found(limited(1))),1)
+        for n,q in ((0,'hive'),(61,'hive'),(5,None)):
+            with self.assertRaisesRegex(ValueError,'--limit is 1 to 60'):limited(n,q)
+        self.add('SQLite index SQLite index','The SQLite index of the SQLite index.',['project/lm'])   # a stronger hit of another project
+        with patch.object(co,'SEARCH_LIMIT',1):self.assertEqual(found(scope('SQLite index')),[ids['sqlite']])
     def test_a_note_hidden_since_the_run_began_deletes_the_run(self):
         ids=self.notes();out=self.run_(budget='1.00',env={'FAKE_COST':'0.3'})
         with patch.object(wa,'_withheld',lambda r,d,root:r['id']==ids['plan']),self.assertRaisesRegex(ValueError,'hidden document folder'):self.resume(out['run'])

@@ -319,7 +319,7 @@ Without `--layout`, the words of the request pick a fixed layout ("a pitch deck"
 
 - `--project SLUG` limits the notes to one project. It also picks the project's brand.
 - `--type` replaces the layout's note types, and `--tag` keeps the notes with every tag given.
-- `--query WORDS` keeps only the notes that a search finds. The run fails when it finds none and no `--ref` is given.
+- `--query WORDS` keeps only the notes that a search finds, at most `--limit N` of them (1 to 60, default 60). The run fails when it finds none and no `--ref` is given.
 - `--ref REF` names a note that the document must use, also a note of another project.
 
 At most 60 notes are offered to the model. The result lists the notes used in `notes_used`.
@@ -1080,7 +1080,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `capture-finalize` | `--note`, `--session`, `--turn` |
 | `check` | `--expected-revision`, `--index`, `--session`, `--turn`, `--undo` |
-| `compose` | `--budget`, `--check`, `--contents`, `--continue`, `--cover`, `--dry-run`, `--format`, `--layout`, `--model`, `--out`, `--paper`, `--progress`, `--project`, `--query`, `--ref`, `--runner`, `--tag`, `--title`, `--type` |
+| `compose` | `--budget`, `--check`, `--contents`, `--continue`, `--cover`, `--dry-run`, `--format`, `--layout`, `--limit`, `--model`, `--out`, `--paper`, `--progress`, `--project`, `--query`, `--ref`, `--runner`, `--tag`, `--title`, `--type` |
 | `config` | none |
 | `config get` | none |
 | `config set` | none |

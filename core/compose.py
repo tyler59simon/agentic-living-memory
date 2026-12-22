@@ -462,8 +462,8 @@ def pick_layout(request):
     return (best, found[best]) if found[best] else ('free', [])
 
 
-def check_scope(root, domain, project=None, tags=(), types=(), refs=(), query=None):
-    """{project, tags, types, refs, query}: a registered project, known tags and note types, and refs resolved to notes of the domain."""
+def check_scope(root, domain, project=None, tags=(), types=(), refs=(), query=None, limit=None):
+    """{project, tags, types, refs, query, limit}: a registered project, known tags and note types, and refs resolved to notes of the domain."""
     wa.check_project(project)
     if project is not None:
         from . import projects
@@ -492,7 +492,9 @@ def check_scope(root, domain, project=None, tags=(), types=(), refs=(), query=No
     query = (query or '').strip() or None
     if query and len(query) > QUERY_MAX:
         raise ValueError(f'--query is over {QUERY_MAX} characters')
-    return {'project': project, 'tags': tags, 'types': types, 'refs': list(dict.fromkeys(ids)), 'query': query}
+    if limit is not None and (not query or not 1 <= limit <= NOTES_MAX):
+        raise ValueError(f'--limit is 1 to {NOTES_MAX} and goes with --query')
+    return {'project': project, 'tags': tags, 'types': types, 'refs': list(dict.fromkeys(ids)), 'query': query, 'limit': limit}
 
 
 def in_scope(root, domain, scope, layout):
@@ -517,8 +519,9 @@ def candidates(root, domain, request, scope, notes):
     """The note ids offered to the outline, at most NOTES_MAX: the refs, then the search hits for the query. Without a query, the search
     hits for the request and then the newest notes."""
     from .search import search_domain
-    found = list(scope['refs'])
-    found += [h['id'] for h in search_domain(scope['query'] or request, domain, limit=SEARCH_LIMIT, root=root) if h['id'] in notes]
+    # The search looks only at the notes in scope: hits of another project would otherwise fill its limit.
+    hits = search_domain(scope['query'] or request, domain, SEARCH_LIMIT, root, {'id': set(notes)}, rebuild=True)
+    found = [*scope['refs'], *[h['id'] for h in hits][:scope['limit']]]
     if scope['query']:
         if not found:
             raise ValueError('no note in scope matches --query')
@@ -725,7 +728,7 @@ def _bodies(records):
 
 
 def compose(root, domain, request, layout=None, project=None, tags=(), types=(), refs=(), query=None, fmt='html', out=None, title=None, cwd=None,
-            options=None, model=None, budget=DEFAULT_BUDGET, dry_run=False, progress=None, executable=None, runner=None):
+            options=None, model=None, budget=DEFAULT_BUDGET, dry_run=False, progress=None, executable=None, runner=None, limit=None):
     """Write one document (or, with dry_run, only say what it would take). options: cover, contents and paper of a PDF."""
     request = ' '.join(str(request or '').split()) if '\n' not in str(request or '') else str(request).strip()
     if not request:
@@ -747,7 +750,7 @@ def compose(root, domain, request, layout=None, project=None, tags=(), types=(),
         out = str(check_out(root, out, fmt))
     else:
         check_out(root, here / f'document.{fmt}', fmt, new=True)
-    scope = check_scope(root, domain, project, tags, types, refs, query)
+    scope = check_scope(root, domain, project, tags, types, refs, query, limit)
     notes = in_scope(root, domain, scope, chosen)
     offered = candidates(root, domain, request, scope, notes)
     why = 'named with --layout' if layout else 'the request mentions ' + ', '.join(signals) if signals else 'no fixed layout fits the request'

@@ -462,12 +462,7 @@ class Command(Fixture):
             payload={'cwd':str(self.base/'project'),'session_id':'h','tool_name':'Bash','tool_input':{'command':base+extra}}
             self.assertIn('allow',runtime.process('claude','pre-tool-use',payload,self.root),extra)
             self.assertEqual('deny' in runtime.process('claude','pre-tool-use',{**payload,'agent_id':'sub-1'},self.root),writes,extra)
-        views=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo views render x'
-        self.assertTrue(runtime.views_write(views+' --format json --format html','posix'))
-        self.assertTrue(runtime.views_write(views+' --format json --o x.json','posix'));self.assertTrue(runtime.views_write(views+' --f html','posix'))
-        self.assertFalse(runtime.views_write(views+' --f json','posix'))
         outside=(self.base/'elsewhere'/'w.html').as_posix()
         self.assertFalse(runtime.auto_allowed(base+' --o '+outside,'posix',self.root,self.base/'project'))
-        self.assertFalse(runtime.views_write(views+' --format html --format json','posix'))
 
 if __name__=='__main__':unittest.main()

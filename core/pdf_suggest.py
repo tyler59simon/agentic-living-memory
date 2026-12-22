@@ -84,7 +84,7 @@ def _facts(notes, today):
 def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, today=None):
     """{scope, choices, top}: every kind of PDF ranked for `request`, with the reasons, whether it costs a model run,
     and the commands to run (argument lists after `alm`). refs are note ids of the domain; query narrows them by search."""
-    from .compose import DEFAULT_BUDGET, REQUEST_MAX, today as _today
+    from .compose import DEFAULT_BUDGET, NOTES_MAX, REQUEST_MAX, today as _today
     from .runner import setting
     request = ' '.join(str(request or '').split())
     if not request:
@@ -148,7 +148,7 @@ def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, 
     # layout cannot print just the refs; the report can still be asked for around them.
     thin_of = {'roadmap': None if facts['dated'] else 'no note in scope states a date, so the timeline would be empty',
                'architecture': None if has('map') or facts['with_diagrams'] else 'no map note or diagram in scope'}
-    sources = [*proj, *[a for r in refs for a in ('--ref', r)], *(['--query', query] if query else [])]
+    sources = [*proj, *[a for r in refs for a in ('--ref', r)], *(['--query', query, '--limit', str(min(limit, NOTES_MAX))] if query else [])]
     for layout, spec in LAYOUTS.items():
         need = none or ('covers the whole project, not only the notes picked: use the selected notes template or a report' if refs and layout != 'report' else None) or (
             f'no {", ".join(spec["types"])} notes in scope' if spec['types'] and not has(*spec['types']) else None)

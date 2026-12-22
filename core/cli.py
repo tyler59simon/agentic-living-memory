@@ -1434,6 +1434,7 @@ def build_parser():
     p.add_argument('--type',action='append',default=[],help='Only notes of this type (repeatable)')
     p.add_argument('--ref',action='append',default=[],help='A note the document must use, from any project (REF, ID prefix or exact title; repeatable)')
     p.add_argument('--query',help='Only the notes a search finds')
+    p.add_argument('--limit',type=int,help='--query: most notes (default 60)')
     p.add_argument('--format',choices=['html','pdf','png'],help='One HTML file, a PDF or one PNG image; default: from the --out extension, else html')
     p.add_argument('--out',type=Path,help='Write here, never over an existing file (default: the title as a file name in the current folder)')
     p.add_argument('--title',help='Document title (default: the model writes one)')
@@ -1615,7 +1616,7 @@ def main(argv=None):
     try:args=parser.parse_args(_normalize_argv(given))
     except _ArgumentError as exc:
         # Commands that compose replaced: say so, since argparse only lists what exists now.
-        gone=next((name for name,prog in (('views','alm'),('agent','alm pdf')) if exc.prog==prog and f"invalid choice: '{name}'" in str(exc)),None)
+        gone=next((name for name,prog in (('views','alm'),('agent','alm pdf')) if exc.prog==prog and 'argument -' not in str(exc) and f"invalid choice: '{name}'" in str(exc)),None)
         if gone:return report_error(f"bad_arguments: {'views' if gone=='views' else 'pdf agent'} was removed: compose 'REQUEST' writes a finished page, deck, report or PDF from notes, and open lists the open action items",'invalid','--json' in given,'alm compose')
         # Leftover flags are reported by the top-level parser; name the command's own help.
         command=next((a for a in given if a in subs.choices),None) if exc.prog=='alm' else None
@@ -2697,7 +2698,7 @@ def _cmd_compose(args,root,domain,cwd,session,subs):
     if sum(ways)!=1:raise ValueError("bad_arguments: compose takes a request in quotes, --continue RUN or --check FILE")
     allowed={'resume':{'budget','runner','progress'},'check':{'format','out'}}.get('resume' if args.resume else 'check' if args.check else '')
     if allowed is not None:
-        stray=['--'+k.replace('_','-') for k in ('layout','project','tag','type','ref','query','format','out','title','cover','contents','paper','model','budget','runner','dry_run','progress') if getattr(args,k) and k not in allowed]
+        stray=['--'+k.replace('_','-') for k in ('layout','project','tag','type','ref','query','limit','format','out','title','cover','contents','paper','model','budget','runner','dry_run','progress') if getattr(args,k) and k not in allowed]
         if stray:raise ValueError('bad_arguments: '+', '.join(stray)+(' does' if len(stray)==1 else ' do')+' not go with '+('--continue' if args.resume else '--check'))
     ext={'.html':'html','.pdf':'pdf','.png':'png'}.get(args.out.suffix.lower()) if args.out else None
     if args.format and ext and args.format!=ext:raise ValueError(f'--format {args.format} does not match the {args.out.suffix} extension of --out')
@@ -2715,7 +2716,7 @@ def _cmd_compose(args,root,domain,cwd,session,subs):
         if args.resume:return compose.resume(root,domain,args.resume,budget,progress,runner=args.runner)
         options={k:v for k,v in (('cover',args.cover),('contents',args.contents),('paper',args.paper)) if v}
         return compose.compose(root,domain,args.request,args.layout,args.project,args.tag,args.type,args.ref,args.query,fmt or 'html',args.out,args.title,cwd,options,
-                               args.model,budget,args.dry_run,progress,runner=args.runner)
+                               args.model,budget,args.dry_run,progress,runner=args.runner,limit=args.limit)
     except browser_print.PrintError as exc:
         raise ValueError(f'{exc.reason_code}: {exc.detail}') from None
 

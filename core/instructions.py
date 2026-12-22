@@ -115,7 +115,7 @@ TOPICS={
   "\n  template:wiki  wiki book: every note, organised by project (free; a whole domain can be hundreds of pages)"
   "\n  compose:deck|onboarding|roadmap|decisions|architecture|design|status|report|free  a document that a model writes to the request in that layout (paid; nothing is saved, so the file is the only copy)"
   "\n  session  session document: Markdown you write, printed as is (free)"
-  "\nPrint options for every kind: --cover, --contents, --paper letter|a4; pdf export and pdf print also take --theme purple|emerald|emerald-light, --tone white|warm and --no-brand."),
+  "\nPrint options: --cover, --contents, --paper letter|a4 (not for compose:deck and compose:free, which refuse them); pdf export and pdf print also take --theme purple|emerald|emerald-light, --tone white|warm and --no-brand."),
  'pages':('Document folder pages (doc commands)',
   "Subagents are read-only and stage proposals; pages change only via doc propose (`--file PATH` for document folders). "
   "Document folder files (in folders the user registered) are not notes: read any of them with CMD doc read --file PATH, and change a text file only with CMD doc propose --file PATH (binary, PDF, Word and rich files are read-only); only the user accepts or rejects a page edit, with alm proposals accept|reject (in Claude Code the user approves it in the permission prompt; elsewhere ask the user to run it)."

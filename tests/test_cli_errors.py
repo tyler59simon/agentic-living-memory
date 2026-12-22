@@ -165,4 +165,5 @@ class Subparsers(JsonCli):
             self.assertEqual(code, 2)
             self.assertIn("compose 'REQUEST'", err['error']['message'])
         self.assertNotIn('compose', self.cli('pdf', 'nope')[1]['error']['message'])
+        self.assertNotIn('was removed', self.cli('pdf', '--actor', 'agent', 'suggest', '--request', 'x')[1]['error']['message'])
 

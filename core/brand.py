@@ -158,8 +158,3 @@ def resolve(root,project=None,known=None):
             try:palette=clean_colors(record['colors'])
             except ValueError:pass   # a hand-edited record: the page falls back, as it does for a damaged logo
     return {'name':name,'logo':logo,'off':off,'key':key,'colors':palette}
-
-def note_project(note,known):
-    """The registered project a note belongs to when it carries exactly one registered project/<slug> tag, else None."""
-    slugs=[t[8:] for t in note.get('tags') or [] if isinstance(t,str) and t.startswith('project/') and t[8:] in known['projects']]
-    return slugs[0] if len(slugs)==1 else None
