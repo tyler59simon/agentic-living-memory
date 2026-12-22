@@ -24,7 +24,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from . import wiki_agent as wa
-from .compose_deck import ICONS
+from .compose_deck import PICTURES
 from .common import atomic_write, file_lock
 from .maintenance_state import MICRO, parse_usd
 from .repository import read_json
@@ -44,6 +44,8 @@ WORDS_MIN, WORDS_MAX = 50, 5_000
 WRITE_MODEL, DESIGN_MODEL, DEFAULT_BUDGET = 'sonnet', 'opus', '3.00'
 BLOCKS_MAX, BLOCK_TITLE_MAX, ENTRY_TEXT_MAX, PROSE_MAX, SLIDE_PROSE_MAX = 6, 100, 700, 6_000, 600
 SLIDE = {'blocks': 2, 'cards': 4, 'timeline': 5, 'facts': 4, 'register': 4, 'text': 180, 'title': 50}   # a slide has to fit one screen
+SHOWN = {'scene': (2, 5), 'compare': (2, 5), 'code': None, 'table': (2, 6)}   # the blocks only a deck has, and how many entries or rows each takes
+THING_TITLE, THING_TEXT, BACK_MAX, LINK_MAX, CELL_MAX, CODE_MAX, CODE_LINES, BESIDE_MAX = 30, 70, 50, 24, 40, 420, 9, 200
 ENTRIES_MAX = {'cards': 12, 'timeline': 20, 'facts': 8, 'register': SOURCES_MAX, 'items': SOURCES_MAX}
 ITEMS_DEFAULT, ITEMS_MAX, SOON_DAYS = 8, 20, 7
 WHEN = re.compile(r'[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?|-Q[1-4])?')
@@ -72,6 +74,10 @@ BLOCK_HELP = {
     'facts': 'entries: 1 to 8, each {metric, title}; metric is one of the metrics; title is an optional short label. Never a value: the page fills it in.',
     'register': 'entries: each {note, title, text}; one row per note (note is required); title names the decision in the reader\'s words; text says what was decided and why, cited.',
     'items': 'state (open, overdue, due_soon, done or all) and limit (1 to 20); entries (optional): {note} to show only those notes\' items. The page lists the items.',
+    'scene': f'a row of things joined by arrows, for how something works or what changes. entries: 2 to 5, each {{picture, title, text, link}}; picture names the drawing of the thing; title says what it is, at most {THING_TITLE} characters; text (optional) is at most {THING_TEXT} characters; link (optional) is one to three words on the arrow to the next thing, or the word or when the next thing is an alternative: no arrow is drawn there. returns (optional): at most 2 arrows back, each {{from, to, label, stopped}}, where from and to are the numbers of the things (1 is the first), label is at most {BACK_MAX} characters and stopped is true when the way back is refused. note: the source it comes from. The drawings: ' + '; '.join(f'{k} ({what})' for k, (what, _) in PICTURES.items()) + '.',
+    'compare': 'numbers side by side. entries: 2 to 5, each {title, value, of}; of is the total for a count such as 14 of 15, else null; unit (optional) is the unit of every value. Every number must stand in the source, and a count as 14/15 or 14 of 15. note: the source.',
+    'code': f'text: a real command, its output or a few lines of a file, copied word for word from the source, at most {CODE_LINES} lines and {CODE_MAX} characters. Put $ and a space before a command. No markers. note: the source.',
+    'table': f'rows: 2 to 6 rows of 2 to 4 cells, the first row being the header; a cell is at most {CELL_MAX} characters, with no markers. For options or results side by side. note: the source.',
     'diagram': 'note (an N key) and diagram (1 for that source\'s first ```mermaid block, 2 for its second ...); text (optional) is a caption. The page draws the diagram from the note.',
 }
 
@@ -79,10 +85,10 @@ BLOCK_HELP = {
 # reader it names (a manager). `signals` pick the layout when --layout is not given; FREE_SIGNALS come first of all.
 LAYOUTS = {
     'deck': {
-        'label': 'Slide deck', 'sections': (3, 12), 'blocks': ('facts', 'cards', 'timeline', 'diagram', 'prose'), 'types': (),
+        'label': 'Slide deck', 'sections': (3, 12), 'blocks': ('scene', 'compare', 'code', 'table', 'diagram', 'timeline', 'facts', 'cards', 'prose'), 'types': (),
         'signals': ('slide', 'deck', 'presentation', 'talk', 'pitch', 'keynote'),
         'request': 'A short slide deck, like a presentation: one idea per slide.',
-        'guidance': f"Each section is one slide, and a slide must fit one screen: its lead is the headline (one short sentence, at most 12 words) and it has one block, or two when both are small. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. When a source holds a diagram that shows the point of the slide, show it alone or beside one line of prose, in place of cards. Use a timeline for dated steps, facts for figures and cards only for parallel points. Give each card the icon that pictures it best, and no two cards of a slide the same one. Keep prose under {SLIDE_PROSE_MAX} characters. Leave detail out: the speaker says it. Begin with a slide that says what the subject is and end with what comes next."},
+        'guidance': f"Each section is one slide, and a slide must fit one screen: its lead is the headline (one short sentence, at most 12 words) and it has one block that shows its point, with at most one short prose block beside it. Show the point instead of listing it. First look for what the sources let you show: a scene for how something works, moves or changes; compare for counts and measurements; code for a real command or its output; a table for options or results side by side; a diagram that a source holds; a timeline for dated steps; facts for the figures of the project. Use cards alone only when the points are parallel and none of these can show them. A picture must mean something: each thing in a scene is a thing the source names, and nothing is there to decorate. Do not use the same kind of block on more than two slides in a row. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. Keep prose under {SLIDE_PROSE_MAX} characters, and under {BESIDE_MAX} beside another block. Leave detail out: the speaker says it. Begin with a slide that says what the subject is and end with what comes next."},
     'onboarding': {
         'label': 'Onboarding guide', 'sections': (3, 12), 'blocks': ('prose', 'cards', 'diagram'), 'types': (),
         'signals': ('onboard', 'new contributor', 'new hire', 'newcomer', 'getting started', 'get started', 'ramp up', 'handover', 'hand over', 'handoff'),
@@ -197,15 +203,20 @@ def outline_schema(layout):
 
 
 def section_schema(layout):
-    icon = {'icon': {'type': ['string', 'null'], 'enum': [*ICONS, None]}} if layout == 'deck' else {}
+    number = {'type': ['number', 'null'], 'minimum': 0}
+    thing = {'picture': {'type': ['string', 'null'], 'enum': [*PICTURES, None]}, 'link': _str(LINK_MAX, null=True), 'value': number, 'of': number} if layout == 'deck' else {}
+    back = _schema({'from': {'type': 'integer', 'minimum': 2}, 'to': {'type': 'integer', 'minimum': 1}, 'label': _str(BACK_MAX), 'stopped': {'type': 'boolean'}},
+                   ['from', 'to', 'label', 'stopped'])
+    shown = {'unit': _str(12, null=True), 'returns': {'type': ['array', 'null'], 'maxItems': 2, 'items': back},
+             'rows': {'type': ['array', 'null'], 'maxItems': SHOWN['table'][1], 'items': {'type': 'array', 'minItems': 2, 'maxItems': 4, 'items': _str(CELL_MAX)}}} if layout == 'deck' else {}
     entry = _schema({'title': _str(_most(layout, 'title'), null=True), 'text': _str(_most(layout, 'text'), null=True), 'when': _str(10, null=True),
-                     'note': _str(8, NOTE_KEY, null=True), 'metric': {'type': ['string', 'null'], 'enum': [*METRICS, None]}, **icon},
-                    ['title', 'text', 'when', 'note', 'metric', *icon])
+                     'note': _str(8, NOTE_KEY, null=True), 'metric': {'type': ['string', 'null'], 'enum': [*METRICS, None]}, **thing},
+                    ['title', 'text', 'when', 'note', 'metric', *thing])
     block = _schema({'kind': {'type': 'string', 'enum': list(LAYOUTS[layout]['blocks'])}, 'title': _str(_most(layout, 'title'), null=True),
                      'text': _str(PROSE_MAX, null=True), 'note': _str(8, NOTE_KEY, null=True), 'diagram': {'type': ['integer', 'null'], 'minimum': 1},
                      'entries': {'type': ['array', 'null'], 'maxItems': SOURCES_MAX, 'items': entry},
-                     'state': {'type': ['string', 'null'], 'enum': [*STATES, None]}, 'limit': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': ITEMS_MAX}},
-                    ['kind', 'title', 'text', 'note', 'diagram', 'entries', 'state', 'limit'])
+                     'state': {'type': ['string', 'null'], 'enum': [*STATES, None]}, 'limit': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': ITEMS_MAX}, **shown},
+                    ['kind', 'title', 'text', 'note', 'diagram', 'entries', 'state', 'limit', *shown])
     return _schema({'lead': _str(LEAD_MAX), 'blocks': {'type': 'array', 'minItems': 1, 'maxItems': _most(layout, 'blocks'), 'items': block},
                     'cited': {'type': 'array', 'maxItems': SOURCES_MAX, 'items': _str(8, NOTE_KEY)}}, ['lead', 'blocks', 'cited'])
 
@@ -277,8 +288,8 @@ def validate_outline(report, manifest, layout):
     return {'title': title, 'summary': summary, 'sections': sections}
 
 
-BLOCK_FIELDS = ('kind', 'title', 'text', 'note', 'diagram', 'entries', 'state', 'limit')
-ENTRY_FIELDS = ('title', 'text', 'when', 'note', 'metric', 'icon')   # icon: only on the cards of a deck
+BLOCK_FIELDS = ('kind', 'title', 'text', 'note', 'diagram', 'entries', 'state', 'limit', 'unit', 'returns', 'rows')   # the last three: only a deck
+ENTRY_FIELDS = ('title', 'text', 'when', 'note', 'metric', 'picture', 'link', 'value', 'of')   # the last four: only a deck
 
 
 def _title(value, name, limit):
@@ -318,6 +329,75 @@ def check_figures(text, held):
     lost += [n for n in dict.fromkeys(m.rstrip('.,') for m in _NUMBER.findall(text)) if not re.fullmatch(r'\d{1,2}', n) and value(n) not in known]
     if lost:
         raise WikiError('no source states ' + ', '.join(lost[:8]) + '; write only figures and dates that the sources give')
+
+
+def _label(value, name, limit):
+    """A few words drawn as they are, such as a table cell: a citation marker in them is dropped, because the block names its source."""
+    return _title(re.sub(r'\s*\[N[0-9]+\]', '', value) if isinstance(value, str) else value, name, limit)
+
+
+def _spaced(text):
+    return ' '.join(str(text).split())
+
+
+def check_shown(kind, b, out, held, where):
+    """The checked fields of a scene, compare, code or table block. Its words are drawn without citations, so its figures and code must
+    stand in the sources (held) as they are."""
+    count, entries, words = SHOWN[kind], b.get('entries') or [], []
+    if kind in ('scene', 'compare') and not count[0] <= len(entries) <= count[1]:
+        raise WikiError(f'{where} ({kind}) needs {count[0]} to {count[1]} entries')
+    if kind == 'scene':
+        out['entries'], out['returns'], end = [], [], 1
+        for e in entries:
+            if e.get('picture') not in tuple(PICTURES):
+                raise WikiError(f'{where}: {str(e.get("picture"))[:30]!r} is not a drawing; use one of ' + ', '.join(PICTURES))
+            optional = lambda field, limit: None if e.get(field) is None or not str(e[field]).strip() else _label(e[field], f'the {field} of a thing in {where}', limit)
+            out['entries'].append({'picture': e['picture'], 'title': _label(e.get('title'), f'the title of a thing in {where}', THING_TITLE),
+                                   'text': optional('text', THING_TEXT), 'link': optional('link', LINK_MAX)})
+        back = b.get('returns') or []
+        if not isinstance(back, list) or len(back) > 2 or any(not isinstance(x, dict) or set(x) != {'from', 'to', 'label', 'stopped'} for x in back):
+            raise WikiError(f'{where}: returns is a list of at most 2 {{from, to, label, stopped}}')
+        for x in back:
+            if type(x['from']) is not int or type(x['to']) is not int or not 1 <= x['to'] < x['from'] <= len(entries) or type(x['stopped']) is not bool:
+                raise WikiError(f'{where}: an arrow back goes from a thing to an earlier one, by their numbers')
+        for x in sorted(back, key=lambda x: x['to']):
+            if x['to'] < end:
+                raise WikiError(f'{where}: the arrows back cross each other')
+            end = x['from']
+            out['returns'].append({**x, 'label': _label(x['label'], f'the label of an arrow back in {where}', BACK_MAX)})
+        words = [w for e in out['entries'] for w in (e['title'], e['text'], e['link']) if w] + [x['label'] for x in out['returns']]
+    elif kind == 'compare':
+        out['entries'], out['unit'] = [], None if not b.get('unit') else _label(b['unit'], f'the unit of {where}', 12)
+        for e in entries:
+            pair = [None if n is None else int(n) if isinstance(n, float) and n.is_integer() else n for n in (e.get('value'), e.get('of'))]
+            if any(n is not None and (type(n) not in (int, float) or not 0 <= n < 1e15) for n in pair) or pair[0] is None or (pair[1] is not None and not 0 < pair[1] >= pair[0]):
+                raise WikiError(f'{where}: value is a number, and of is null or a total that is not smaller')
+            forms = [f'(?:{re.escape(str(n))}|{re.escape(f"{n:,}")})' for n in pair if n is not None]
+            stated = r'\s*(?:/|of|out of)\s*(?:the\s+)?'.join(forms)
+            if not re.search(r'(?<![\d.,])' + stated + r'(?![.,]?\d)', held):
+                raise WikiError(f'{where}: no source states ' + '/'.join(str(n) for n in pair if n is not None) + '; compare only numbers that the source gives')
+            out['entries'].append({'title': _label(e.get('title'), f'a name in {where}', _most('deck', 'title')), 'value': pair[0], 'of': pair[1]})
+        words = [e['title'] for e in out['entries']]
+    elif kind == 'code':
+        body = b.get('text')
+        lines = [line.rstrip() for line in body.strip('\r\n').replace('\r', '').split('\n')] if isinstance(body, str) else []
+        if not any(lines) or len(lines) > CODE_LINES or len(body) > CODE_MAX:
+            raise WikiError(f'{where}: code is 1 to {CODE_LINES} lines of at most {CODE_MAX} characters together')
+        known = _spaced(held)
+        for line in lines:
+            if _spaced(re.sub(r'^\s*(?:\$|>|PS>) ', '', line)) not in known:
+                raise WikiError(f'{where}: no source holds the line {line.strip()[:60]!r}; copy code word for word')
+        out['text'] = '\n'.join(lines)
+    else:
+        rows = b.get('rows') or []
+        if not isinstance(rows, list) or not count[0] <= len(rows) <= count[1] or any(not isinstance(x, list) or not 2 <= len(x) <= 4 or len(x) != len(rows[0]) for x in rows):
+            raise WikiError(f'{where}: a table has {count[0]} to {count[1]} rows, each with the same 2 to 4 cells')
+        out['rows'] = [[_label(c, f'a cell in {where}', CELL_MAX) for c in x] for x in rows]
+        words = [c for x in out['rows'] for c in x]
+        for a, z in re.findall(r'(?<![\d./])(\d+)/(\d+)(?![\d/])', '\n'.join(words)):
+            if not re.search(rf'(?<!\d){a}\s*(?:/|of|out of)\s*{z}(?!\d)', held):
+                raise WikiError(f'{where}: no source states {a}/{z}')
+    check_figures('\n'.join(words), held)
 
 
 def _chronological(when):
@@ -366,13 +446,18 @@ def validate_section(report, manifest, titles, layout):
             if isinstance(body, str) and any(_FENCE.match(line) for line in body.split('\n')):
                 raise WikiError(f'{where}: never write a mermaid diagram; use a diagram block that names a source\'s diagram')
             out['text'] = text(body, f'the text of {where}', _prose_max(layout), False)
+        elif kind in SHOWN:
+            note = _note_key(b.get('note'), notes, where)
+            if note is None:
+                raise WikiError(f'{where} ({kind}) names the source it comes from in note')
+            refs.append(note)
+            check_shown(kind, b, out, manifest['held'], where)
         elif kind == 'cards':
             out['entries'] = []
             for e in entries:
                 refs.append(_note_key(e.get('note'), notes, where))
                 out['entries'].append({'title': _title(e.get('title'), f'a card title in {where}', _most(layout, 'title')),
-                                       'text': text(e.get('text'), f'a card text in {where}', _most(layout, 'text'), True),
-                                       **({'icon': e.get('icon') if e.get('icon') in tuple(ICONS) else None} if layout == 'deck' else {})})
+                                       'text': text(e.get('text'), f'a card text in {where}', _most(layout, 'text'), True)})
         elif kind == 'timeline':
             out['entries'] = []
             for e in entries:
@@ -426,6 +511,9 @@ def validate_section(report, manifest, titles, layout):
             out.update(src=manifest['diagrams'][note][index - 1],
                        text=None if caption is None or not str(caption).strip() else text(caption, f'the caption of {where}', ENTRY_TEXT_MAX, True))
         blocks.append(out)
+    if layout == 'deck' and len(blocks) > 1 and (sorted(b['kind'] == 'prose' for b in blocks) != [False, True] or any(
+            b['kind'] == 'prose' and len(texts[b['text']][0]) > BESIDE_MAX + 40 for b in blocks)):   # 40: its citation markers
+        raise WikiError(f'a slide shows one thing: beside it stands at most one prose block of {BESIDE_MAX} characters')
     numbered, order = number_citations(texts, notes, titles)
     plain = [strip_citations(t, inline) for t, (_, inline) in zip(numbered, texts)]
     if any(not t.strip() for t in plain):
@@ -433,7 +521,7 @@ def validate_section(report, manifest, titles, layout):
     check_figures('\n'.join(plain), manifest['held'])
     for b in blocks:
         for holder in [b, *(b.get('entries') or ())]:
-            if isinstance(holder.get('text'), int):
+            if type(holder.get('text')) is int:
                 holder['text'] = plain[holder['text']]
     keys = list(order) + [k for k in dict.fromkeys(r for r in refs if r) if k not in order]
     if not keys:

@@ -36,7 +36,7 @@ ALM checks that each claim cites a note while the model writes. It cannot check 
 
 | You ask for | You get |
 | --- | --- |
-| A deck, a presentation, a pitch | `deck`: one idea per screen, with shapes and icons |
+| A deck, a presentation, a pitch | `deck`: one idea per screen, with a drawing, numbers, code or a table that shows it |
 | A status, a progress update | `status`: figures, open work, what is next |
 | An onboarding or handover guide | `onboarding`: numbered stops |
 | A roadmap, a timeline | `roadmap`: a dated track |

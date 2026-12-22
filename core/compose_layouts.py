@@ -14,7 +14,7 @@ Every layout has its own first screen and section style:
 - architecture: a blueprint. A grid ground, the first diagram as the first screen's plate, and a contents rail.
 - design: a design document. A paper sheet with a document table, numbered contents and numbered sections.
 - report: a cover band and one reading column with a contents rail.
-- deck (core/compose_deck.py): one section per screen, each slide with a shape of its own,
+- deck (core/compose_deck.py): one section per screen, with a picture of what the slide says,
   moved by scrolling or swiping, the arrow keys, Page Up and Down, Space, Home and End.
 
 Colours: without brand colours the pages are emerald (CSS). With them (core/brand.py) brand_css() puts a palette derived from the
@@ -526,10 +526,10 @@ def brand_css(colors):
     if not colors:
         return ''
     primary, accent, ground = colors['primary'], colors['accent'], colors['background']
-    base, field, bright = _names(scheme(ground, accent)), _names(scheme(primary, accent)), _names(scheme(accent, primary))
-    return (f':root,.plate,.paper,.paper .plate,.slide,.slide.t-mint,.slide.t-base,.slide .plate{{{base}}}'
-            f'html:is([data-layout=status],[data-layout=report],[data-layout=onboarding],[data-layout=architecture]) .hero,.slide.t-deep,.slide.cover,.deck-nav{{{field}}}'
-            f'.slide.t-lime{{{bright}}}{compose_deck.ribbons(colors)}'
+    base, field = _names(scheme(ground, accent)), _names(scheme(primary, accent))
+    return (f':root,.plate,.paper,.paper .plate,.slide,.slide .plate{{{base}}}'
+            f'html:is([data-layout=status],[data-layout=report],[data-layout=onboarding],[data-layout=architecture]) .hero,.slide.cover,.deck-nav{{{field}}}'
+            f'{compose_deck.brand_css(colors)}'
             'html:is([data-layout=status],[data-layout=report],[data-layout=onboarding],[data-layout=architecture]) .hero{background:var(--bg);color:var(--ink)}'
             f'html:is([data-layout=roadmap],[data-layout=decisions]) .hero{{border-top:10px solid {primary}}}'
             f'html[data-layout=design] body{{background:{primary}}}.sec h2,.paper h1{{color:{primary}}}'
@@ -586,6 +586,7 @@ def render_html(model, brand):
 _WIDTH = re.compile(r'<svg\b[^>]*?\swidth="([\d.]+)"')
 _HEIGHT = re.compile(r'<svg\b[^>]*?\sheight="([\d.]+)"')
 _SHEET_OUT = re.compile(r'<textarea data-k="(\d+)">(.*?)</textarea>', re.S)
+DRAWING = 2   # goes up when SHEET_JS draws differently, so that the cached drawings are made again
 SHEET_CSP = ('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; '
              'img-src data:; font-src data:">')
 SHEET_JS = r'''
@@ -598,7 +599,7 @@ window.almDiagrams(document,'base',{vars:@@VARS@@}).then(function(){
     var b=String(s.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number);
     if(b.length===4&&b[2]>0){s.setAttribute('width',Math.ceil(b[2]));s.setAttribute('height',Math.ceil(b[3]))}
     s.removeAttribute('style');s.setAttribute('xmlns','http://www.w3.org/2000/svg');
-    var st=document.createElementNS('http://www.w3.org/2000/svg','style');st.textContent=FONT;s.insertBefore(st,s.firstChild);
+    var st=document.createElementNS('http://www.w3.org/2000/svg','style');st.textContent=FONT+'.edgeLabel rect{opacity:1!important}';s.insertBefore(st,s.firstChild);
     out.textContent=new XMLSerializer().serializeToString(s);
   });
   document.documentElement.setAttribute('data-sheet','done');
@@ -642,7 +643,7 @@ def attach_images(root, model, brand):
     if not sources:
         return []
     vars = diagram_vars(brand.get('colors'))
-    key = lambda src: hashlib.sha256(json.dumps([MERMAID_VERSION, vars, src]).encode('utf-8')).hexdigest()[:32]
+    key = lambda src: hashlib.sha256(json.dumps([MERMAID_VERSION, DRAWING, vars, src]).encode('utf-8')).hexdigest()[:32]
     path = lambda src: Path(root) / '.cache' / 'diagrams' / f'{key(src)}.svg'
     drawn = {s: path(s).read_bytes().decode('utf-8') for s in sources if path(s).is_file()}   # an empty file records one that cannot be drawn
     missing, warnings = [s for s in sources if s not in drawn], []

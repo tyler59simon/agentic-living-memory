@@ -7,7 +7,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 ### Features
 
 - **Compose:** `alm compose 'REQUEST'` has a model write one finished document from your notes: a deck, a status page, a report, a one-page site, an infographic. ALM keeps no link to the file and never updates it. A document never shows its sources.
-- **Compose layouts:** eight fixed layouts, and a free design that the model draws and ALM checks. The request picks the layout, or `--layout` does. In a deck, a colored ribbon runs through slides of different shapes, and each card has an icon that the model picks.
+- **Compose layouts:** eight fixed layouts, and a free design that the model draws and ALM checks. The request picks the layout, or `--layout` does. In a deck, each slide shows its point with a drawing of things and arrows, a comparison of numbers, real code, a table or a diagram. ALM checks the numbers and the code against the notes.
 - **Compose formats:** HTML, PDF and PNG. `compose --check FILE` checks a page after an edit and converts it, with no model call.
 - **Brand colors:** a project brand and the default brand take `colors` (primary, accent, background), which composed documents use.
 - **Small edits:** `alm update REF --replace OLD NEW` replaces one exact text of a note's body. The text must occur exactly once, or nothing is written and the error gives the number of matches. The `alm-write` update tool takes `replace` too.

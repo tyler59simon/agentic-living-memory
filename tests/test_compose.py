@@ -39,6 +39,7 @@ made={'prose':block('prose',text='The hive app reads memory [%%s]. It is plain.'
       'timeline':block('timeline',entries=[entry(when=d,title='Event on '+d) for d in dates[:2]]) if dates else None,
       'diagram':next((block('diagram',note=s['key'],diagram=1,text='The flow.[%%s]'%%s['key']) for s in src if s.get('diagrams')),None)}
 blocks=[made[k] for k in allowed if made.get(k)][:schema['properties']['blocks']['maxItems']]
+if 'scene' in allowed:blocks=[dict(block('scene',note=keys[0],entries=[dict(entry(title=t),picture=p) for t,p in (('A note','page'),('The index','database'))]),returns=[]),made['prose']]
 if bad=='value':blocks=[block('facts',entries=[entry(metric='open_items',text='12')])]
 if bad=='date':blocks=[block('timeline',entries=[entry(when='1999-01-02',title='Invented')])]
 if bad=='mermaid':blocks=[block('prose',text='```mermaid\\nflowchart LR\\n a-->b\\n```')]
@@ -115,12 +116,40 @@ class Validation(unittest.TestCase):
     def test_titles_are_plain(self):
         out=self.check([self.block('cards',title='The `x`',entries=[self.entry(title='Planned: `alm compose`',text='`a`')])])['blocks'][0]
         self.assertEqual((out['title'],out['entries'][0]),('The x',{'title':'Planned: alm compose','text':'`a`'}))
-    def test_only_the_cards_of_a_deck_have_icons_and_only_known_ones(self):
-        cards=lambda icon:[self.block('cards',entries=[dict(self.entry(title='t',text='x'),icon=icon)])]
-        for icon,layout,want in (('lock','deck',{'icon':'lock'}),('constructor','deck',{'icon':None}),(['lock'],'deck',{'icon':None}),('lock','free',{})):
-            self.assertEqual(self.check(cards(icon),layout)['blocks'][0]['entries'][0],{'title':'t','text':'x',**want})
-        entry=lambda layout:co.section_schema(layout)['properties']['blocks']['items']['properties']['entries']['items']
-        self.assertEqual(entry('deck')['properties']['icon']['enum'],[*compose_deck.ICONS,None]);self.assertIn('icon',entry('deck')['required']);self.assertNotIn('icon',entry('status')['properties'])
+    HELD='Learned rules passed 14/15 and the baseline 0 of 15. A run takes 1,250 ms, before it took 31 ms.\nRun `alm undo OPERATION` to restore it.\n  $ alm rebuild\n'
+    def shown(self,kind,layout='deck',**kw):
+        return self.check([{'kind':kind,'note':'N1',**kw}],layout,held=self.HELD)['blocks'][0]
+    def test_a_deck_shows_a_scene_a_comparison_code_and_a_table(self):
+        thing=lambda **kw:{'picture':'page','title':'A `note` [N1]',**kw}
+        out=self.shown('scene',entries=[thing(link='write'),thing(picture='gate',text='Lets some pass [N2]')],returns=[{'from':2,'to':1,'label':'undo','stopped':False}])
+        self.assertEqual(out['entries'],[{'picture':'page','title':'A note','text':None,'link':'write'},{'picture':'gate','title':'A note','text':'Lets some pass','link':None}])
+        self.assertEqual(out['returns'],[{'from':2,'to':1,'label':'undo','stopped':False}])
+        out=self.shown('compare',entries=[{'title':'Learned','value':14.0,'of':15},{'title':'Baseline','value':0,'of':15}])
+        self.assertEqual([(e['value'],e['of']) for e in out['entries']],[(14,15),(0,15)])
+        self.assertEqual([e['value'] for e in self.shown('compare',unit='ms',entries=[{'title':'Now','value':1250},{'title':'Before','value':31,'of':None}])['entries']],[1250,31])
+        self.assertEqual(self.shown('code',text='$ alm undo OPERATION\n$ alm  rebuild\n')['text'],'$ alm undo OPERATION\n$ alm  rebuild')
+        self.assertEqual(self.shown('table',rows=[['Agent','Passed [N1]'],['Claude','14/15']])['rows'],[['Agent','Passed'],['Claude','14/15']])
+    def test_a_picture_shows_only_what_the_source_states(self):
+        two=lambda **kw:[{'picture':'page','title':'a',**kw}]*2;back=lambda *pairs:[{'from':a,'to':z,'label':'x','stopped':False} for a,z in pairs];pair=lambda **kw:[{'title':'a',**kw}]*2
+        for kind,fields,text in (('scene',{'entries':two(picture='rainbow')},'not a drawing'),('scene',{'entries':two(picture=['page'])},'not a drawing'),('scene',{'entries':two()[:1]},'2 to 5'),
+                ('scene',{'entries':two(text='Since 2026-11-03')},'no source states 2026-11-03'),('scene',{'entries':two(),'returns':back((1,2))},'to an earlier one'),('scene',{'entries':two(),'returns':back((3,1))},'to an earlier one'),
+                ('scene',{'entries':two()*2,'returns':back((3,1),(4,2))},'cross each other'),('scene',{'entries':two(),'returns':[{'from':2}]},'at most 2'),
+                ('compare',{'entries':pair(value=13,of=15)},'no source states 13/15'),('compare',{'entries':pair(value=16,of=15)},'not smaller'),('compare',{'entries':pair(value=None)},'value is a number'),('compare',{'entries':pair(value=True)},'value is a number'),
+                ('compare',{'entries':pair(value=12)},'no source states 12;'),('compare',{'entries':pair(value=4)},'no source states 4;'),('code',{'text':'$ alm purge'},"no source holds the line '. alm purge'"),('code',{'text':'\n'.join(['alm rebuild']*10)},'1 to 9 lines'),('code',{'text':None},'1 to 9 lines'),
+                ('table',{'rows':[['a','b'],['c']]},'the same 2 to 4 cells'),('table',{'rows':[['a','b'],['c','13/15']]},'no source states 13/15'),('table',{'rows':[['a','b']]},'2 to 6 rows'),('table',{'rows':[['a','b'],['c',1]]},'a cell')):
+            with self.subTest(kind=kind,text=text),self.assertRaisesRegex(wa.WikiError,text):self.shown(kind,**fields)
+        with self.assertRaisesRegex(wa.WikiError,'names the source'):self.shown('scene',note=None,entries=two())
+        with self.assertRaisesRegex(wa.WikiError,"no 'scene' blocks"):self.shown('scene','report',entries=two())
+    def test_a_slide_shows_one_thing(self):
+        code={'kind':'code','note':'N1','text':'alm rebuild'};prose=lambda n:self.block('prose',text='x'*n+' [N1]');cards=self.block('cards',entries=[self.entry(title='t',text='x')])
+        self.assertEqual([b['kind'] for b in self.check([code,prose(200)],'deck',held=self.HELD)['blocks']],['code','prose'])
+        for blocks in ([code,code],[code,cards],[code,prose(300)],[prose(9),prose(9)]):
+            with self.assertRaisesRegex(wa.WikiError,'a slide shows one thing'):self.check(blocks,'deck',held=self.HELD)
+    def test_only_a_deck_offers_the_pictures(self):
+        block=lambda layout:co.section_schema(layout)['properties']['blocks']['items']
+        self.assertEqual(block('deck')['properties']['entries']['items']['properties']['picture']['enum'],[*compose_deck.PICTURES,None]);self.assertIn('returns',block('deck')['required'])
+        self.assertNotIn('returns',block('status')['properties']);self.assertNotIn('picture',block('status')['properties']['entries']['items']['properties'])
+        for name in compose_deck.PICTURES:self.assertIn(f'{name} (',co.section_policy('deck'))
     def test_what_it_refuses(self):
         for blocks,text,layout in (
                 ([self.block('register',entries=[self.entry(note='N1',title='t',text='x')])],"no 'register' blocks",'status'),
@@ -301,16 +330,17 @@ class Colors(Base):
                 self.assertEqual(brand.resolve(self.root,None)['colors'],DARK)
         with patch.object(brand,'state',return_value={'default':None,'projects':{'hive':('Hive',{'colors':{'primary':'x'}})}}):
             self.assertIsNone(brand.resolve(self.root,'hive')['colors'])
-    def test_a_tall_drawing_is_marked_and_stands_beside_the_headline_in_print_too(self):
+    def test_a_tall_drawing_is_marked_and_stands_beside_the_words_in_print_too(self):
         size=lambda w,h:cl._image(f'<svg width="{w}" height="{h}"></svg>')[1:]
         self.assertEqual((size(360,500),size(1109,200),cl._image('<svg></svg>')[1:]),((360,True),(1109,False),(None,False)))
         rules=cl.CSS.split('@media (min-width:900px),print{')[1].split('\n}\n')[0]
-        self.assertIn('.s-tall{display:grid',rules)
-    def test_a_deck_draws_its_ribbon_in_the_brand_colors(self):
-        self.assertNotIn('@@',compose_deck.JS);self.assertNotRegex(compose_deck.CSS,'@(cover|mint|lime)')
+        self.assertIn('.s-side{display:grid',rules)
+    def test_the_pictures_of_a_deck_are_readable_in_brand_colors(self):
+        self.assertNotIn('@@',compose_deck.JS);self.assertTrue(compose_deck.JS.isascii())
         for colors in (DARK,{'primary':'#1b1f4b','accent':'#ff6b4a','background':'#fff8f0'}):
-            css=compose_deck.ribbons(colors);self.assertIn('.slide.t-base{--r1:'+colors['primary'],css)
-            for where in ('.slide.cover','.slide.t-deep','.slide.t-mint','.slide.t-base','.slide.t-lime'):self.assertIn(where,css)
+            css=compose_deck.brand_css(colors);names=dict(re.findall(r'--(mark|stop):(#[0-9a-f]{6})',css))
+            self.assertGreaterEqual(brand.contrast(names['mark'],colors['background']),3);self.assertGreaterEqual(brand.contrast(names['stop'],colors['background']),4.5)
+            ground,ink=re.search(r'\.win\{background:(#\w+);color:(#\w+)',css).groups();self.assertGreaterEqual(brand.contrast(ink,ground),7)
     def test_a_report_of_one_section_uses_the_whole_column(self):
         self.assertIn("D.sections.length>1?'with-rail':null",cl.JS)
     def test_a_drawing_is_keyed_by_its_colors(self):
@@ -436,22 +466,27 @@ class Browser(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw the deck in the installed browser')
 class DeckInABrowser(unittest.TestCase):
-    TEXT=('A step that the reader can follow, in the words that a real note would use for it. '*3)[:co.SLIDE['text']]
-    def cards(self,count,**kw):return dict({'kind':'cards','title':None,'entries':[{'title':'LIVING_MEMORY_MAINTENANCE_CHILD','text':self.TEXT,'icon':'lock'}]*count},**kw)
+    WORDS='A step that the reader can follow, in the words that a real note would use for it. '*9
+    def slides(self):
+        t,name=lambda n:self.WORDS[:n].strip(),'LIVING_MEMORY_MAINTENANCE_CHILD and what it does for us';title=t(co.SLIDE['title'])
+        svg=lambda w,h:f'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22{w}%22 height=%22{h}%22/%3E'
+        def scene(n,back=True):
+            things=[{'picture':'pages','title':name[:co.THING_TITLE],'text':t(co.THING_TEXT),'link':'three short words here'}]*n
+            return {'kind':'scene','title':title,'entries':things,'returns':[{'from':a,'to':z,'label':t(co.BACK_MAX),'stopped':z>1} for a,z in ((2,1),(n,2)) if a>z] if back else []}
+        rows=lambda n,**kw:{'kind':'compare','title':title,'unit':None,'entries':[{'title':name[:co.SLIDE['title']],'of':None,**kw}]*n}
+        entries=lambda n:[{'when':'2026-12-22','title':name[:co.SLIDE['title']],'text':t(co.SLIDE['text'])}]*n
+        shown=[scene(5),scene(5,False),scene(3),scene(2),rows(5,value=14,of=15),dict(rows(5,value=1234567),unit='milliseconds'),{'kind':'code','title':title,'text':'\n'.join(['$ alm compose '+t(32)]*co.CODE_LINES)},
+               {'kind':'table','title':title,'rows':[[t(co.CELL_MAX)]*4]*6},{'kind':'diagram','title':title,'text':t(180),'img':svg(360,900),'w':360,'tall':True},{'kind':'diagram','title':title,'text':t(180),'img':svg(1100,300),'w':1100,'tall':False},
+               {'kind':'timeline','title':title,'entries':entries(5)},{'kind':'facts','title':title,'entries':[{'metric':'open_items','label':t(60),'value':12345}]*4}]
+        prose={'kind':'prose','title':title,'text':t(co.BESIDE_MAX)}
+        return [[b] for b in shown]+[[b,prose] for b in shown]+[[{'kind':'cards','title':title,'entries':[{k:v for k,v in e.items() if k!='when'} for e in entries(4)]}],[{'kind':'prose','title':title,'text':t(co.SLIDE_PROSE_MAX)}],[]]
     def page(self,slides):
         model={'layout':'deck','form':'Slide deck','title':'A deck','summary':'What it holds.','project':'Hive','today':'2026-12-22','soon_days':7,
                'sections':[{'id':f's{k}','title':'Part','lead':'One headline that has about twelve words in it, and no more words.','blocks':b} for k,b in enumerate(slides)]}
         return cl.render_html(model,{'name':'Hive','logo':None,'off':False,'colors':None})
-    def test_a_full_slide_prints_on_one_page(self):
-        svg='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22360%22 height=%22900%22/%3E';title='A block title that is as long as a deck permits it'
-        drawing=lambda tall:{'kind':'diagram','title':title,'text':self.TEXT,'img':svg,'w':360 if tall else 1100,'tall':tall}
-        slides=[[self.cards(4,title=title)] for _ in range(4)]+[[drawing(True)],[drawing(False)],[self.cards(3,title=title),{'kind':'prose','title':title,'text':self.TEXT[:90]}]]
-        self.assertEqual(co.convert(self.page(slides),'pdf')[1]['pages'],1+len(slides))
-    def test_neighbouring_card_slides_have_different_shapes(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as folder:
-            path=Path(folder)/'deck.html';path.write_text(self.page([[self.cards(n)] for n in (2,3,4,4,3,4)]+[[],[{'kind':'diagram','title':None,'text':None,'src':'flowchart LR\n a-->b'}]]),encoding='utf-8')
-            dom=browser_print.dump_dom(browser_print._resolve(None)[0],folder,path,1)
-        self.assertEqual(re.findall(r'class="slide t-\w+ s-(\w+)',dom),['arcs','river','arcs','arches','leaves','river','words','wide'])
+    def test_a_full_slide_of_every_kind_prints_on_one_page(self):
+        slides=self.slides();self.assertEqual(co.convert(self.page(slides),'pdf')[1]['pages'],1+len(slides))
+    def test_no_slide_is_wider_than_a_phone(self):
+        self.assertEqual(browser_print.measure(self.page(self.slides()),[390])[0]['over'],0)
 
 if __name__=='__main__':unittest.main()
