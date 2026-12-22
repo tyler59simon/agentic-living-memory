@@ -41,6 +41,11 @@ def _decode(data,path=''):
 def _row(op,created,event,ref,title,kind,domain,projects,**extra):
     return {'time':created,'event':event,'ref':ref,'title':title,'type':kind,'domain':domain,'projects':projects,'op':op,**extra}
 
+def _refiled(o,n):
+    """True when the note's file changed folder (core/note_folders.py)."""
+    from .note_folders import folder_of
+    return folder_of(o.get('path') or '')!=folder_of(n.get('path') or '')
+
 def _event(kind,old,new):
     """The event for one note's before and after, or None when nothing a reader asked for changed."""
     if kind.startswith('undo:'):return 'undone'
@@ -50,6 +55,7 @@ def _event(kind,old,new):
     was,became=o.get('status','active'),n.get('status','active')
     if was!=became:return 'restored' if (was,became)==('archived','active') else STATUS_EVENT.get(became,'updated')
     if old_domain!=new_domain:return 'promoted' if 'promote' in kind else 'moved'
+    if _refiled(o,n) and all(o.get(k)==n.get(k) for k in CONTENT if k!='body') and _unlinked(o.get('body'))==_unlinked(n.get('body')):return 'moved'   # links may have followed the move
     if any(o.get(k)!=n.get(k) for k in CONTENT):return 'updated'
     if bool(o.get('pinned'))!=bool(n.get('pinned')):return 'pinned' if n.get('pinned') else 'unpinned'
     if bool(o.get('rule'))!=bool(n.get('rule')):return 'ruled' if n.get('rule') else 'unruled'
@@ -132,6 +138,9 @@ def _summary(kind,event,old,new):
         text=f'superseded by {by}' if by else 'superseded'
     elif event=='restored':text='restored and pinned' if n.get('pinned') else 'restored'
     elif event=='confirmed':text='confirmed' if o.get('confirmed')!=n.get('confirmed') else 'checked'
+    elif event=='moved' and old[0]==new[0]:
+        from .note_folders import folder_of
+        text='moved to '+(folder_of(n.get('path') or '') or 'the top level')
     elif event in ('promoted','moved'):text=f'{event} to {new[0]}'
     elif event=='undone':text='undid '+kind[5:13]
     else:text=event
@@ -166,7 +175,7 @@ def _note_rows(op,kind,created,effects):
             note=_decode(effect[side],effect['path'])
             if note and isinstance(note.get('id'),str):slots.setdefault(note['id'],{}).setdefault(side,(found[1],note))
     events={i:_event(kind,s.get('before'),s.get('after')) for i,s in slots.items()}
-    lifecycle=any(e in LIFECYCLE for e in events.values())
+    lifecycle=any(e in LIFECYCLE or e=='moved' for e in events.values())
     rows=[]
     for note_id,slot in slots.items():
         event=events[note_id]

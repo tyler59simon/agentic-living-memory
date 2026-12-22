@@ -93,6 +93,7 @@ On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries
 - **`sha256`:** the hash of the body only, written by `serialize`.
 - **Revision:** the SHA-256 of the whole file's bytes. It is not stored in the file; `read` prints it and every write checks it.
 - **File name:** `PREFIX - slug-id8.md`. The prefix comes from the type, and `repository.validate` refuses a name that does not match.
+- **Folder:** a note can live in a subfolder, such as `domains/D/notes/auth/tokens/`. The place of the file is the only record of it, and a retired note keeps the same subfolder in `archive/`.
 - **Status:** `active`, `resolved`, `archived` or `superseded`. A note that leaves `active` moves to `archive/` in the same write.
 
 ## Canonical and derived

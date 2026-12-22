@@ -11,7 +11,7 @@ from .note_format import format_body,without_actions,summary_text,note_takes_act
 from .digests import stale_note
 
 # Fields an agent may change directly (journaled and undoable, no plan) with `update`.
-UPDATABLE=('title','body','tags','type','context','review_by','files','commands','sources','pinned','rule','distinct_from','branch')
+UPDATABLE=('title','body','tags','type','context','review_by','files','commands','sources','pinned','rule','distinct_from','branch','folder')
 LINK_UPDATE_MAX=100   # notes whose links one move may rewrite; a larger move needs its own reviewed operation
 
 def slug(value):return re.sub(r'[^a-z0-9]+','-',value.casefold()).strip('-')[:64] or 'note'
@@ -273,9 +273,11 @@ def promotion_blocker(note,root):
 
 def _move_set(moves,root):
     """(changes, expected) moving notes to other domains in one step. Each move is {'note', 'target',
-    and optionally 'status', 'superseded_by', 'supersedes'}. IDs and filenames are kept; relative Markdown
-    links in the moved notes and in the notes left behind follow the move."""
+    and optionally 'status', 'superseded_by', 'supersedes', 'folder'}. IDs, filenames and folders are kept; relative Markdown
+    links in the moved notes and in the notes left behind follow the move. A move that names a `folder` only files the note
+    elsewhere: it keeps `updated`, and links to it follow in every domain."""
     from .migration import rewrite_type_links
+    from .note_folders import folder_of,place
     root=Path(root)
     targets={}
     steps=[]
@@ -285,7 +287,7 @@ def _move_set(moves,root):
         note=move['note']
         source=Path(note['path'])
         status=move.get('status') or note.get('status','active')
-        destination=root/'domains'/move['target']/('notes' if status=='active' else 'archive')/source.name
+        destination=place(root,move['target'],status=='active',move['folder'] if 'folder' in move else folder_of(source,root),source.name)
         if destination.exists() or destination in targets.values():
             raise ValueError('Promotion filename collision: '+destination.relative_to(root).as_posix())
         targets[source.resolve()]=destination
@@ -294,7 +296,8 @@ def _move_set(moves,root):
     for move,source,destination,status in steps:
         note=dict(move['note'])
         if move.get('clean'):note=promotion_cleaned(note)
-        note={**keep_baseline(note),'domain':move['target'],'status':status,'updated':now(),'path':str(destination)}
+        if 'folder' in move:note={**note,'path':str(destination)}
+        else:note={**keep_baseline(note),'domain':move['target'],'status':status,'updated':now(),'path':str(destination)}
         if move.get('superseded_by'):note['superseded_by']=move['superseded_by']
         if move.get('supersedes'):note['supersedes']=sorted(set(note.get('supersedes',[]))|set(move['supersedes']))
         note['body']=rewrite_type_links(note['body'],destination,targets,moved_from=source)
@@ -303,13 +306,14 @@ def _move_set(moves,root):
         changes[rel]=None
         expected[rel]=move['note']['revision']
         changes[destination.relative_to(root).as_posix()]=serialize(note)
-    for domain in sorted({move['note']['domain'] for move in moves}):
+    refiled=any('folder' in move for move in moves)
+    for domain in domain_folders(root) if refiled else sorted({move['note']['domain'] for move in moves}):
         for referring in inventory(domain,root,retired=True):
             if referring['id'] in moved:continue
             new=rewrite_type_links(referring['body'],Path(referring['path']),targets)
             if new!=referring['body']:
                 rel=Path(referring['path']).relative_to(root).as_posix()
-                changes[rel]=serialize({**keep_baseline(dict(referring)),'body':new,'updated':now()})
+                changes[rel]=serialize({**referring,'body':new} if refiled else {**keep_baseline(dict(referring)),'body':new,'updated':now()})
                 expected[rel]=referring['revision']
     return changes,expected
 
@@ -591,7 +595,7 @@ def _set_identity(note,files,domain,root,moved=True):
     if identity:note['repo']=identity
     elif moved or (folder is not None and folder.is_dir()):note.pop('repo',None)
 
-def build_note(title,body,tags,domain,root,note_type='knowledge',context='',key=None,review_by=None,supersedes=(),files=None,origin=None,note_id=None,extra_tags=(),commands=None,sources=None,pinned=False,rule=False,branch=None):
+def build_note(title,body,tags,domain,root,note_type='knowledge',context='',key=None,review_by=None,supersedes=(),files=None,origin=None,note_id=None,extra_tags=(),commands=None,sources=None,pinned=False,rule=False,branch=None,folder=''):
     """(path, note, file text) for a new active note, validated like every capture. Writes nothing; capture and
     ingest both create notes through it."""
     stamp=now()
@@ -612,7 +616,8 @@ def build_note(title,body,tags,domain,root,note_type='knowledge',context='',key=
     if note_type in KEYED_TYPES:_set_identity(note,files,domain,root)
     elif branch:note['branch']=dict(branch)   # the feature branch a code-tied note was written on (branches.record); never on a map or brief
     validate(note,domain,root,new=True,extra_tags=extra_tags)
-    path=Path(root)/'domains'/domain/'notes'/f"{note['prefix']} - {slug(title)}-{note['id'][:8]}.md"
+    from .note_folders import place
+    path=place(root,domain,True,folder,f"{note['prefix']} - {slug(title)}-{note['id'][:8]}.md")
     return path,note,serialize(note)
 
 def _active_titles(domain,root):
@@ -905,6 +910,9 @@ def capture(title,body,tags,domain,root=None,**metadata):
         selected_type=metadata.pop('type','knowledge')
         check_type(selected_type,root)
         derived=prefix_for(selected_type,root=root)
+        from .note_folders import clean as clean_folder,folder_of,place
+        folder=metadata.pop('folder',None)
+        folder=clean_folder(folder) if folder is not None else None
         # The rule flag is checked before any duplicate answer, so a refused value never comes back as a match.
         from .repository import RULE_TYPES,rule_type_error
         rule=metadata.pop('rule',False)
@@ -982,6 +990,8 @@ def capture(title,body,tags,domain,root=None,**metadata):
             resolved.append(ref_id)
             if revision:superseded_revisions[ref_id]=revision
         supersedes=resolved
+        if folder is None:   # a successor takes the folder of the note it replaces
+            folder=next((folder_of(n['path'],root) for i in supersedes for n in existing if n['id']==i),'')
         digesting=bool(metadata.get('sources'))
         if digesting:supersedes+=_redigested(existing,metadata['sources'],set(supersedes))
         for note in existing:
@@ -989,7 +999,7 @@ def capture(title,body,tags,domain,root=None,**metadata):
                 # A digest key names a file and its hash: the same file content is already digested, whatever the new wording.
                 # A superseding capture stores the submitted body plus the links it inherited; compare against that.
                 sent={body.strip()}
-                if supersedes and not drop_links:sent.add(_carry_pointers(body,metadata.get('files'),[n for n in existing if n['id'] in supersedes],root/'domains'/domain/'notes'/'x.md')[0].strip())
+                if supersedes and not drop_links:sent.add(_carry_pointers(body,metadata.get('files'),[n for n in existing if n['id'] in supersedes],place(root,domain,True,folder,'x.md'))[0].strip())
                 if (note['body'].strip() not in sent or note['title']!=title.strip()) and not key.startswith(DIGEST_KEY):raise ValueError('Idempotency key has different content')
                 if effective_type(note)!=selected_type:raise ValueError('Existing note has a different type; update that note instead')
                 return matched({'ok':True,'id':note['id'],'status':'existing','path':note['path']},note,domain)
@@ -1041,14 +1051,14 @@ def capture(title,body,tags,domain,root=None,**metadata):
         if metadata:raise ValueError('Unsupported capture metadata: '+', '.join(metadata))
         carried=carried_files=[]
         if supersedes and not drop_links:
-            body,files,carried,carried_files=_carry_pointers(body,files,[n for n in existing if n['id'] in supersedes],root/'domains'/domain/'notes'/'x.md')
+            body,files,carried,carried_files=_carry_pointers(body,files,[n for n in existing if n['id'] in supersedes],place(root,domain,True,folder,'x.md'))
         if selected_type in KEYED_TYPES:
             # One map per repo, one brief per project folder: a second capture would split what the next session reads.
             from .maps import capture_conflict
             conflict=capture_conflict(clean_files(files),domain,root,read_json(root/'bindings.json',{}),set(supersedes),selected_type)
             if conflict:raise ValueError(conflict)
         replaces=supersedes+([absorbed[1]['id']] if absorbed else [])
-        path,note,text=build_note(title,body,tags,domain,root,selected_type,context=context,key=key,review_by=review_by,supersedes=replaces,files=files,origin=origin,commands=commands,sources=sources,pinned=pinned,rule=rule,branch=branch)
+        path,note,text=build_note(title,body,tags,domain,root,selected_type,context=context,key=key,review_by=review_by,supersedes=replaces,files=files,origin=origin,commands=commands,sources=sources,pinned=pinned,rule=rule,branch=branch,folder=folder)
         changes={path.relative_to(root).as_posix():text}
         expected={}
         for old in supersedes:
@@ -1110,7 +1120,8 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
     if 'prefix' in values and values['prefix']!=note['prefix']:raise ValueError('Prefix is derived from type; update the type instead')
     if action=='rename':action,values='update',{'title':values['title']}
     if action=='retag':action,values='update',{'tags':values['tags']}
-    folder=path.parent
+    from .note_folders import clean as clean_folder,folder_of,place
+    folder=folder_of(path,root)
     old_title=note['title']
     if action=='update':
         unknown=set(values)-set(UPDATABLE)
@@ -1119,6 +1130,7 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
         if 'title' in values:
             note['title']=str(values['title']).strip()
             if not note['title']:raise ValueError('Invalid title')
+        if 'folder' in values:folder=clean_folder(values['folder'])
         if 'body' in values:note['body']=format_body(str(values['body']))
         if _retitled(old_title,note['title']):note['body']=retitle_links(note['body'],old_title,note['title'])   # self-links follow the title
         if 'tags' in values:note['tags']=sorted(set(values['tags']))
@@ -1190,7 +1202,6 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
         if action=='reopen' and (not takes_actions(note['type'],root) or note.get('status')!='resolved'):raise ValueError('Only resolved plan, bug and risk notes, and custom types that take action items, may be reopened')
         note['status']='resolved' if action=='resolve' else 'active'
         if action=='resolve':note['last_retirement']=retirement_record('resolve',actor,**(retirement or {}))
-        folder=root/'domains'/domain/('archive' if action=='resolve' else 'notes')
     elif action=='restore':
         # Forward restoration of an archived note: pinned, so automatic maintenance cannot retire it again at once.
         status=note.get('status','active')
@@ -1204,7 +1215,6 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
             from .maps import capture_conflict
             conflict=capture_conflict(clean_files(note.get('files')),domain,root,read_json(root/'bindings.json',{}),{note['id']},note['type'])
             if conflict:raise ValueError(conflict)
-        folder=root/'domains'/domain/'notes'
     elif action in {'archive','supersede'}:
         note['status']='superseded' if action=='supersede' else 'archived'
         if action=='supersede':
@@ -1213,19 +1223,20 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
             if successor_id==note_id:raise ValueError('Cannot supersede a note with itself')
             note['superseded_by']=successor_id
         note['last_retirement']=retirement_record(action,actor,f'{domain}:{successor_id}' if action=='supersede' else None,**(retirement or {}))
-        folder=root/'domains'/domain/'archive'
     elif action!='delete':raise ValueError('Unknown note action')
-    target=path if action=='delete' else folder/f"{note['prefix']} - {slug(note['title'])}-{note_id[:8]}.md"
+    # A retired note keeps its folder inside archive/, so restore and reopen bring it back there.
+    name=f"{note['prefix']} - {slug(note['title'])}-{note_id[:8]}.md"
+    target=path if action=='delete' else path.with_name(name) if action in {'update','confirm'} and 'folder' not in values else place(root,domain,note.get('status','active')=='active',folder,name)
     # `updated` means the content changed; it drives recency and review age. A tag-, snooze- or files-only edit
     # (triage, backfill) must not reorder recency lists or reset the review clock; confirm never bumps it either.
-    if action!='confirm' and not (action=='update' and set(values)<={'tags','review_by','files','commands','sources','pinned','rule','distinct_from','branch'}):
+    if action!='confirm' and not (action=='update' and set(values)<={'tags','review_by','files','commands','sources','pinned','rule','distinct_from','branch','folder'}):
         verifying=action=='update' and 'body' in values and rehash   # a checkbox tick or a prose rewrite (rehash=False) says nothing about the facts
         if action!='delete' and not verifying:keep_baseline(note)   # `updated` moves; what was checked does not
         note['updated']=now()
         if verifying and note.get('checked'):note['checked']=note['updated']   # a body rewrite is the author's word for the facts as of now
     note['path']=str(target)
     if target.parent!=path.parent and action!='delete':
-        # Moving between notes/ and archive/: the note's own relative links must still reach their files.
+        # Moving between folders, or notes/ and archive/: the note's own relative links must still reach their files.
         from .migration import rewrite_type_links
         note['body']=rewrite_type_links(note['body'],target,{path.resolve():target},moved_from=path)  # self-links follow the note
     if action!='delete':validate(note,domain,root)
@@ -1310,10 +1321,12 @@ def _retitle_others(root,domain,note_id,old,new,changes,expected,pending):
             expected.setdefault(rel,referring['revision'])
 
 def _move_links(root,domain,note_id,path,target,changes,expected,pending):
-    """The notes that link to a note moving from `path` to `target` (between notes/ and archive/) get their relative links rewritten against their
-    current text, in this domain and in every other domain folder. Archive, resolve, reopen and restore all come here. Edits go into `changes`,
-    and the revision of each note read from disk into `expected`. More than LINK_UPDATE_MAX rewrites is refused before anything is written."""
+    """The notes that link to a note moving from `path` to `target` (between folders, or notes/ and archive/) get their relative links rewritten against their
+    current text, in this domain and in every other domain folder. Archive, resolve, reopen, restore and a folder change all come here. Edits go into `changes`,
+    and the revision of each note read from disk into `expected`. More than LINK_UPDATE_MAX rewrites is refused before anything is written.
+    A change of folder alone leaves their `updated` as it is."""
     from .migration import rewrite_type_links
+    refiled=path.name==target.name and path.relative_to(root).parts[2]==target.relative_to(root).parts[2]
     moved={}
     rewritten=0
     if any(text is None for text in pending.values()):
@@ -1339,9 +1352,10 @@ def _move_links(root,domain,note_id,path,target,changes,expected,pending):
             if new!=old:
                 rewritten+=1
                 if rewritten>LINK_UPDATE_MAX:raise ValueError(f'too_many_link_updates: more than {LINK_UPDATE_MAX} notes link to this one; move it through a reviewed operation of its own')
-                keep_baseline(current)
                 current['body']=new
-                current['updated']=now()
+                if not refiled:
+                    keep_baseline(current)
+                    current['updated']=now()
                 changes[rel]=serialize(current)
                 if rel==original:expected[rel]=referring['revision']
 
@@ -1436,6 +1450,7 @@ def rewrite_with_children(item,children,domain=None,root=None):
     """One journaled operation that rewrites a note's body (as `rewrite` does) and creates the notes split out of it (`alm restructure
     --split`): children are [{title, type, archived, body}], with the parent's tags. An archived child (a plan's history) is created in
     the archive. One `undo` reverses the whole split."""
+    from .note_folders import folder_of,place
     root=Path(root or memory_root()).resolve()
     with store_lock(root):
         changes={}
@@ -1443,11 +1458,12 @@ def rewrite_with_children(item,children,domain=None,root=None):
         if text is not None:changes[rel]=text
         created=[]
         for child in children:
-            path,note,ctext=build_note(child['title'],child['body'],parent.get('tags') or [],d,root,child['type'])
+            folder=folder_of(parent['path'],root)
+            path,note,ctext=build_note(child['title'],child['body'],parent.get('tags') or [],d,root,child['type'],folder=folder)
             if child.get('archived'):
                 note['status']='archived'
                 note['last_retirement']=retirement_record('archive','agent',reason=f"history split out of {parent['title'][:200]} by restructure")
-                path=root/'domains'/d/'archive'/path.name
+                path=place(root,d,False,folder,path.name)
                 note['path']=str(path)
                 validate(note,d,root)
                 ctext=serialize(note)

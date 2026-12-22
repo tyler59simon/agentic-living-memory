@@ -37,7 +37,8 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Housekeeping | housekeep: the daily backup plus pruning of old journals and logs (SessionStart starts it in the background) |
 | Document folder pages | doc read --file PATH [--max-chars N] [--include-hidden]; doc propose --file PATH [--base-revision R] [--note T] [--body-file F] [--include-hidden]; doc folder set PATH [--visibility hidden\|searchable\|injectable] [--title T]; doc folder unset PATH [--forget]; doc undo (`proposals` settles staged page edits; see Document folder commands below) |
 | Bulk writes | merge [--payload-file FILE] (`{"target": "DOMAIN:ID@REV", "sources": ["DOMAIN:ID@REV", ...], "body": "..."}`: the target takes the body, each source is archived as superseded by it); retag [--payload-file FILE] (`{"OLD": "NEW"}` across every note and the taxonomy); remap [--payload-file FILE] (direct: moves notes between domains, journaled kind `reference_remap`; each mapping carries the `revision` its caller read); taxonomy add TAG... (direct: registers tags, kind `taxonomy_expansion`; plain `taxonomy` lists them) |
-| Replace a text in many notes | replace OLD NEW [--word] [--type T]... [--tag TAG]... [--project SLUG]: shows each match in the active notes of the domain and writes nothing. The same command with `--apply --expected-revision R` (the `revision` the preview printed) writes them in one journaled operation; it is refused as `stale_revision` when a matching note changed since. At most 500 notes. Titles and the titles inside `[[links]]` stay as they are (`links_kept` counts them, `titles` lists the notes to rename with `update --title`); `updated`, `checked` and `review_by` are kept. |
+| Note folders | capture ... --folder PATH; update REF --expected-revision R --folder PATH\|none; folders [--all-domains] (each folder with its note counts); folder move OLD NEW\|none (the folder, its subfolders and their archived notes, in one journaled write); search ... --folder PATH (see Note folders below) |
+| Replace a text in many notes | replace OLD NEW [--word] [--type T]... [--tag TAG]... [--project SLUG] [--folder PATH]: shows each match in the active notes of the domain and writes nothing. The same command with `--apply --expected-revision R` (the `revision` the preview printed) writes them in one journaled operation; it is refused as `stale_revision` when a matching note changed since. At most 500 notes. Titles and the titles inside `[[links]]` stay as they are (`links_kept` counts them, `titles` lists the notes to rename with `update --title`); `updated`, `checked` and `review_by` are kept. |
 | Prose rewrite | rewrite [--payload-file FILE]: one direct, journaled write that replaces the bodies of up to 50 notes, from a JSON list of `{"ref", "revision", "body"}`. A stale revision or a title is refused; `updated` and `review_by` are kept, and `sources` and `file_hashes` are not re-hashed (nor by `check`). Result: `operation_id`, `undo`, `summary`, `notes` (each with any `quality_warnings`) and `unchanged`. See [WRITING.md](WRITING.md#rewriting-a-note). |
 | Restructure | restructure [--ref REF]... [--type TYPE]... [--project SLUG] [--limit N] [--split] [--archive-done] [--model M] [--budget USD] [--runner R] [--dry-run] [--run RUN]; restructure show RUN [--ref REF]...; restructure apply RUN [--ref REF]...; restructure list. Rewrites notes into the current layout with a model, after a preview the user reads. See [Restructure](#restructure). |
 | Batch | batch [--payload-file FILE]: up to 20 commands, `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`, run one at a time with one receipt each (not all-or-nothing) |
@@ -1052,6 +1053,15 @@ The report gives, for the `listing` bar (top 3 hits) and the `owed` bar: `notes_
 
 `--pair NEW OLD` (refs, ID prefixes or exact titles; needs `--copy`) reports `found_listing`, `found_owed` and the signals; a retired OLD is made active again in the copy only. `--copy` runs in a temporary copy of the store (like `eval_retrieval.py --copy`), so the store is never written.
 
+## Note folders
+
+A note folder is a real subfolder of `domains/DOMAIN/notes/`, such as `auth/tokens`. The place of the file is the only record of it: the note has no folder property. `capture --folder` makes the folder when it is new, and a folder goes when its last note leaves it. A folder that differs from an existing one only in letter case takes the existing spelling.
+
+- **Names:** at most 4 levels and 80 characters, of letters, digits, spaces, `-`, `_` and `.`. A level cannot start with a dot, end with a dot or space, or be a name Windows reserves.
+- **Retired notes keep their folder** inside `archive/`, so `restore` and `reopen` bring a note back to it. A note that supersedes another takes the folder of the note it replaces, unless `--folder` names one.
+- **A move changes nothing else:** `updated` stays, and the relative links to and from the note follow. `undo` reverses it.
+- **ALM 1.2.0 and older** read notes in folders, but put a note back at the top level when they archive or restore it.
+
 ## Flags by command
 
 Generated from the argparse parser in `core/cli.py` by `python scripts/gen_script_reference.py`; `tests/test_script_reference.py` fails when this table is out of date. The options every command accepts (`--root`, `--domain`, `--cwd`, `--json`, `--actor`) are left out of the rows. A command whose first argument is an action shows the actions after its name; its flags apply to the actions that use them. Flags hidden from `--help` (the legacy `--tags` and `--prefix` on `capture` and `propose`, and `--scheduled`) are not listed.
@@ -1067,7 +1077,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `backup` | `--keep` |
 | `batch` | `--payload-file` |
 | `bind` | `--include` |
-| `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
+| `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `capture-finalize` | `--note`, `--session`, `--turn` |
 | `check` | `--expected-revision`, `--index`, `--session`, `--turn`, `--undo` |
 | `config` | none |
@@ -1088,6 +1098,9 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `eval` | none |
 | `eval sample` | `--days`, `--n`, `--out` |
 | `export` | `--all`, `--out`, `--tag`, `--type` |
+| `folder` | none |
+| `folder move` | none |
+| `folders` | `--all-domains` |
 | `help` | none |
 | `history` | `--include-hidden`, `--include-private`, `--limit`, `--markdown`, `--note` |
 | `housekeep` | none |
@@ -1143,7 +1156,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `proposals list` | `--folder-id`, `--include-hidden`, `--include-private`, `--kind`, `--session`, `--status` |
 | `proposals reject` | `--include-hidden`, `--include-private`, `--reason`, `--session` |
 | `proposals show` | `--include-hidden`, `--include-private` |
-| `propose` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
+| `propose` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `query` | none |
 | `read` | `--include-hidden`, `--include-private`, `--max-chars`, `--metadata-only`, `--section`, `--session` |
 | `rebaseline` | `--dry-run` |
@@ -1152,7 +1165,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `recover` | `--abandon`, `--direction`, `--include-hidden`, `--include-private` |
 | `remap` | `--payload-file` |
 | `reopen` | `--expected-revision`, `--session`, `--turn` |
-| `replace` | `--apply`, `--expected-revision`, `--project`, `--session`, `--tag`, `--type`, `--word` |
+| `replace` | `--apply`, `--expected-revision`, `--folder`, `--project`, `--session`, `--tag`, `--type`, `--word` |
 | `resolve` | `--expected-revision`, `--session`, `--turn` |
 | `restore` | `--expected-revision`, `--session`, `--turn` |
 | `restore-backup` | none |
@@ -1160,7 +1173,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `retag` | `--payload-file` |
 | `review` | `--all-domains`, `--kind`, `--limit`, `--tag` |
 | `rewrite` | `--payload-file` |
-| `search` | `--all`, `--all-domains`, `--explain`, `--file`, `--filter`, `--include-hidden`, `--include-private`, `--limit`, `--links`, `--offset`, `--pages`, `--project`, `--rebuild`, `--scope`, `--session`, `--sources`, `--status`, `--tag`, `--transcript`, `--type`, `--with-summary` |
+| `search` | `--all`, `--all-domains`, `--explain`, `--file`, `--filter`, `--folder`, `--include-hidden`, `--include-private`, `--limit`, `--links`, `--offset`, `--pages`, `--project`, `--rebuild`, `--scope`, `--session`, `--sources`, `--status`, `--tag`, `--transcript`, `--type`, `--with-summary` |
 | `semantic` | none |
 | `semantic install` | `--from`, `--model` |
 | `semantic native` | none |
@@ -1187,7 +1200,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `types` | `--all` |
 | `unbind` | `--include`, `--prefix` |
 | `undo` | `--include-hidden`, `--include-private` |
-| `update` | `--action`, `--add`, `--add-action`, `--add-detail`, `--add-link`, `--add-tag`, `--body`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--distinct`, `--done`, `--drop-section`, `--due`, `--expected-revision`, `--file`, `--files`, `--important`, `--item`, `--item-index`, `--link`, `--no-rule`, `--not-distinct`, `--owner`, `--payload-file`, `--pin`, `--platform`, `--priority`, `--project`, `--redact`, `--remove-tag`, `--replace`, `--replace-actions`, `--review-by`, `--rule`, `--section`, `--session`, `--set-detail`, `--source`, `--subject`, `--summary`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type`, `--unpin`, `--why` |
+| `update` | `--action`, `--add`, `--add-action`, `--add-detail`, `--add-link`, `--add-tag`, `--body`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--distinct`, `--done`, `--drop-section`, `--due`, `--expected-revision`, `--file`, `--files`, `--folder`, `--important`, `--item`, `--item-index`, `--link`, `--no-rule`, `--not-distinct`, `--owner`, `--payload-file`, `--pin`, `--platform`, `--priority`, `--project`, `--redact`, `--remove-tag`, `--replace`, `--replace-actions`, `--review-by`, `--rule`, `--section`, `--session`, `--set-detail`, `--source`, `--subject`, `--summary`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type`, `--unpin`, `--why` |
 | `upgrade` | `--no-pdf`, `--no-rewire`, `--pdf`, `--rewire` |
 | `validate` | none |
 | `version` | none |

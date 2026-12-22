@@ -51,6 +51,7 @@ def _write_tools():
                                              'Open questions, References, History, Action items. Tables for comparisons and field lists, '
                                              'code blocks for commands, payloads and schemas, a mermaid diagram after a sentence saying what it shows'),
           'files':{'type':'string','enum':['auto'],'description':'auto: add the files changed this turn'},
+          'folder':{'type':'string','description':'Note folder to keep it in, such as auth/tokens (none: the top level). The folders in use: alm folders'},
           'branch':{'type':'string','enum':['auto','none'],'description':"auto: record the git branch this is written on whatever the note's type; none: record no branch"},
           'file':dict(strings,description='Files this note is about, relative to the project folder')}
     def write(command,description,extra=None,required=('reference','expected_revision'),positional=('reference',)):
@@ -97,6 +98,7 @@ def _read_tools():
                         'type':dict(strings,description='Only these note types'),
                         'tag':dict(strings,description='Only notes with all of these tags'),
                         'project':{'type':'string','description':'Only notes tagged project/SLUG'},
+                        'folder':{'type':'string','description':'Only notes in this note folder and its subfolders'},
                         'status':{'type':'string','enum':['active','resolved','archived','superseded','any'],'description':'Note status (default active)'}},
                        positional='query'),
         'read':_tool('read','Read one note by ref, ID prefix or exact title. The result carries the revision a later update must pass.',

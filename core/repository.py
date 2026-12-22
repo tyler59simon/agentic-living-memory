@@ -1016,6 +1016,10 @@ def recover(root, operation_id, direction="forward"):
             mode = effect.get(desired + "_mode") if effect[desired] is not None else None
             if mode is not None and stat.S_IMODE(path.stat().st_mode) != mode:
                 os.chmod(path, mode)
+        from .note_folders import prune
+        for effect in effects:   # a note folder this write emptied goes with its last note
+            if effect[desired] is None:
+                prune(root, effect["path"])
         journal["state"] = final_state
         journal["completed"] = now()
         atomic_write(journal_path, canonical_json(journal))

@@ -123,6 +123,7 @@ def merge(root,payload):
     from .notes import find_note,retirement_record,split_revision,check_revision
     from .repository import serialize,validate,inventory
     from .migration import rewrite_type_links
+    from .note_folders import folder_of,place
     root=Path(root).resolve()
     target_ref,target_revision=split_revision(payload['target'])
     domain,target_id=target_ref.split(':',1)
@@ -149,7 +150,7 @@ def merge(root,payload):
             # Compare resolved notes, not spellings: a full ID and its short prefix are the same note.
             if note['id']==target['id'] or note['id'] in merged:raise ValueError('Merge sources must be distinct notes in the target domain')
             if note.get('status')!='active':raise ValueError('Merge sources must be active')
-            archived=root/'domains'/domain/'archive'/path.name
+            archived=place(root,domain,False,folder_of(path,root),path.name)
             if archived.exists():raise ValueError('Merge archive collision')
             merged.append(note['id'])
             named.append(ref)
@@ -261,6 +262,7 @@ def _require_revision(actual,given,ref):
 
 def remap(root,mappings):
     from .notes import find_note
+    from .note_folders import folder_of,place
     from .repository import serialize
     root=Path(root).resolve()
     changes={}
@@ -288,7 +290,7 @@ def remap(root,mappings):
             from .common import global_domains
             if after['domain'] not in read_json(root/'bindings.json',{}).get('domains',{}) and after['domain'] not in global_domains(root):
                 raise ValueError('Target domain is unregistered')
-            target=confined(root,Path('domains')/after['domain']/('notes' if note['status']=='active' else 'archive')/path.name)
+            target=confined(root,place(root,after['domain'],note['status']=='active',folder_of(path,root),path.name).relative_to(root))
             if target.exists():raise ValueError('Remap filename collision')
             keep_baseline(note)  # a move vouches for nothing
             note['domain']=after['domain']

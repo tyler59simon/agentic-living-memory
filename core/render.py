@@ -60,7 +60,7 @@ def _direct(r):
     rest={k:v for k,v in r.items() if k not in ('ok','operation_id','state','kind','undo','idempotent')+TRAILER}
     return [f"Done ({r.get('kind') or 'change'}), operation {r['operation_id']}"]+_kv(rest,1)
 
-NOTE_HEAD=('ok','title','type','status','updated','tags','id','domain','body','truncated','stale','currency','revision','branch','branch_state','branch_label')
+NOTE_HEAD=('ok','title','type','status','updated','tags','id','domain','body','truncated','stale','currency','revision','branch','branch_state','branch_label','folder')
 def _read(r):
     parts=[str(r[k]) for k in ('type','status') if r.get(k)]
     if r.get('updated'):parts.append(f"updated {_ts(r['updated'])}")
@@ -68,6 +68,7 @@ def _read(r):
     if _rev(r):parts.append(_rev(r))
     lines=[str(r['title']),'  '+'  '.join(parts)]
     if r.get('tags'):lines.append('  tags: '+', '.join(r['tags']))
+    if r.get('folder'):lines.append('  folder: '+r['folder'])
     if r.get('branch_label'):lines.append('  '+str(r['branch_label']))
     elif isinstance(r.get('branch'),dict) and r['branch'].get('name'):lines.append(f"  branch: {r['branch']['name']}")
     if r.get('stale'):lines.append('  '+str(r['stale']))
@@ -89,6 +90,14 @@ def _replacement(r):
     if r.get('links_kept'):lines+=['',f"{r['links_kept']} match(es) inside [[links]] stay as they are."]
     if r.get('withheld'):lines+=['',f"{r['withheld']} withheld note(s) were not searched."]
     return lines+['',r['next']]   # not wrapped: it holds the flags to copy
+
+def _folders(r):
+    """`folders`: one line per note folder, indented by level."""
+    lines=[]
+    for f in r['folders']:
+        path=f['folder'] or ''
+        lines.append('  '*(path.count('/')+1 if path else 0)+(path.rpartition('/')[2]+'/' if path else f['domain'])+f"  {f['notes']} note(s)"+(f", {f['archived']} archived" if f['archived'] else ''))
+    return lines or ['No notes.']
 
 def _rows(r):
     lines=[]
@@ -240,6 +249,7 @@ def render(result):
     elif isinstance(result.get('domains'),list) and 'aliases' in result:lines=_domains(result)
     elif isinstance(result.get('entries'),list) and 'level_setting' in result:lines=_logs(result)
     elif result.get('applied') is False and isinstance(result.get('notes'),list):lines=_replacement(result)
+    elif isinstance(result.get('folders'),list) and all('archived' in f for f in result['folders']):lines=_folders(result)
     elif isinstance(result.get('views'),list):lines=_named_list(result,'views')
     elif isinstance(result.get('projects'),list):lines=_named_list(result,'projects')
     elif isinstance(result.get('systems'),list):lines=_named_list(result,'systems')

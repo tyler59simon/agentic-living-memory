@@ -79,7 +79,7 @@ Your vault edits need no approval. At the next sync, Agentic Living Memory (ALM)
 
 Each change is one journaled operation, listed under "Recently applied" on `Dashboards/Sync Status - DOMAIN.md` with its undo command. A file saved in the last 30 seconds is left for the next sync, so a sync never races your editor.
 
-To rename a note, change its `title` property. Editing the `# Title` heading has no effect, and renaming the file is undone (sync follows the note's `id`). Supersede, restoring an archived note, taxonomy changes and bulk changes are not possible from the vault; use `alm` or ask an agent.
+To rename a note, change its `title` property. Editing the `# Title` heading has no effect, and renaming the file is undone (sync follows the note's `id`). To file a note elsewhere, move it to another folder under `Domains/DOMAIN/`: the next sync moves the note in the store too. Supersede, restoring an archived note, taxonomy changes and bulk changes are not possible from the vault; use `alm` or ask an agent.
 
 ## Check
 

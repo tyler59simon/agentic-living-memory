@@ -189,6 +189,13 @@ class McpWrite(StoreFixture):
                 failed,body=self.call('update',reference=ref,expected_revision=revision,replace=pairs)
                 self.assertTrue(failed);self.assertIn(word,body['error']['message'])
 
+    def test_a_note_folder_goes_through_the_tools(self):
+        ref,revision=self.capture(folder='auth/tokens')
+        failed,body=self.call('update',reference=ref,expected_revision=revision,folder='../out')
+        self.assertTrue(failed);self.assertIn('invalid folder',body['error']['message'])
+        failed,body=self.call('update',reference=ref,expected_revision=revision,folder='ops')
+        self.assertFalse(failed,body)
+
     def test_a_write_without_the_hook_session_is_refused_and_writes_nothing(self):
         failed,body=self.call('capture',session=None,title='Unwired',summary='Should not land.',concern='decision')
         self.assertTrue(failed);self.assertEqual(body['error']['code'],'unwired')

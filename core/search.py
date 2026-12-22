@@ -818,6 +818,9 @@ def _filter_matches(note,filters):
             if not file_matches(note.get('files'),v):return False
         elif k=='status':
             if v!='any' and note.get('status','active')!=v:return False
+        elif k=='folder':   # a note folder and everything under it
+            from .note_folders import folder_of,inside
+            if not inside(folder_of(note.get('path') or ''),v):return False
         elif k=='id':   # a set of note ids (pdf: the notes of one project)
             if note.get('id') not in v:return False
         elif note.get(k)!=v:return False

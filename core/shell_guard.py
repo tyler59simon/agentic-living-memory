@@ -11,10 +11,10 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'living_memory.py'
 GLOBAL_OPTIONS = {'--root', '--domain', '--cwd', '--actor'}
 VALUE_OPTIONS = ('--root', '--domain', '--cwd', '--actor')
 
-# The bulk writes (replace, delete, merge, retag, migrate, restore-backup, import, ingest, overlay-teardown) are left out on purpose:
+# The bulk writes (replace, folder, delete, merge, retag, migrate, restore-backup, import, ingest, overlay-teardown) are left out on purpose:
 # they are direct and undoable, and the harness asks the user before each one (the user chose this gate on 2026-11-26).
 ALLOWED_SUBCOMMANDS = {
-    'ask', 'types', 'sources', 'source-sync', 'ingest-scan', 'search', 'read', 'taxonomy', 'doctor', 'history', 'logs',
+    'ask', 'folders', 'types', 'sources', 'source-sync', 'ingest-scan', 'search', 'read', 'taxonomy', 'doctor', 'history', 'logs',
     'capture', 'capture-finalize', 'validate', 'update', 'supersede', 'review', 'backup', 'open', 'check', 'stats',
     'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'views', 'wiki', 'pdf', 'resolve', 'reopen',
     'restore', 'log', 'maintenance', 'rebaseline', 'recap', 'status', 'help', 'propose', 'proposals', 'doc', 'job',
@@ -27,7 +27,7 @@ MUTATING_SUBCOMMANDS = {
     'aliases',   # remove writes the domain's aliases.json
     'capture', 'capture-finalize', 'update', 'supersede', 'backup', 'check', 'confirm', 'resolve', 'reopen', 'restore',
     'off', 'on', 'undo', 'archive', 'rewrite', 'restructure', 'remap', 'promote', 'source', 'project', 'system', 'type',
-    'replace', 'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',
+    'replace', 'folder', 'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',
     'sync', 'overlay-build', 'overlay-sync-all',
     'batch', 'bind', 'unbind', 'housekeep', 'ingest-skip', 'rebuild', 'recover', 'semantic',
 }

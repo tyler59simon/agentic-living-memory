@@ -33,7 +33,7 @@ def export(root,domain,out,types=(),tags=(),retired=False):
         with zipfile.ZipFile(temp,'w',zipfile.ZIP_DEFLATED) as archive:
             for note in sorted(notes,key=lambda n:n['id']):
                 path=Path(note['path'])
-                folder='archive' if path.parent.name=='archive' else 'notes'
+                folder=path.resolve().relative_to(root).parts[2]
                 data=path.read_bytes()
                 name=f'{folder}/{path.name}'
                 archive.writestr(name,data)

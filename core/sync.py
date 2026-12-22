@@ -18,6 +18,7 @@ from .paths import is_os_junk,remove_empty_dir
 from .repository import inventory,parse_text,validate,serialize,store_lock,read_json,canonical_json,transaction,digest,confined,now,reconcile,clean_files,clean_commands,roll_forward_pending
 from .note_types import normalize,STALE_DAYS,keep_baseline
 from .notes import slug
+from .note_folders import clean as clean_folder,folder_of,place as place_note
 
 NOTES='Domains'
 ARCHIVE='Archive'
@@ -73,8 +74,15 @@ def _read(path):
     try:return path.read_text(encoding='utf-8')
     except FileNotFoundError:return None
 
-def note_rel(domain,name,active=True):
-    return f"{NOTES if active else ARCHIVE}/{domain}/{name}"
+def note_rel(domain,path,active=True):
+    """The vault path of a note's copy; it mirrors the note's folder in the store."""
+    folder=folder_of(path)
+    return '/'.join(p for p in (NOTES if active else ARCHIVE,domain,folder,Path(path).name) if p)
+
+def _vault_folder(rel,domain):
+    """The note folder a vault path of an active copy names ('' at the top), or None outside Domains/<domain>/."""
+    parts=str(rel or '').split('/')
+    return '/'.join(parts[2:-1]) if len(parts)>2 and parts[:2]==[NOTES,domain] else None
 
 def _prune_legacy_dirs(vault):
     legacy=vault/LEGACY
@@ -274,7 +282,7 @@ def sync(domain,vault,root=None,trigger=None):
             source_text=_text(src)
             source_hash=digest(source_text.encode())
             active=note.get('status')=='active'
-            rel=note_rel(domain,src.name,active)
+            rel=note_rel(domain,src,active)
             entry=dict(entries.get(note_id,{}))
             left=entry.get('pending_overlay')
             if left and active and left!=rel and owned_copies.get(left) and _hash(confined(vault,left))==owned_copies[left]:
@@ -307,6 +315,32 @@ def sync(domain,vault,root=None,trigger=None):
                 deferred+=1
                 if entry:entries[note_id]=entry
                 continue
+            misplaced=None
+            wanted_folder=_vault_folder(old_rel,domain) if active and note_id in moved else None
+            if wanted_folder is not None and wanted_folder!=folder_of(src,root) and _vault_folder(entry.get('overlay'),domain)==folder_of(src,root):
+                # Moved to another folder in Obsidian, and not in memory since the last sync: the note moves too, as one journaled write.
+                try:
+                    from .notes import _change_set
+                    changes,expected,canonical_target=_change_set(note_id,domain,'update',root,actor='vault',folder=clean_folder(wanted_folder))
+                    if canonical_target!=src:
+                        new_text=changes[canonical_target.relative_to(root).as_posix()]
+                        new_hash=digest(new_text.encode())
+                        # The move alone leaves the text as it is. Where links in it followed the move, an unedited copy keeps its old hash
+                        # here, so it is written again below.
+                        if source_hash==old_source and (new_hash==source_hash or overlay_hash!=old_overlay):old_source=new_hash
+                        done=row('Moved',note_id,note['title'],uuid.uuid4().hex)
+                        entry={**entry,'overlay':old_rel,'canonical_hash':old_source}
+                        changes[f'domains/{domain}/.derived-dirty']='dirty\n'
+                        transaction(root,carry(changes,done,note_id,entry),'overlay_move',expected,operation_id=done['operation_id'])
+                        wrote_canonical=True
+                        log(done)
+                        src,source_text,source_hash=canonical_target,new_text,new_hash
+                        after_hash=after_source=source_hash
+                        note=dict(note,path=str(src))
+                        rel=after_rel=note_rel(domain,src,active)
+                        known_paths.add(rel)
+                except ValueError as exc:
+                    misplaced={'message':f'Not moved to {wanted_folder}, so its copy went back: {exc}'}
             if entry.get('pending_hash') and overlay_hash==entry['pending_hash'] and source_hash==old_source:
                 pending=True  # waiting for a fix; nothing changed since
                 staged+=1
@@ -411,7 +445,7 @@ def sync(domain,vault,root=None,trigger=None):
                             deferred+=1
                             entries[note_id]={'overlay':old_rel,'canonical_hash':new_hash,'overlay_hash':overlay_hash,'status':note.get('status')}
                             continue
-                        after_rel=note_rel(domain,canonical_target.name,False)
+                        after_rel=note_rel(domain,canonical_target,False)
                         # The vault edit counts as taken, and no memory hash is recorded: after an undo of the retirement the next
                         # sync copies the memory version back instead of retiring the note again. pending_overlay names the
                         # archive copy, which that sync removes if the vault got it but the saved state did not.
@@ -426,7 +460,7 @@ def sync(domain,vault,root=None,trigger=None):
                         conflict=None  # the sync state records the status the note has now
                         note=dict(note,status=wanted)
                     else:
-                        after_rel=note_rel(domain,canonical_target.name)
+                        after_rel=note_rel(domain,canonical_target)
                         after_source=new_hash
                         after_hash=place(note_id,old_rel,after_rel,new_text,overlay_text,overlay_hash)
                         copied+=1
@@ -438,6 +472,9 @@ def sync(domain,vault,root=None,trigger=None):
             else:
                 after_hash=place(note_id,old_rel,rel,source_text,overlay_text,overlay_hash)
                 copied+=1
+            if misplaced:
+                conflicts+=1
+                conflict=conflict or misplaced
             if note_id in blocked:
                 after_rel=old_rel
                 conflicts+=1
@@ -514,14 +551,14 @@ def sync(domain,vault,root=None,trigger=None):
                     note.setdefault('created',stamp)
                     note.setdefault('updated',stamp)
                     note=normalize(note)
-                    destination=root/'domains'/domain/'notes'/f"{note['prefix']} - {slug(note['title'])}-{note['id'][:8]}.md"
+                    destination=place_note(root,domain,True,clean_folder(_vault_folder(path_rel,domain) or ''),f"{note['prefix']} - {slug(note['title'])}-{note['id'][:8]}.md")
                     note['path']=str(destination)
                     validate(note,domain,root,new=True)
                     if note['id'] in captured_ids or any(n['id']==note['id'] for n in notes):raise ValueError('Duplicate ID')
                     if destination.exists():raise ValueError('Filename collision')
                     new_text=serialize(note)
                     canonical=destination.relative_to(root).as_posix()
-                new_rel=note_rel(domain,destination.name)
+                new_rel=note_rel(domain,destination)
                 captured_ids.add(note['id'])
                 drafts.append((path_rel,h,note['id'],note['title'],new_rel,canonical and (canonical,new_text)))
                 view_changes[path_rel]=None
@@ -723,7 +760,7 @@ def build_overlay(domain,vault,root=None,trigger=None):
     active=[n for n in notes if n.get('status')=='active']
     changes={}
     def link(n):
-        target=note_rel(domain,Path(n['path']).name,n.get('status')=='active')[:-3]
+        target=note_rel(domain,n['path'],n.get('status')=='active')[:-3]
         return f"[[{target}|{n['title']}]]"
     from .worklist import worklist
     by_ref={f"{domain}:{n['id']}":n for n in active}
@@ -745,7 +782,7 @@ def build_overlay(domain,vault,root=None,trigger=None):
     for name,text in pages.items():changes[f'{DASH}/{name}.md']=text+'\n'
     templates=type_names(root)
     for t in templates:changes[f'{TEMPLATES}/{t.capitalize()}.md']=_template(t,root)
-    nodes=[{'id':n['id'],'type':'file','file':note_rel(domain,Path(n['path']).name),'x':(i%4)*420,'y':(i//4)*280,'width':380,'height':240} for i,n in enumerate(active)]
+    nodes=[{'id':n['id'],'type':'file','file':note_rel(domain,n['path']),'x':(i%4)*420,'y':(i//4)*280,'width':380,'height':240} for i,n in enumerate(active)]
     edges=_canvas_edges(active)
     changes[f'{CANVAS}/{domain}.canvas']=canonical_json({'nodes':nodes,'edges':edges})
     with store_lock(vault):
@@ -876,7 +913,7 @@ def sync_all(root=None,trigger='manual',primary=None):
     for directory in sorted((root/'domains').iterdir()) if (root/'domains').is_dir() else []:
         state=read_json(directory/'sync-state.json',{}) if (directory/'sync-state.json').exists() else {}
         vault=state.get('vault') if isinstance(state,dict) else None
-        if vault and is_managed(vault):targets.append((directory.name,vault,len(list((directory/'notes').glob('*.md')))))
+        if vault and is_managed(vault):targets.append((directory.name,vault,len(list((directory/'notes').rglob('*.md')))))
     # Shared dashboards describe the last domain built: the chosen primary, else the largest.
     targets.sort(key=lambda t:(t[0]==primary,t[2] if primary is None else 0,t[0]))
     results=[]

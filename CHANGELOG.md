@@ -8,6 +8,12 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 - **Small edits:** `alm update REF --replace OLD NEW` replaces one exact text of a note's body. The text must occur exactly once, or nothing is written and the error gives the number of matches. The `alm-write` update tool takes `replace` too.
 - **Replace across notes:** `alm replace OLD NEW` shows every match in a domain's active notes, and `--apply --expected-revision R` writes them in one operation that `undo` reverses. It leaves titles and `[[links]]` alone and lists the titles that hold the old text.
+- **Note folders:** `capture --folder auth/tokens` and `update REF --folder PATH` keep notes in real subfolders of `domains/DOMAIN/notes/`. `folders` lists them, `folder move OLD NEW` moves or renames one with its subfolders and archived notes, and `search --folder` looks in one. Archive, restore, merge and promote keep a note's folder.
+- **Folders in Obsidian:** the vault shows the same folders. A note moved to another folder in Obsidian moves in the store too, where the sync used to move it back.
+
+### Compatibility
+
+- ALM 1.2.0 and older read notes in folders, but put a note back at the top level when they archive or restore it.
 
 ## [1.2.0] - 2026-12-13
 

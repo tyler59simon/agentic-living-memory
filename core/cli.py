@@ -141,6 +141,7 @@ def _file_args(args,domain,root,existing=()):
     return files,[t for t in touched if t not in files]
 
 def _file_flags(p):
+    p.add_argument('--folder',help='The note folder to keep it in, such as auth/tokens (made when needed; none: the top level)')
     p.add_argument('--file',action='append',help='A file this note is about, relative to the project (repeatable)')
     p.add_argument('--files',choices=['auto','none'],help="auto: add the files changed this turn (needs --session); none: clear the list")
     p.add_argument('--command',dest='shell_command',action='append',help='A shell command this note warns about, so running it surfaces the note (repeatable; update adds to the list)')
@@ -435,12 +436,12 @@ def _sectioned(args,body='',note_type=None,root=None):
 # source-sync writes only the derived knowledge-base index (as search --rebuild does the notes' one), so subagents may run it
 # (not for a remote source, which it would pull from the network: sources.sync refuses that for them).
 # start writes only the session's own state in .turns/ (and the hookless context files), as a SessionStart hook would.
-READ_ONLY={'help','job','config','status','start','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
+READ_ONLY={'help','folders','job','config','status','start','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
 # Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents.
 DIRECT_WRITES={'archive','rewrite','remap','promote','source','project','system','type'}
 # Direct journaled writes that delete, merge or rewrite many notes at once (plans until 2026-11-26). The harness asks the user
 # before each (runtime keeps them out of the auto-allow list), and subagents are refused.
-BULK_WRITES={'replace','delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown'}
+BULK_WRITES={'replace','folder','delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown'}
 # Run by hand, a vault sync applies the deletions, archives and resolves found in the vault (automatic hook syncs do not come through here).
 VAULT_SYNCS={'sync','overlay-build','overlay-sync-all'}
 # Document folder writes: main actor only. `doc propose` stays open to agents.
@@ -463,11 +464,12 @@ def _withheld_row(row,stale):
     return {**{k:row[k] for k in WITHHELD_KEYS if k in row},'title':'Withheld note','withheld':True,'stale':stale,
             'next':'The user can read it with --include-hidden at a terminal (refused to agents).'}
 
-def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False):
+def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False,folder=''):
     """One page of notes across domains, newest update first, with the revision a later update must expect. Unless reveal,
     a note made from a file now in a hidden document folder is listed as withheld (MCP1-G1)."""
     from .digests import stale_note,CLOSED
     from .folder_policy import Policy
+    from .note_folders import folder_of,inside
     policy=None
     rows=[]
     for d in domains:
@@ -475,7 +477,8 @@ def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=
             if status!='any' and n.get('status','active')!=status:continue
             if types and n.get('type') not in types:continue
             if any(t not in (n.get('tags') or []) for t in tags):continue
-            rows.append({'ref':f"{d}:{n['id']}",'id':n['id'],'domain':d,'title':n.get('title'),'type':n.get('type'),'status':n.get('status','active'),
+            if folder and not inside(folder_of(n['path'],root),folder):continue
+            rows.append({'ref':f"{d}:{n['id']}",'id':n['id'],'domain':d,'title':n.get('title'),'type':n.get('type'),'status':n.get('status','active'),**({'folder':folder_of(n['path'],root)} if folder_of(n['path'],root) else {}),
                          'tags':n.get('tags') or [],'created':str(n.get('created') or ''),'updated':str(n.get('updated') or ''),'revision':n['revision'],'path':_relative(root,n['path'])})
             if isinstance(n.get('last_retirement'),dict):rows[-1]['last_retirement']={k:n['last_retirement'].get(k) for k in ('action','at','actor','reason')}
             if not reveal and (n.get('sources') or n.get('file_hashes')):
@@ -516,6 +519,7 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
     for each result the section and level the prompt hook would deliver (refs, headings and numbers; no note text)."""
     from .search import search_domains
     from .runtime import relevance_gate,scope_domains,parent_domains,child_domains,included_domains
+    from .note_folders import folder_of
     candidates=[] if explain else None
     parents=parent_domains(domain,config) if domain else []
     children=child_domains(domain,config) if domain else []
@@ -555,7 +559,8 @@ def _note_hits(root,domain,query,scope,limit,rebuild,filters,config,globals_,pri
         if hit.get('branchMark') and not hit.get('withheld'):hit['snippet']=hit['branchMark']+hit.get('snippet','')
     for hit in hits:
         hit['sourceScope']='active' if domain and hit['domain']==domain else 'global' if hit['domain'] in globals_ else 'parent' if hit['domain'] in parents else 'child' if hit['domain'] in children else 'included' if hit['domain'] in included else 'foreign'
-        hit.pop('path',None)
+        where=folder_of(hit.pop('path',None) or '',root)
+        if where:hit['folder']=where
     decisions={}
     if explain:
         from . import injection
@@ -593,8 +598,8 @@ def _search_scope(root,domain):
 
 # The forms of `search` and the flags each takes besides the query and --limit. A mode flag (--sources, --pages, --transcript, --links) chooses a form; without one,
 # a query or --file is a notes search and nothing else lists notes. Default --limit: 5, pages 10, list 200.
-SEARCH_FLAGS={'notes':{'--file','--scope','--filter','--rebuild','--explain','--type','--tag','--status','--project','--all-domains','--session'},'sources':set(),'pages':{'--all-domains'},'transcript':{'--session','--all'},'links':{'--all-domains','--status'},
-              'list':{'--type','--tag','--status','--project','--all-domains','--with-summary','--offset'}}
+SEARCH_FLAGS={'notes':{'--file','--scope','--filter','--rebuild','--explain','--type','--tag','--status','--project','--folder','--all-domains','--session'},'sources':set(),'pages':{'--all-domains'},'transcript':{'--session','--all'},'links':{'--all-domains','--status'},
+              'list':{'--type','--tag','--status','--project','--folder','--all-domains','--with-summary','--offset'}}
 SEARCH_LIMIT={'notes':5,'sources':5,'pages':10,'transcript':5,'list':200}
 SEARCH_FORM={'notes':'a notes search (a query)','sources':'search --sources','pages':'search --pages','transcript':'search --transcript','links':'search --links','list':'a list of notes (no query)'}
 SEARCH_ALT={}
@@ -606,7 +611,7 @@ def _search_form(args):
     query=bool(args.query.strip())
     form=modes[0] if modes else 'notes' if query or args.file else 'list'
     given={'--file':args.file,'--scope':args.scope,'--filter':args.filter,'--rebuild':args.rebuild,'--explain':args.explain,'--type':args.type,'--tag':args.tag,'--status':args.status,
-           '--project':args.project,'--all-domains':args.all_domains,'--with-summary':args.with_summary,'--offset':args.offset,'--session':args.session,'--all':args.all}
+           '--project':args.project,'--folder':args.folder,'--all-domains':args.all_domains,'--with-summary':args.with_summary,'--offset':args.offset,'--session':args.session,'--all':args.all}
     for flag,value in given.items():
         if (value is None or value is False or value==[]) or flag in SEARCH_FLAGS[form]:continue
         raise ValueError(f"{flag} does not go with {SEARCH_FORM[form]}; it goes with {' or '.join(SEARCH_FORM[f] for f,flags in SEARCH_FLAGS.items() if flag in flags)}"+(f"; a notes search uses {SEARCH_ALT[flag]}" if flag in SEARCH_ALT else ''))
@@ -805,7 +810,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Install the n
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
  'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip file','import':'Import an exported zip','confirm':'Mark a note still true',
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
- 'rewrite':'Rewrite several note bodies','replace':'Replace one text in every note of a domain, after a preview','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
+ 'rewrite':'Rewrite several note bodies','folder':'Move or rename a note folder','folders':'List note folders with their note counts','replace':'Replace one text in every note of a domain, after a preview','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
  'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types or --baseline)','rebuild':'Rebuild search indexes',
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
@@ -820,8 +825,8 @@ HELP_GROUPS=(
  ('Everyday',('help','start','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
  ('Maintenance',('review','maintenance','job','learning','aliases','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','restructure','remap','promote','source','project','system','type')),
- ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('replace','delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
- ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','mcp','version')))
+ ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('replace','folder','delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
+ ('Admin',('setup','upgrade','bind','unbind','config','domains','folders','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','mcp','version')))
 
 def _grouped_commands():
     width=max(len(name) for _,names in HELP_GROUPS for name in names)+2
@@ -1081,6 +1086,7 @@ def build_parser():
     p.add_argument('--type',type=_type_name,action='append',help='Only this note type (repeatable)')
     p.add_argument('--tag',action='append',default=[],help='Only notes with this tag (repeatable: all must match)')
     p.add_argument('--project',help='Only notes tagged project/SLUG')
+    p.add_argument('--folder',help='Only notes in this note folder and its subfolders')
     p.add_argument('--all-domains',action='store_true',help='Search every domain folder, not only --domain')
     p.add_argument('--with-summary',action='store_true',help='A list: add summary, files and actions {open, done} to each row')
     p.add_argument('--offset',type=int,help='A list: skip this many rows')
@@ -1219,9 +1225,18 @@ def build_parser():
     p.add_argument('--type',type=_type_name,action='append',help='Only notes of this type (repeatable)')
     p.add_argument('--tag',action='append',default=[],help='Only notes with this tag (repeatable: all must match)')
     p.add_argument('--project',help='Only notes tagged project/SLUG')
+    p.add_argument('--folder',help='Only notes in this note folder and its subfolders')
     p.add_argument('--apply',action='store_true',help='Write the change; without it the command only shows the matches')
     p.add_argument('--expected-revision',help='With --apply: the revision the preview printed')
     p.add_argument('--session')
+    p=sub('folders')
+    p.add_argument('--all-domains',action='store_true',help='Every domain folder, not only --domain')
+    p=sub('folder')
+    fs=p.add_subparsers(dest='action',required=True,metavar='ACTION')
+    q=fs.add_parser('move',description='Move or rename a note folder with its subfolders and archived notes (journaled, undoable)',help='Move or rename a note folder')
+    common(q,True)
+    q.add_argument('old',help='The folder, such as auth/tokens')
+    q.add_argument('new',help='Its new path; none: the top level')
     p=sub('merge')
     p.add_argument('--payload-file',type=Path,help='JSON {"target": "DOMAIN:ID@REVISION", "sources": ["DOMAIN:ID@REVISION", ...], "body": "..."}; default: stdin')
     p=sub('history')
@@ -1901,6 +1916,8 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
             data['rule']=True
         if args.review_by:
             data['review_by']=args.review_by
+        if args.folder is not None:
+            data['folder']=args.folder
         files,_=_file_args(args,domain,root)
         if files:
             data['files']=files
@@ -1914,7 +1931,7 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
     else:
         beside=[('--title',args.title),('--tag',args.tag),('--tags',args.tags),('--prefix',args.prefix),('--type',args.type),('--context',args.context),
                 ('--idempotency-key',args.idempotency_key),('--allow-similar',args.allow_similar),('--supersedes',args.supersedes),('--drop-links',args.drop_links),
-                ('--review-by',args.review_by),('--file',args.file),('--files',args.files),('--command',args.shell_command),('--source',args.source),('--pin',args.pin),('--rule',args.rule)]+[('--'+f,getattr(args,f)) for f in CAPTURE_FACETS]
+                ('--review-by',args.review_by),('--folder',args.folder),('--file',args.file),('--files',args.files),('--command',args.shell_command),('--source',args.source),('--pin',args.pin),('--rule',args.rule)]+[('--'+f,getattr(args,f)) for f in CAPTURE_FACETS]
         ignored=[flag for flag,given in beside if given]
         if ignored:
             raise ValueError('A JSON payload carries its own fields; put these in the payload instead of passing '+', '.join(ignored))
@@ -2007,6 +2024,7 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
     return result
 
 def _cmd_search(args,root,domain,cwd,session,subs):
+    from .note_folders import clean as clean_folder
     form=_search_form(args)
     if form=='transcript':
         from .recall import search as recall
@@ -2023,7 +2041,7 @@ def _cmd_search(args,root,domain,cwd,session,subs):
         else:
             raise ValueError(UNBOUND)
         list_tags=list(args.tag)+([args.project if args.project.startswith('project/') else 'project/'+args.project] if args.project else [])
-        return dict(note_links(root,domains,args.status or 'active'),mode='links') if form=='links' else list_notes(root,domains,args.status or 'active',args.type or (),list_tags,max(0,args.offset or 0),max(1,min(1000,args.limit)),args.with_summary,reveal=_sees_withheld(args))
+        return dict(note_links(root,domains,args.status or 'active'),mode='links') if form=='links' else list_notes(root,domains,args.status or 'active',args.type or (),list_tags,max(0,args.offset or 0),max(1,min(1000,args.limit)),args.with_summary,reveal=_sees_withheld(args),folder=clean_folder(args.folder))
     if form=='pages':
         if args.all_domains:
             names=[d['name'] for d in list_domains(root)['domains']]
@@ -2081,6 +2099,8 @@ def _cmd_search(args,root,domain,cwd,session,subs):
         _add_filter('tag',args.project if args.project.startswith('project/') else 'project/'+args.project)
     if args.status:
         _add_filter('status',args.status)
+    if clean_folder(args.folder):
+        filters['folder']=clean_folder(args.folder)
     if args.file:
         from .common import domain_prefixes,display_path
         given=Path(args.file).expanduser()
@@ -2137,6 +2157,8 @@ def _cmd_read(args,root,domain,cwd,session,subs):
     d,n=_reference(args.reference,domain,root)
     path,note=find_note(n,d,root)
     result={k:v for k,v in note.items() if k not in {'body','path','digest','file_hashes'}}
+    from .note_folders import folder_of
+    if folder_of(path,root):result['folder']=folder_of(path,root)
     from .digests import stale_note,CLOSED
     stale=stale_note(note,root)
     if stale==CLOSED and not _sees_withheld(args):return _withheld_row(result,stale)
@@ -2194,7 +2216,7 @@ def _cmd_update(args,root,domain,cwd,session,subs):
     d,n=_reference(args.reference,domain,root)
     if args.tag and (args.add_tag or args.remove_tag):
         raise ValueError('--tag replaces all tags and cannot be combined with --add-tag or --remove-tag')
-    values=_payload(args) if args.payload_file or not any(getattr(args,k) is not None for k in ('title','body','body_file','tag','add_tag','remove_tag','type','context','review_by','pin','rule','file','files','shell_command','source','branch','subject','concern','platform','technology','project','system','distinct','not_distinct')+SECTION_ARGS+AMEND_ARGS+ITEM_ARGS) else {}
+    values=_payload(args) if args.payload_file or not any(getattr(args,k) is not None for k in ('title','body','body_file','tag','add_tag','remove_tag','type','context','review_by','pin','rule','file','files','shell_command','source','branch','subject','concern','platform','technology','project','system','distinct','not_distinct','folder')+SECTION_ARGS+AMEND_ARGS+ITEM_ARGS) else {}
     if args.title is not None:
         values['title']=args.title
     if args.body is not None:
@@ -2227,7 +2249,7 @@ def _cmd_update(args,root,domain,cwd,session,subs):
             tags=(args.tag or [])+facet_tags
             if tags:
                 values['tags']=tags
-        for key in ('type','context','review_by'):
+        for key in ('type','context','review_by','folder'):
             if getattr(args,key) is not None:
                 values[key]=getattr(args,key)
         if args.pin is not None:
@@ -2260,6 +2282,13 @@ def _cmd_update(args,root,domain,cwd,session,subs):
                 from .notes import check_revision
                 check_revision(current['revision'],revision,f'{d}:{n}')
                 return {'ok':True,'id':n,'status':'unchanged','branch':current.get('branch')}
+        if set(values)=={'folder'} and not (args.distinct or args.not_distinct):
+            from .note_folders import clean as clean_folder,folder_of,spelled
+            from .notes import check_revision
+            kept=folder_of(current['path'],root)
+            if spelled(root,d,clean_folder(values['folder']))==kept:
+                check_revision(current['revision'],revision,f'{d}:{n}')
+                return {'ok':True,'id':n,'status':'unchanged','folder':kept or None}
         if 'actor' in values:
             raise ValueError('Cannot update: actor')
         other=None
@@ -2902,12 +2931,26 @@ def _cmd_governance_ops(args,root,domain,cwd,session,subs):
     if cmd=='rewrite':
         from .notes import rewrite
         return rewrite(_payload(args),domain,root)
+    if cmd=='folders':
+        from .note_folders import tree
+        from .notes import domain_folders
+        if not domain and not args.all_domains:
+            raise ValueError(UNBOUND)
+        return tree(root,domain_folders(root) if args.all_domains else [domain])
+    if cmd=='folder':
+        from .note_folders import move
+        if not domain:
+            raise ValueError(UNBOUND)
+        return move(root,domain,args.old,args.new)
     if cmd=='replace':
         from . import text_replace
         if not domain:
             raise ValueError(UNBOUND)
         tags=args.tag+([args.project if args.project.startswith('project/') else 'project/'+args.project] if args.project else [])
         filters={**({'type':args.type} if args.type else {}),**({'tag':tags} if tags else {})}
+        if args.folder:
+            from .note_folders import clean as clean_folder
+            filters['folder']=clean_folder(args.folder)
         if not args.apply:
             if args.expected_revision:
                 raise ValueError('--expected-revision goes with --apply')
@@ -3090,7 +3133,7 @@ _COMMAND_HANDLERS={
     'overlay-sync-all':_cmd_sync_ops,'overlay-teardown':_cmd_sync_ops,'sync':_cmd_sync_ops,'overlay-build':_cmd_sync_ops,
     'logs':_cmd_store_ops,'backup':_cmd_store_ops,'housekeep':_cmd_store_ops,'restore-backup':_cmd_store_ops,
     'migrate':_cmd_store_ops,'rebuild':_cmd_store_ops,'validate':_cmd_store_ops,'rebaseline':_cmd_store_ops,
-    'rewrite':_cmd_governance_ops,'replace':_cmd_governance_ops,'undo':_cmd_governance_ops,'retag':_cmd_governance_ops,
+    'rewrite':_cmd_governance_ops,'replace':_cmd_governance_ops,'folder':_cmd_governance_ops,'folders':_cmd_governance_ops,'undo':_cmd_governance_ops,'retag':_cmd_governance_ops,
     'remap':_cmd_governance_ops,'promote':_cmd_governance_ops,
     'ingest':_cmd_ingest_ops,'export':_cmd_ingest_ops,'import':_cmd_ingest_ops,
     'ingest-scan':_cmd_ingest_ops,'ingest-skip':_cmd_ingest_ops,'source-sync':_cmd_ingest_ops,

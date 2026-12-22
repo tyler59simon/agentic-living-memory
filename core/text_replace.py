@@ -70,7 +70,7 @@ def _scan(root,domain,old,new,filters,word):
         body,found,left=_swap(note['body'],pattern,new)
         skipped+=left
         if not found:continue
-        if len(rows)>=MAX_NOTES:raise ValueError(f'more than {MAX_NOTES} notes match; narrow it with --type, --tag or --project')
+        if len(rows)>=MAX_NOTES:raise ValueError(f'more than {MAX_NOTES} notes match; narrow it with --type, --tag, --project or --folder')
         shown=[_line(note['body'],m.start(),m.end()) for m in found]
         rows.append({'ref':ref,'title':note['title'],'revision':note['revision'],'count':len(found),
                      'matches':[{'line':n,'text':t} for n,t in shown]})
