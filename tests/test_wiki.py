@@ -46,6 +46,10 @@ class Fixture(StoreFixture):
         return ids
 
 class Model(Fixture):
+    def test_the_lead_ends_at_the_first_list_table_or_code(self):
+        self.add('How to run','Run it with care:\n\n```bash\ngit status\n```\n\n- one\n- two')
+        note=next(n for n in wiki.wiki_model('demo',self.root)['notes'] if n['title']=='How to run')
+        self.assertEqual(note['lead'],'Run it with care:');self.assertIn('```bash\ngit status\n```',note['body']);self.assertIn('- one\n- two',note['body'])
     def test_projects_sections_and_tree(self):
         ids=self.sample();m=wiki.wiki_model('demo',self.root);notes={n['id']:n for n in m['notes']}
         self.assertEqual([p['slug'] for p in m['projects']],['hive','lm','general'])   # by page count, General last
@@ -284,6 +288,14 @@ class Diagrams(Fixture):
         return json.loads(done.stdout)
 
     def md(self,body):return self.node(MD_STUB+wiki.MARKDOWN_JS+'console.log(JSON.stringify(show(markdown('+json.dumps(body)+'))))')
+
+    def test_steps_keep_their_numbers(self):
+        script=lambda body:MD_STUB.replace("setAttribute:function(){}","setAttribute:function(k,v){if(k==='start')this.className='from'+v}")+wiki.MARKDOWN_JS+'console.log(JSON.stringify(show(markdown('+json.dumps(body)+'))))'
+        tags=lambda body:[k[0] for k in self.node(script(body))[2]]
+        self.assertEqual(tags('1. First\n\n```\na\n```\n\n2. Second'),['ol','pre','ol.from2'])
+        self.assertEqual(tags('1. **Stop**\n- run a\n- run b\n2. **Start**'),['ol','ul','ol.from2'])
+        self.assertEqual(tags('| a | b |\n|:-|-|\n| 1 | 2 |'),['div.tbl'])
+        self.assertNotIn('"em"',json.dumps(self.md('Copy *.py and *.js files.')));self.assertIn('"em"',json.dumps(self.md('A *soft* word.')))
 
     def test_the_bundle_is_pinned_and_safe_to_inline(self):
         import hashlib

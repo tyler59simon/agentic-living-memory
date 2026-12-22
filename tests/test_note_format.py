@@ -27,6 +27,16 @@ LEGACY = ('## 📌 Executive Summary\nEdit the source repo.\n\n---\n\n'
 
 
 class Layout(unittest.TestCase):
+    def test_keep_opening_says_whether_the_body_holds_the_summary(self):
+        self.assertEqual(nf.keep_opening('Same.','Same.\n\nMore.')[1],True)   # equal text, and still held: the flag must not replace it
+        self.assertIn('More.',nf.keep_opening('Same.','Same.\n\nMore.')[0])
+        self.assertEqual(nf.keep_opening('Same.','Same.'),('Same.',False))
+
+    def test_plain_keeps_the_stars_of_code_and_formulas(self):
+        for text in ('The job runs on cron `0 3 * * *` UTC.','It copies `*.py` and `*.json` files.','The price * qty * rate is due.'):
+            with self.subTest(text=text):self.assertEqual(nf.plain(text),text)
+        self.assertEqual(nf.plain('A **bold** and *soft* word, **run `ls *.py` first**.'),'A bold and soft word, run `ls *.py` first.')
+
     def test_plain_text_becomes_the_summary(self):
         self.assertEqual(nf.format_body('The cache is disposable.'), 'The cache is disposable.')
         self.assertEqual(nf.sections('The cache is disposable.')['summary'], 'The cache is disposable.')

@@ -8,10 +8,21 @@ from .note_types import NOTE_TYPES,TYPE_NAME
 from .links import note_links
 
 def _payload(args):
-    if getattr(args,'payload_file',None):raw=args.payload_file.read_text(encoding='utf-8')
-    else:raw=sys.stdin.read()
+    # UTF-8 with or without a BOM, whatever the console's code page is: PowerShell 5.1 writes a BOM, and Python before 3.15 reads stdin as cp1252 on Windows.
+    if getattr(args,'payload_file',None):raw=args.payload_file.read_text(encoding='utf-8-sig')
+    else:raw=sys.stdin.buffer.read().decode('utf-8-sig') if hasattr(sys.stdin,'buffer') else sys.stdin.read()
     if len(raw.encode())>1024*1024:raise ValueError('Payload exceeds 1 MiB')
     return json.loads(raw)
+def _keep_opening(args,body):
+    """A new body with --summary put before its opening text; the flag is then spent, so it does not replace that text (note_format.keep_opening)."""
+    from .note_format import keep_opening
+    merged,held=keep_opening(args.summary,body)
+    if held:args.summary=None
+    return merged
+def _payload_object(args):
+    data=_payload(args)
+    if not isinstance(data,dict):raise ValueError(f'{args.command} takes a JSON object, such as {{"expected_revision": "REV"}}')
+    return data
 def _reference(value,domain,root):
     """(domain, full note ID) for a ref, a unique ID prefix, or an exact note title."""
     from .notes import resolve_ref
@@ -133,8 +144,12 @@ def _file_args(args,domain,root,existing=()):
     files=[] if args.files=='none' else list(existing)
     for value in args.file or []:
         path=Path(value).expanduser()
-        # The bound folder itself (a repo's codebase map) is stored as '.', like any other project-relative path.
-        files.append((display_path(path.resolve(),prefixes) or '.') if path.is_absolute() else value)
+        if len(prefixes)>1 and str(path)=='.':
+            here=Path(args.cwd or '.').resolve()
+            path=next((p for p in prefixes if here.is_relative_to(p)),path)   # the bound folder the command runs in
+        # '.' is the domain's first bound folder (a repo's codebase map), as maps._resolve reads it; another bound folder keeps its path.
+        full=path.resolve()
+        files.append((full.as_posix() if full in prefixes[1:] else display_path(full,prefixes) or '.') if path.is_absolute() else value)
     if args.files=='auto':files+=touched
     from .repository import clean_files
     files=clean_files(files)
@@ -699,7 +714,7 @@ def next_step(code,message,command=None):
     if code=='revision_required':return 'Read the note first (read REF prints its revision), then pass it: --expected-revision REVISION, or REF@REVISION for the other notes a command names.'
     if message.startswith('stale_revision'):return 'Someone changed the note after you read it: read it again, redo your change on what it holds now, and pass the new revision.'
     if message.startswith('unbound_project'):return 'Pass --domain DOMAIN (alm domains lists them), or bind this folder with: bind DOMAIN FOLDER'
-    if message.startswith('no_store'):return 'Check the --root path. To start a store, create the folder, then run: bind DOMAIN PROJECT_FOLDER --root FOLDER'
+    if message.startswith('no_store'):return 'Check the --root path. To start a store, create the folder, then run: --root FOLDER bind DOMAIN PROJECT_FOLDER, then: --root FOLDER migrate --schema'
     if message.startswith('bad_arguments'):return f"Run: {command or 'alm'} --help"
     if message.startswith('rule_type'):return 'Pass --type policy or --type preference with --rule, or leave --rule out (a rule note takes --no-rule before it changes type)'
     if message.startswith('not_found: no operation'):return 'List operation IDs with: history'
@@ -1893,6 +1908,10 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
         if args.session:
             data.update(session_id=args.session,turn_id=_turn(root,args.session,args.turn))
     elif args.items or args.content_file or structured:
+        if args.payload_file:
+            raise ValueError('--payload-file carries the whole note; pass it alone, or give the note with --title and its flags')
+        if args.content_file and len(args.items)>1:
+            raise ValueError(f'--content-file holds the body: give the title with --title (or as the one positional value), not {len(args.items)} positional values')
         if args.title and args.items:
             raise ValueError(f"capture --title takes no positional values, got {len(args.items)} ({str(args.items[0])[:60]!r}...): "
                              "pass each bullet with its own flag (--detail 'A' --detail 'B')")
@@ -1900,9 +1919,11 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
             domain,title,body=args.items
         elif len(args.items)==2:
             title,body=args.items
-        elif args.content_file and args.title:
-            title=args.title
-            body=args.content_file.read_text(encoding='utf-8')
+        elif args.content_file and (args.title or args.items):
+            title=args.title or args.items[0]
+            body=args.content_file.read_text(encoding='utf-8-sig')
+            if args.summary:
+                body=_keep_opening(args,body)
         elif structured and (args.title or len(args.items)==1):
             title=args.title or args.items[0]
             body=''
@@ -2191,7 +2212,11 @@ def _cmd_read(args,root,domain,cwd,session,subs):
         result['branch_state']=branches.state(note['branch'],branches.View(cwd,root))
         label=branches.label(note['branch'],result['branch_state'])
         if label:result['branch_label']=label.strip().rstrip(':')
-    if args.section:
+    if args.section and args.section.strip().casefold()=='summary':   # units keep the summary apart from the headed sections
+        from .note_format import parts
+        text=next((t for key,_,t in parts(note['body']) if key=='summary'),'').strip()
+        result.update(section={'heading':'Summary','role':'summary','lines':None},body=text[:max(0,min(64000,args.max_chars))],truncated=len(text)>max(0,min(64000,args.max_chars)))
+    elif args.section:
         from .units import extract,_norm,_sections,role_of
         from .repository import parse_text
         wanted=_norm(args.section)
@@ -2230,7 +2255,7 @@ def _cmd_update(args,root,domain,cwd,session,subs):
     d,n=_reference(args.reference,domain,root)
     if args.tag and (args.add_tag or args.remove_tag):
         raise ValueError('--tag replaces all tags and cannot be combined with --add-tag or --remove-tag')
-    values=_payload(args) if args.payload_file or not any(getattr(args,k) is not None for k in ('title','body','body_file','tag','add_tag','remove_tag','type','context','review_by','pin','rule','file','files','shell_command','source','branch','subject','concern','platform','technology','project','system','distinct','not_distinct','folder')+SECTION_ARGS+AMEND_ARGS+ITEM_ARGS) else {}
+    values=_payload_object(args) if args.payload_file or not any(getattr(args,k) is not None for k in ('title','body','body_file','tag','add_tag','remove_tag','type','context','review_by','pin','rule','file','files','shell_command','source','branch','subject','concern','platform','technology','project','system','distinct','not_distinct','folder')+SECTION_ARGS+AMEND_ARGS+ITEM_ARGS) else {}
     if args.title is not None:
         values['title']=args.title
     if args.body is not None:
@@ -2247,6 +2272,8 @@ def _cmd_update(args,root,domain,cwd,session,subs):
             if 'body' in values:
                 raise ValueError('--replace edits the stored body and cannot be combined with a new body (--body, --body-file or a payload body)')
             check_revision(current['revision'],_need_revision(values.get('expected_revision') or args.expected_revision,args.reference),f'{d}:{n}')
+        if args.summary and isinstance(values.get('body'),str):
+            values['body']=_keep_opening(args,values['body'])   # a new body's opening text; the stored body's summary is replaced
         if any(getattr(args,k) for k in SECTION_ARGS+AMEND_ARGS) or _item_args(args):
             values['body']=_update_body(args,values['body'] if 'body' in values else stored,args.type or current.get('type'),root)
         if isinstance(values.get('body'),str):
@@ -2474,7 +2501,9 @@ def _cmd_timeline(args,root,domain,cwd,session,subs):
     else:
         at=len(notes)-1
     before,after=max(0,min(50,args.before)),max(0,min(50,args.after))
-    rows=[{'ref':f"{domain}:{n['id']}",'short_ref':short_ref(domain,n['id']),'date':when(n)[:10],'type':n.get('type'),'title':n['title'],'status':n.get('status','active'),'revision':n.get('revision'),**({'anchor':True} if i==at else {})}
+    from .digests import withheld_refs
+    hidden=withheld_refs(root,[domain])
+    rows=[{'ref':f"{domain}:{n['id']}",'short_ref':short_ref(domain,n['id']),'date':when(n)[:10],'type':n.get('type'),'title':'Withheld note' if f"{domain}:{n['id']}" in hidden else n['title'],'status':n.get('status','active'),'revision':n.get('revision'),**({'anchor':True} if i==at else {})}
           for i,n in enumerate(notes) if at-before<=i<=at+after]
     return {'ok':True,'domain':domain,'by':args.by,'anchor':rows[min(at,before)]['ref'],'notes':rows}
 
@@ -2507,7 +2536,7 @@ def _cmd_state_change(args,root,domain,cwd,session,subs):
         return result
     if cmd=='delete':
         return change(n,d,'delete',root,_need_revision(args.expected_revision,args.reference))
-    values=_payload(args) if args.payload_file else {}
+    values=_payload_object(args) if args.payload_file else {}
     if 'actor' in values:
         raise ValueError('Cannot archive with an actor field: the controller records who acts')
     result=change(n,d,'archive',root,_need_revision(values.pop('expected_revision',None) or args.expected_revision,args.reference),**values)
@@ -2835,9 +2864,13 @@ def _cmd_batch(args,root,domain,cwd,session,subs):
         raise ValueError('Batch requires 1..20 argv objects')
     result=[]
     from .runtime import _subcommand
-    for item in batch:
-        if set(item)!={'argv'} or not isinstance(item['argv'],list) or any(not isinstance(v,str) for v in item['argv']) or not item['argv'] or _subcommand(item['argv']) in {'batch','mcp'}:
+    for item in batch:   # every item is checked before the first one runs
+        if not isinstance(item,dict) or set(item)!={'argv'} or not isinstance(item['argv'],list) or any(not isinstance(v,str) for v in item['argv']) or not item['argv'] or _subcommand(item['argv']) in {'batch','mcp'}:
             raise ValueError('Invalid batch command')
+    def reply(text):
+        try:return json.loads(text) if text.strip() else None
+        except ValueError:return {'text':text[:16000]}   # --help
+    for item in batch:
         out=io.StringIO()
         error=io.StringIO()
         prefix=['--root',str(root),'--cwd',str(cwd),'--actor',args.actor]+(['--domain',domain] if domain else [])
@@ -2847,9 +2880,12 @@ def _cmd_batch(args,root,domain,cwd,session,subs):
                 code=main(prefix+item['argv'])
             except SystemExit as exc:
                 code=exc.code
+            except Exception as exc:   # the receipts of the items before this one must still reach the caller
+                code=1
+                error.write(f'{type(exc).__name__}: {exc}')
             finally:
                 _IN_BATCH[0]-=1
-        result.append({'exit_code':code,'result':json.loads(out.getvalue()) if out.getvalue().strip() else None,'error':error.getvalue()[:1000] or None})
+        result.append({'exit_code':code,'result':reply(out.getvalue()),'error':error.getvalue()[:1000] or None})
     return result
 
 def _cmd_registry(args,root,domain,cwd,session,subs):
@@ -3131,7 +3167,11 @@ def _cmd_misc(args,root,domain,cwd,session,subs):
         from .search import readonly_query
         if not domain:
             raise ValueError(UNBOUND)
-        return readonly_query(domain,args.sql,root)
+        import sqlite3
+        try:
+            return readonly_query(domain,args.sql,root)
+        except sqlite3.Error as exc:
+            raise ValueError(f'query: {exc}') from None
     if cmd=='ask':
         if not domain:
             raise ValueError(UNBOUND)

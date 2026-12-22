@@ -7,7 +7,7 @@ child domain (a repo bound on its own under the session's folder) is still found
 from __future__ import annotations
 import json,os,re,sqlite3,subprocess
 from pathlib import Path
-from .common import domain_prefixes,git_root,resolve_domain,memory_root,repo_identity,repo_label,head_oid,global_domains,parse_iso
+from .common import domain_prefixes,git_root,resolve_domain,memory_root,repo_identity,repo_label,head_oid,global_domains,parse_iso,ro_uri
 
 MAP_BUDGET=3000  # the body, marker included; the header line is extra
 MAX_MAPS=2
@@ -29,7 +29,8 @@ def _resolve(raw,domain,bindings):
     if not path.is_absolute():
         prefixes=domain_prefixes(domain,bindings)
         if not prefixes:return None
-        path=prefixes[0] if text=='.' else prefixes[0]/text
+        # A path under any bound folder is stored relative (common.display_path): the folder that holds it, else the first.
+        path=prefixes[0] if text=='.' else next((p/text for p in prefixes if (p/text).exists()),prefixes[0]/text)
     try:return path.resolve()
     except (OSError,ValueError):return None
 
@@ -79,7 +80,7 @@ def _rows(domain,root,kind='map',verify=True):
     db_path=folder/'search.sqlite3'
     if db_path.exists():
         try:
-            db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(db_path),uri=True)
             try:rows=db.execute(f"SELECT id,title,updated,files,body,path,revision,type,repo,sources,file_hashes,checked FROM notes WHERE status='active' AND type IN ({','.join('?'*len(kinds))})",kinds).fetchall()
             except sqlite3.OperationalError:rows=[r+('','','') for r in db.execute(f"SELECT id,title,updated,files,body,path,revision,type,repo FROM notes WHERE status='active' AND type IN ({','.join('?'*len(kinds))})",kinds)]   # an index from before file hashes
             finally:db.close()

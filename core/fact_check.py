@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-_FENCE = re.compile(r'(?ms)^[ \t]{0,3}((`){3,}|(~){3,})[^\n]*\n(.*?)^[ \t]{0,3}\1(?:\2|\3)*[ \t]*$')   # a closer may be longer
+_FENCE = re.compile(r'(?ms)^[ \t]*((`){3,}|(~){3,})[^\n]*\n(.*?)^[ \t]*\1(?:\2|\3)*[ \t]*$')   # a closer may be longer
 _SPAN = re.compile(r'(?<!`)`([^`\n]+)`(?!`)')
 _URL = re.compile(r'https?://[^\s<>()\[\]`"\']+')
 _WIKI = re.compile(r'\[\[([^\]\n]+)\]\]')
@@ -81,6 +81,8 @@ def _unit_form(text):
 
 
 def _present(kind, token, text, squashed, unslashed, found):
+    if (kind, token) in found:   # read out of the new text by the same rules (10 MB/s, HOOK-4/HOOK-5): unchanged text always passes
+        return True
     if kind == 'pull':
         return re.search(r'(?i)(?:\bPR\s*#?|(?<![\w&])#|/pull/)' + token + r'\b', text) is not None
     if kind == 'link':   # a link must stay a link: [[Policy]] turned into plain Policy is lost

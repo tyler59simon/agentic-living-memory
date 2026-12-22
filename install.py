@@ -268,6 +268,24 @@ def next_steps() -> tuple:
     return steps, current
 
 
+def not_wired() -> list:
+    """The harnesses found on this machine that were never wired; an update leaves them out of next_steps()."""
+    from core.wiring import needs_rewire
+    from integrations import setup
+    found = []
+    for h in HARNESSES:
+        try:
+            if harness_home(h).is_dir() and needs_rewire(h, setup, INSTALL_DIR) is None:
+                found.append(h)
+        except Exception:   # next_steps() lists a harness it cannot tell about
+            continue
+    return found
+
+
+def setup_step(harness) -> str:
+    return f'"{sys.executable}" "{INSTALL_DIR / "integrations" / "setup.py"}" {harness} --hooks'
+
+
 def print_next_steps(summary) -> None:
     """After an install, the wiring commands, ready to paste into PowerShell, on stderr (stdout stays the JSON result)."""
     steps = summary.get('next_steps') or []
@@ -293,6 +311,10 @@ def print_summary(result, store=None) -> None:
     agents = (['wired ' + ', '.join(wired)] if wired else []) + ([f'wiring is current ({", ".join(current)})'] if current else [])
     if agents:
         lines.append('  Agents:   ' + '; '.join(agents))
+        for h in not_wired():
+            lines.append(f'  Not wired: {h}; to wire it, run: {_lead()}{setup_step(h)}')
+    elif not summary.get('next_steps') and not_wired():
+        lines.append(f'  Agents:   none wired ({", ".join(not_wired())} found); to wire them, run install.py --wire-all')
     elif not summary.get('next_steps'):
         lines.append('  Agents:   none found; after installing Claude Code, Codex, Copilot, Factory or Antigravity CLI, run install.py again')
     bound = result.get('bound')
@@ -594,6 +616,8 @@ def main() -> int:
             # At a terminal an install wires by default. A run without one (alm upgrade, and the upgrader of copies installed
             # earlier, which run this checkout's install.py) wires only with --wire-all: a plain upgrade never rewires.
             wire = args.wire_all or (not args.no_wire and not args.apply_plan and _interactive())
+            if wire and not summary.get('next_steps') and not summary.get('wiring_current'):
+                summary['next_steps'] = [setup_step(h) for h in not_wired()]   # nothing is wired yet: an agent installed since, as on a first install
             if wire and summary.get('next_steps'):
                 wire_warnings = []
                 wired, wire_errors = wire_harnesses(summary['next_steps'], warnings=wire_warnings)

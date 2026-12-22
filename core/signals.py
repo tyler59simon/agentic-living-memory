@@ -20,7 +20,7 @@ TRANSIENT = re.compile(r"\b(?:for now|for the moment|this time|just this once|ri
 SIGNALS = (
     ('remember', re.compile(r"\b(?:remember (?:that|this|we|it)|keep in mind|for (?:the )?record|don'?t forget(?! to\b))\b", re.I)),
     ('decision', re.compile(
-        r"\b(?:we decided|i(?:'ve)? decided|we(?:'ve| have)? (?:agreed|chosen|settled on)"
+        r"\b(?:we(?:'ve| have)? decided|i(?:'ve| have)? decided|we(?:'ve| have)? (?:agreed|chosen|settled on)"
         r"|the decision is|effective (?:immediately|today|from|as of)|(?<!\byou )(?:is|are) (?:not )?(?:allowed|permitted|prohibited)|(?:we|the team) must (?:never|not|always|stay|remain))\b|\bdecision:",
         re.I,
     )),
@@ -93,7 +93,7 @@ def signals_of(prompt, skip=None):
     if not isinstance(prompt, str) or MACHINE_PROMPT.match(prompt):
         return []
     plain = IGNORED.sub(' ', prompt)
-    own = QUOTED.sub(' ', plain)
+    own = QUOTED.sub(' ', plain).replace('’', "'")   # a typed don’t reads as don't
     # Same length as `own`, so a statement found in the masked text is cut from the original at the same place.
     masked = INLINE_QUOTED.sub(lambda m: '_' * len(m.group()), own)
     statements = [(own[a:b], masked[a:b]) for a, b in _spans(masked)]

@@ -332,6 +332,10 @@ def _restore_backup(root,source,max_member_bytes=None,max_total_bytes=None):
     summary={'source':source.name,'write':sum(1 for v in changes.values() if v is not None),
              'delete':sum(1 for v in changes.values() if v is None),'unchanged':unchanged}
     if skipped:summary['skipped_unreadable']=sorted(skipped)
+    if changes.get('bindings.json'):   # the notes of a domain newer than the snapshot stay, but its folders are no longer bound
+        try:lost=sorted(set(read_json(root/'bindings.json',{}).get('domains') or {})-set(saved))
+        except (ValueError,AttributeError):lost=[]   # damaged bindings are what this restore repairs
+        if lost:summary['unbound_domains']=lost
     from .docs import redact_summary
     if not changes:return {'ok':True,'status':'unchanged','summary':redact_summary(summary)}
     # The store as the restore leaves it must not hold a note whose custom type is unregistered or takes no action items.

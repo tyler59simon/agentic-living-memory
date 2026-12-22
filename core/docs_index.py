@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib,json,os,re,sqlite3,tempfile,time
 from pathlib import Path
 from . import sources
-from .common import file_lock
+from .common import file_lock,ro_uri
 from .paths import is_os_junk
 from .folder_policy import SERVED
 
@@ -125,7 +125,7 @@ def _readonly(root,domain):
     try:
         path=db_path(root,domain)
         if not path.is_file():return None
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=1.0)
+        db=sqlite3.connect(ro_uri(path),uri=True,timeout=1.0)
         if _sound(db):return db
     except (ValueError,sqlite3.Error):pass
     if db is not None:db.close()

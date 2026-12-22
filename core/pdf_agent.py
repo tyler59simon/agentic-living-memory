@@ -195,7 +195,7 @@ def section_packet(domain, doc, sid, notes_by_id):
     if not sources:
         return None, None
     keys = {f'N{i}': n for i, n in enumerate(sources, 1)}
-    bodies, cut = wa._fit_bodies({k: _clean(n['body']) for k, n in keys.items()})
+    bodies, cut = wa._fit_bodies({k: _clean('\n\n'.join(t for t in (n.get('lead'), n['body']) if t)) for k, n in keys.items()})   # the lead is the note's summary
     others, pkeys = [], {}
     for other in doc['sections']:
         if other['id'] != sid:
@@ -205,8 +205,6 @@ def section_packet(domain, doc, sid, notes_by_id):
     for k, n in keys.items():
         entry = {'key': k, 'title': _clean(n['title']), 'type': n['type'], 'tags': n['tags'][:12], 'files': [_clean(f) for f in n['files'][:5]],
                  'updated': n['updated'], 'body': bodies[k]}
-        if not bodies[k] and n.get('lead'):
-            entry['lead'] = _clean(n['lead'])
         if k in cut:
             entry['cut'] = True
         if n['id'] in (doc.get('refs') or ()):

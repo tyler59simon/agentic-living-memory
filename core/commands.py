@@ -9,6 +9,7 @@ from __future__ import annotations
 import json,re,sqlite3
 from pathlib import Path
 from typing import NamedTuple
+from .common import ro_uri
 from . import search
 
 MAX_COMMANDS=10
@@ -247,7 +248,7 @@ def command_notes(text,domains,root=None,limit=2):
         except ValueError:continue
         if not db_path.exists():continue
         try:
-            db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(db_path),uri=True)
             try:
                 # An index another release built holds commands extracted by older rules: give nothing until it is rebuilt.
                 if db.execute('PRAGMA user_version').fetchone()[0]!=search.INDEX_VERSION:continue

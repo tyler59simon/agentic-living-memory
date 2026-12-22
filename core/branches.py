@@ -9,7 +9,7 @@ merged nothing. A squash merge counts when the branch changed the note's files a
 from __future__ import annotations
 import json,os,re,subprocess
 from pathlib import Path
-from .common import git_root,head_branch,head_oid,ref_oid,default_branch,checkout_identity,resolve_domain,domain_prefixes,atomic_write,parse_iso
+from .common import git_root,head_branch,head_oid,ref_oid,default_branch,checkout_identity,resolve_domain,domain_prefixes,atomic_write,parse_iso,ro_uri
 from .repository import read_json,canonical_json,now,clean_files
 from . import clock
 
@@ -221,7 +221,7 @@ def attach(hits,root):
     for domain,group in wanted.items():
         found=None
         try:
-            db=sqlite3.connect((domain_dir(domain,root)/'search.sqlite3').as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(domain_dir(domain,root)/'search.sqlite3'),uri=True)
             try:found={i:(b,r) for i,b,r in db.execute(f"SELECT id,branch,revision FROM notes WHERE id IN ({','.join('?'*len(group))})",[h['id'] for h in group])}
             finally:db.close()
         except (sqlite3.Error,ValueError,OSError):found=None

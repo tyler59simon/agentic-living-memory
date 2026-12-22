@@ -329,7 +329,14 @@ def every_domain(args):
                 out.append({'domain': name, 'skipped': 'budget_reached'})
                 continue
             one = argparse.Namespace(**{**vars(args), 'domain': name, 'cwd': str(folders[0]), 'budget_usd': budget})
-            summary = run(one)
+            try:
+                summary = run(one)
+            except SystemExit as exc:   # one domain that cannot run does not stop the others
+                out.append({'domain': name, 'error': str(exc)})
+                failed += 1
+                if budget is not None:
+                    budget -= getattr(one, 'spent', 0.0)
+                continue
             out.append(summary)
             failed += bool(summary.get('batches_failed'))
             if budget is not None:
@@ -401,6 +408,7 @@ def run(args):
             rem = (args.budget_usd - spent) / len(wave) if args.budget_usd is not None else None
             for row in pool.map(lambda w: run_batch(args, *w, remaining_budget=rem) if rem is not None else run_batch(args, *w), wave):
                 spent += row['cost_usd']
+                args.spent = spent   # what every_domain takes off the shared budget when a later step of this domain fails
                 failed += bool(row['returncode'])
                 rows.append(row)
                 if not args.command_json:   # the default claude command: tell the model runner how claude did (core/runner.py)

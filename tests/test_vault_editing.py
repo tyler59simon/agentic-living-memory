@@ -47,6 +47,40 @@ class VaultEditing(StoreFixture):
     def body(self, note_id):
         return find_note(note_id, 'demo', self.root)[1]['body']
 
+    def test_a_copy_dragged_to_the_archive_or_another_domain_goes_back(self):
+        a = self.note()
+        copy, = self.built(a)
+        for folder in ('Archive/demo', 'Domains/other'):
+            with self.subTest(folder=folder):
+                stray = self.vault / folder / copy.name
+                stray.parent.mkdir(parents=True, exist_ok=True)
+                copy.rename(stray)
+                result = build_overlay('demo', self.vault, self.root)
+                self.assertEqual((result['applied'], result['conflicts']), ([], 1))
+                self.assertEqual(find_note(a['id'], 'demo', self.root)[1]['status'], 'active')
+                self.assertTrue(copy.is_file())
+                self.assertFalse(stray.exists())
+                self.assertIn('status: archived', self.status_page().read_text(encoding='utf-8'))
+
+    def test_a_dragged_copy_goes_back_with_its_vault_properties(self):
+        copy, = self.built(self.note())
+        self.edit(copy, '\n---\n', '\naliases:\n  - kv\n---\n')
+        build_overlay('demo', self.vault, self.root)
+        stray = self.vault / 'Archive/demo' / copy.name
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        copy.rename(stray)
+        build_overlay('demo', self.vault, self.root)
+        self.assertIn('- kv', copy.read_text(encoding='utf-8'))
+        self.assertFalse(stray.exists())
+
+    def test_a_title_edited_in_the_vault_takes_its_links_along(self):
+        a = self.note()
+        b = self.note(title='Points at it', body='See [[Cache]].')
+        copy, _ = self.built(a, b)
+        self.edit(copy, 'title: "Cache"', 'title: "Index cache"')
+        build_overlay('demo', self.vault, self.root)
+        self.assertIn('[[Index cache]]', self.body(b['id']))
+
     def test_body_edit_is_applied_and_can_be_undone(self):
         a = self.note()
         copy, = self.built(a)

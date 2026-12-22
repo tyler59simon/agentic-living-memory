@@ -183,6 +183,13 @@ class Validation(unittest.TestCase):
     def test_project_editions_are_files_with_a_prefix(self):   # AW-11
         self.assertEqual(wa.edition_path('r','demo','domain').name,'domain.json')
         for slug in ('hive','con','nul','com1','aux','prn'):self.assertEqual(wa.edition_path('r','demo',slug).name,f'project-{slug}.json')
+    def test_a_page_packet_holds_the_summary_of_a_note_with_sections(self):
+        n={'id':'x','title':'Retry limit','type':'decision','tags':[],'files':[],'updated':'2026-12-01','lead':'On 2026-12-01 Sam chose a retry limit of 7 attempts.','body':'## Why seven attempts won\nThe upstream recovers within a minute.'}
+        notes={'x':n}
+        edition={'sections':[{'key':'s','title':'S','blurb':'','pages':['p']}],'pages':{'p':{'title':'P','purpose':'','section':'s','plan':[n['id']]}}}
+        body=json.loads(wa.page_packet('demo','domain',edition,'p',notes)[0])['sources'][0]['body']
+        self.assertIn('retry limit of 7 attempts',body);self.assertIn('recovers within a minute',body)
+
     def test_page_packets_cut_the_longest_bodies_first(self):
         edition={'sections':[{'key':'a1','title':'Core','blurb':'b','pages':['pg1','pg2']}],'pages':{'pg1':{'title':'One','purpose':'p','section':'a1','plan':['x','y','z']},'pg2':{'title':'Two','purpose':'q'}}}
         note=lambda i,size:{'id':i,'title':i,'type':'knowledge','tags':[],'files':[],'updated':'2026-01-01','lead':'','body':'w'*size}

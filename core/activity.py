@@ -242,7 +242,14 @@ def _entries(root):
             from .common import atomic_write
             atomic_write(_cache_file(root),json.dumps({'version':CACHE_VERSION,'ops':found},separators=(',',':'),ensure_ascii=False),fsync=False)
         except OSError:pass   # derived: a cache that cannot be written only costs a rebuild
-    return found
+    return _masked(root,found)
+
+def _masked(root,entries):
+    """The entries with the title and summary of each withheld note (digests.withheld_refs) taken out; the cache keeps them, for when its folder is shown again."""
+    from .digests import mask_files,withheld_refs
+    hidden=withheld_refs(root,{r['ref'].rpartition(':')[0] for e in entries.values() for r in e['rows']})
+    if not hidden:return entries
+    return {op:dict(e,files=mask_files(e.get('files') or [],hidden),rows=[dict(r,title='Withheld note',summary='withheld: made from a file in a hidden document folder') if r['ref'] in hidden else r for r in e['rows']]) for op,e in entries.items()}
 
 def journal_rows(root):
     """Rows of every final note, change and undo journal."""

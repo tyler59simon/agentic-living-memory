@@ -286,7 +286,7 @@ def _command_words(text, ps, layout=None):
     When `layout` is a list, it receives one (groups, [nested indexes]) per returned command: the numbers of the bare ( ) groups
     the command sits in, outermost first, and which substitutions it runs (private_reach judges them where the command runs)."""
     commands = [[]]
-    meta = [((), [])]
+    meta = [((), [], False)]
     groups = ()
     opened = 0
     nested = []
@@ -387,7 +387,7 @@ def _command_words(text, ps, layout=None):
             elif ch == ')':
                 groups = groups[:-1]
             commands.append([])
-            meta.append((groups, []))
+            meta.append((groups, [], ch == '|' and text[i - 1:i] != '|'  and nxt != '|'))
         elif ch.isspace() or ch in '<>':
             finish()
         else:
@@ -421,7 +421,7 @@ def _memory_commands(text, ps, depth=0):
         words = work.pop()
         i = 0
         while i < len(words) and (
-            words[i][0].lower() in PREFIX_COMMANDS
+            words[i][0].lower() in PREFIX_COMMANDS | SHELL_KEYWORDS
             or ASSIGNMENT.match(words[i][0])
             or words[i][0].startswith('-')
             or re.fullmatch(r'/[A-Za-z]', words[i][0])
@@ -871,6 +871,8 @@ def _verb_scan_words(text, ps):
     kept = []
     for words in scanned[0]:
         head = next((i for i, (word, _) in enumerate(words) if _names_memory([word])), None)
+        if head is None and re.fullmatch(r'[\w./:\\-]+', words[0][0]) and words[0][0].lower() not in PREFIX_COMMANDS | SHELL_KEYWORDS and not any(_names_memory(VERB_SPLIT.split(w)) for w, _ in words):
+            continue   # another program of the chain (grep 'import x', python -c "import json") runs no memory command
         sub = None
         if head is not None:
             sub = head + 1
@@ -1220,7 +1222,7 @@ INLINE_SHELL = {'bash': '-c', 'sh': '-c', 'zsh': '-c', 'pwsh': '-command', 'powe
 def _write_args(words, depth):
     """The words of one shell command that name files it may write (see shell_write_targets)."""
     i = 0
-    while i < len(words) and (words[i].strip('"\'').lower() in PREFIX_COMMANDS or ASSIGNMENT.match(words[i])):
+    while i < len(words) and (words[i].strip('"\'').lower() in PREFIX_COMMANDS | SHELL_KEYWORDS or ASSIGNMENT.match(words[i])):
         i += 1
     if i >= len(words):
         return []
@@ -1261,13 +1263,21 @@ def shell_write_targets(text, depth=0):
         return []
     lines = [text] if _shell_pipelines(text) is not None else text.splitlines()
     found = []
+    bases = ['']   # the folders the shell may be in; more than one when a subshell, popd or `cd -` may have gone back
+    returns = re.search(r'\(|\bpopd\b|pop-location|\b(?:cd|set-location|sl)\s+-', text, re.I)
+
+    def at(words):   # a relative path after `cd DIR` lies in DIR
+        return [os.path.join(b, w) if b and w and not re.match(r'[A-Za-z]:|[\\/~$%]', w) else w for w in (x.strip('"\'') for x in words) for b in bases]
+
     for line in lines:
         pipelines = _shell_pipelines(line)
         if pipelines is None:
-            found += re.findall(r'''(?<![<\d&])>>?\s*("[^"]+"|'[^']+'|[^\s;&|()]+)''', line)
+            found += at(re.findall(r'''(?<![<\d&])>>?\s*("[^"]+"|'[^']+'|[^\s;&|()]+)''', line))
             continue
         for pipeline in pipelines:
             for words, redirects, _ in pipeline:
-                found += [redirects[k + 1] for k in range(0, len(redirects) - 1, 2) if '>' in redirects[k]]
-                found += _write_args(words, depth)
+                if len(words) >= 2 and words[0].strip('"\'').lower() in ('cd', 'pushd', 'set-location', 'sl', 'chdir'):
+                    bases = list(dict.fromkeys((bases if returns else []) + at([words[-1]])))[-8:]
+                found += at([redirects[k + 1] for k in range(0, len(redirects) - 1, 2) if '>' in redirects[k]])
+                found += at(_write_args(words, depth))
     return [word.strip('"\'') for word in found if word.strip('"\'')]

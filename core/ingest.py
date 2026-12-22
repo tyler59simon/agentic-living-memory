@@ -6,7 +6,7 @@ Each file becomes one note, created exactly as capture would create it. The file
 capture key, so a re-run adds nothing.
 """
 from __future__ import annotations
-import hashlib,re,uuid
+import hashlib,json,re,uuid
 from pathlib import Path
 
 MAX_BYTES=64*1024
@@ -19,6 +19,11 @@ def default_source(cwd):
     from .instructions import harness_home
     return harness_home('claude')/'projects'/re.sub(r'[^A-Za-z0-9]','-',str(Path(cwd).resolve()))/'memory'
 
+def unfold(head):
+    """Frontmatter with each block scalar (`key: >-` or `key: |` and its indented lines) on one line, which is all the readers take."""
+    return re.sub(r'(?m)^([ \t]*)([\w-]+):[ \t]*[>|][+-]?[ \t]*\n((?:\1[ \t]+\S.*(?:\n|\Z)|[ \t]*\n)+)',
+                  lambda m:f"{m[1]}{m[2]}: {json.dumps(' '.join(m[3].split()),ensure_ascii=False)}\n",head)
+
 def parse(text):
     """(frontmatter dict, body) for the small YAML subset auto-memory writes: `key: value` lines and one
     level of nesting (`metadata:` then indented `type: ...`)."""
@@ -28,13 +33,15 @@ def parse(text):
     if not sep:return {},text.strip()
     meta={}
     parent=None
-    for line in head.split('\n'):
+    for line in unfold(head).split('\n'):
         if not line.strip() or line.lstrip().startswith('#'):continue
         indented=line[:1] in (' ','\t')
         key,colon,value=line.strip().partition(':')
         if not colon:continue
         value=value.strip()
-        if len(value)>=2 and value[0]==value[-1] and value[0] in '"\'':value=value[1:-1]
+        if len(value)>=2 and value[0]==value[-1] and value[0] in '"\'':
+            try:value=json.loads(value) if value[0]=='"' else value[1:-1]
+            except json.JSONDecodeError:value=value[1:-1]
         if indented and parent:meta.setdefault(parent,{})[key.strip()]=value
         elif not value:
             parent=key.strip()
@@ -66,7 +73,7 @@ def ingest(root,domain,source,redact=False,allow_similar=False):
 
 def _entries(source):
     """What each auto-memory file says, for add()."""
-    from .note_format import render
+    from .note_format import keep_opening,render
     for path in sorted(source.glob('*.md')):
         name=path.name
         if name.upper()=='MEMORY.MD':continue
@@ -89,7 +96,11 @@ def _entries(source):
             continue
         title=_title(meta.get('name'),path.stem)
         summary=str(meta.get('description') or '').strip() or title
-        yield {'file':name,'key':KEY_PREFIX+hashlib.sha256(raw).hexdigest(),'title':title,'body':render(summary,_details(body)),'type':note_type,'tags':[]}
+        if re.search(r'(?m)^[ \t]*(?:```|~~~|\|)',body):   # code and tables keep their form
+            merged,held=keep_opening(summary,body)
+            text=render('' if held else summary,body=merged)
+        else:text=render(summary,_details(body))
+        yield {'file':name,'key':KEY_PREFIX+hashlib.sha256(raw).hexdigest(),'title':title,'body':text,'type':note_type,'tags':[]}
 
 def _ingest(root,domain,source,redact=False,allow_similar=False):
     root=Path(root).resolve()

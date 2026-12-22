@@ -44,6 +44,33 @@ class PrivateReads(StoreFixture):
         self.denied(self.hook('Read',{'file_path':str(self.diary/'deep'/'new.md')}))   # a file that does not exist yet, in a subfolder
         self.denied(self.hook('Read',{'file_path':str(self.diary/'.env')}))             # dot files too
 
+    def test_a_search_tool_that_reads_a_pipe_is_not_a_search_of_the_folder(self):
+        self.assertNotIn('deny',self.shell('cat src/b.py | rg print'))
+        for command in ('rg print','cat src/b.py || rg print','cat src/b.py | rg --files','cat src/b.py | rg print .'):
+            with self.subTest(command=command):self.denied(self.shell(command))
+
+    def test_notes_made_from_a_hidden_page_stay_out_of_every_command(self):
+        from cli_case import JsonCli
+        from core import wiki
+        from core.notes import capture
+        self.register(visibility='searchable')
+        capture('Dana settlement terms','The settlement with Dana is agreed.',['subject/project','concern/architecture'],'demo',self.root,files=['diary/a.md'])
+        run=lambda *argv:json.dumps(JsonCli.cli(self,*argv)[1])
+        self.assertIn('Dana',run('log'));self.assertIn('dana-settlement',run('history'))
+        ref=json.loads(run('search','settlement'))['results'][0]['id'];run('views','add',ref,'--title','Dana view')
+        self.register(visibility='hidden')
+        for argv in (('views','render',ref),('views','render',ref,'--format','json')):self.assertNotIn('Dana settlement',run(*argv))
+        self.assertNotIn('settlement',''.join(p.read_text(encoding='utf-8') for p in (self.root/'.views').rglob('*.html')))
+        for argv in (('log',),('recap',),('timeline',),('history',),('restructure','--dry-run'),('wiki','--format','json','--out',str(self.base/'w.json'))):
+            with self.subTest(argv=argv):self.assertNotIn('dana',run(*argv).casefold().replace('dana view',''))
+        self.assertEqual(wiki.wiki_model('demo',self.root)['notes'],[])
+        self.assertNotIn('dana-settlement',run('history',ref))
+        from core import wiki_agent
+        from core.notes import change
+        change(ref,'demo','archive',self.root);self.assertEqual({i[:8] for i in wiki_agent.gather('demo',self.root)[0]['withheld']},{ref[-36:][:8]})   # archived, then hidden: still withheld
+        change(ref,'demo','restore',self.root)
+        self.register(visibility='searchable');self.assertIn('Dana',run('log'))   # shown again with the folder
+
     def test_a_link_into_the_private_folder_is_refused(self):
         link=self.base/'shortcut';junction(link,self.diary,self)
         self.denied(self.hook('Read',{'file_path':str(link/'a.md')}))

@@ -171,6 +171,18 @@ class Refresh(IngestRun):
         out=self.run_script('--stale-only');self.assertEqual([self.listed(p) for p in self.prompts()],[['kb/README.md']])
         self.assertEqual(out['files_digested'],1)
         self.assertEqual({i['path']:i['status'] for i in self.cli('ingest-scan','--limit','100')[1]['items']}['kb/docs/ops.md'],'new')
+    def test_one_domain_that_cannot_run_does_not_stop_the_others(self):
+        module=Agent.script(self);seen=[]
+        def run(args):
+            seen.append((args.domain,args.budget_usd))
+            if args.domain=='demo':args.spent=0.75;raise SystemExit('ingest-scan failed: no source index')
+            return {'domain':args.domain,'cost_usd':0.0}
+        entries=[('demo',{},[str(self.project)]),('second',{},[str(self.project)])]
+        out=io.StringIO()
+        with unittest.mock.patch.object(module,'run',run),unittest.mock.patch('core.common._entries',return_value=entries),unittest.mock.patch('core.common.domain_prefixes',return_value=[Path(self.project)]),contextlib.redirect_stdout(out):
+            code=module.main(['--root',str(self.root),'--every-domain','--stale-only','--budget-usd','1'])
+        rows=json.loads(out.getvalue())['domains']
+        self.assertEqual((code,seen),(1,[('demo',1.0),('second',0.25)]));self.assertIn('no source index',rows[0]['error'])
     def readme(self):return [n for n in self.active() if n['sources'][0]['path']=='kb/README.md']
     def test_the_prompt_names_the_old_digest_under_a_stale_file_only(self):
         ref='demo:'+self.readme()[0]['id']

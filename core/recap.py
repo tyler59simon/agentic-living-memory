@@ -26,6 +26,8 @@ def _titles(root,domains):
     for d in domains:
         try:found.update({f"{d}:{n['id']}":n.get('title') for n in inventory(d,root,retired=True)})
         except (OSError,ValueError):continue
+    from .digests import withheld_refs
+    for ref in withheld_refs(root,domains)&set(found):found[ref]='Withheld note'
     return found
 
 def _maintenance(root,domains,low,high):
@@ -71,7 +73,7 @@ def _distinct(root,domains,low,high):
                     when=when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when
                 except (KeyError,TypeError,ValueError):continue
                 if low<=when<=high:
-                    found.append({'new':f"{d}:{n['id']}",'new_title':n.get('title'),'old':e['ref'],'old_title':titles.get(e['ref']),'why':e.get('why'),'by':e.get('by'),'at':e['at']})
+                    found.append({'new':f"{d}:{n['id']}",'new_title':titles.get(f"{d}:{n['id']}"),'old':e['ref'],'old_title':titles.get(e['ref']),'why':e.get('why'),'by':e.get('by'),'at':e['at']})
     return sorted(found,key=lambda f:f['at'],reverse=True)
 
 def _sessions(rows):

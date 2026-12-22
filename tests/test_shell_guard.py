@@ -143,6 +143,15 @@ class SubagentVerbScan(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(set(self.verb(text).values()), {verb})
 
+    def test_other_programs_of_the_chain_run_no_memory_command(self):
+        for text in ("alm --json search 'x' | python -c \"import json,sys; print(json.load(sys.stdin))\"", "alm --json search 'auth' ; grep -rn 'import auth' src",
+                     "alm --json search 'x' | grep update", "alm --json search 'x' && npm run sync"):
+            with self.subTest(text=text):
+                self.assertEqual(runtime.subagent_write_verb(text, 'posix'), None)
+        for text in ('A=alm; $A capture --title x', 'ls && alm capture --title x', 'echo "alm capture" | bash'):
+            with self.subTest(text=text):
+                self.assertEqual(runtime.subagent_write_verb(text, 'posix'), 'capture')
+
     def test_an_open_quote_is_scanned_whole(self):
         self.assertEqual(runtime.subagent_write_verb("alm propose --summary 'run migrate", 'posix'), 'migrate')
 
@@ -176,6 +185,24 @@ class StoreShellWrites(StoreFixture):
                               ('Bash', f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo capture --title x')):
             with self.subTest(command=command):
                 self.assertNotEqual(self.decision(tool, command).get('deny'), runtime.STORE_WRITE_DENY)
+
+    def test_the_whole_store_and_paths_after_cd_are_refused(self):
+        note = (self.root / 'domains' / 'demo' / 'notes' / 'x.md').as_posix()
+        for tool, command in (('Bash', f'rm -rf {self.root.as_posix()}'), ('PowerShell', f'Remove-Item -Recurse -Force "{self.root.as_posix()}"'),
+                              ('Bash', f'if true; then rm {note}; fi'), ('Bash', f'cd {note[:-5]} && sed -i s/a/b/ x.md'),
+                              ('Bash', f'cd {note[:-5]} && (cd /tmp && ls) && rm x.md'), ('Bash', f'cd {note[:-5]}; pushd /tmp; popd; rm x.md')):
+            with self.subTest(command=command):
+                self.assertEqual(self.decision(tool, command).get('deny'), runtime.STORE_WRITE_DENY)
+
+    def test_a_loop_does_not_hide_a_page_decision(self):
+        for command in ('for i in 123456789012 abcdefabcdef; do alm proposals accept $i; done', 'if true; then alm proposals accept 123456789012; fi'):
+            with self.subTest(command=command):
+                self.assertTrue({'deny', 'ask'} & set(self.decision('Bash', command)))
+
+    def test_a_patch_body_is_not_paths(self):
+        patch = '*** Begin Patch\n*** Add File: src/app.py\n+#!/usr/bin/env python3\n+app.get("/api/users/list")\n+</div>\n+"' + (self.root / 'domains').as_posix() + '"\n*** End Patch'
+        self.assertEqual(runtime.raw_paths({'input': patch}), ['src/app.py'])
+        self.assertNotIn('deny', runtime.process('codex', 'pre-tool-use', {'cwd': str(self.base), 'session_id': 's', 'tool_name': 'apply_patch', 'tool_input': {'input': patch}}, self.root))
 
     def test_a_home_relative_path_is_expanded(self):
         self.assertEqual(runtime._store_path_candidates('$env:USERPROFILE/x'), ['${USERPROFILE}/x'])

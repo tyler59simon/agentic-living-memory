@@ -106,6 +106,10 @@ def _rows(r):
         if rows:
             lines+=([''] if lines else [])+({'sources':['Sources:'],'pages':['Document folder pages:']}.get(key,[]))
             for n,row in enumerate(rows,1):lines+=_row(row,n if key=='results' or 'rank' in row else 0)
+            total=r.get('total') if key=='notes' else r.get('count') if key=='items' else None
+            if isinstance(total,int) and total>len(rows):lines+=['',f'Showing {len(rows)} of {total}; pass --limit N for more.']
+    for each in r.get('questions') or []:   # a query of several questions: each one's own answers
+        if isinstance(each,dict):lines+=['',f"Question: {each.get('question') or each.get('query') or ''}"]+_rows({k:v for k,v in each.items() if k!='questions'})
     return lines or ['No matches.']
 
 def _types(r):
@@ -145,7 +149,7 @@ def _source_sync(r):
     for s in r.get('sources') or []:
         if not isinstance(s,dict):continue
         counts=', '.join(f'{s[k]} {k}' for k in ('added','changed','removed','unchanged','skipped') if s.get(k))
-        lines.append(f"- {s.get('name')}: {s.get('files')} files, {s.get('chunks')} chunks"+(f' ({counts})' if counts else ''))
+        lines.append(f"- {s.get('name')}: {s.get('files')} files, {s.get('chunks')} chunks"+(f' ({counts})' if counts else '')+('; its folder is missing, so what was indexed is kept' if s.get('missing') else ''))
         locked=s.get('encrypted') or []
         if locked:lines+=_wrap(f"{len(locked)} encrypted PDF(s) skipped: "+', '.join(locked[:10])+(f' and {len(locked)-10} more' if len(locked)>10 else ''))
     pdf=r.get('pdf_text') or {}

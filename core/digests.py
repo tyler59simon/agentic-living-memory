@@ -226,6 +226,35 @@ def stale_note(note,root,bindings=None,policy=None,flush=True):
 CLOSED='WITHHELD: a file this note was made from is now in a hidden document folder; the user reviews this note before agents see it again'
 
 
+def shown(notes,domain,root):
+    """The notes agents may see: without those made from a file that is now in a hidden document folder (CLOSED)."""
+    from .folder_policy import Policy
+    policy=None
+    out=[]
+    for n in notes:
+        if n.get('sources') or n.get('file_hashes'):
+            policy=policy or Policy(root)
+            if stale_note(dict(n,domain=domain),root,policy=policy,flush=False)==CLOSED:continue
+        out.append(n)
+    return out
+
+def withheld_refs(root,domains):
+    """The 'domain:id' of every note in these domains that agents may not see now (shown). No inventory in a store that never had a document folder."""
+    from .repository import inventory
+    if not (Path(root)/'document-folders.json').is_file():return set()
+    out=set()
+    for d in dict.fromkeys(domains):
+        try:notes=inventory(d,root,retired=True)
+        except (OSError,ValueError):continue
+        seen={n['id'] for n in shown(notes,d,root)}
+        out|={f"{d}:{n['id']}" for n in notes if n['id'] not in seen}
+    return out
+
+def mask_files(files,hidden):
+    """Store paths without the file names of withheld notes ({'domain:id'}): a name holds words of the title."""
+    ids={r.rpartition(':')[2][:8] for r in hidden}
+    return [f.rpartition('/')[0]+'/(withheld note)' if Path(f).stem[-8:] in ids else f for f in files]
+
 def mark(hits,root,bindings=None):
     """Give each hit that is a digest with a changed source, or a note with a changed hashed file, a `stale` text, and drop `sources` and `file_hashes` from all of them.
     A hit made from a file now in a hidden document folder keeps no text of its own: its snippet, summary and excerpt become that notice."""

@@ -20,6 +20,58 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 - `export` leaves out notes that `read` withholds and counts them as `withheld`. `--include-hidden` adds them (the user at a terminal only).
 - `import` lists a note as a conflict when it already exists in another domain of the store, where it used to add a second note with the same ID.
 
+- `import` lists a note this store cannot hold (an invalid tag, or a second codebase map for a repo) as a conflict and imports the rest. `export` lists unreadable note files in `unreadable`.
+- `supersede A --by B` refuses a B that is archived or superseded.
+- A file dragged to `Archive/` or to another domain's folder in Obsidian goes back and is listed as a conflict. The sync used to delete the note.
+- `remap` rewrites the relative links in and to the notes it moves.
+- `restore-backup` names the domains it unbinds in `unbound_domains`.
+
+### Fixed
+
+These are the findings of a full review of the code (2026-12-22).
+
+Notes and links:
+
+- `capture --summary S --content-file F` dropped the text above the first heading of the file. The CLI now keeps both, and refuses input that it used to ignore.
+- An archive, resolve, restore, supersede, promote or folder move rewrote text that only looked like a relative link, such as an indexed call in code, a repo path or a footnote. Only links to files change now. A note with a UNC link can be archived.
+- `[[links]]` to a title that holds `#`, such as "C# naming rules", resolve and follow a rename. A title changed in Obsidian updates `[[links]]` in other notes.
+- `replace` leaves note file names inside links alone.
+- `retag` leaves the change date of a note alone, so a stale codebase map no longer reads as current.
+- A property edited in Obsidian no longer cuts the closing quote of a list item. A note whose text holds a Unicode line separator stays readable.
+- Markdown import keeps "C#" in a title, a first heading that differs from the title, folded `description` text, and the code and tables of auto-memory files.
+- A relative `--file` in a domain with several folders names the right folder.
+
+Search and speed:
+
+- A prompt hook read every note of the store for each hit. It reads the dates from the index now.
+- Long searches, archives, a first capture and imports are faster in large stores. Hooks start about 0.1 s sooner on Python 3.15.
+- A source folder that is offline keeps its index, and no longer stops the staleness check of the others.
+- Search finds words with `ß`. If yours hold such words, run `alm rebuild` once for notes and `alm source-sync --rebuild` once for indexed files.
+- Search snippets, the wiki and views keep the `*` of code and formulas, such as `` `0 3 * * *` ``.
+
+Hooks:
+
+- The hook read each `/word` in the body of a Codex patch as a file path. This put false paths in `files`, refused some patches and could pass the hook's timeout.
+- A shell loop or an `if` no longer hides a memory command or a store write from the guard. The guard also covers the store folder itself and paths after `cd`.
+- Stop no longer says "You edited X" when a command only ran or read X, and read-only MCP tools no longer count as edits.
+- Subagents can pipe a memory search into other programs. "We've decided" and curly apostrophes count as signals.
+
+Wiki, views and PDF:
+
+- The agent wiki, agent PDFs and agent views were written without the summary of each source note that has sections. Build them again with `--restructure` to correct the text.
+- Numbered steps keep their numbers after a code block or a bullet list. A list, table or code block under the summary keeps its form. Note views show tables and numbered lists.
+- A new title for a view removes the page under the old title. Archived notes no longer fill the pages of an agent wiki.
+- A restructure run no longer refuses unchanged text such as `$20/month`. Word import reads content controls, and an accepted page edit keeps CRLF line ends.
+
+Privacy:
+
+- Notes made from a file in a document folder that is now hidden no longer show in `log`, `history`, `recap`, `timeline`, the wiki, views or PDFs.
+
+Install and maintenance:
+
+- An update names the agents that it did not wire, and wires them when none is wired yet.
+- The daily digest refresh goes on when one domain fails.
+
 ### Compatibility
 
 - ALM 1.2.0 cannot import a bundle of a whole store or of notes in folders. It still reads a bundle of one domain without folders.

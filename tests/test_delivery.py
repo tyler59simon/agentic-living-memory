@@ -447,6 +447,21 @@ class LauncherInstall(StoreFixture):
         for step in steps:self.assertIn('  '+lead+step,err)
         self.assertIn(f'{lead}"{sys.executable}" "',err)
         out,err=self.run_main();json.loads(out);self.assertNotIn('claude --hooks',err)   # an update leaves out a harness never wired
+    def test_an_agent_installed_after_the_first_install_is_wired_by_the_next_one(self):   # as the first summary and INSTALLATION.md say
+        out,err=self.run_main('--wire-all');self.assertIn('none found',err)
+        (self.base/'home-claude').mkdir()
+        out,err=self.run_main();self.assertIn('none wired (claude found)',err)
+        with patch.object(self.install,'wire_harnesses',return_value=(['claude'],[])) as wire:out,err=self.run_main('--wire-all')
+        wire.assert_called_once();self.assertIn('claude --hooks',wire.call_args[0][0][0]);self.assertEqual(json.loads(out)['wired'],['claude'])
+    def test_an_update_names_an_agent_that_is_not_wired_and_leaves_it_alone(self):
+        for name in ('claude','codex'):self.harness(name).mkdir(parents=True,exist_ok=True)
+        self.inst();self.wire('claude')
+        with patch.object(self.install,'wire_harnesses',return_value=([],[])) as wire:out,err=self.run_main('--wire-all')
+        wire.assert_not_called();self.assertIn('Not wired: codex; to wire it, run: ',err)
+    def test_setup_names_a_linked_file_it_will_not_write_through(self):
+        home=self.harness('claude');home.mkdir(parents=True,exist_ok=True)
+        real=Path.is_symlink
+        with patch.object(Path,'is_symlink',lambda p:p.name=='CLAUDE.md' or real(p)),self.assertRaisesRegex(ValueError,'CLAUDE.md is a symbolic link'):self.wire('claude')
     def harness(self,name):return Path(os.environ[name.upper()+'_HOME'])
     def wire(self,name,hooks=True):
         from integrations import setup

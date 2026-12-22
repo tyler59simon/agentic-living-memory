@@ -6,7 +6,7 @@ folder ('.' is that folder itself). A session finds the brief whose folder holds
 from __future__ import annotations
 import sqlite3
 from pathlib import Path
-from .common import domain_prefixes,resolve_domain,memory_root,git_root,repo_identity
+from .common import domain_prefixes,resolve_domain,memory_root,git_root,repo_identity,ro_uri
 from .maps import _rows,_json,map_domains,repo_of,_identity_of,stale_clause
 
 BRIEF_BUDGET=2500
@@ -60,7 +60,7 @@ def active_count(domain,root,limit=MIN_NOTES):
     """Active notes in a domain, counted from its index (no rebuild: hooks must stay fast), capped at limit."""
     from .search import domain_dir
     try:
-        db=sqlite3.connect((domain_dir(domain,root)/'search.sqlite3').as_uri()+'?mode=ro',uri=True)
+        db=sqlite3.connect(ro_uri(domain_dir(domain,root)/'search.sqlite3'),uri=True)
         try:return min(limit,db.execute("SELECT COUNT(*) FROM notes WHERE status='active'").fetchone()[0])
         finally:db.close()
     except (ValueError,sqlite3.Error):return 0

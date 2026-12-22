@@ -457,7 +457,7 @@ def shell_reach(text,grammar,cwd,found,depth=0):
             if target:state['cwd']=os.path.normpath(_absolute(target,here))   # cd is logical: cd link/.. is the link's folder
             return None
         roots=_roots(prog,args,grammar,here)
-        if roots is None:return None
+        if roots is None or not roots and state.get('piped') and prog in ('rg','ripgrep','ag','ack') and not {'--files','-f','-g'}&set(args):return None   # it searches the pipe
         for root in roots or ['.']:
             hit=_root(root,here,found,root in quoted)
             if hit:return hit[0],hit[1],os.path.normpath(_absolute(_literal(root,here,root in quoted),here))
@@ -465,13 +465,14 @@ def shell_reach(text,grammar,cwd,found,depth=0):
 
     # A POSIX ( ) group is a subshell: a cd inside it ends with it. PowerShell and cmd groups share the caller's folder.
     frames=[]   # [(group number, working folder outside it)]
-    for words,(groups,subs) in zip(commands,layout):
+    for words,(groups,subs,piped) in zip(commands,layout):
         if grammar=='posix':
             while frames and (len(frames)>len(groups) or frames[-1][0]!=groups[len(frames)-1]):state['cwd']=frames.pop()[1]
             frames+=[(g,state['cwd']) for g in groups[len(frames):]]
         for k in subs:   # a $( ) runs where its command runs, after the cd commands before it
             hit=shell_reach(nested[k],grammar,state['cwd'],found,depth+1)
             if hit:return hit
+        state['piped']=piped
         hit=judge(words,depth)
         if hit:return hit
     return None

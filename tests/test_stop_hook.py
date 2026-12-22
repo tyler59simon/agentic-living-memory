@@ -46,6 +46,24 @@ class StopHook(StopFixture):
             with self.subTest(command=command):
                 self.assertFalse(self.mutated(self.shell(command, 'PowerShell')))
 
+    def test_a_test_run_does_not_count_as_an_edit_of_the_file_it_names(self):
+        import os
+        from core.notes import change, find_note
+        file = self.base / 'project' / 'tests' / 'test_x.py'
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text('x', encoding='utf-8')
+        os.utime(file, (1_700_000_000, 1_700_000_000))
+        note = self.note(title='Test layout', body='The tests live in one file.')
+        change(note['id'], 'demo', 'update', self.root, files=['tests/test_x.py'], expected_revision=find_note(note['id'], 'demo', self.root)[1]['revision'])
+        self.assertNotIn('continue_reason', self.turn(self.shell(f'python -m pytest {file.as_posix()} -q')))
+        os.utime(file, (4_000_000_000, 4_000_000_000))   # changed since: the shell command did write it
+        self.assertIn('test_x.py', self.turn(self.shell(f'python -m pytest {file.as_posix()} -q')).get('continue_reason', ''))
+
+    def test_a_tool_that_names_no_file_is_not_an_edit(self):
+        for name in ('mcp__github__get_issue', 'update_plan'):
+            with self.subTest(name=name):
+                self.assertFalse(self.mutated({'tool_name': name, 'tool_input': {'id': 4}}))
+
     def test_research_pipelines_do_not_arm(self):
         """Read-only shapes that agents use to survey a codebase: sed/awk/xargs, loops, subshells."""
         for command in ['sed -n 40,85p core/notes.py',

@@ -554,6 +554,29 @@ class LongMapMarker(Cli):
         self.assertIn('(shortened: each section opens here; read the rest: read demo:' + nid[:8] + ')', text)
 
 
+class TwoBoundFolders(Cli):
+    """A domain bound to two folders keeps one map and one brief for each (the 2026-12-22 review)."""
+    def setUp(self):
+        super().setUp()
+        self.first=(self.base/'project').resolve();self.second=(self.base/'project-frontend-app').resolve()   # the longer path is prefixes[0]
+        for repo in (self.first,self.second,self.first/'tools-repo'):(repo/'.git').mkdir(parents=True)
+        init_domain('demo',[str(self.first),str(self.second)],self.root)
+
+    def test_each_folder_and_a_repo_inside_one_gets_its_own_map_and_brief(self):
+        for kind in ('map','brief'):
+            for folder in (self.first,self.second):
+                note=self.ok('capture','--type',kind,'--file',str(folder),'--title',f'{folder.name} {kind}','--summary',f'About {folder.name}.','--concern','architecture','--allow-similar')['id']
+                stored=find_note(note,'demo',self.root)[1]
+                self.assertEqual(repo_of(stored,'demo',load_bindings(self.root)),folder)
+        self.ok('capture','--type','map','--file',str(self.first/'tools-repo'),'--title','tools-repo map','--summary','About the tools.','--allow-similar')
+        for folder in (self.first,self.second,self.first/'tools-repo'):
+            self.assertEqual(find_map(folder,self.root,load_bindings(self.root))['title'],f'{folder.name} map')
+
+    def test_dot_is_the_bound_folder_the_command_runs_in(self):
+        note=self.ok('--cwd',str(self.first),'capture','--type','map','--file','.','--title','project map','--summary','About project.')['id']
+        self.assertEqual(repo_of(find_note(note,'demo',self.root)[1],'demo',load_bindings(self.root)),self.first)
+
+
 class MapHintsPerAgent(Cli):
     """Hints the agent can act on, in a form that works in its shell."""
 

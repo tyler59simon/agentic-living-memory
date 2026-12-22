@@ -14,7 +14,7 @@ import hashlib,json,re,sys,time,uuid
 from pathlib import Path
 from . import clock
 from .common import memory_root,atomic_write
-from .paths import is_os_junk,remove_empty_dir
+from .paths import fold,is_os_junk,remove_empty_dir
 from .repository import inventory,parse_text,validate,serialize,store_lock,read_json,canonical_json,transaction,digest,confined,now,reconcile,clean_files,clean_commands,roll_forward_pending
 from .note_types import normalize,STALE_DAYS,keep_baseline
 from .notes import slug
@@ -130,6 +130,9 @@ def _canonical_changes(note,updated,domain,root):
     src=Path(note['path'])
     target=src.with_name(f"{updated['prefix']} - {slug(updated['title'])}-{note['id'][:8]}.md")
     updated['path']=str(target)
+    from .notes import _retitled,_retitle_others,retitle_links
+    retitled=_retitled(note['title'],updated['title'])
+    if retitled:updated['body']=retitle_links(updated['body'],note['title'],updated['title'])
     validate(updated,domain,root)
     if target!=src and target.exists():raise ValueError('Filename collision with another note')
     changes={target.relative_to(root).as_posix():serialize(updated)}
@@ -148,6 +151,7 @@ def _canonical_changes(note,updated,domain,root):
                 rel=Path(referring['path']).relative_to(root).as_posix()
                 changes[rel]=serialize(referring)
                 expected[rel]=referring['revision']
+    if retitled:_retitle_others(root,domain,note['id'],note['title'],updated['title'],changes,expected,{})   # [[Old title]] links follow, as in update --title
     changes[f'domains/{domain}/.derived-dirty']='dirty\n'
     return target,changes,expected
 
@@ -251,6 +255,15 @@ def sync(domain,vault,root=None,trigger=None):
             if entry and entry.get('overlay') and not (vault/entry['overlay']).exists():moved[note_id]=rel
         missing=[n['id'] for n in notes if n.get('status')=='active' and entries.get(n['id'],{}).get('overlay')
                  and not entries[n['id']].get('pending_hash') and n['id'] not in moved and not (vault/entries[n['id']]['overlay']).exists()]
+        # A copy dragged to Archive/ or to another domain's folder is still in the vault: it goes back, and nothing is deleted.
+        elsewhere={}
+        if missing:
+            for path in (p for d in (NOTES,ARCHIVE) if (vault/d).is_dir() for p in sorted((vault/d).rglob('*.md'))):
+                note_id=next((i for i in missing if path.stem.endswith(i[:8])),None)
+                try:
+                    if note_id and (parse_text(_text(path) or '',path) or {}).get('id')==note_id:elsewhere[note_id]=path.relative_to(vault).as_posix()
+                except UnicodeDecodeError:continue
+            missing=[i for i in missing if i not in elsewhere]
         managed=sum(1 for n in notes if n.get('status')=='active' and n['id'] in entries)
         # Many copies gone at once, or the whole domain folder: a reset or a moved vault, never a deletion request.
         vault_reset=(len(missing)>=MASS_MISSING[0] and len(missing)>=MASS_MISSING[1]*max(1,managed)) or bool(missing and not (vault/NOTES/domain).is_dir())
@@ -377,9 +390,19 @@ def sync(domain,vault,root=None,trigger=None):
                 after_hash=place(note_id,old_rel,rel,source_text,None,None)
                 copied+=1
             elif overlay_hash is None and entry:
-                if vault_reset:
+                if vault_reset and note_id not in elsewhere:
                     after_hash=place(note_id,old_rel,rel,source_text,None,None)
                     restored+=1
+                elif note_id in elsewhere:
+                    stray=elsewhere[note_id]
+                    stray_text=_text(confined(vault,stray))
+                    same=_hash(confined(vault,stray))==old_overlay
+                    # The unchanged copy itself goes back with the properties only the vault has; one edited since stays where it is.
+                    after_hash=place(note_id,stray if same else old_rel,rel,source_text,stray_text,old_overlay if same else None)
+                    restored+=1
+                    conflicts+=1
+                    conflict={'message':f"Moved to {stray} in the vault, which does not archive a note or change its domain, so its copy went back. To archive it, set `status: archived` in its properties."
+                                        +('' if same else ' The file you moved holds your edit; copy it over, then delete that file.')}
                 elif source_hash!=old_source:
                     # Deleted in the vault after memory changed the note: memory wins, the note stays and its copy comes back.
                     conflicts+=1
@@ -435,6 +458,7 @@ def sync(domain,vault,root=None,trigger=None):
                             if updated['body']!=note['body'] and updated.get('checked'):updated['checked']=updated['updated']   # a body edited in the vault is the author's word for the facts
                         if updated.get('type')!=note.get('type'):check_type(updated.get('type'),root)   # retyping in the vault needs an active type, as update --type does
                         canonical_target,changes,expected=_canonical_changes(note,updated,domain,root)
+                        also.update(p.split('/')[1] for p in changes if p.startswith('domains/'))
                         new_text=changes[canonical_target.relative_to(root).as_posix()]
                         new_hash=digest(new_text.encode())
                         # The entry saved with the edit records it as taken, so after a stop and an undo the next sync copies the memory
@@ -526,10 +550,11 @@ def sync(domain,vault,root=None,trigger=None):
         # Canonical captures are committed after the drafts are re-checked, just before the vault write.
         drafts=[]
         captured_ids=set()
+        known_names={fold(p) for p in known_paths}   # on Windows a folder renamed only in letter case is the same folder
         for path in (p for d in scan_dirs if d.is_dir() for p in sorted(d.rglob('*.md')) if not is_os_junk(p)):
             confined(vault,path.relative_to(vault))
             path_rel=path.relative_to(vault).as_posix()
-            if path_rel in known_paths or path_rel in view_changes:continue
+            if path_rel in known_paths or path_rel in view_changes or fold(path_rel) in known_names:continue
             if _recent(path):
                 deferred+=1
                 continue

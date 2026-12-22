@@ -378,13 +378,14 @@ class SupersedeKeepsPointers(DocFixture):
         from core.note_format import sections
         out=io.StringIO()
         with contextlib.redirect_stdout(out):
-            code=main(['--root',str(self.root),'--domain','demo','capture','--type','plan','--tag','subject/project','--tag','concern/decision','--title','Money plan','--summary','Cents.','--link','[Spec](spec.md)','--link','[Notes](docs/notes.md)'])
+            code=main(['--root',str(self.root),'--domain','demo','capture','--type','plan','--tag','subject/project','--tag','concern/decision','--title','Money plan','--summary','Cents.','--link','[Spec](spec-1a2b3c4d.md)','--link','[Notes](docs/notes.md)'])
         self.assertEqual(code,0,out.getvalue());old=json.loads(out.getvalue());out=io.StringIO()
         with contextlib.redirect_stdout(out):self.assertEqual(main(['--root',str(self.root),'--domain','demo','resolve','demo:'+old['id']]),0)
-        self.assertEqual(find_note(old['id'],'demo',self.root)[1]['status'],'resolved');self.assertIn('../notes/spec.md',find_note(old['id'],'demo',self.root)[1]['body'])   # relative to archive/ now
+        self.assertEqual(find_note(old['id'],'demo',self.root)[1]['status'],'resolved');body=find_note(old['id'],'demo',self.root)[1]['body'];self.assertIn('../notes/spec-1a2b3c4d.md',body)   # relative to archive/ now
+        self.assertIn('(docs/notes.md)',body)   # no note file and no such file here: a repo path, left as written
         new=self.capture('--title','Money uses BigDecimal','--summary','BigDecimal.','--supersedes','demo:'+old['id'])
         links=sections(find_note(new['id'],'demo',self.root)[1]['body'])['links'].split('\n')
-        self.assertEqual(links,['- [Spec](spec.md)','- [Notes](docs/notes.md)'])
+        self.assertEqual(links,['- [Spec](spec-1a2b3c4d.md)','- [Notes](docs/notes.md)'])
 
 
 class Statements(DocFixture):

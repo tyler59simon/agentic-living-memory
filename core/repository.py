@@ -211,10 +211,12 @@ def parse_text(raw, path=""):
     meta = {}
     block_key = None
     block_keys = set()
-    for line in match[1].splitlines():
+    for line in match[1].split('\n'):
         # YAML block lists ("key:" then "  - item") as written by Obsidian's property editor.
         if block_key and line.lstrip().startswith("- "):
-            meta[block_key].append(line.lstrip()[2:].strip().strip("\"'"))
+            item = line.lstrip()[2:].strip()
+            try:meta[block_key].append(json.loads(item) if item[:1] == '"' else _scalar(item))
+            except json.JSONDecodeError:meta[block_key].append(_scalar(item))
             continue
         block_key = None
         if line.endswith(":") and " " not in line.strip():

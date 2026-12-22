@@ -13,6 +13,7 @@ to FTS5 alone without a model. Hooks only read this file; it is written under th
 """
 from __future__ import annotations
 import array,heapq,importlib.util,json,operator,os,sqlite3,sys,tempfile,time
+from .common import ro_uri
 from pathlib import Path
 
 VERSION=1
@@ -224,7 +225,7 @@ def reuse(domain,root,identity):
         if not identity or not path.exists():return None
         try:
             if 'db' not in opened:
-                opened['db']=db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+                opened['db']=db=sqlite3.connect(ro_uri(path),uri=True)
                 opened['ok']=_meta(db).get('identity')==identity
             if not opened['ok']:return None
             row=opened['db'].execute('SELECT vec FROM blob WHERE sha=?',(hashlib.sha256(text.encode('utf-8')).hexdigest(),)).fetchone()
@@ -309,7 +310,7 @@ def open_index(domain,root,fingerprint,identity,dim):
     if not path.exists():return None,'no_unit_index'
     db=None
     try:
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2)
+        db=sqlite3.connect(ro_uri(path),uri=True,timeout=2)
         meta=_meta(db)
     except sqlite3.DatabaseError:
         if db is not None:db.close()   # an open handle would block the rebuild's replace on Windows
@@ -337,7 +338,7 @@ def status(domain,root):
     path=path_of(domain,root)
     if not path.exists():return {'units':'absent'}
     try:
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+        db=sqlite3.connect(ro_uri(path),uri=True)
         try:
             meta=_meta(db)
             units,notes=db.execute('SELECT count(*),count(DISTINCT note_id) FROM unit').fetchone()

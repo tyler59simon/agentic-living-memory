@@ -39,7 +39,7 @@ Journals cover script operations, not the store folder itself. `backup` writes a
 
 Backups live inside the store. To survive losing the whole folder, copy `backups/` elsewhere or keep the store under git.
 
-`restore-backup FILE` restores the domains a snapshot contains in one journaled write (the coding agent asks the user first), and `undo OPERATION` reverses it. When nothing differs it returns `status: unchanged`. It rejects members outside the canonical set. It skips members that were unreadable when the snapshot was taken and lists them as `skipped_unreadable` in the receipt summary: it does not restore them and leaves the files now in their place alone.
+`restore-backup FILE` restores the domains a snapshot contains, and its folder bindings, in one journaled write (the coding agent asks the user first), and `undo OPERATION` reverses it. When nothing differs it returns `status: unchanged`. A domain created after the snapshot keeps its notes but loses its binding; the result names it in `unbound_domains`, and `bind` binds it again. It rejects members outside the canonical set. It skips members that were unreadable when the snapshot was taken and lists them as `skipped_unreadable` in the receipt summary: it does not restore them and leaves the files now in their place alone.
 
 ## Install and agent setup
 

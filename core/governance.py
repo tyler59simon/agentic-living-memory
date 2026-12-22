@@ -104,11 +104,14 @@ def history(root,note_id=None,limit=20,include_private=False):
     from .activity import _entries,operation_label
     from .docs import journal_private,is_private_path
     entries=_entries(root)
+    from .digests import mask_files,withheld_refs
+    from .notes import domain_folders
+    hidden=set() if include_private else withheld_refs(root,domain_folders(root))
     for path in (root/'.operations').glob('*/journal.json'):
         try:
             value=read_json(path)
             summary,actor=operation_label(entries.get(value['id']),value['id'],str(value['kind']))
-            row={'operation_id':value['id'],'kind':value['kind'],'state':value['state'],'created':value['created'],'files':[e['path'] for e in value['effects']],'summary':summary,'actor':actor,**({'user':value['os_user']} if isinstance(value.get('os_user'),str) and value['os_user'] else {})}
+            row={'operation_id':value['id'],'kind':value['kind'],'state':value['state'],'created':value['created'],'files':mask_files([e['path'] for e in value['effects']],hidden),'summary':summary,'actor':actor,**({'user':value['os_user']} if isinstance(value.get('os_user'),str) and value['os_user'] else {})}
             # Operations on document folder bookkeeping show no paths and no summary unless the caller passes --include-hidden.
             if not include_private and journal_private(root,value):
                 kept=[f for f in row['files'] if not is_private_path(f)]
@@ -261,11 +264,9 @@ def _require_revision(actual,given,ref):
     check_revision(actual,given,ref)
 
 def remap(root,mappings):
-    from .notes import find_note
-    from .note_folders import folder_of,place
-    from .repository import serialize
+    from .notes import find_note,_move_set
     root=Path(root).resolve()
-    changes={}
+    moves=[]
     sources=set()
     targets=set()
     domains=set()
@@ -290,14 +291,9 @@ def remap(root,mappings):
             from .common import global_domains
             if after['domain'] not in read_json(root/'bindings.json',{}).get('domains',{}) and after['domain'] not in global_domains(root):
                 raise ValueError('Target domain is unregistered')
-            target=confined(root,place(root,after['domain'],note['status']=='active',folder_of(path,root),path.name).relative_to(root))
-            if target.exists():raise ValueError('Remap filename collision')
-            keep_baseline(note)  # a move vouches for nothing
-            note['domain']=after['domain']
-            note['updated']=now()
-            changes[path.relative_to(root).as_posix()]=None
-            changes[target.relative_to(root).as_posix()]=serialize(note)
+            moves.append({'note':note,'target':after['domain']})
             domains.update((before['domain'],after['domain']))
+        changes,_=_move_set(moves,root)   # links in and to the moved notes follow
         return commit(root,changes,'reference_remap',domains,{'mappings':mappings,'files':len(changes)})
 
 PROMOTE_PAIR=0.8   # title score at which notes in two projects look like one piece of knowledge
@@ -337,7 +333,7 @@ def promote_suggest(root,domain=None):
             if reason:add(d,n,reason)
     if domain:found={k:v for k,v in found.items() if v['domain']==domain}
     rows=sorted(found.values(),key=lambda r:(r['domain'],r['title'].casefold()))
-    return {'ok':True,'candidates':rows,'next':'Promote the ones that hold beyond their project: promote REF [REF ...] (undo OPERATION reverses it).'}
+    return {'ok':True,'candidates':rows,'next':'Promote the ones that hold beyond their project: promote REF@REVISION [REF@REVISION ...] (undo OPERATION reverses it).'}
 
 def promote(root,refs):
     """A direct, journaled move of project notes to the global domain. Stable IDs and filenames are kept and
@@ -415,7 +411,6 @@ def retag(root,mappings,domains=None):
                 tags=sorted({mappings.get(t,t) for t in note.get('tags',[])})
                 if tags!=sorted(note.get('tags',[])):
                     note['tags']=tags
-                    note['updated']=now()
                     changes[Path(note['path']).relative_to(root).as_posix()]=serialize(note)
                     affected.append(domain)
         from .tag_taxonomy import load_tags

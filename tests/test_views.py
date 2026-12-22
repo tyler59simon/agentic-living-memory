@@ -111,6 +111,14 @@ class Model(Fixture):
         items=views.view_model(fake(text))['items'];self.assertEqual((items[0]['detail'],items[1]['detail']),('the detail',None))
 
 class Page(Fixture):
+    def test_a_new_title_leaves_no_old_page(self):
+        note=self.plan_note();old=Path(self.add(note,'Launch')['path']);new=Path(self.add(note,'Launch board')['path'])
+        self.assertNotEqual(old,new);self.assertFalse(old.exists());self.assertTrue(new.is_file())
+
+    def test_steps_under_the_summary_stay_a_list(self):
+        model=views.view_model({'id':'x','title':'T','body':'Restart in this order.\n\n1. Stop\n2. Start'})
+        self.assertEqual((model['summary'],model['sections'][0]),('Restart in this order.',{'heading':'','text':'1. Stop\n2. Start'}))
+
     def tricky(self):
         evil='</script><script>alert(1)</script><img src=x onerror=alert(2)>'
         return fake(body(actions=[f'[P1] [<b>t</b>] XSS-1 {evil}'],details=[f'**XSS-1:** {evil} <iframe src="http://evil.example/">'])+'\n\n## Section <u>x</u>\nbody '+evil,title='Plan '+evil)

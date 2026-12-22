@@ -186,6 +186,14 @@ def _encoded(rel,text,encoding):
                          'leave it out or ask the user to save the file as UTF-8') from None
 
 
+def _like(data,body):
+    """The new text with the page's BOM and CRLF line ends when the agent wrote it with none of either (its editor tools write LF)."""
+    if not data:return body
+    if b'\r\n' in data and data.count(b'\n')==data.count(b'\r\n') and b'\r' not in body:body=body.replace(b'\n',b'\r\n')
+    if data.startswith(b'\xef\xbb\xbf') and not body.startswith(b'\xef\xbb\xbf'):body=b'\xef\xbb\xbf'+body
+    return body
+
+
 def _b64(data):return base64.b64encode(data).decode('ascii') if data is not None and len(data)<=KEEP_BYTES else None
 
 
@@ -201,6 +209,8 @@ def propose_file(root,file,body,cwd=None,base_revision=None,note=None,session=No
         data=_bytes(hit['full'])
         current=_sha(data)
         encoding=_target_encoding(hit['rel'],data)   # a read-only file is refused before any revision check
+        body=_like(data,body)
+        if len(body)>docs.MAX_PAGE_BYTES:raise ValueError(f'A page is at most {docs.MAX_PAGE_BYTES//(1024*1024)} MiB, with the CRLF line ends of {hit["rel"]}')
         if current is not None and base_revision is None:raise ValueError('--base-revision is required for a page that exists: read it first')
         if base_revision is not None and current!=base_revision:raise ValueError(f"stale_revision: {hit['rel']} changed since revision {base_revision[:12]}; read it again")
         _encoded(hit['rel'],body.decode('utf-8'),encoding)   # refused now, not at the accept

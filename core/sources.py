@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib,math,os,re,sqlite3,struct,subprocess,sys,tempfile,time
 from collections import Counter
 from pathlib import Path
-from .common import _common_dir,atomic_write,canonical_domain,domain_prefixes,file_lock,git_dir,load_bindings
+from .common import _common_dir,atomic_write,canonical_domain,domain_prefixes,file_lock,git_dir,load_bindings,ro_uri
 from .repository import canonical_json,find_secrets,now,read_json,store_lock
 from .projects import SLUG,_repos,_text
 
@@ -164,11 +164,14 @@ def implicit_sources(domain,bindings,deadline=None):
             held=repos.get(key)
             if held is None or ((repo/'.git').is_dir() and not (held/'.git').is_dir()):repos[key]=repo
     repos=list(repos.values())
-    names=Counter(r.name for r in repos)
+    parent=lambda r:f'{r.parent.name}-{r.name}'.lower()
+    names=Counter(r.name.lower() for r in repos)
+    parents=Counter(parent(r) for r in repos)
     found=[]
     for repo in sorted(repos):
-        name=repo.name if names[repo.name]==1 else f'{repo.parent.name}-{repo.name}'
-        found.append({'name':name.lower(),'domain':domain,'kind':'folder','path':repo.as_posix(),'include':[],'exclude':[],'implicit':True})
+        name=repo.name.lower() if names[repo.name.lower()]==1 else parent(repo)
+        if names[repo.name.lower()]>1 and parents[name]+(names[name]>0)>1:name+='-'+hashlib.sha256(repo.as_posix().encode()).hexdigest()[:6]   # x/backend/api and y/backend/api
+        found.append({'name':name,'domain':domain,'kind':'folder','path':repo.as_posix(),'include':[],'exclude':[],'implicit':True})
     return found
 
 def _located(root,entry):
@@ -727,7 +730,7 @@ def _readonly(root,domain,timeout=1.0):
     try:
         path=db_path(root,domain)
         if not path.is_file():return None
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=timeout)
+        db=sqlite3.connect(ro_uri(path),uri=True,timeout=timeout)
         if _meta(db,'version')!=str(VERSION):
             db.close()
             return None
@@ -808,6 +811,16 @@ def _sync_source(db,spec,delta,force=False,policy=None,limit=None):
         db.execute('DELETE FROM file WHERE source=?',(name,))
     db.execute('INSERT INTO source(name,kind,root,implicit,config) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,root=excluded.root,implicit=excluded.implicit,config=excluded.config',
                (name,spec['kind'],spec['path'],int(bool(spec.get('implicit'))),config))
+    if spec['kind'] not in REMOTE and not base.is_dir():
+        # Moved, deleted or on a drive that is offline: its rows stay until it is back or unregistered. A document folder's rows go,
+        # because what may be read from it cannot be checked now. With no rows there is no epoch, so its return is seen as a change.
+        if spec.get('document_folder'):
+            for (file_id,) in db.execute('SELECT id FROM file WHERE source=?',(name,)).fetchall():_drop_file(db,file_id,delta)
+            db.execute('DELETE FROM file WHERE source=?',(name,))
+        files,chunks=db.execute('SELECT count(*),coalesce(sum(chunks),0) FROM file WHERE source=? AND skipped IS NULL',(name,)).fetchone()
+        db.execute('UPDATE source SET files=?,chunks=? WHERE name=?',(files,chunks,name))
+        if not files:db.execute('DELETE FROM meta WHERE key=?',('epoch:'+name,))
+        return dict(count,name=name,files=files,chunks=chunks,missing=True)
     have={path:(i,m,s,h,k) for i,path,m,s,h,k in db.execute('SELECT id,path,mtime_ns,size,sha256,skipped FROM file WHERE source=?',(name,))}
     folder=bool(spec.get('document_folder'))
     if folder and any(v[4]=='pdf_off' for v in have.values()):   # a PDF skipped while pypdf was missing is read again once it is installed
@@ -969,6 +982,7 @@ def _sync(root,domain,name,rebuild):
         if not fresh:
             try:
                 db=sqlite3.connect(target,timeout=30)
+                db.execute('PRAGMA cache_spill=OFF')   # a spill locks readers out until the commit, and they then report no match
                 if _meta(db,'version')!=str(VERSION):
                     db.close()
                     db=None
@@ -1097,6 +1111,7 @@ def stale(root,domain,bindings=None,limit=STALE_SECONDS):
         finally:db.close()
         if {s['name']:_config(s) for s in specs}!=held:return True
         from .folder_policy import key as _key
+        specs=[s for s in specs if Path(s['path']).is_dir()]   # a remote source not pulled yet, or a folder that is gone or offline: nothing to compare
         if any(reals.get(s['name']) and _key(reals[s['name']])!=_key(policy.real(s['path'])) for s in specs if s['kind'] not in REMOTE):return True   # a link or junction retargeted
         if any(policies.get(s['name'])!=policy.revision(s['path']) for s in specs if s['kind'] not in REMOTE):return True   # a document folder's reach changed
         oldest=info['epoch']
@@ -1106,7 +1121,6 @@ def stale(root,domain,bindings=None,limit=STALE_SECONDS):
             cutoff=int(began*1e9)
             oldest=min(oldest,began)
             top=Path(spec['path'])
-            if spec['kind'] in REMOTE and not top.is_dir():continue   # not pulled yet: nothing to read
             if top.stat().st_mtime_ns>cutoff or any(g.is_file() and g.stat().st_mtime_ns>cutoff for g in (top/'.git'/'HEAD',top/'.git'/'index',*_gitignores(top,spec))):return True   # a commit, checkout or add; an edited .gitignore moves no folder's time
             for _,_,_,mtime in walk(top,spec,deadline,False,policy):
                 if mtime>cutoff:return True
@@ -1174,10 +1188,10 @@ def vocabulary(root,domain,wanted):
 
 def _window(text,line_start,wanted,width):
     """(excerpt, first line, last line): the densest run of whole lines within width characters; a single long line is cut around its first match."""
-    from .search import stem
+    from .search import stem,fold
     lines=text.split('\n')
     if len(text)<=width:return text,line_start,line_start+len(lines)-1
-    score=[sum(1 for w in re.findall(r'[^\W_]+',split_camel(l).casefold()) if stem(w) in wanted) for l in lines]
+    score=[sum(1 for w in re.findall(r'[^\W_]+',fold(split_camel(l))) if stem(w) in wanted) for l in lines]
     best=(-1,0,0)
     for i in range(len(lines)):
         size=0
@@ -1191,7 +1205,7 @@ def _window(text,line_start,wanted,width):
     _,i,j=best
     piece='\n'.join(lines[i:j])
     if len(piece)>width:
-        hit=next((m.start() for m in re.finditer(r'[^\W_]+',piece) if stem(m[0].casefold()) in wanted),0)
+        hit=next((m.start() for m in re.finditer(r'[^\W_]+',piece) if stem(fold(m[0])) in wanted),0)
         a=max(0,hit-width//4)
         piece=('… ' if a else '')+piece[a:a+width]+' …'
     return piece,line_start+i,line_start+j-1
@@ -1405,10 +1419,10 @@ def _fuse_vectors(db,root,query,rows):
     """With a model and stored vectors, fuse the rows' lexical order with their meaning order (reciprocal rank)."""
     try:
         from . import semantic
-        from .search import _query_vector
+        from .search import _query_vector,_vector_identity
         model=semantic.load(root)
-        if not model or not rows or not _has_vectors(db):return rows
-        wanted=_query_vector(model,query)
+        if not model or not rows or not _has_vectors(db) or _meta(db,'vectors')!=_vector_identity(root,weighted=False):return rows
+        wanted=_query_vector(model,query,weighted=False)   # as the chunks were embedded
         if wanted is None:return rows
         blobs=dict(db.execute(f"SELECT rowid,vec FROM vec WHERE rowid IN ({','.join('?'*len(rows))})",[r[0] for r in rows]).fetchall())
         similar=sorted((r for r in rows if blobs.get(r[0])),key=lambda r:-semantic.cosine(wanted,semantic.from_blob(blobs[r[0]])))

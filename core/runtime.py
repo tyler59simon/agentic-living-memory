@@ -232,6 +232,7 @@ def protected_rule(path,cwd,root):
         from .storage import config_path
         from .paths import is_within,path_key
         if is_within(p,root/'domains'):return 'domains'
+        if path_key(p)==path_key(root):return 'config'   # rm -rf STORE, mv STORE elsewhere
         if any(is_within(p,root/part) for part in ('ledger','.views','maintenance','.operations','backups','.turns','brand','hookless')):return 'config'
         if path_key(p) in {path_key(x) for x in (root/'bindings.json',root/'tag_taxonomy.json',root/'projects.json',root/'systems.json',root/'sources.json',root/'note_types.json',root/'maintenance.json',root/'views.json',root/'.relocated.json',
                  root/'document-folders.json',config_path())}:return 'config'
@@ -280,6 +281,7 @@ def raw_paths(value):
     if isinstance(value,list):return [p for item in value for p in raw_paths(item)]
     if isinstance(value,str):
         patch=[m.strip() for m in re.findall(r'(?m)^\*\*\* (?:(?:Add|Delete|Update) File|Move to):\s*(.+)$',value) if m.strip()]
+        if value.lstrip().startswith('***'):return patch   # an apply_patch body: its other lines are file content, not paths
         # Quoted absolute paths include spaces. This is an agent guard, not a shell parser.
         quoted=re.findall(r'[\"\x27]((?:[A-Za-z]:[\\/]|/)[^\"\x27]+)[\"\x27]',value)
         # A slash after ':' or '/' is part of a URL (https://host/x), not the start of a path; a drive path after ':' is a
@@ -1338,6 +1340,7 @@ def _process(harness,event,payload,root=None,info=None):
         from .active_sessions import forget
         forget(root,session)
     tool_info=_parse_tool(payload) if event=='pre-tool-use' else None
+    if tool_info and harness=='codex' and os.name=='nt' and tool_info[3]=='posix' and tool_info[0]=='bash':tool_info=(*tool_info[:3],None)   # Codex names every shell Bash
     if tool_info is not None:
         # Before off mode and the unbound return: the server refuses a write without the session this adds.
         if tool_info[0].startswith(MCP_WRITE_PREFIXES):
@@ -1858,7 +1861,7 @@ def _process(harness,event,payload,root=None,info=None):
         planning=str(payload.get('permission_mode') or payload.get('permissionMode') or '').lower()=='plan'
         skip=('read_tool' if name in READ_TOOLS else 'memory_cmd' if subcommand else 'readonly_shell' if name in SHELL_TOOLS and readonly_shell(text)
               else 'subagent' if _subagent(payload) else 'plan_mode' if planning else 'scratch' if name not in SHELL_TOOLS and _scratch_only(args,payload,cwd)
-              else 'unknown_session' if session=='unknown' else None)
+              else 'unknown_session' if session=='unknown' else 'no_path' if name not in SHELL_TOOLS|EDIT_TOOLS and not raw_paths(args) else None)
         detail['mutation']='skipped:'+skip if skip else 'tracked'
         # Reads, searches and subagent spawns explore a repo: point them at its map, or count toward a map reminder.
         if session!='unknown' and ((skip=='read_tool' and (name in EXPLORE_TOOLS or name in SPAWN_TOOLS)) or skip=='readonly_shell'):
@@ -1910,6 +1913,8 @@ def _process(harness,event,payload,root=None,info=None):
                 def touch(s):
                     s['mutating']=True  # edited outlives the turn: read-only sessions get no housekeeping reminders
                     s['edited']=True
+                    s['shell_named']=(list(dict.fromkeys(list(s.get('shell_named',[]))+[p for p in paths if p not in s.get('touched',[])]))[:MAX_TOUCHED] if name in SHELL_TOOLS
+                                      else [p for p in s.get('shell_named',[]) if p not in paths])
                     if name in SHELL_TOOLS:   # shell edits often use relative paths no hook can see; Stop asks git
                         if not s.get('shell'):s['shell_started']=time.time()
                         s['shell']=True
@@ -1953,6 +1958,7 @@ def _process(harness,event,payload,root=None,info=None):
         settle_signals(root,domain,state.get('signal_hashes') or [state.get('signal_hash')])
         # Plan mode cannot save anything, so a repo explored there is reminded about at the next Stop outside plan mode.
         planning=str(payload.get('permission_mode') or payload.get('permissionMode') or '').lower()=='plan'
+        state=_drop_unwritten(state,domain,bindings)
         try:pending=stop_pending(root,bindings,state,session,turns,domain,cwd,planning,harness,approvals)
         except Exception as exc:
             from .logs import swallowed
@@ -2021,6 +2027,19 @@ def _process(harness,event,payload,root=None,info=None):
         result['continue_reason']=text
     return result
 
+def _drop_unwritten(state,domain,bindings):
+    """The state without files that only a shell command named and that still carry an older mtime: a test run or `git --no-pager diff` named them and changed nothing."""
+    since=state.get('shell_started')
+    if not since or not state.get('shell_named'):return state
+    from .common import domain_prefixes
+    prefixes=domain_prefixes(domain,bindings)
+    def same(shown):
+        file=_doc_file(shown,prefixes)
+        try:return file is not None and file.stat().st_mtime<since
+        except OSError:return False
+    drop={p for p in state['shell_named'] if same(p)}
+    return {**state,**{k:[p for p in state[k] if p not in drop] for k in ('touched','unlooked','docs') if state.get(k)}} if drop else state
+
 def explore_pending(root,bindings,state,domain=None,cwd=None):
     """[(repo path, 'unmapped' | 'grown' | 'stale', data)] the Stop reminder should raise: a repo explored without a map
     (one captured since quiets it), new top-level paths in a mapped repo, or a map or brief that was shown as stale, is unchanged
@@ -2080,7 +2099,7 @@ def map_sentence(key,kind,data,session):
             f"(CMD read {short}, then CMD update {short} --session {session} --section 'Heading' '...' --expected-revision REV for the section that describes the folders).")
 
 # Per-turn state a Stop clears (reminded keeps `touched` for a capture that answers it).
-TURN_STATE=('open_turns','mutating','signal','signal_hash','signal_hashes','signal_words','touched','unlooked','docs','shell','shell_started','shell_repos','turn_started','heads')
+TURN_STATE=('open_turns','mutating','signal','signal_hash','signal_hashes','signal_words','touched','unlooked','docs','shell','shell_started','shell_named','shell_repos','turn_started','heads')
 MAP_KINDS=('unmapped','grown','stale')
 BRIEF_KINDS=('unbriefed','brief')
 # Kinds that name their own reminder in the usage diary; the map kinds report as 'explored' or 'grown'.

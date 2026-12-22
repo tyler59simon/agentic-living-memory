@@ -32,7 +32,8 @@ def _meta(text):
     if not block:return {},text
     body=text[block.end():]
     # The parser wants a title; one of its own keeps a file without one readable.
-    lines=[l for l in block[1].split('\n') if not l.startswith(('schema_version:','prefix:'))]
+    from .ingest import unfold
+    lines=[l for l in unfold(block[1]).split('\n') if not l.startswith(('schema_version:','prefix:'))]
     titled=any(l.startswith('title:') for l in lines)
     note=parse_text('\n'.join(['---',*([] if titled else ['title: x']),*lines,'---',''])+'\n') or {}
     return {k:v for k,v in note.items() if k!='title' or titled},body
@@ -57,9 +58,10 @@ def _markdown(root,source,note_type,policy):
                 yield {'file':rel.as_posix(),'skip':skip}
                 continue
             meta,body=_meta(raw)
-            heading=re.search(r'(?m)\A\s*#[ \t]+(.+?)[ \t#]*$',body)
-            title=str(meta.get('title') or '').strip() or (heading[1].strip() if heading else '') or path.stem
-            if heading:body=body[heading.end():]
+            heading=re.search(r'(?m)\A\s*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$',body)
+            named=str(meta.get('title') or '').strip()
+            title=named or (heading[1].strip() if heading else '') or path.stem
+            if heading:body=(f'## {heading[1].strip()}' if named and named.casefold()!=heading[1].strip().casefold() else '')+body[heading.end():]   # another heading is text
             body=body.strip()
             about=meta.get('description') or meta.get('summary')
             if isinstance(about,str) and about.strip() and about.strip() not in body:body=about.strip()+'\n\n'+body

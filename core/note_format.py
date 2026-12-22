@@ -301,6 +301,20 @@ def render(summary='', details=(), links=(), actions=(), done=(), important='', 
     return out
 
 
+def keep_opening(summary, body):
+    """`body`, new text from a file or a payload, with `summary` put before its opening text. Text above the first heading
+    reads as the summary, so a summary given beside it would replace that text. A body with its own Summary heading, or one
+    that opens with this summary, is returned as it is. Returns (body, whether the body now holds the summary)."""
+    found = split(body)
+    opening = found[0][2]
+    summary = str(summary).strip()
+    if not opening.strip() or any(key == 'summary' for key, _, _ in found) or ' '.join(opening.split()) == ' '.join(summary.split()):
+        return body, False
+    if opening.startswith(summary + '\n\n'):
+        opening = opening[len(summary):].strip()
+    return _join([['summary', None, summary + '\n\n' + opening]] + [list(part) for part in found[1:]]), True
+
+
 def _insert_at(found, rank):
     """Index before the first section that the layout puts after `rank`, else the end."""
     return next((i for i, part in enumerate(found) if _RANK.get(part[0], 2) > rank), len(found))
@@ -753,8 +767,9 @@ def plain(body):
             stripped = _CALLOUT.match(stripped)[1]
         stripped = re.sub(r'^>\s?', '', stripped)
         stripped = re.sub(r'^(?:[-*+]\s+)?(?:\[[ xX]\]\s+)?', '', stripped)
+        stripped = re.sub(r'`[^`]+`', lambda m: m[0].replace('*', '\0'), stripped)   # a * in code is not emphasis: `0 3 * * *`, `*.py`
         stripped = re.sub(r'\*\*([^*]+)\*\*', r'\1', stripped)
-        stripped = re.sub(r'(?<![\w*])\*([^*\n]+)\*(?!\w)', r'\1', stripped)
+        stripped = re.sub(r'(?<![\w*])\*(?=\S)([^*\n]+)(?<=\S)\*(?!\w)', r'\1', stripped).replace('\0', '*')
         if stripped:
             lines.append(stripped)
     return ' '.join(lines)

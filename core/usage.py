@@ -9,7 +9,7 @@ import json
 from datetime import datetime,timedelta
 from pathlib import Path
 from . import clock
-from .common import parse_iso
+from .common import parse_iso,ro_uri
 
 # surface: a candidate the prompt hook found relevant but did not inject (cut by its cap); it is never evidence of
 # use or of disuse. An inject row may carry 'l', the delivery level (pointer, evidence or expanded; core/delivery.py).
@@ -111,15 +111,26 @@ def strength(note,uses=(),today=None):
     presented+=[(WEIGHTS[e],_day(t)) for e,t in uses if e in WEIGHTS and _day(t)]
     return math.log(1+sum(w*max(1,(today-day).days)**-DECAY for w,day in presented))
 
-def strength_map(root,domains,today=None):
-    """{'domain:id': strength} for the active notes of these domains."""
+def _indexed_notes(domain,root):
+    """The active notes' ids and dates from the domain's search index, so a hook parses no note file. `confirmed` is not in the
+    index: a confirm in the diary's window still counts, and an older one is worth little."""
+    import sqlite3
+    from .search import domain_dir
+    try:
+        db=sqlite3.connect(ro_uri(domain_dir(domain,root)/'search.sqlite3'),uri=True)
+        try:return [{'id':i,'created':c,'updated':u} for i,c,u in db.execute("SELECT id,created,updated FROM notes WHERE status='active'")]
+        finally:db.close()
+    except sqlite3.Error:return []
+
+def strength_map(root,domains,today=None,indexed=False):
+    """{'domain:id': strength} for the active notes of these domains. indexed: read their dates from the search index (hooks)."""
     from .repository import inventory
     uses={}
     for row in events(root):
         if isinstance(row.get('ref'),str):uses.setdefault(row['ref'],[]).append((row['e'],row.get('t')))
     found={}
     for domain in dict.fromkeys(domains):
-        try:notes=inventory(domain,root)
+        try:notes=_indexed_notes(domain,root) if indexed else inventory(domain,root)
         except (OSError,ValueError):continue
         for note in notes:
             ref=f"{domain}:{note['id']}"

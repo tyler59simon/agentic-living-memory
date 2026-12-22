@@ -269,6 +269,8 @@ def _reader(home):
 
 def _write(home,harness,changes,uninstall,summary,read_set):
     """One journaled write in the harness home; its `s-HARNESS-` operation ID is what undo takes."""
+    for rel in changes:   # refused by the journal as well, but with a message about the store
+        if (Path(home)/rel).is_symlink():raise ValueError(f'{Path(home)/rel} is a symbolic link, and setup does not write through one; replace it with a regular file, then run setup again')
     receipt=commit(home,changes,harness+'_uninstall' if uninstall else harness+'_setup',summary=summary,guards={'read_set':read_set},
                    operation_id=f's-{harness}-{uuid.uuid4().hex}')
     home=Path(home).resolve()

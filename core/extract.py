@@ -130,7 +130,7 @@ def _pdf(data):
 W='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'   # Transitional OOXML, what Word writes by default
 STRICT='{http://purl.oclc.org/ooxml/wordprocessingml/main}'   # Strict OOXML: read as Transitional
 FALLBACK='{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback'
-SKIP={W+'del',W+'instrText',W+'delInstrText',FALLBACK,W+'pPr',W+'rPr'}   # deleted text, field codes, the duplicate of new content, properties
+SKIP={W+'del',W+'moveFrom',W+'instrText',W+'delInstrText',FALLBACK,W+'pPr',W+'rPr'}   # deleted text, field codes, the duplicate of new content, properties
 
 def _decoded(name,data):
     """The text of an XML part, by its byte order mark, else its first bytes (UTF-16 without one), else its declaration (UTF-8)."""
@@ -211,10 +211,16 @@ def _cell(tc):
         if line:words.append(line)
     return ' '.join(words).replace('|','\\|')
 
+def _kids(node,tag):
+    """The rows of a table or cells of a row, those inside content controls (w:sdt) included."""
+    for child in node:
+        if child.tag==tag:yield child
+        elif child.tag in (W+'sdt',W+'sdtContent',W+'customXml'):yield from _kids(child,tag)
+
 def _table(tbl):
     rows=[]
-    for tr in tbl.findall(W+'tr'):
-        cells=[_cell(tc) for tc in tr.findall(W+'tc')]
+    for tr in _kids(tbl,W+'tr'):
+        cells=[_cell(tc) for tc in _kids(tr,W+'tc')]
         if cells:rows.append('| '+' | '.join(cells)+' |')
         if len(rows)==1 and cells:rows.append('|'+'---|'*len(cells))
     return '\n'.join(rows)

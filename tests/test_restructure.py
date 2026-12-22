@@ -56,6 +56,26 @@ class FactCheck(unittest.TestCase):
         moved = old.replace('- [ ] Deploy.', '## Examples\n```\n- [ ] Deploy.\n```')   # into an example: no longer open work
         self.assertEqual(fact_check.open_items(old, moved), (['Deploy.'], []))
 
+    def test_unchanged_text_always_passes(self):   # each of these refused itself (2026-12-22 review)
+        for text in ('It costs $20/month at 10 MB/s.', 'Wait 5 min/attempt.', 'See HOOK-4/HOOK-5.', 'Range 6a1b2c3..7d8e9f0.', 'On 2026-12-10/11.',
+                     'A 256 KB-aligned block.', 'Read docs/ADR-0012-foo.md.'):
+            with self.subTest(text=text):
+                self.assertEqual(fact_check.missing(text, [text]), [])
+        self.assertTrue(fact_check.missing('It costs $20/month.', ['It costs $200/month.']))
+
+    def test_a_deeply_indented_fence_is_code(self):
+        body = '1. Run:\n    ```bash\n    git push --force\n    ```\n2. Tell the team.'
+        self.assertEqual(fact_check.missing(body, [body]), [])
+        self.assertTrue(fact_check.missing(body, ['Run it, then tell the team.']))
+
+    def test_a_ticked_item_with_an_open_step_under_it_stays(self):
+        from core import restructure as rs
+        from core.note_format import action_items
+        body = 'The plan.\n\n## Action items\n- [x] Write the parser\n  - [ ] Document the flags\n- [x] Ship it\n  - shipped in May'
+        after = rs.archive_done(body)
+        self.assertIn((False, 'Document the flags'), action_items(after))
+        self.assertNotIn((True, 'Ship it'), action_items(after))
+
     def test_dropped_text_needs_a_reason_and_excuses_no_fact(self):
         from core import restructure as rs
         note = {'title': 'Deploy', 'type': 'knowledge', 'body': 'Deploys go out daily.\n\nOnly use `production` on Fridays.'}
@@ -162,6 +182,14 @@ class Runs(Base):
         self.assertEqual(rs.load_run(self.root, 'demo', result['run'])['notes'][0]['status'], 'applied')
         self.run_cli('undo', applied['operations'][0])
         self.assertEqual(path.read_bytes(), before)
+
+    def test_a_resumed_run_leaves_out_a_note_withheld_since(self):
+        self.make('Cache layer', LEGACY)
+        run = self.build('split')['run']   # children without --split: the note failed, so a resume would ask again
+        before = len(self.calls())
+        with patch('core.digests.shown', lambda notes, domain, root: []):
+            self.build(run=run)
+        self.assertEqual(len(self.calls()), before)
 
     def test_the_fact_gate_asks_again_once_then_refuses(self):
         path, note = self.make('Cache layer', LEGACY)

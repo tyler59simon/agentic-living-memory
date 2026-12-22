@@ -1,10 +1,10 @@
 """Governed canonical note operations; all persistence goes through transactions."""
 from __future__ import annotations
-import os,re,uuid
+import functools,os,re,uuid
 from datetime import date
 from . import clock
 from pathlib import Path
-from .common import memory_root,canonical_domain
+from .common import memory_root,canonical_domain,ro_uri
 from .repository import inventory,parse,serialize,validate,read_json,transaction,reconcile,store_lock,now,digest,clean_files,clean_commands,clean_sources
 from .note_types import prefix_for,normalize,effective_type,default_review_by,keep_baseline,KEYED_TYPES,takes_actions,check_type
 from .note_format import format_body,without_actions,summary_text,note_takes_actions
@@ -87,7 +87,7 @@ def _find_note_index(note_id,domain,root):
         db_path=domain_dir(domain,root)/'search.sqlite3'
         if not db_path.exists():
             return None
-        db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+        db=sqlite3.connect(ro_uri(db_path),uri=True)
         try:
             rows=db.execute('SELECT id,path FROM notes WHERE id=?',(note_id,)).fetchall()
             if not rows and ID_PREFIX.fullmatch(note_id):
@@ -327,9 +327,10 @@ def _review_date(value):
 # Only function words: interrogatives and verbs distinguish titles ("How we deploy" vs "Why we deploy").
 TITLE_STOP=set('a an the of for and or to in on at by with from is are was were be this that these those our my your its'.split())
 
+@functools.lru_cache(maxsize=20000)   # an import compares each new title with every other one
 def _title_words(text):
     from .search import stem
-    return {stem(t) for t in re.findall(r'[^\W_]+',text.casefold()) if t not in TITLE_STOP}
+    return frozenset(stem(t) for t in re.findall(r'[^\W_]+',text.casefold()) if t not in TITLE_STOP)
 
 def title_similarity(a,b):
     """Jaccard overlap, or containment when the shorter title has at least three words."""
@@ -443,6 +444,9 @@ def _identifier(token):
     """Version numbers, single letters and short codes name a different thing: "plugin B", "v2", "Phase 3"."""
     return len(token)<=2 or any(c.isdigit() for c in token)
 
+@functools.lru_cache(maxsize=20000)
+def _bases(words):return frozenset(TitleScorer._base(w) for w in words)
+
 class TitleScorer:
     """Near-duplicate title scores over one domain's active titles: IDF-weighted cosine of the title words,
     with a rare-token veto. A word that appears in few titles and only on one side ("rdlp-api" vs
@@ -513,6 +517,9 @@ class TitleScorer:
             drop={t for t in x^y if _identifier(t)}
             x,y=x-drop,y-drop
         if not x or not y:return 0.0
+        if self.n>=IDF_MIN_NOTES and len(x&y)<2:   # most pairs share nothing, inflected or not: skip the word work (an import compares every pair)
+            a_bases,b_bases=_bases(x),_bases(y)
+            if a_bases!=b_bases and len(a_bases&b_bases)<2:return 0.0
         y=self._fold(x,y)
         if x==y:return 1.0
         if self.n<IDF_MIN_NOTES:return title_similarity(a,b)
@@ -627,14 +634,15 @@ def _active_titles(domain,root):
         from .search import domain_dir
         ddir=domain_dir(domain,root)
         db_path=ddir/'search.sqlite3'
-        if db_path.exists() and not (ddir/'.derived-dirty').exists():
-            db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+        marker=ddir/'.derived-dirty'   # reconcile writes 'clean', a write in progress 'dirty'
+        if db_path.exists() and not (marker.exists() and marker.read_text(encoding='utf-8').strip()!='clean'):
+            db=sqlite3.connect(ro_uri(db_path),uri=True)
             try:
                 rows=db.execute("SELECT id,title,type,path FROM notes WHERE status='active'").fetchall()
             finally:
                 db.close()
             return [{'id':i,'title':t,'type':k,'path':p,'status':'active','_light':True} for i,t,k,p in rows]
-    except (ValueError,sqlite3.Error):
+    except (OSError,ValueError,sqlite3.Error):
         pass
     return [n for n in inventory(domain,root) if n.get('status','active')=='active']
 
@@ -1245,6 +1253,7 @@ def _change_set(note_id,domain,action,root,expected_revision=None,successor=None
     if action!='delete':changes[target.relative_to(root).as_posix()]=serialize(note)
     if action=='supersede' and successor is None:
         successor_path,successor_note=find_note(note['superseded_by'],domain,root)
+        if successor_note.get('status','active') in ('archived','superseded'):raise ValueError(f"{domain}:{successor_note['id']} is {successor_note['status']}, so it cannot replace an active note; restore it first or name the note that replaced it")
         if successor_revision:check_revision(successor_note['revision'],successor_revision,f"{domain}:{successor_note['id']}")
         successor_note['supersedes']=sorted(set(successor_note.get('supersedes',[])+[note_id]))
         if not values.get('drop_links'):
@@ -1266,14 +1275,29 @@ def _retitled(old,new):
     return old.strip().casefold()!=new.strip().casefold()
 
 _TITLE_LINK=re.compile(r'\[\[([^\]|#\n]+)((?:[|#][^\]\n]*)?)\]\]')
+_ANY_LINK=re.compile(r'\[\[([^\]\n]+)\]\]')
+
+def link_titles(inner):
+    """The titles a [[link]] may name, best first: all of it, then up to a |, then up to each # from the right."""
+    out=[inner]
+    head=inner.split('|',1)[0]
+    while True:
+        if head not in out:out.append(head)
+        if '#' not in head:return [t.strip() for t in out if t.strip()]
+        head=head.rpartition('#')[0]
+
 _CODE_FENCE=re.compile(r'^ {0,3}(`{3,}|~{3,})')
 _CODE_SPAN=re.compile(r'(`+)(?!`).*?(?<!`)\1(?!`)')
 
-def retitle_links(body,old,new):
+def retitle_links(body,old,new,others=()):
     """The body with every [[old]], [[old|alias]] and [[old#heading]] pointing at `new` instead (case-insensitive, like resolution).
-    Text in fenced code blocks and inline code spans is an example, not a link, so it is left as written."""
+    Text in fenced code blocks and inline code spans is an example, not a link, so it is left as written. `others` are the case-folded
+    titles of other notes: a link that names one of them first ([[C# rules]] beside a note titled C) is theirs."""
     key=old.strip().casefold()
-    swap=lambda text:_TITLE_LINK.sub(lambda m:f'[[{new}{m[2]}]]' if m[1].strip().casefold()==key else m[0],text)
+    def one(m):
+        named=next((t for t in link_titles(m[1]) if t.casefold()==key or t.casefold() in others),None)
+        return m[0] if named is None or named.casefold()!=key else f'[[{new}{m[1].strip()[len(named):].lstrip()}]]'
+    swap=lambda text:_ANY_LINK.sub(one,text)
     out,fence=[],None
     for line in body.split('\n'):
         mark=_CODE_FENCE.match(line)
@@ -1305,12 +1329,13 @@ def _retitle_others(root,domain,note_id,old,new,changes,expected,pending):
         order=list(dict.fromkeys([d]+parent_domains(d,config)+globals_))
         first=next(((o,h) for o in order for h in [holder(o)] if h),None)
         if not first or first[0]!=domain or first[1]['id']!=note_id:continue
+        others={n['title'].strip().casefold() for o in order for n in notes.get(o,[])}-{key}
         for referring in notes[d]:
             if referring['id']==note_id:continue
             rel=Path(referring['path']).relative_to(root).as_posix()
             if rel in pending and pending[rel] is None:continue   # moved by an earlier step of this transaction
             current=parse_changed(changes.get(rel,pending.get(rel)),referring)
-            new_body=retitle_links(current['body'],old,new)
+            new_body=retitle_links(current['body'],old,new,others)
             if new_body==current['body']:continue
             rewritten+=1
             if rewritten>LINK_UPDATE_MAX:raise ValueError(f'too_many_link_updates: more than {LINK_UPDATE_MAX} notes link to this title; rename it through a reviewed operation of its own')
@@ -1537,7 +1562,7 @@ def pick_item(items,item=None,index=None):
     wanted=str(item or '').strip().casefold()
     if not wanted:raise ValueError('Name the item by its text or pass --index N')
     matches=[i for i,(_,text) in enumerate(items) if text.casefold()==wanted] or [i for i,(_,text) in enumerate(items) if wanted in text.casefold()]
-    if len(matches)>1:raise ValueError('ambiguous_item: '+'; '.join(f'{i+1}. {items[i][1]}' for i in matches[:10])+'. Pass --index N')
+    if len(matches)>1:raise ValueError('ambiguous_item: '+'; '.join(f'{i+1}. {items[i][1]}' for i in matches[:10])+'. Name it by its number (check --index N, update --item-index N)')
     if not matches:raise ValueError('No Action Item matches '+repr(item)+'. Items: '+'; '.join(f'{i+1}. {t}' for i,(_,t) in enumerate(items[:10])))
     return matches[0]
 

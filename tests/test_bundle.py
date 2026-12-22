@@ -40,6 +40,29 @@ class Bundles(StoreFixture):
         self.assertEqual(code, 0, result)
         return target, result
 
+    def test_a_replaced_map_arrives_with_its_successor(self):
+        repo = self.base / 'project'
+        (repo / '.git').mkdir(parents=True, exist_ok=True)
+        init_domain('demo', [str(repo)], self.other)
+        first = capture('Repo map', 'The map.', TAGS, 'demo', self.root, type='map', files=['.'])
+        self.assertEqual(self.cli(self.other, 'import', str(self.export('one.zip')[0]))[0], 0)
+        rest = capture('Repo map again', 'The new map.', TAGS, 'demo', self.root, type='map', files=['.'], supersedes=['demo:' + first['id']])
+        code, result = self.cli(self.other, 'import', str(self.export('two.zip', '--all')[0]), '--on-conflict', 'theirs')
+        self.assertEqual(code, 0, result)
+        self.assertEqual([n['id'] for n in inventory('demo', self.other) if n['type'] == 'map'], [rest['id']])
+
+    def test_an_unreadable_note_is_named_and_an_invalid_one_does_not_block_the_rest(self):
+        (self.root / 'domains/demo/notes/BROKEN - x-12345678.md').write_text('no frontmatter', encoding='utf-8')
+        path = find_note(self.b['id'], 'demo', self.root)[0]
+        path.write_text(path.read_text(encoding='utf-8').replace('concern/', 'legacytag", "concern/', 1), encoding='utf-8')
+        bundle, result = self.export()
+        self.assertEqual([p['path'].rsplit('/', 1)[1] for p in result['unreadable']], ['BROKEN - x-12345678.md'])
+        code, imported = self.cli(self.other, 'import', str(bundle), '--add-missing')
+        self.assertEqual(code, 0, imported)
+        self.assertEqual([c['ref'] for c in imported['conflicts']], ['demo:' + self.b['id']])
+        self.assertIn('legacytag', imported['conflicts'][0]['reason'])
+        self.assertEqual(len(imported['created']), 2)
+
     def test_round_trip_into_a_second_store(self):
         bundle, result = self.export('all.zip', '--all')
         self.assertEqual(result['notes'], 4)

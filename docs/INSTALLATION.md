@@ -33,7 +33,7 @@ It installs directly, as one journaled write. Its journal and ownership record a
 At a terminal, or with `--wire-all`, it then wires the agents itself and lists them under `wired`. A failure becomes a warning, and `--no-wire` turns the wiring off. A run without a terminal and without `--wire-all` (`alm upgrade` is one) wires nothing. Instead, the receipt's summary lists `next_steps`, `integrations/setup.py HARNESS --hooks` commands to run from the installed copy:
 
 - A first install lists one for each agent found on the machine (Claude Code, Codex, Copilot, Factory, Antigravity CLI).
-- An update lists only agents wired before whose hook handlers or instruction block the new copy would change, and names the others under `wiring_current`. An agent you never wired is left out.
+- An update lists only agents wired before whose hook handlers or instruction block the new copy would change, and names the others under `wiring_current`. An agent you never wired is left out, and the summary names it with its command. When no agent is wired yet, `--wire-all` (or a run at a terminal) wires every agent found, as a first install does.
 - A managed block or handler you edited by hand is listed too, and setup then asks for `--adopt` (see [Upgrading the instruction block](#upgrading-the-instruction-block)).
 
 Each command writes the agent's files directly (see INTEGRATION.md). The interpreter that runs setup is the one the hooks use. The installer also prints the commands for agents it did not wire on stderr, ready to paste into PowerShell. They have a leading `&` and quoted paths on Windows, and no `&` on other systems. Stdout keeps the same JSON result.
@@ -146,6 +146,7 @@ Credits: the Behavior section is from [forrestchang/andrej-karpathy-skills](http
 - **The summary says `not on PATH`:** the install could not add `~/.local/bin` to your PATH. Add the folder or line the warning names, or run the launcher by its full path. Agents are not affected.
 - **The summary says `Command:  none`:** on Windows the launcher needs pip (`py -m ensurepip`, then run the installer again), or Smart App Control blocked `alm.exe`. Agents keep working with the full command.
 - **An agent was not wired:** the installer wires only agents whose home folder exists. Start the agent once so it creates its folder (or install it), then run the installer again, or run the `integrations/setup.py HARNESS --hooks` line the summary prints.
+- **Setup says a file `is a symbolic link`:** setup does not write through a linked `CLAUDE.md`, `AGENTS.md` or settings file, as a dotfiles manager makes. Replace the link with a regular file, then run setup again.
 - **The quick install says the source folder is not a git clone:** something else is in `%LOCALAPPDATA%\agentic-living-memory-src` (or `~/.local/lib/agentic-living-memory-src`). Move it away, or set `ALM_SOURCE_DIR` to another folder.
 - **`git pull failed`:** the clone the scripts use has local changes or another branch checked out. Restore the clone to `latest` (`git checkout latest`, then `git reset --hard origin/latest` if it has commits of its own).
 

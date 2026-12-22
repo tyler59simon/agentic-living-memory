@@ -1,12 +1,13 @@
 """The [[Title]] link graph between notes, shared by `search --links` and the wiki."""
 from __future__ import annotations
+import re
 from .common import load_bindings
 from .repository import inventory
 
 def note_links(root,domains,status):
     """The link graph of these domains: [[Title]] links (resolved like a title REF: the note's own domain, then its
     parent domains, then the global domains; case-insensitive) and supersedes, with links that match no note."""
-    from .sync import WIKILINK
+    from .notes import _ANY_LINK,link_titles
     from .runtime import parent_domains
     from .common import global_domains
     config=load_bindings(root)
@@ -33,11 +34,11 @@ def note_links(root,domains,status):
         ids={n['id']:n for n in notes_of(d)}
         for n in notes_of(d):
             source=node(d,n)
-            for target in WIKILINK.findall(n.get('body','')):
-                key=target.strip().casefold()
-                hit=next(((o,by_title(o)[key]) for o in order if key in by_title(o)),None)
+            for target in _ANY_LINK.findall(n.get('body','')):
+                names=[t.casefold() for t in link_titles(target)]
+                hit=next(((o,by_title(o)[key]) for key in names for o in order if key in by_title(o)),None)
                 if hit is None:
-                    unresolved.setdefault((source,target.strip()),None)
+                    unresolved.setdefault((source,re.split(r'[|#]',target)[0].strip()),None)
                     continue
                 found=node(*hit)
                 if found!=source:edges.setdefault((source,found),'link')

@@ -122,7 +122,10 @@ def set_(root,key,text):
     try:value=json.loads(text)
     except ValueError:
         if key in ('model_runner','ste_dictionary'):value=text.strip()   # a bare word or path: config set model_runner session
-        else:raise ValueError(f'invalid_value: {key} takes JSON, for example true, false or {json.dumps(DEFAULTS[key])}') from None
+        else:
+            stripped=text.lstrip()[:1] in ('{','[') and '"' not in text
+            raise ValueError(f'invalid_value: {key} takes JSON, for example true, false or {json.dumps(DEFAULTS[key])}'+
+                             ('. The value has no double quotes: Windows PowerShell 5.1 removes them from an argument. Write \\" for each one, or run the command from Bash' if stripped else '')) from None
     value=validate(key,value)
     root=Path(root).resolve()
     with store_lock(root):

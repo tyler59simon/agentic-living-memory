@@ -45,6 +45,13 @@ class ReadAndPropose(Folder):
         journal=self.journal(staged['operation_id']);self.assertEqual(journal['kind'],'doc_propose');self.assertEqual((journal['meta']['document_folder'],journal['meta']['folder_id']),(True,self.nid))
         self.assertFalse((self.root/'domains'/'demo'/'docs.sqlite3').exists())   # a folder notebook has no store index to refresh
 
+    def test_an_edit_written_with_lf_keeps_the_pages_crlf_and_bom(self):
+        page=b'\xef\xbb\xbf# T\r\n\r\nLine one\r\nLine two\r\n'
+        self.put('win.md',page);self.put('mixed.md',b'a\r\nb\nc\n')
+        staged=self.propose('win.md',b'# T\n\nLine one\nLine 2\n')
+        self.assertEqual(self.record(staged['id'])['body'].encode(),page.replace(b'two',b'2'))
+        staged=self.propose('mixed.md',b'a\nb\nd\n');self.assertEqual(self.record(staged['id'])['body'],'a\nb\nd\n')   # mixed line ends: as written
+
     def test_any_file_of_a_registered_folder_and_only_registered_folders(self):
         self.put('a.markdown',b'one');self.put('a.txt',b'two')
         self.ok('doc','read','--file',str(self.nb/'a.markdown'))

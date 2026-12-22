@@ -324,13 +324,13 @@ def _objects(data):
     return found
 
 
-def _dict(data, offsets, number):
+def _dict(data, offsets, number, limit=65536):
     """The text of object `number` up to its stream or endobj, or b''. A stream starts after the dictionary's closing >>, so the
     word stream inside a string (a bookmark titled "Data stream overview") does not end the object."""
     at = offsets.get(number)
     if at is None:
         return b''
-    m = re.match(rb'\s*\d+\s+\d+\s+obj\b(.*?)(?:>>\s*stream\r?\n|\bendobj\b)', data[at:at + 65536], re.S)
+    m = re.match(rb'\s*\d+\s+\d+\s+obj\b(.*?)(?:>>\s*stream\r?\n|\bendobj\b)', data[at:at + limit], re.S)
     return m[1] if m else b''
 
 
@@ -359,7 +359,7 @@ def destinations(data):
             pages.append(node)
     number = {p: i + 1 for i, p in enumerate(pages)}
     inline = re.search(rb'/Dests\s*<<(.*?)>>', root, re.S)
-    dests = inline[1] if inline else _dict(data, offsets, _ref(root, b'Dests'))
+    dests = inline[1] if inline else _dict(data, offsets, _ref(root, b'Dests'), 16 * 1024 * 1024)
     return {name.decode('ascii'): number[int(page)] for name, page in re.findall(rb'/([A-Za-z0-9_-]+)\s*\[\s*(\d+)\s+\d+\s+R', dests)
             if int(page) in number}
 

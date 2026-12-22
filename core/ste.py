@@ -19,7 +19,7 @@ DICTIONARY_MB = 5   # the largest word list read; the STE dictionary is far smal
 # Writing style block names each one.
 RULES = ('step_long', 'step_two', 'step_verb', 'step_passive', 'warning', 'long', 'paragraph', 'ing', 'words')
 
-_FENCED = re.compile(r'(?ms)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[^\n]*$')
+_FENCED = re.compile(r'(?ms)^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\1[^\n]*$')
 _CODE = re.compile(r'`[^`\n]+`')
 _NUMBERED = re.compile(r'^\s*\d+[.)]\s+')
 _BULLET = re.compile(r'^\s*[-*+]\s+(?:\[[ xX]\]\s+)?')
@@ -54,6 +54,7 @@ NOUN_ING = frozenset('''
 thing things nothing something anything everything string strings during morning evening ceiling spring bring swing sting
 setting settings warning warnings heading headings building buildings meaning meanings timing wording spelling padding
 mapping mappings binding bindings finding findings listing listings pricing logging caching routing tooling ring king wing
+missing pending outstanding misleading existing remaining following
 '''.split())
 
 

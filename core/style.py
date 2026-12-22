@@ -8,7 +8,7 @@ import re
 
 from .note_format import format_body, sections, named_sections
 
-_FENCED = re.compile(r'(?ms)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[^\n]*$')
+_FENCED = re.compile(r'(?ms)^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\1[^\n]*$')
 _SKIP = re.compile(r'`[^`\n]*`|\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|https?://\S+|\b[A-Za-z]:[\\/]\S+|(?<!\w)[~.]?/[\w./~-]+')
 _LEADING_LABEL = re.compile(r'^\s*(?:>\s*)?(?:[-*+]\s+|\d+\.\s+)?\*\*[^*\n]+\*\*:?')
 _BULLET = re.compile(r'^\s*(?:[-*+]|\d+\.)\s+(?!\[[ xX]\])')

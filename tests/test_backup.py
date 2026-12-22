@@ -111,6 +111,13 @@ class Backups(StoreFixture):
         undo(self.root, receipt['operation_id'])
         self.assertEqual({n['id'] for n in inventory('demo', self.root)}, {later['id']})
 
+    def test_a_restore_names_the_domains_it_unbinds(self):
+        self.note()
+        saved = snap.backup(self.root)['backup']
+        from core.init_domain import init_domain
+        init_domain('newer', [str(self.base / 'newer')], self.root)
+        self.assertEqual(snap.restore_backup(self.root, saved)['summary']['unbound_domains'], ['newer'])
+
     def test_restore_of_an_identical_store_changes_nothing(self):
         self.note()
         source = snap.backup(self.root)['backup']

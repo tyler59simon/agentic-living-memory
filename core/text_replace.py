@@ -11,12 +11,13 @@ import re
 from pathlib import Path
 
 MAX_NOTES=500
+_FILE_LINK=re.compile(r'\]\(([^)\n]*-[0-9a-f]{8}\.md[^)\n]*)\)',re.I)   # a Markdown link to a note's file
 LINE_CHARS=160
 
 def _spans(body):
     """Where the titles and the syntax of [[links]] are, as (start, end) offsets; the alias or heading text between them can change."""
     from .notes import _TITLE_LINK
-    return [s for m in _TITLE_LINK.finditer(body) for s in ((m.start(),m.end(1)+bool(m[2])),(m.end()-2,m.end()))]
+    return [s for m in _TITLE_LINK.finditer(body) for s in ((m.start(),m.end(1)+bool(m[2])),(m.end()-2,m.end()))]+[m.span(1) for m in _FILE_LINK.finditer(body)]
 
 def _line(body,start,end):
     """(1-based line number, the text around a match on one line, cut to LINE_CHARS)."""

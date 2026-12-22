@@ -4,7 +4,7 @@ import hashlib,json,math,re,sqlite3,struct,tempfile,os
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
-from .common import memory_root,canonical_domain,load_bindings
+from .common import memory_root,canonical_domain,load_bindings,ro_uri
 from .repository import inventory,store_lock,digest
 
 # Function words plus conversational filler, so "how is the webcam issue going" searches for "webcam".
@@ -48,8 +48,12 @@ SNIPPET=450
 COMMON_SHARE=0.4
 COMMON_MIN_NOTES=8
 
+def fold(text):
+    """casefold() that keeps the German sharp s: FTS5 stores it as it is, and casefold() makes it 'ss', which then never matches."""
+    return '\u00df'.join(part.casefold() for part in text.replace('\u1e9e','\u00df').split('\u00df'))
+
 def terms(text):
-    return [t for t in re.findall(r'[^\W_]+',text.casefold(),re.UNICODE) if t not in STOP and len(t)>1]
+    return [t for t in re.findall(r'[^\W_]+',fold(text),re.UNICODE) if t not in STOP and len(t)>1]
 
 @lru_cache(maxsize=1<<16)
 def stem(token):
@@ -59,7 +63,7 @@ def stem(token):
             return token[:-len(suffix)]+keep
     return token
 
-def stems(text):return {stem(t) for t in set(re.findall(r'[^\W_]+',text.casefold(),re.UNICODE)) if t not in STOP and len(t)>1}   # terms() without its order, stemming each word once
+def stems(text):return {stem(t) for t in set(re.findall(r'[^\W_]+',fold(text),re.UNICODE)) if t not in STOP and len(t)>1}   # terms() without its order, stemming each word once
 
 def df_of(vocab,token):
     """How many notes carry this word. The light stemmer and FTS5's porter differ on a final e ("rotates"/"rotate"), so both spellings count."""
@@ -150,7 +154,7 @@ def active_notes(refs,root=None):
         try:
             db_path=domain_dir(domain,root)/'search.sqlite3'
             if not db_path.exists():continue
-            db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(db_path),uri=True)
             try:rows=db.execute(f"SELECT id,title,type FROM notes WHERE status='active' AND id IN ({','.join('?'*len(ids))})",ids).fetchall()
             finally:db.close()
         except (ValueError,sqlite3.Error):continue
@@ -182,7 +186,7 @@ def _file_hits(paths,domains,root,limit,ensure_fresh,resolved=False):
                 if not _fresh(domain,root,inventory(domain,root,retired=True)):rebuild_index(domain,root)
         if not db_path.exists():continue
         try:
-            db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(db_path),uri=True)
             try:
                 live="status='active'"+(" OR (status='resolved' AND type IN ('bug','risk'))" if resolved else '')
                 try:rows=db.execute(f"SELECT id,title,type,updated,files,body,path,revision,sources,file_hashes,status FROM notes WHERE {live}").fetchall()
@@ -246,7 +250,7 @@ def _stored_vectors(path,identity):
     Embedding is the slow part of a rebuild and a write changes one note, so the rest are carried over."""
     if not identity or not path.exists():return {}
     try:
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+        db=sqlite3.connect(ro_uri(path),uri=True)
         try:
             if db.execute('SELECT vectors FROM metadata').fetchone()[0]!=identity:return {}
             return {(note_id,revision):blob for note_id,revision,blob in db.execute('SELECT n.id,n.revision,v.vec FROM vectors v JOIN notes n ON n.rowid=v.rowid')}
@@ -399,7 +403,7 @@ def update_index(domain,root=None,skipped=None):
         alias_text=learned.indexed(root,domain)
         fingerprint=_fingerprint(notes,_vector_identity(root),alias_text)
         try:
-            db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(path),uri=True)
             try:
                 version=db.execute('PRAGMA user_version').fetchone()[0]
                 stored,stored_identity=db.execute('SELECT fingerprint,vectors FROM metadata').fetchone()
@@ -499,13 +503,14 @@ def _fresh(domain,root,notes):
     path=domain_dir(domain,root)/'search.sqlite3'
     if not path.exists():return False
     try:
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+        db=sqlite3.connect(ro_uri(path),uri=True)
         from . import aliases as learned
         try:return db.execute('SELECT fingerprint FROM metadata').fetchone()[0]==_fingerprint(notes,_vector_identity(root),learned.indexed(root,domain))
         finally:db.close()
     except (sqlite3.Error,IndexError,TypeError):return False
 
-# SessionStart rebuilds a stale index of up to this many notes; a larger one waits for the next write or `reconcile`.
+# SessionStart rebuilds a stale index of up to this many notes. A larger one is only brought up to date note by note
+# (update_index); when it needs a full rebuild, it waits for the next write or `rebuild`.
 REFRESH_MAX=1000
 def refresh_stale(domain,root=None):
     """Rebuild this domain's index when it is stale (built by older code, or the notes changed outside the scripts).
@@ -515,9 +520,19 @@ def refresh_stale(domain,root=None):
     if not (domain_dir(domain,root)/'notes').is_dir():return False
     with store_lock(root):
         notes=inventory(domain,root,retired=True)
-        if len(notes)>REFRESH_MAX or _fresh(domain,root,notes):return False
-        rebuild_index(domain,root)
+        if _fresh(domain,root,notes):return False
+        if len(notes)<=REFRESH_MAX:rebuild_index(domain,root)
+        elif _updates_in_place(domain,root):update_index(domain,root)
+        else:return False
         return True
+
+def _updates_in_place(domain,root):
+    """Whether update_index can bring the index up to date without a full rebuild: this release built it, with this model."""
+    try:
+        db=sqlite3.connect(ro_uri(domain_dir(domain,root)/'search.sqlite3'),uri=True)
+        try:return db.execute('PRAGMA user_version').fetchone()[0]==INDEX_VERSION and (db.execute('SELECT vectors FROM metadata').fetchone()[0] or None)==(_vector_identity(root) or None)
+        finally:db.close()
+    except (sqlite3.Error,TypeError):return False
 
 def refresh_outdated(domain,root=None):
     """refresh_stale for a domain the session reads but does not write to (scope domains, _global): only when its index
@@ -529,7 +544,7 @@ def refresh_outdated(domain,root=None):
     path=folder/'search.sqlite3'
     if path.exists():
         try:
-            db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(path),uri=True)
             try:
                 if db.execute('PRAGMA user_version').fetchone()[0]==INDEX_VERSION:return False
             finally:db.close()
@@ -666,9 +681,10 @@ def _coverage_fts(db,tokens,candidate_rowids=None):
             informative=[t for t in tokens if t not in common]
             found=Counter();held={}
             if cands and informative:
-                marks=','.join('?'*len(cands))
-                for t in informative:
-                    for (rowid,) in db.execute(f'SELECT rowid FROM notes_fts WHERE rowid IN ({marks}) AND notes_fts MATCH ?',[*cands,'{title body} : "'+t+'"']):
+                shortlist=set(cands)
+                for t in informative:   # filtered here: with `rowid IN (...)` SQLite runs the match once per candidate (seconds at 2,000 notes)
+                    for (rowid,) in db.execute('SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?',('{title body} : "'+t+'"',)):
+                        if rowid not in shortlist:continue
                         found[rowid]+=1;held.setdefault(rowid,set()).add(t)
             # Note counts for idf_coverage from the same FTS match that found the words: the vocab table's light stems
             # miss forms Porter folds ("stopped" for "stop"), which would leave a matchable word out of the weights.
@@ -733,7 +749,7 @@ def snippet(body,tokens,width=SNIPPET):
     text,marks=_sections(body)
     if len(text)<=width:return text
     wanted={stem(t) for t in tokens}
-    hits=[(m.start(),m.end(),w) for m in re.finditer(r'[^\W_]+',text) if (w:=stem(m[0].casefold())) in wanted]
+    hits=[(m.start(),m.end(),w) for m in re.finditer(r'[^\W_]+',text) if (w:=stem(fold(m[0]))) in wanted]
     room=width-len(_label('x'*HEADING_MAX))   # what the excerpt keeps when a full-length label leads it
     start=0
     if hits:
@@ -778,7 +794,7 @@ def vocabulary(domains,root=None,wanted=None):
         try:
             db_path=domain_dir(domain,root)/'search.sqlite3'
             if not db_path.exists():continue
-            db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(db_path),uri=True)
             try:
                 count=db.execute("SELECT count(*) FROM notes WHERE status='active'").fetchone()[0]
                 if wanted is None:rows=db.execute('SELECT stem,df FROM vocab').fetchall()
@@ -841,7 +857,7 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
     except ValueError:return []
     if not db_path.exists():return []
     try:
-        db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+        db=sqlite3.connect(ro_uri(db_path),uri=True)
     except sqlite3.Error:return []
     try:
         where="1=1" if (filters and 'status' in filters) else ("status='active' OR (status='resolved' AND type IN ('bug','risk'))" if resolved else "status='active'")
@@ -956,7 +972,7 @@ def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,reso
         semantic_info={'backend':'lexical'}
         if fresh:
             engine='fts5'
-            db=sqlite3.connect((domain_dir(domain,root)/'search.sqlite3').as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(domain_dir(domain,root)/'search.sqlite3'),uri=True)
             try:
                 ids={n['id']:n for n in active}
                 found=[]
@@ -1042,7 +1058,7 @@ def sibling_search(query,domain,root=None,limit=5):
     except ValueError:return []
     if not tokens or not path.exists():return []
     try:
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+        db=sqlite3.connect(ro_uri(path),uri=True)
         try:
             ids={}
             for note_id,title,kind,updated,note_path,revision in db.execute("SELECT id,title,type,updated,path,revision FROM notes WHERE status='active' AND type IN ('knowledge','bug','runbook') AND tags NOT LIKE '%\"project/%'"):
@@ -1125,6 +1141,9 @@ def _similarities(db,query,ids,root):
 # How the semantic channel is served; the eval reads it. units: the unit index (core/vectors.py) when fresh;
 # notes: only the note-level vectors in search.sqlite3 (the behaviour before units).
 SEMANTIC_SOURCE='units'
+# The best word matches whose units are scored by meaning. A common word matches most of a store, and scoring every
+# unit of those notes took seconds at 2,000 notes; the notes closest in meaning are found on their own (top_notes).
+SEMANTIC_LEXICAL=200
 # domain -> the last search's semantic info (backend, reason, candidate counts, ms), for diagnostics in this process.
 LAST_SEMANTIC={}
 
@@ -1144,7 +1163,7 @@ def _semantic(db,query,ids,root,domain,lexical):
     try:fingerprint=db.execute('SELECT fingerprint FROM metadata').fetchone()[0]
     except (sqlite3.Error,TypeError):fingerprint=None
     index,reason=vectors.open_index(domain,root,fingerprint,identity,model.dim if model else 0) if SEMANTIC_SOURCE=='units' else (None,'units_off')
-    wanted_ids=[i for i in lexical if i in ids]
+    wanted_ids=[i for i in lexical if i in ids][:SEMANTIC_LEXICAL]
     try:
         wanted=None
         if model:
@@ -1221,7 +1240,7 @@ def search_domains(query,domains,limit=3,root=None,filters=None,rebuild=False,we
     if usage.USE_STRENGTH and hits:
         # Reinforcement breaks near-ties: notes in use recently and repeatedly rise a little.
         from .tuning import value as tuned
-        power=usage.strength_map(Path(root or memory_root()),{h['domain'] for h in hits})
+        power=usage.strength_map(Path(root or memory_root()),{h['domain'] for h in hits},indexed=not ensure_fresh)
         top=max(power.values(),default=0) or 1
         nudge=tuned(root or memory_root(),'STRENGTH_NUDGE',usage.STRENGTH_NUDGE)
         for hit in hits:hit['score']*=1+nudge*power.get(f"{hit['domain']}:{hit['id']}",0)/top
@@ -1319,7 +1338,7 @@ def note_hits(refs,root=None,query=None):
         try:
             path=domain_dir(domain,root)/'search.sqlite3'
             if not path.exists():continue
-            db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(path),uri=True)
             try:
                 fingerprint=db.execute('SELECT fingerprint FROM metadata').fetchone()[0]
                 marks=','.join('?'*len(ids))
@@ -1354,7 +1373,7 @@ def recent_notes(domain,limit=3,root=None):
 def readonly_query(domain,sql,root=None):
     import time
     path=domain_dir(domain,root)/'search.sqlite3'
-    db=sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)
+    db=sqlite3.connect(ro_uri(path.resolve()),uri=True)
     try:
         db.execute('PRAGMA query_only=ON')
         deadline=time.monotonic()+5

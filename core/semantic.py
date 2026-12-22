@@ -7,6 +7,7 @@ arithmetic: no pip dependency and no network after the one explicit `semantic in
 """
 from __future__ import annotations
 import array,hashlib,json,math,operator,os,struct,time
+from .common import ro_uri
 from collections import OrderedDict
 from pathlib import Path
 
@@ -339,7 +340,7 @@ def drift(root):
         path=directory/'search.sqlite3'
         if not path.is_file():continue
         try:
-            db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(path),uri=True)
             try:now+=db.execute("SELECT count(*) FROM notes WHERE status='active'").fetchone()[0]
             finally:db.close()
         except sqlite3.Error:continue
@@ -482,7 +483,7 @@ def status(root):
         db_path=directory/'search.sqlite3'
         if not db_path.is_file():continue
         try:
-            db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)
+            db=sqlite3.connect(ro_uri(db_path),uri=True)
             try:indexes[directory.name]='vectors' if db.execute("SELECT 1 FROM sqlite_master WHERE name='vectors'").fetchone() else 'lexical'
             finally:db.close()
         except sqlite3.Error:indexes[directory.name]='unreadable'

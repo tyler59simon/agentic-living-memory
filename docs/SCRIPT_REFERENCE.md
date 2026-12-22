@@ -926,6 +926,7 @@ Files with credentials are skipped unless `--redact` is given; near-duplicate ti
 - **`--store`** exports every domain with its retired notes, the whole tag taxonomy, custom types, projects with their logos, systems, and the folder bindings and includes of the domains. It leaves out settings, maintenance state, document folders, knowledge base sources, views, indexes, journals and backups (`left_out`). The file is not encrypted.
 - **`--format`** is `zip` (default), `markdown` (the note files in their folders, into a new or empty folder) or `json` (one file with every field and body). Only the zip can be imported as a bundle.
 - **Withheld notes** (made from a file now in a hidden document folder) stay out and are counted as `withheld`. The user at a terminal can add them with `--include-hidden`.
+- **Unreadable note files** (no readable frontmatter, no ID or a duplicate ID) stay out and are listed in `unreadable`.
 
 The zip holds the canonical files as they are, plus `manifest.json`: `schema`, `domain`, `exported`, each note's `id`, `path` and `sha256`, and the tags, custom types, projects and systems the notes use. The registry entries in a bundle of one domain do not name folders of this machine. Schema 1 (one domain, no note folders) uses `notes/` and `archive/`, and ALM 1.2.0 can read it. Schema 2 uses `domains/D/notes/...` and `domains/D/archive/...`.
 

@@ -81,7 +81,7 @@ def export(root,domain,out,types=(),tags=(),retired=False,fmt='zip',store=False,
     """Write the notes that match every filter (active ones, or all with retired) of `domain`, or with store of every domain."""
     from .common import global_domains,load_bindings,_entries
     from .notes import domain_folders
-    from .repository import canonical_json
+    from .repository import canonical_json,problems
     from .paths import is_within
     root=Path(root).resolve()
     out=Path(out).expanduser().resolve()
@@ -136,6 +136,8 @@ def export(root,domain,out,types=(),tags=(),retired=False,fmt='zip',store=False,
     finally:shutil.rmtree(work,ignore_errors=True)
     result={'ok':True,'bundle':str(out),'format':fmt,'domain':None if store else domain,'notes':len(entries),'tags':registries['tags']}
     if withheld:result['withheld']=withheld
+    unreadable=[p for d in names for p in problems(d,root)]
+    if unreadable:result['unreadable']=unreadable   # files the export leaves out
     if store:result.update(domains=names,left_out=LEFT_OUT,warnings=['the export is not encrypted: keep it where only you can read it'])
     return result
 
@@ -241,7 +243,7 @@ class _Missing:
         from .brand import DATA_URI,logo_path
         from .notes import taxonomy
         from .note_types import TYPE_NAME
-        from .repository import now
+        from .repository import FACETS,now
         from .tag_taxonomy import content
         root,stage=self.root,self.stage
         here={'project':{p['slug'] for p in projects.load(root)['projects']},'system':{s['slug'] for s in systems.load(root)['systems']}}
@@ -252,7 +254,7 @@ class _Missing:
         managed={t for t in tags if t.startswith(('project/','system/'))}
         orphans=sorted((managed-registered-taxonomy(root))&needed)
         if orphans:raise ValueError('The bundle does not describe '+', '.join(orphans)+'; create them first with project create or system create')
-        tags=sorted(tags-(managed-registered)-taxonomy(root))
+        tags=sorted(t for t in tags-(managed-registered)-taxonomy(root) if re.fullmatch(r'[^/\s]+/\S+',t) and t.split('/',1)[0] in FACETS)   # one no taxonomy takes: the notes that carry it are listed as conflicts
         if tags:self.write('tag_taxonomy.json',content(tags,root,allow_managed=True)[0],'tags',tags)
         stamp=now()
         pick=lambda entry,fields:{k:entry[k] for k in fields if k in entry}
@@ -343,6 +345,7 @@ def _copy_of(note,text,target):
 def _import_bundle(root,source,domain,dry_run,on_conflict,add_missing,maps,stage):
     from .common import global_domains
     from .governance import commit
+    from .maps import capture_conflict
     from .migration import rewrite_type_links
     from .note_folders import clean,folder_of,place
     from .note_types import KEYED_TYPES,definition,normalize
@@ -392,6 +395,7 @@ def _import_bundle(root,source,domain,dry_run,on_conflict,add_missing,maps,stage
     plan=[]
     places={}   # where the bundle has a note: where this store has it
     claimed=set()
+    arriving={n['id'] for n in parsed.values()}   # with `theirs` the bundle decides whether each of these is still active
     for name,own,side,folder,file_name in rows:
         note=parsed[name]
         target=names[own]
@@ -400,7 +404,14 @@ def _import_bundle(root,source,domain,dry_run,on_conflict,add_missing,maps,stage
         note['domain']=target
         path=place(root,target,side=='notes',folder,file_name)
         note['path']=str(path)
-        validate(note,target,stage)
+        try:
+            validate(note,target,stage)
+            if note['id'] not in present and note.get('type') in KEYED_TYPES and side=='notes':
+                clash=capture_conflict(note.get('files') or [],target,root,read_json(root/'bindings.json',{}),arriving if on_conflict=='theirs' else (),kind=note['type']) or ''
+                if '_exists conflict' in clash:raise ValueError(clash)
+        except ValueError as exc:   # one note this store cannot hold does not keep the others out
+            conflicts.append({'ref':f"{target}:{note.get('id')}",'title':note.get('title'),'reason':str(exc)})
+            continue
         at,mine=present.get(note['id'],(None,None))
         current=Path(mine['path']) if mine else None
         free=current==path or not (path.exists() or path in claimed)

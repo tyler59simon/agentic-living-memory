@@ -4,6 +4,12 @@ import copy, json, os, re, time
 from pathlib import Path
 from contextlib import contextmanager
 
+def ro_uri(path):
+    """The read-only SQLite URI of a database file. Path.as_uri() imports urllib.request on Python 3.14 and later, which costs a hook about 0.1 s."""
+    from urllib.parse import quote
+    text=Path(os.path.abspath(path)).as_posix()
+    return 'file://'+('' if text.startswith('/') else '/')+quote(text,safe='/:')+'?mode=ro'
+
 def memory_root() -> Path:
     from .storage import resolve_root
     return resolve_root()[0]

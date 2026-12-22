@@ -6,6 +6,7 @@ journaled, undoable); a type is retired, never deleted, so notes of it keep work
 from __future__ import annotations
 import json, re
 from pathlib import Path
+from .common import ro_uri
 from .note_types import NOTE_TYPES, LEGACY_TYPES, TYPE_NAME, REGISTRY, definition, builtin_definition, custom_types
 from .repository import read_json, canonical_json, find_secrets, store_lock, now
 
@@ -274,7 +275,7 @@ def _custom_type_counts(root):
         db_path = Path(root) / 'domains' / domain / 'search.sqlite3'
         if db_path.is_file():
             try:
-                db = sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True)
+                db = sqlite3.connect(ro_uri(db_path), uri=True)
                 try:
                     rows = db.execute('SELECT type, count(*) FROM notes GROUP BY type').fetchall()
                 finally:

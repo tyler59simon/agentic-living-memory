@@ -20,7 +20,7 @@ from .repository import read_json,canonical_json,store_lock,transaction,now
 from .web_assets import DARK,LIGHT,ALM_LOGO_SVG,asset as _asset,font_face as _font_face,script_json as _script_json,out_path as _out_path
 
 # Bump when the page changes, so views rendered by an older version count as stale.
-RENDERER=5
+RENDERER=6
 TARGETS=('local','artifact')
 RELOAD_SECONDS=15
 NAME=r'[a-z0-9][a-z0-9-]{0,47}'   # an agent view's name (pdf_agent.NAME)
@@ -157,7 +157,9 @@ def view_model(note,root=None):
                 item['detail']=_detail_text(block)
                 blocks.remove(block)
                 break
-    sections=[]
+    from .wiki import opening
+    summary,rest=opening(summary)
+    sections=[{'heading':'','text':rest}] if rest else []   # a list, table or code under the summary keeps its form
     for key,heading,text in found:
         if key in ('summary','important','actions'):continue
         if key=='details':
@@ -242,7 +244,14 @@ button.work-head:hover{background:none}
 .work-group.expanded .work-more{transform:rotate(180deg)}
 .work-detail{padding:.4rem 0 .3rem 2rem;overflow-wrap:anywhere}
 .work-detail p,.section p{margin:0 0 .5rem}
-.work-detail ul,.section ul{margin:0 0 .5rem;padding-left:1.3rem}
+.work-detail ul,.section ul,.work-detail ol,.section ol{margin:0 0 .5rem;padding-left:1.3rem}
+.work-detail li.task,.section li.task{list-style:none;margin-left:-1.3rem}
+.work-detail a,.section a,.callout a{color:var(--accent)}
+.tbl{overflow-x:auto;margin:0 0 .5rem}
+.tbl table{border-collapse:collapse;font-size:.92rem}
+.tbl th,.tbl td{border:1px solid var(--border);padding:.25rem .5rem;text-align:left;vertical-align:top}
+.tbl .al-c{text-align:center}
+.tbl .al-r{text-align:right}
 .status-chip{display:inline-flex;align-items:center;gap:.35rem;padding:.08rem .6rem;border-radius:.4rem;border:1px solid var(--border-strong);background:var(--chip-bg);font-size:.86rem;white-space:nowrap}
 .status-chip.p3{background:var(--p3-bg)}
 .status-chip.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-fg)}
@@ -280,33 +289,14 @@ var ICON_OPEN='<circle cx="12" cy="12" r="10"/>';
 var ICON_DONE='<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>';
 var ICON_MORE='<path d="m6 9 6 6 6-6"/>';
 
-// Minimal Markdown for notes: `code`, **bold**, [text](url) shown as its text, [[Note]] as a plain chip, "- " bullets, fenced code. Text nodes only.
-function inline(parent,text){
-  text.split(/(`[^`]+`|\\*\\*[^*]+\\*\\*|\\[\\[[^\\]]+\\]\\]|\\[[^\\]]+\\]\\([^)]*\\))/).forEach(function(s,i){
-    if(!s)return;
-    if(i%2===0){parent.appendChild(document.createTextNode(s));return}
-    if(s.charAt(0)==='`')parent.appendChild(el('code',null,s.slice(1,-1)));
-    else if(s.slice(0,2)==='**')parent.appendChild(el('strong',null,s.slice(2,-2)));
-    else if(s.slice(0,2)==='[[')parent.appendChild(el('span','chip',s.slice(2,-2).split('|')[0]));
-    else parent.appendChild(document.createTextNode(/^\\[([^\\]]+)\\]/.exec(s)[1]));
-  });
-}
-function markdown(text){
-  var box=document.createDocumentFragment(),para=null,list=null,fence=null;
-  String(text||'').split('\\n').forEach(function(line){
-    if(fence){if(/^\\s*```/.test(line)){var pre=el('pre');pre.appendChild(el('code',null,fence.join('\\n')));box.appendChild(pre);fence=null}else fence.push(line);return}
-    if(/^\\s*```/.test(line)){para=list=null;fence=[];return}
-    var bullet=/^\\s*(?:[-*+]|\\d+\\.)\\s+(.*)$/.exec(line);
-    if(bullet){para=null;if(!list){list=el('ul');box.appendChild(list)}var li=el('li');inline(li,bullet[1]);list.appendChild(li);return}
-    if(!line.trim()){para=list=null;return}
-    list=null;var head=/^#{1,6}\\s+(.*)$/.exec(line);
-    if(head){para=null;var p=el('p');var b=el('strong');inline(b,head[1]);p.appendChild(b);box.appendChild(p);return}
-    if(!para){para=el('p');box.appendChild(para)}else para.appendChild(document.createTextNode(' '));
-    inline(para,line.trim());
-  });
-  if(fence){var last=el('pre');last.appendChild(el('code',null,fence.join('\\n')));box.appendChild(last)}
-  return box;
-}
+// The wiki's Markdown renderer (core/wiki.py MARKDOWN_JS: text nodes only) in its own scope: here a [[Note]] is a plain chip.
+var MD=(function(){
+var T={},X={},N={},CITE=null,AG=false;
+function link(href,cls,text){var a=el('a',cls,text);a.href=href;return a}
+function nh(){return '#'}
+@@MARKDOWN@@
+function wikilink(raw){return el('span','chip',raw.split('|')[0])}
+return {inline:inline,markdown:markdown}})(),inline=MD.inline,markdown=MD.markdown;
 
 // State lives in location.hash (tab, tags, search, sort, expanded items), so the local page's reload keeps it.
 var defaultTab=D.counts.open?'open':'all';
@@ -418,7 +408,7 @@ function build(){
   if(D.important){var c=document.getElementById('important');c.hidden=false;c.appendChild(markdown(D.important))}
   var notes=document.getElementById('notes');
   if((D.sections||[]).length)notes.appendChild(el('div','eyebrow','Notes'));
-  (D.sections||[]).forEach(function(s){var sec=el('section','section');sec.appendChild(el('h2',null,s.heading));var body=el('div','section-body');body.appendChild(markdown(s.text));sec.appendChild(body);notes.appendChild(sec)});
+  (D.sections||[]).forEach(function(s){var sec=el('section','section');if(s.heading)sec.appendChild(el('h2',null,s.heading));var body=el('div','section-body');body.appendChild(markdown(s.text));sec.appendChild(body);notes.appendChild(sec)});
   if(items.length){
     document.getElementById('work').hidden=false;
     var q=document.getElementById('q'),sort=document.getElementById('sort');q.value=st.q;sort.value=st.sort;
@@ -443,6 +433,7 @@ def _banner(model):
     name=model.get('superseded_by')
     if status=='missing':return 'This note was not found. It may have been deleted or moved to another store. Remove this view with views remove.'
     if status=='superseded':return 'This note was superseded'+(f' by {name}.' if name else '.')
+    if status=='withheld':return 'This note is withheld: a file it was made from is now in a hidden document folder.'
     if status in ('resolved','archived'):return f'This note is {status}.'+(f' It was replaced by {name}.' if name else '')
     return ''
 
@@ -470,7 +461,8 @@ def render_html(model,target='local',brand=None):
          '<label class="lib-search"><input id="q" type="text" placeholder="Search items" aria-label="Search items" autocomplete="off"></label>'
          '<select id="sort" aria-label="Sort items"><option value="written">Written order</option><option value="priority">Priority</option><option value="due">Due date</option><option value="id">ID</option></select></div>'
          '<div class="chips" id="chips" style="margin-top:.8rem"></div><div class="work-list" id="list" style="margin-top:.8rem"></div></div>')
-    script=JS.replace('@@RELOAD@@',str(RELOAD_SECONDS*1000))
+    from .wiki import MARKDOWN_JS
+    script=JS.replace('@@RELOAD@@',str(RELOAD_SECONDS*1000)).replace('@@MARKDOWN@@',MARKDOWN_JS)
     return (f'<!doctype html>\n<html lang="en" data-target="{target}"><head><meta charset="utf-8">{CSP}<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(short)}</title><style>{_css(target,logo)}</style></head><body><main class="page">'
             +('' if brand.get('off') else f'<div class="brand"><span class="brand-logo" aria-hidden="true"></span><span>{brand_name}</span></div>')+
@@ -485,6 +477,13 @@ def render_html(model,target='local',brand=None):
 # ---- rendering and the registry ----
 
 def _find(entry,root,notes=None):
+    """_lookup's note; one made from a file that is now in a hidden document folder keeps only its ID, so its page shows no text of it."""
+    from .digests import shown
+    note=_lookup(entry,root,notes)
+    if note is None or shown([note],note['domain'],root):return note
+    return {'id':note['id'],'domain':note['domain'],'title':'Withheld note','type':'','status':'withheld','revision':'withheld','updated':'','tags':[],'body':''}
+
+def _lookup(entry,root,notes=None):
     """The note an entry names (its ID is unique store-wide, so a promoted note is found in its new domain), or None."""
     from .notes import find_note,domain_folders
     if notes is not None and entry['note'] in notes:return notes[entry['note']]
@@ -495,7 +494,7 @@ def _find(entry,root,notes=None):
 
 def _model(entry,note,root):
     model=view_model(note,root) if note else missing_model(entry)
-    model['view_title']=entry.get('title') or model['title']
+    model['view_title']=model['title'] if model['status']=='withheld' else entry.get('title') or model['title']
     return model
 
 def _revision(note):return str(note.get('revision') or '') if note else 'missing'
@@ -625,6 +624,8 @@ def add(root,domain,note_id,title=None):
         from .brand import state
         path=_render_local(root,entry,note,cache,state(root))
         _write_cache(root,cache)
+        for target in TARGETS:   # a new title names a new file: the page under the old one would never change again
+            if found and (old:=view_path(root,found,target))!=view_path(root,entry,target):old.unlink(missing_ok=True)
     return {'ok':True,'note':note_id,'domain':entry['domain'],'title':title,'path':str(path),'status':'exists' if not receipt else 'added','operation_id':receipt.get('operation_id')}
 
 def find_agent(root,domain,name):

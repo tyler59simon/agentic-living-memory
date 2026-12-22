@@ -58,6 +58,9 @@ def rewrite_type_links(body, referring_path, targets, moved_from=None):
     rewritten relative to its new one."""
     import os,re
     from urllib.parse import unquote,quote,urlsplit,urlunsplit
+    if moved_from is None:   # only links to a target can change: skip the path work for a body that names none
+        text=unquote(body).casefold()
+        if not any(p.name.casefold() in text for p in targets):return body
     def rewrite(raw):
         parsed=re.fullmatch(r'''(?P<url><[^>]*>|.*?)(?P<title>\s+(?:"[^"]*"|'[^']*'))?''',raw)
         if not parsed:return raw
@@ -66,9 +69,10 @@ def rewrite_type_links(body, referring_path, targets, moved_from=None):
         angle=raw_url.startswith('<') and raw_url.endswith('>')
         url=raw_url[1:-1] if angle else raw_url
         parts=urlsplit(url)
-        if parts.scheme or parts.netloc or not parts.path:return raw
+        if parts.scheme or parts.netloc or not parts.path or parts.path[0] in '/\\':return raw
         resolved=((moved_from or referring_path).parent/unquote(parts.path)).resolve()
-        target=targets.get(resolved,resolved if moved_from is not None else None)
+        target=targets.get(resolved)
+        if target is None and moved_from is not None and (re.search(r'-[0-9a-f]{8}\.md$',resolved.name,re.I) or resolved.is_file()):target=resolved
         if target is None:return raw
         relative=Path(os.path.relpath(target,referring_path.parent)).as_posix()
         if '%' in parts.path:relative=quote(relative,safe='/')

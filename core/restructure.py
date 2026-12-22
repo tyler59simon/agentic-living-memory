@@ -27,6 +27,7 @@ status: todo (not asked yet, or a session job waits), ready, refused (failed the
 failed; a later `restructure --run RUN` asks again), applied, skipped (changed since the preview, or gone)."""
 from __future__ import annotations
 import difflib
+import itertools
 import json
 import re
 import secrets
@@ -149,6 +150,7 @@ def select(domain, root, refs=(), types=(), project=None, limit=LIMIT_DEFAULT, a
     """The notes a run covers: the named refs (any layout), else the active notes of the domain that need a restructure (with
     `archive`: that have finished action items), of the given types and project, digests (notes with sources) and notes another
     unapplied run holds left out, oldest update first, at most `limit`."""
+    from .digests import shown
     from .notes import find_note, inventory, resolve_ref
     if not 1 <= int(limit) <= LIMIT_MAX:
         raise ValueError(f'--limit must be 1 to {LIMIT_MAX}')
@@ -165,11 +167,13 @@ def select(domain, root, refs=(), types=(), project=None, limit=LIMIT_DEFAULT, a
             note = find_note(nid, d, root)[1]
             if note.get('status', 'active') != 'active':
                 raise ValueError(f'{ref} is not active')
+            if not shown([note], d, root):
+                raise ValueError(f'{ref} is withheld: a file it was made from is in a hidden document folder')
             if note['id'] not in {n['id'] for n in picked}:
                 picked.append(note)
         return picked
     held = pending(root, domain)
-    found = [n for n in inventory(domain, root) if n.get('status', 'active') == 'active' and not n.get('sources')
+    found = [n for n in shown(inventory(domain, root), domain, root) if n.get('status', 'active') == 'active' and not n.get('sources')
              and held.get(n['id']) != n.get('revision')
              and (not types or n.get('type') in types) and (not project or _project_of(n) == project)
              and (_has_done(n) if archive else needs_restructure(n))]
@@ -191,7 +195,9 @@ def archive_done(body):
         item = re.match(r'^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$', line)
         indented = line[:1] in (' ', '\t') and bool(line.strip())
         if item and not indented:
-            current = moved if item.group(1).lower() == 'x' else keep
+            detail = itertools.takewhile(lambda l: not l.strip() or l[:1] in (' ', '\t'), lines[i + 1:])
+            still_open = any(re.match(r'^[ \t]+[-*+][ \t]+\[ \][ \t]', l) for l in detail)   # an open sub-item stays open work
+            current = moved if item.group(1).lower() == 'x' and not still_open else keep
             current.append('- ' + item.group(2).strip() if current is moved else line)
         elif indented:   # an item's detail goes where its item went
             current.append(line)
@@ -432,6 +438,7 @@ def build(root, domain, refs=(), types=(), project=None, limit=LIMIT_DEFAULT, sp
           budget=DEFAULT_BUDGET, dry_run=False, run=None, progress=None, executable=None, runner=None):
     """Start a run (or, with `run`, continue one: notes left todo or failed are asked again). Writes no note. Returns the run summary
     with the hint to show and apply it."""
+    from .digests import shown
     from .notes import find_note, inventory
     if not isinstance(model, str) or not re.fullmatch(r'[a-z0-9.-]{1,40}', model):
         raise ValueError('Invalid model: a lowercase alias such as "sonnet"')
@@ -448,6 +455,7 @@ def build(root, domain, refs=(), types=(), project=None, limit=LIMIT_DEFAULT, sp
                 notes[e['id']] = find_note(e['id'], domain, root)[1]
             except ValueError:
                 pass
+        notes = {n['id']: n for n in shown(notes.values(), domain, root)}    # a folder hidden since the run started withholds its notes
     else:
         picked = select(domain, root, refs, types, project, limit, archive)
         if not picked:

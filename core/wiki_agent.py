@@ -202,7 +202,7 @@ def page_packet(domain, scope, edition, pid, notes_by_id):
     if not sources:
         return None, None
     keys = {f'N{i}': n for i, n in enumerate(sources, 1)}
-    bodies, cut = _fit_bodies({k: _clean(n['body']) for k, n in keys.items()})
+    bodies, cut = _fit_bodies({k: _clean('\n\n'.join(t for t in (n.get('lead'), n['body']) if t)) for k, n in keys.items()})   # the lead is the note's summary
     section = next(s for s in edition['sections'] if s['key'] == page['section'])
     others, pkeys = [], {}
     for sec in edition['sections']:
@@ -214,8 +214,6 @@ def page_packet(domain, scope, edition, pid, notes_by_id):
     for k, n in keys.items():
         entry = {'key': k, 'title': _clean(n['title']), 'type': n['type'], 'tags': n['tags'][:12], 'files': [_clean(f) for f in n['files'][:5]],
                  'updated': n['updated'], 'body': bodies[k]}
-        if not bodies[k] and n.get('lead'):
-            entry['lead'] = _clean(n['lead'])
         if k in cut:
             entry['cut'] = True
         entries.append(entry)
@@ -378,12 +376,12 @@ _TASK = re.compile(r'\[[ xX]\]' + _WS + r'+([^  ]*)\Z')
 _AFTER_BLANK = re.compile(_WS + '{2,}' + _NWS)
 _GOES_ON = re.compile(_WS + '+' + _NWS)
 _ROW = re.compile(_WS + r'*\|')
-_RULE = re.compile(_WS + r'*(?:\|' + _WS + r'*)?:?-{2,}')   # one whitespace run unless there is a pipe: no backtracking
+_RULE = re.compile(_WS + r'*(?:\|' + _WS + r'*:?-|:?-{2,})')   # one whitespace run unless there is a pipe: no backtracking
 _ENDS_PARAGRAPH = re.compile(_WS + r'*(```|~~~|#{1,6}' + _WS + r'|>|\|)')
 _THEMATIC = re.compile(_WS + r'*([-*_])(?:' + _WS + r'*\1){2,}' + _WS + r'*\Z')   # RULE in the page's script: ---, *** or ___
 _CELL_SPLIT = re.compile(r'(?<!\\)\|')   # a table cell ends at every | but an escaped one
 # INLINE in the page's script: the leftmost match wins, and at one place the first alternative that matches.
-_INLINE = re.compile(r'`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\n' + _WSC + r'][^*]*\*|\[\[[^\]]+\]\]|\[\^[A-Za-z0-9_-]{1,40}\]'
+_INLINE = re.compile(r'`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\n' + _WSC + r'](?:[^*]*[^*' + _WSC + r'])?\*(?![A-Za-z0-9_])|\[\[[^\]]+\]\]|\[\^[A-Za-z0-9_-]{1,40}\]'
                      r'|!\[[^\]]*\]\([^)\n' + _WSC + r']*\)|\[[^\]]+\]\([^)\n' + _WSC + r']*\)')
 QUOTE_DEPTH_MAX = 50
 
@@ -729,13 +727,15 @@ def gather(domain, root, project=None, strict=True):
     """(scoped model, in-scope notes by id, {id: revision}). The notes are the active ones of wiki.wiki_model, limited to one project when
     asked. The revision is the note's own (the value maintenance uses), which wiki_model leaves out."""
     from . import wiki
-    records = [r for r in inventory(domain, root) if not _withheld(r, domain, root)]    # one read: the note text and its revision must come from the same records
+    found = inventory(domain, root, retired=True)    # an archived source still withholds the pages written from it
+    withheld = {r['id'] for r in found if _withheld(r, domain, root)}
+    records = [r for r in found if r.get('status', 'active') == 'active' and r['id'] not in withheld]    # one read: the note text and its revision must come from the same records
     base = wiki.wiki_model(domain, root, records=records)
     if project is not None and strict and project not in {p['slug'] for p in base['projects']}:
         raise ValueError(f'no notes for project {project}: the projects command lists the registered ones')
     notes = [n for n in base['notes'] if project is None or n['project'] == project]
     revisions = {n['id']: n['revision'] for n in records}
-    return dict(base, notes=notes), {n['id']: n for n in notes}, revisions
+    return dict(base, notes=notes, withheld=withheld), {n['id']: n for n in notes}, revisions
 
 
 def _source(note, revision):
@@ -1066,7 +1066,7 @@ class Build:
             title = self.entry(pid)['title']
             packet, manifest, titles = self.packet(pid)
         if packet is None:
-            self.failed.append({'page': pid, 'reason': 'none of its source notes is in scope any more'})
+            self.failed.append({'page': pid, 'reason': 'none of its source notes is in scope any more; build with --restructure to plan the pages again'})
             return self.tick('page', pid, title, False)
         value, reason, skipped, cost = self.ask('page', packet, lambda r: self.validate_answer(r, manifest, titles), title)
         if skipped:
@@ -1253,6 +1253,8 @@ def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, bu
                 if str(exc) != 'model_runner_none':
                     raise
                 raise ValueError(NO_MODEL.format(alternative='`wiki` (the structured wiki)')) from None
+            for page in (edition or {}).get('pages', {}).values():    # an archived note takes no place on a page (pdf_agent.reconcile)
+                page['plan'] = [i for i in page['plan'] if i in notes_by_id]
             job = Build(domain, scope, notes_by_id, revisions, edition, path, found, 'session' if session else model, budget_micro, progress)
             job.root = root
             if session:
@@ -1302,6 +1304,7 @@ def agent_view_model(edition, base, revisions):
     """The saved edition as the structured wiki's model shape, so both renderers work on it (see SCRIPT_REFERENCE.md, Wiki).
     `base` is wiki.wiki_model of the scope (its notes are the in-scope active notes); `revisions` maps note ids to their current revisions."""
     notes = {n['id']: n for n in base['notes']}
+    withheld = base.get('withheld') or set()
     slug = 'wiki'
     scope = edition['scope']
     project = next((p for p in base['projects'] if p['slug'] == scope), None)
@@ -1313,10 +1316,12 @@ def agent_view_model(edition, base, revisions):
 
     def source_entry(s):
         live = notes.get(s['id'])
-        return {'id': s['id'], 'ref': s['ref'], 'title': live['title'] if live else s['title'], 'type': live['type'] if live else s['type'],
+        return {'id': s['id'], 'ref': s['ref'], 'title': live['title'] if live else 'Withheld note' if s['id'] in withheld else s['title'], 'type': live['type'] if live else s['type'],
                 'current': revisions.get(s['id']) == s['revision'], 'missing': live is None}
     for sec, pid in order:
         page = edition['pages'][pid]
+        if any(s['id'] in withheld for s in page['sources']):    # its text may repeat what the hidden file says
+            page = dict(page, lead='Withheld: a note this page was written from was made from a file in a hidden document folder.', body='')
         sources = [source_entry(s) for s in page['sources']]
         stale = bool(page['written'] and any(not s['current'] or s['missing'] for s in sources))
         linked = [titles[t.casefold()] for t in dict.fromkeys(re.findall(r'\[\[([^\]|#]+)', page['lead'] + '\n' + page['body'])) if t.casefold() in titles and titles[t.casefold()] != pid]

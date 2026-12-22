@@ -152,6 +152,15 @@ class Docx(unittest.TestCase):
         self.assertEqual(extract.text('memo.DOCX',docx()),DOCX_TEXT)
         self.assertEqual(extract.text('m.docx',docx(styles=False)).splitlines()[4],'Details')   # an unknown style id is a paragraph
 
+    def test_content_controls_in_a_table_are_read_and_a_tracked_move_is_read_once(self):
+        tc=lambda t:'<w:tc>'+para(t)+'</w:tc>'
+        control=lambda x:f'<w:sdt><w:sdtContent>{x}</w:sdtContent></w:sdt>'
+        text=extract.text('a.docx',docx('<w:tbl><w:tr>'+tc('Name')+tc('Owner')+'</w:tr><w:tr>'+tc('Budget')+control(tc('Dana'))+'</w:tr>'+control('<w:tr>'+tc('Rent')+tc('Kim')+'</w:tr>')+'</w:tbl>'))
+        self.assertIn('| Budget | Dana |',text);self.assertIn('| Rent | Kim |',text)
+        run='<w:r><w:t>Moved sentence.</w:t></w:r>'
+        text=extract.text('a.docx',docx(f'<w:p><w:moveFrom>{run}</w:moveFrom></w:p>'+para('Middle.')+f'<w:p><w:moveTo>{run}</w:moveTo></w:p>'))
+        self.assertEqual(text.count('Moved sentence.'),1)
+
     def test_the_md_chunker_finds_its_headings(self):
         symbols=' | '.join(c['symbol'] for c in sources.chunk_file('memo.docx',DOCX_TEXT))
         self.assertIn('Scope > Details',symbols)

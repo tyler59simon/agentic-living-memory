@@ -76,6 +76,13 @@ def _locate(value,prefixes,repos):
     exists=path is not None and probe(path,Path.exists)
     return shown,owner,(text=='.' or (probe(path,Path.is_dir) if exists else '.' not in last))
 
+_BLOCK=re.compile(r'(?m)^(?=[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|\||`{3}|~{3}))')
+
+def opening(summary):
+    """(its prose, the rest) of a summary: the rest starts at the first list, table or code, which stays Markdown."""
+    prose=_BLOCK.split(summary or '',maxsplit=1)[0]
+    return prose.rstrip(),(summary or '')[len(prose):].strip()
+
 def _split_lead(body,summary):
     """The body without its leading summary paragraph, which the page shows as the lead."""
     from .note_format import lift_summary
@@ -88,11 +95,12 @@ def wiki_model(domain,root,archived=False,records=None,scope=None):
     the section list, and the targets of links into other domains. `records` is an inventory the caller already read (so it can pair the text with revisions of the same read).
     `scope` (a project slug) limits it to that project (project_model)."""
     from .repository import inventory
+    from .digests import shown
     from .note_format import parts,plain
     from .links import note_links
     from . import projects as registry
     root=Path(root)
-    raw=[dict(n,domain=domain) for n in (inventory(domain,root,retired=archived) if records is None else records)]
+    raw=[dict(n,domain=domain) for n in (shown(inventory(domain,root,retired=archived),domain,root) if records is None else records)]
     graph=note_links(root,[domain],'any' if archived else 'active')
     nodes={n['ref']:n for n in graph['nodes']}
     out={}
@@ -129,6 +137,7 @@ def wiki_model(domain,root,archived=False,records=None,scope=None):
     where={}
     for n in raw:
         summary=next((text for key,_,text in parts(n.get('body') or '') if key=='summary'),'')
+        summary=opening(summary)[0]
         located=[l for l in (_locate(v,prefixes,repos) for v in n.get('files') or []) if l[0]]
         files=[l[0] for l in located]
         owner=repo_project.get(located[0][1]) if located else None
@@ -529,7 +538,7 @@ def _svg(name,size=20):return f'<svg viewBox="0 0 24 24" width="{size}" height="
 # heading down that many levels (at most h6). A ```mermaid fence becomes figure.diagram holding its source in pre.diagram-src, which
 # MERMAID_RUNTIME_JS (core/web_assets.py) draws when the page inlines the bundle.
 MARKDOWN_JS=r'''// ---- Markdown: headings, paragraphs, nested lists with task boxes, blockquotes, fenced code, pipe tables, rules, footnotes ----
-var INLINE=/(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\s][^*]*\*|\[\[[^\]]+\]\]|\[\^[A-Za-z0-9_-]{1,40}\]|!\[[^\]]*\]\([^)\s]*\)|\[[^\]]+\]\([^)\s]*\))/;
+var INLINE=/(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\s](?:[^*]*[^*\s])?\*(?![A-Za-z0-9_])|\[\[[^\]]+\]\]|\[\^[A-Za-z0-9_-]{1,40}\]|!\[[^\]]*\]\([^)\s]*\)|\[[^\]]+\]\([^)\s]*\))/;
 // A footnote definition: a line that starts "[^id]: " outside code. FN holds the definitions of the markdown() call being drawn.
 var FNDEF=/^\[\^([A-Za-z0-9_-]{1,40})\]:[ \t]+(\S[\s\S]*)$/,FN=null;
 // A thematic break: three or more -, * or _ on a line, with spaces between them allowed.
@@ -557,6 +566,8 @@ function inline(parent,text){
 function wikilink(raw){
   var bar=raw.indexOf('|'),target=bar>=0?raw.slice(0,bar):raw,alias=bar>=0?raw.slice(bar+1):'';
   var hash=target.indexOf('#'),title=(hash>=0?target.slice(0,hash):target).trim(),label=alias||(hash>=0?title+' \u203a '+target.slice(hash+1):title);
+  // A title may hold a # itself ("C# naming rules"): the whole target is tried first.
+  var whole=target.trim();if(hash>=0&&(T[whole.toLowerCase()]||X[whole.toLowerCase()])){title=whole;label=alias||whole}
   var n=T[title.toLowerCase()];
   if(n){var a=link(nh(n),'wikilink',label);a.title=n.type+': '+n.title;return a}
   var x=X[title.toLowerCase()];
@@ -612,7 +623,7 @@ function draw(text,heads,shift,own){
     var h=/^(#{1,6})\s+(.*)$/.exec(line);
     if(h){var lvl=Math.min(6,(h[1].length<=2?2:3)+(shift||0)),hx=el('h'+lvl);inline(hx,h[2]);if(heads){hx.id='h-'+heads.length;heads.push({level:lvl,text:hx.textContent,id:hx.id})}box.appendChild(hx);i++;continue}
     if(/^\s*>/.test(line)){var q=[];while(i<lines.length&&/^\s*>/.test(lines[i]))q.push(lines[i++].replace(/^\s*>\s?/,''));var bq=el('blockquote');bq.appendChild(markdown(q.join('\n'),null,shift));box.appendChild(bq);continue}
-    if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*\|?\s*:?-{2,}/.test(lines[i+1])){
+    if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*(?:\|\s*:?-|:?-{2,})/.test(lines[i+1])){
       var rows=[];while(i<lines.length&&/^\s*\|/.test(lines[i]))rows.push(lines[i++]);
       // Cells split at every | but an escaped one (\|), which shows as |. The separator row sets each column's alignment.
       var cells=function(r){return r.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(function(c){return c.trim()})};
@@ -632,8 +643,8 @@ function draw(text,heads,shift,own){
         var m=/^(\s*)([-*+]|\d+\.)(\s+)([\s\S]*)$/.exec(l);
         if(m){
           var ind=cols(m[1]),ordered=/\d/.test(m[2]);
-          while(stack.length&&stack[stack.length-1].ind>ind)stack.pop();
-          if(!stack.length||stack[stack.length-1].ind<ind){var lst=el(ordered?'ol':'ul');if(stack.length)stack[stack.length-1].list.lastChild.appendChild(lst);else box.appendChild(lst);stack.push({ind:ind,list:lst})}
+          while(stack.length&&(stack[stack.length-1].ind>ind||stack[stack.length-1].ind===ind&&stack[stack.length-1].ordered!==ordered))stack.pop();
+          if(!stack.length||stack[stack.length-1].ind<ind){var lst=el(ordered?'ol':'ul');if(ordered&&parseInt(m[2],10)!==1)lst.setAttribute('start',parseInt(m[2],10));if(stack.length)stack[stack.length-1].list.lastChild.appendChild(lst);else box.appendChild(lst);stack.push({ind:ind,list:lst,ordered:ordered})}
           // Where the latest item's text starts: a fence indented that far or more belongs to it.
           stack[stack.length-1].col=cols(m[1]+m[2]+m[3]);
           var li=el('li'),t=/^\[([ xX])\]\s+(.*)$/.exec(m[4]);

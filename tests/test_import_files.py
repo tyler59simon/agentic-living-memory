@@ -26,6 +26,19 @@ class Files(Cli):
     def notes(self):
         return {n['title']: n for n in inventory('demo', self.root)}
 
+    def test_titles_headings_and_folded_summaries_are_kept_whole(self):
+        self.write('a.md', '# Rules for C#\n\nUse PascalCase.\n')
+        self.write('b.md', '---\ntitle: Deploy guide\ndescription: >-\n  How the service\n  goes live.\n---\n# Production rollout\n\nRun it.\n')
+        self.ok('import', str(self.source), '--from', 'markdown')
+        notes = self.notes()
+        self.assertEqual(set(notes), {'Rules for C#', 'Deploy guide'})
+        self.assertIn('How the service goes live.', notes['Deploy guide']['body'])
+        self.assertIn('Production rollout', notes['Deploy guide']['body'])
+
+    def test_a_folded_description_keeps_quotes_and_backslashes(self):
+        from core.ingest import parse
+        self.assertEqual(parse('---\nname: x\ndescription: >-\n  Say "hi" from\n  C:\\temp\n---\nBody')[0]['description'], 'Say "hi" from C:\\temp')
+
     def test_markdown_files_become_notes_in_folders(self):
         self.write('Queue choice.md', '---\ntype: decision\ntags: [concern/decision, python, technology/redis]\n---\nWe use Redis.\n\n## Why Redis won\n\nIt was there.\n')
         self.write('Ops & plans/2026/Deploy.md', '# How we deploy\n\n## Steps\n\n1. Run install.py.\n')
