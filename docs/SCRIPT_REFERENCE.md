@@ -313,14 +313,14 @@ Auto-attribution works as for projects (above), by the system's `repos`, for act
 | `design` | A design document on a paper sheet | 4-10 | prose, cards, diagram, register, items | decision, plan, research, knowledge, risk, brief |
 | `free` | A model designs the page: a site, an infographic, a poster | 1-12 | every kind | all |
 
-A picture in a deck shows what the slide says, with at most one short text beside it. Four kinds of block exist only in a deck, and ALM checks each one against the source notes:
+A picture in a deck shows what the slide says, with at most one short text beside it. Four kinds of block exist only in a deck, and ALM checks each one against the note that it names:
 
 | Block | What it shows | What ALM refuses |
 | --- | --- | --- |
-| `scene` | Two to five things joined by arrows, with arrows back. The things come from a fixed set of drawings | A drawing outside the set, or a date or number that no source states |
-| `compare` | Counts out of a total as dots, or values as bars | A number, or a count such as 14/15, that no source states |
-| `code` | A command, its output or lines of a file | A line that no source holds word for word |
-| `table` | Options or results side by side | A date, a count or a large number that no source states |
+| `scene` | Two to five things joined by arrows, with arrows back. The things come from a fixed set of drawings | A drawing outside the set, or a date, a count or a large number that the note does not state |
+| `compare` | Counts out of a total as dots, or values as bars | A number, or a count such as 14/15, that the note does not state |
+| `code` | A command, its output or lines of a file | A line that the note does not hold whole and word for word |
+| `table` | Options or results side by side | A date, a count or a large number that the note does not state |
 
 Without `--layout`, the words of the request pick a fixed layout ("a pitch deck" picks `deck`). A request that names an infographic, a poster, a web page or a similar form gets `free`, and so does a request that matches no layout. The result has `layout` and `layout_reason`.
 

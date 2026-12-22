@@ -117,8 +117,8 @@ class Validation(unittest.TestCase):
         out=self.check([self.block('cards',title='The `x`',entries=[self.entry(title='Planned: `alm compose`',text='`a`')])])['blocks'][0]
         self.assertEqual((out['title'],out['entries'][0]),('The x',{'title':'Planned: alm compose','text':'`a`'}))
     HELD='Learned rules passed 14/15 and the baseline 0 of 15. A run takes 1,250 ms, before it took 31 ms.\nRun `alm undo OPERATION` to restore it.\n  $ alm rebuild\n'
-    def shown(self,kind,layout='deck',**kw):
-        return self.check([{'kind':kind,'note':'N1',**kw}],layout,held=self.HELD)['blocks'][0]
+    def shown(self,kind,layout='deck',held=None,**kw):
+        return self.check([{'kind':kind,'note':'N1',**kw}],layout,held=held or self.HELD,each={'N1':held or self.HELD,'N2':'Other.'})['blocks'][0]
     def test_a_deck_shows_a_scene_a_comparison_code_and_a_table(self):
         thing=lambda **kw:{'picture':'page','title':'A `note` [N1]',**kw}
         out=self.shown('scene',entries=[thing(link='write'),thing(picture='gate',text='Lets some pass [N2]')],returns=[{'from':2,'to':1,'label':'undo','stopped':False}])
@@ -127,24 +127,44 @@ class Validation(unittest.TestCase):
         out=self.shown('compare',entries=[{'title':'Learned','value':14.0,'of':15},{'title':'Baseline','value':0,'of':15}])
         self.assertEqual([(e['value'],e['of']) for e in out['entries']],[(14,15),(0,15)])
         self.assertEqual([e['value'] for e in self.shown('compare',unit='ms',entries=[{'title':'Now','value':1250},{'title':'Before','value':31,'of':None}])['entries']],[1250,31])
-        self.assertEqual(self.shown('code',text='$ alm undo OPERATION\n$ alm  rebuild\n')['text'],'$ alm undo OPERATION\n$ alm  rebuild')
+        self.assertEqual(self.shown('code',text='$ alm undo OPERATION\n$ alm rebuild\n')['text'],'$ alm undo OPERATION\n$ alm rebuild')
         self.assertEqual(self.shown('table',rows=[['Agent','Passed [N1]'],['Claude','14/15']])['rows'],[['Agent','Passed'],['Claude','14/15']])
     def test_a_picture_shows_only_what_the_source_states(self):
         two=lambda **kw:[{'picture':'page','title':'a',**kw}]*2;back=lambda *pairs:[{'from':a,'to':z,'label':'x','stopped':False} for a,z in pairs];pair=lambda **kw:[{'title':'a',**kw}]*2
         for kind,fields,text in (('scene',{'entries':two(picture='rainbow')},'not a drawing'),('scene',{'entries':two(picture=['page'])},'not a drawing'),('scene',{'entries':two()[:1]},'2 to 5'),
                 ('scene',{'entries':two(text='Since 2026-11-03')},'no source states 2026-11-03'),('scene',{'entries':two(),'returns':back((1,2))},'to an earlier one'),('scene',{'entries':two(),'returns':back((3,1))},'to an earlier one'),
                 ('scene',{'entries':two()*2,'returns':back((3,1),(4,2))},'cross each other'),('scene',{'entries':two(),'returns':[{'from':2}]},'at most 2'),
-                ('compare',{'entries':pair(value=13,of=15)},'no source states 13/15'),('compare',{'entries':pair(value=16,of=15)},'not smaller'),('compare',{'entries':pair(value=None)},'value is a number'),('compare',{'entries':pair(value=True)},'value is a number'),
-                ('compare',{'entries':pair(value=12)},'no source states 12;'),('compare',{'entries':pair(value=4)},'no source states 4;'),('code',{'text':'$ alm purge'},"no source holds the line '. alm purge'"),('code',{'text':'\n'.join(['alm rebuild']*10)},'1 to 9 lines'),('code',{'text':None},'1 to 9 lines'),
-                ('table',{'rows':[['a','b'],['c']]},'the same 2 to 4 cells'),('table',{'rows':[['a','b'],['c','13/15']]},'no source states 13/15'),('table',{'rows':[['a','b']]},'2 to 6 rows'),('table',{'rows':[['a','b'],['c',1]]},'a cell')):
+                ('compare',{'entries':pair(value=13,of=15)},'does not state 13/15'),('compare',{'entries':pair(value=16,of=15)},'not smaller'),('compare',{'entries':pair(value=None)},'value is a number'),('compare',{'entries':pair(value=True)},'value is a number'),
+                ('compare',{'entries':pair(value=12)},'does not state 12;'),('compare',{'entries':pair(value=4)},'does not state 4;'),('code',{'text':'$ alm purge'},"does not hold the line 'alm purge'"),('code',{'text':'\n'.join(['alm rebuild']*10)},'1 to 9 lines'),('code',{'text':None},'1 to 9 lines'),
+                ('table',{'rows':[['a','b'],['c']]},'the same 2 to 4 cells'),('table',{'rows':[['a','b'],['c','13/15']]},'does not state 13/15'),('table',{'rows':[['a','b']]},'2 to 6 rows'),('table',{'rows':[['a','b'],['c',1]]},'a cell')):
             with self.subTest(kind=kind,text=text),self.assertRaisesRegex(wa.WikiError,text):self.shown(kind,**fields)
         with self.assertRaisesRegex(wa.WikiError,'names the source'):self.shown('scene',note=None,entries=two())
         with self.assertRaisesRegex(wa.WikiError,"no 'scene' blocks"):self.shown('scene','report',entries=two())
+    def test_a_picture_is_checked_against_the_note_it_names(self):
+        two=[{'title':'a','value':14,'of':15}]*2
+        for block in ({'kind':'code','text':'$ alm rebuild'},{'kind':'compare','entries':two},{'kind':'table','rows':[['a','b'],['c','14/15']]}):
+            each={'N1':self.HELD,'N2':'Nothing of it.'}   # held has the request and every source
+            self.check([dict(block,note='N1')],'deck',held=self.HELD,each=each)
+            with self.assertRaisesRegex(wa.WikiError,'its note does not'):self.check([dict(block,note='N2')],'deck',held=self.HELD,each=each)
+    def test_code_is_copied_in_whole_lines(self):
+        note='Run `alm check REF`.\n\n1. Rebuild:\n   ```\n   $ alm rebuild --dry-run\n   if x:\n       go()\n   stop()\n   ```\n'
+        for text in ('$ alm rebuild --dry-run','alm check REF','if x:\n    go()\nstop()','$ alm check REF\n$ alm rebuild --dry-run'):self.assertEqual(self.shown('code',held=note,text=text)['text'],text)
+        for text,why in (('$ alm rebuild','does not hold'),('alm check','does not hold'),('$ alm rebuild  --dry-run','does not hold'),('if x: go()','does not hold'),('if x:\n    go()\n    stop()','not indented as'),('if x:\ngo()','not indented as')):
+            with self.subTest(text=text),self.assertRaisesRegex(wa.WikiError,why):self.shown('code',held=note,text=text)
+    def test_a_number_is_a_whole_number_of_the_note(self):
+        self.assertEqual(co.stated('Fell -14.5 to -10 on 2026-11-02 in v1.2.0 (CMP-7): 3 of the 9, 1,250/2,000, 45-50% and 0.0001 s.'),({3,9,1250,2000,45,50,0.0001},{(3,9),(1250,2000)}))
+        pair=lambda *n:[{'title':'a','value':x} for x in n]
+        with self.assertRaisesRegex(wa.WikiError,'does not state 14.5'):self.shown('compare',held='It moved by -14.5 and -10.',entries=pair(14.5,10))
+        self.shown('table',held='It passed 10 of 15.',rows=[['a','b'],['c','10 / 15']])
+        for cell in ('13 of 15','13 / 15','13 out of 15'):
+            with self.subTest(cell=cell),self.assertRaisesRegex(wa.WikiError,'does not state 13/15'):self.shown('table',held='It passed 10 of 15.',rows=[['a','b'],['c',cell]])
+    def test_a_label_keeps_its_punctuation(self):
+        self.assertEqual(self.shown('table',held='x',rows=[['C#','C'],['`a|b`','list[int] **x** [N1]']])['rows'],[['C#','C'],['a|b','list[int] x']])
     def test_a_slide_shows_one_thing(self):
         code={'kind':'code','note':'N1','text':'alm rebuild'};prose=lambda n:self.block('prose',text='x'*n+' [N1]');cards=self.block('cards',entries=[self.entry(title='t',text='x')])
-        self.assertEqual([b['kind'] for b in self.check([code,prose(200)],'deck',held=self.HELD)['blocks']],['code','prose'])
+        self.assertEqual([b['kind'] for b in self.check([code,prose(200)],'deck',held=self.HELD,each={'N1':self.HELD})['blocks']],['code','prose'])
         for blocks in ([code,code],[code,cards],[code,prose(300)],[prose(9),prose(9)]):
-            with self.assertRaisesRegex(wa.WikiError,'a slide shows one thing'):self.check(blocks,'deck',held=self.HELD)
+            with self.assertRaisesRegex(wa.WikiError,'a slide shows one thing'):self.check(blocks,'deck',held=self.HELD,each={'N1':self.HELD})
     def test_only_a_deck_offers_the_pictures(self):
         block=lambda layout:co.section_schema(layout)['properties']['blocks']['items']
         self.assertEqual(block('deck')['properties']['entries']['items']['properties']['picture']['enum'],[*compose_deck.PICTURES,None]);self.assertIn('returns',block('deck')['required'])
@@ -477,6 +497,7 @@ class DeckInABrowser(unittest.TestCase):
         entries=lambda n:[{'when':'2026-12-22','title':name[:co.SLIDE['title']],'text':t(co.SLIDE['text'])}]*n
         shown=[scene(5),scene(5,False),scene(3),scene(2),rows(5,value=14,of=15),dict(rows(5,value=1234567),unit='milliseconds'),{'kind':'code','title':title,'text':'\n'.join(['$ alm compose '+t(32)]*co.CODE_LINES)},
                {'kind':'table','title':title,'rows':[[t(co.CELL_MAX)]*4]*6},{'kind':'diagram','title':title,'text':t(180),'img':svg(360,900),'w':360,'tall':True},{'kind':'diagram','title':title,'text':t(180),'img':svg(1100,300),'w':1100,'tall':False},
+               {'kind':'table','title':title,'rows':[['LIVING_MEMORY_MAINTENANCE_CHILD_PROCESS']*4]*6},{'kind':'table','title':title,'rows':[['Name','A','B','C']]+[['x','1,234,567.89 ms','1,234,567.89 ms','1,234,567.89 ms']]*5},
                {'kind':'timeline','title':title,'entries':entries(5)},{'kind':'facts','title':title,'entries':[{'metric':'open_items','label':t(60),'value':12345}]*4}]
         prose={'kind':'prose','title':title,'text':t(co.BESIDE_MAX)}
         return [[b] for b in shown]+[[b,prose] for b in shown]+[[{'kind':'cards','title':title,'entries':[{k:v for k,v in e.items() if k!='when'} for e in entries(4)]}],[{'kind':'prose','title':title,'text':t(co.SLIDE_PROSE_MAX)}],[]]
@@ -486,7 +507,17 @@ class DeckInABrowser(unittest.TestCase):
         return cl.render_html(model,{'name':'Hive','logo':None,'off':False,'colors':None})
     def test_a_full_slide_of_every_kind_prints_on_one_page(self):
         slides=self.slides();self.assertEqual(co.convert(self.page(slides),'pdf')[1]['pages'],1+len(slides))
-    def test_no_slide_is_wider_than_a_phone(self):
-        self.assertEqual(browser_print.measure(self.page(self.slides()),[390])[0]['over'],0)
+    def test_no_slide_is_wider_than_its_screen(self):
+        # measure() skips what stands in a scrolling box, and the deck and each slide are such boxes. On a large screen and on paper a table may not scroll either.
+        for width,opened in ((390,'.deck-track,.slide'),(1280,'.deck-track,.slide,.block-table')):
+            page=self.page(self.slides()).replace('</style></head>','html.deck body,'+opened+'{height:auto!important;overflow:visible!important}</style></head>',1)
+            self.assertEqual(browser_print.measure(page,[width])[0]['wide'],[],width)
+    def test_a_comparison_shows_every_digit_and_whole_dots(self):
+        import tempfile
+        rows=lambda *pairs:[{'kind':'compare','title':None,'unit':None,'entries':[{'title':'a','value':v,'of':of} for v,of in pairs]}]
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'deck.html';path.write_text(self.page([rows((0.0001,None),(0.0002,None),(1234.5,None)),rows((4,5.5),(5,5.5)),rows((1,3),(2,3))]).replace('<html','<html data-alm-ready="1"',1),encoding='utf-8')
+            dom=browser_print.dump_dom(browser_print._resolve(None)[0],folder,path,0)
+        self.assertEqual(re.findall(r'class="val">([^<]*)',dom),['0.0001','0.0002','1,234.5','4/5.5','5/5.5','1/3','2/3']);self.assertEqual((dom.count('class="of bar"'),len(re.findall(r'<i(?: class="on")?>',dom))),(5,6))
 
 if __name__=='__main__':unittest.main()

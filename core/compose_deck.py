@@ -127,12 +127,12 @@ min-height:100%;scroll-snap-align:start;display:flex;flex-direction:column;gap:c
 /* code, a table, a diagram */
 .win{background:#00211f;color:#e3eeea;border-radius:10px;padding:clamp(18px,2.2vw,30px);margin:0;font-family:var(--mono);font-size:clamp(14px,1.25vw,17px);line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
 .win b{font-weight:600;color:#9be04a}
-.block-table{overflow-x:auto}
 .sheet-table{border-collapse:collapse;width:100%;font-size:clamp(16px,1.55vw,21px);line-height:1.3}
 .sheet-table th{text-align:left;font-size:.82em;font-weight:600;color:var(--muted);padding:0 1rem .8rem 0;vertical-align:bottom}
 .sheet-table td{border-top:1px solid var(--line2);padding:1rem 1rem 1rem 0;overflow-wrap:break-word;color:var(--sub)}
 .sheet-table td:first-child{font-weight:600;color:var(--ink)}
 .sheet-table td.num{font-size:1.5em;font-weight:650;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}
+.sheet-table.tight{table-layout:fixed}.sheet-table.tight :is(th,td){overflow-wrap:anywhere}
 .slide .plate{border-radius:10px;padding:clamp(14px,1.8vw,26px);background:var(--panel)}
 .slide .plate-scroll img{width:100%;min-width:0!important;max-width:none!important;object-fit:contain;max-height:78vh}
 .slide .plate figcaption{display:none}
@@ -189,7 +189,7 @@ min-height:100%;scroll-snap-align:start;display:flex;flex-direction:column;gap:c
 .s-side .plate-scroll img{max-height:62vh}
 .s-top .plate-scroll img{max-height:42vh}.s-top.pair .plate-scroll img{max-height:28vh}
 }
-@media screen and (max-width:899px){.s-top .plate-scroll img{min-width:640px!important}.sheet-table{font-size:15px}}
+@media screen and (max-width:899px){.block-table{overflow-x:auto}.s-top .plate-scroll img{min-width:640px!important}.sheet-table{font-size:15px}}
 @media print{
 html.deck body{overflow:visible}.deck-track{height:auto;overflow:visible}.deck-nav,.deck-progress{display:none}
 .slide{min-height:100vh;break-after:page;border-top:0!important}.slide:last-child{break-after:auto}
@@ -205,17 +205,19 @@ function scene(b){
   b.entries.forEach(function(e,k){
     if(k){var hop=el('div','hop'),said=b.entries[k-1].link;hop.style.setProperty('--c',3*k);if(said==='or')hop.className='hop or';else hop.appendChild(el('span','shaft'));if(said)hop.appendChild(el('span','say',said));g.appendChild(hop)}
     var t=el('div','thing'),cap=el('div','cap'),pic=picture(e.picture);t.style.setProperty('--c',3*k+1);t.appendChild(pic);
-    cap.appendChild(el('h4',null,e.title));if(e.text){var p=el('p');inline(p,e.text);cap.appendChild(p)}t.appendChild(cap);g.appendChild(t)});
+    cap.appendChild(el('h4',null,e.title));if(e.text)cap.appendChild(el('p',null,e.text));t.appendChild(cap);g.appendChild(t)});
   b.returns.forEach(function(r){var d=el('div','back'+(r.stopped?' stopped':''));d.appendChild(el('span','path',b.entries[r.from-1].title+' \u2192 '+b.entries[r.to-1].title));d.appendChild(document.createTextNode(r.label));d.style.setProperty('--c',3*(r.to-1)+2);d.style.setProperty('--e',3*(r.from-1)+2);g.appendChild(d)});
   return g;
 }
+// All the digits of a number: the default of toLocaleString rounds to three decimals.
+function full(n){return n.toLocaleString('en-US',{maximumFractionDigits:20})}
 function compare(b){
-  var g=el('div','compare'),top=Math.max.apply(null,b.entries.map(function(e){return e.of||e.value})),dots=b.entries.every(function(e){return e.of&&e.of<=20&&e.of===b.entries[0].of&&e.value%1===0});
+  var g=el('div','compare'),top=Math.max.apply(null,b.entries.map(function(e){return e.of||e.value})),dots=b.entries.every(function(e){return e.of&&e.of<=20&&e.of%1===0&&e.of===b.entries[0].of&&e.value%1===0});
   b.entries.forEach(function(e){
     var r=el('div','row'),of=el('div','of'+(dots?'':' bar'));of.setAttribute('aria-hidden','true');r.appendChild(el('span','name',e.title));
     if(dots)for(var k=0;k<e.of;k++)of.appendChild(el('i',k<e.value?'on':''));
     else{var fill=el('b');fill.style.width=(100*e.value/((e.of||top)||1)).toFixed(1)+'%';of.appendChild(fill)}
-    r.appendChild(of);var val=el('span','val',e.value.toLocaleString('en-US')+(e.of?'/'+e.of.toLocaleString('en-US'):/^[%x]$/.test(b.unit||'')?b.unit:''));
+    r.appendChild(of);var val=el('span','val',full(e.value)+(e.of?'/'+full(e.of):/^[%x]$/.test(b.unit||'')?b.unit:''));
     if(b.unit&&!/^[%x]$/.test(b.unit))val.appendChild(el('small',null,' '+b.unit));r.appendChild(val);g.appendChild(r)});
   return g;
 }
@@ -225,8 +227,11 @@ function code(b){
   return p;
 }
 function table(b){
-  var t=el('table','sheet-table'),h=el('thead'),body=el('tbody');
-  b.rows.forEach(function(r,k){var tr=el('tr');r.forEach(function(c,j){tr.appendChild(el(k?'td':'th',k&&j&&/^[\d$\u20ac\u00a3][\d.,/%$ ]*[a-zA-Z%]{0,3}$/.test(c)?'num':null,c))});(k?body:h).appendChild(tr)});
+  var num=/^[\d$\u20ac\u00a3][\d.,/%$ ]*[a-zA-Z%]{0,3}$/,long=0;
+  // The widest part of each column that does not break. Columns that do not fit together get equal widths, and break their words.
+  b.rows[0].forEach(function(_,j){long+=Math.max.apply(null,b.rows.map(function(r,k){return k&&j&&num.test(r[j])?r[j].length*1.5:Math.max.apply(null,r[j].split(/[\s-]/).map(function(w){return w.length}))}))});
+  var tight=long>34,t=el('table','sheet-table'+(tight?' tight':'')),h=el('thead'),body=el('tbody');
+  b.rows.forEach(function(r,k){var tr=el('tr');r.forEach(function(c,j){tr.appendChild(el(k?'td':'th',k&&j&&!tight&&num.test(c)?'num':null,c))});(k?body:h).appendChild(tr)});
   t.appendChild(h);t.appendChild(body);return t;
 }
 function points(b,cls){

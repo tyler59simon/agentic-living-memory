@@ -76,7 +76,7 @@ BLOCK_HELP = {
     'items': 'state (open, overdue, due_soon, done or all) and limit (1 to 20); entries (optional): {note} to show only those notes\' items. The page lists the items.',
     'scene': f'a row of things joined by arrows, for how something works or what changes. entries: 2 to 5, each {{picture, title, text, link}}; picture names the drawing of the thing; title says what it is, at most {THING_TITLE} characters; text (optional) is at most {THING_TEXT} characters; link (optional) is one to three words on the arrow to the next thing, or the word or when the next thing is an alternative: no arrow is drawn there. returns (optional): at most 2 arrows back, each {{from, to, label, stopped}}, where from and to are the numbers of the things (1 is the first), label is at most {BACK_MAX} characters and stopped is true when the way back is refused. note: the source it comes from. The drawings: ' + '; '.join(f'{k} ({what})' for k, (what, _) in PICTURES.items()) + '.',
     'compare': 'numbers side by side. entries: 2 to 5, each {title, value, of}; of is the total for a count such as 14 of 15, else null; unit (optional) is the unit of every value. Every number must stand in the source, and a count as 14/15 or 14 of 15. note: the source.',
-    'code': f'text: a real command, its output or a few lines of a file, copied word for word from the source, at most {CODE_LINES} lines and {CODE_MAX} characters. Put $ and a space before a command. No markers. note: the source.',
+    'code': f'text: a real command, its output or a few lines of a file, copied word for word from the note, each line whole with every option, at most {CODE_LINES} lines and {CODE_MAX} characters. Put $ and a space before a command. No markers. note: the source.',
     'table': f'rows: 2 to 6 rows of 2 to 4 cells, the first row being the header; a cell is at most {CELL_MAX} characters, with no markers. For options or results side by side. note: the source.',
     'diagram': 'note (an N key) and diagram (1 for that source\'s first ```mermaid block, 2 for its second ...); text (optional) is a caption. The page draws the diagram from the note.',
 }
@@ -333,16 +333,52 @@ def check_figures(text, held):
 
 def _label(value, name, limit):
     """A few words drawn as they are, such as a table cell: a citation marker in them is dropped, because the block names its source."""
-    return _title(re.sub(r'\s*\[N[0-9]+\]', '', value) if isinstance(value, str) else value, name, limit)
+    value = re.sub(r'\s*\[N[0-9]+\]', '', value) if isinstance(value, str) else ''
+    value = ' '.join(re.sub(r'`([^`]+)`', r'\1', re.sub(r'\*\*([^*]+)\*\*', r'\1', value)).split())
+    if not value or len(value) > limit:
+        raise WikiError(f'{name} must be text of at most {limit} characters')
+    return value    # not _title: C# and a|b keep their marks, because no link or heading is made of a label
 
 
-def _spaced(text):
-    return ' '.join(str(text).split())
+_AMOUNT = r'(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)'
+# A number, or a count such as 14/15 or 14 of 15. Not one with a minus sign, and not a part of a date, a version, a path or an id.
+_COUNT = re.compile(r'(?<![\w.,/])(?<![A-Za-z]-)(?<!(?<!\w)[-\u2212\u2013])' + _AMOUNT + r'(?:\s*(?:/|\bout of\b|\bof\b)\s*(?:the\s+)?' + _AMOUNT + r')?(?![.,]?\d|/\d|[eE][-+]?\d)')
 
 
-def check_shown(kind, b, out, held, where):
+def stated(text):
+    """({number}, {(part, total)}) that a text states."""
+    from .fact_check import _DATE
+    number = lambda n: float(n.replace(',', ''))
+    found = [m.groups() for m in _COUNT.finditer(_DATE.sub(' ', text))]
+    return {number(n) for pair in found for n in pair if n}, {(number(a), number(z)) for a, z in found if z}
+
+
+_PROMPT = re.compile(r'^(\s*)(?:\$|>|PS>) ')
+
+
+def code_lines(text):
+    """{line: {its indents}} of what a slide may copy from a note: the lines of a code block, a whole line of text, or an inline code
+    span (indent None: it has none of its own). A shell prompt is no part of the line."""
+    import textwrap
+    from .fact_check import _FENCE, _SPAN
+    found = {}
+
+    def add(lines):
+        for line in lines:
+            line = _PROMPT.sub(r'\1', line.expandtabs(4)).rstrip()
+            found.setdefault(line.strip(), set()).add(len(line) - len(line.lstrip()))
+    for block in _FENCE.finditer(text):
+        add(textwrap.dedent(block.group(4)).split('\n'))
+    prose = _FENCE.sub('\n', text)
+    add(prose.split('\n'))
+    for span in _SPAN.finditer(prose):
+        found.setdefault(_PROMPT.sub('', span.group(1)).strip(), set()).add(None)
+    return found
+
+
+def check_shown(kind, b, out, source, where):
     """The checked fields of a scene, compare, code or table block. Its words are drawn without citations, so its figures and code must
-    stand in the sources (held) as they are."""
+    stand in the note that the block names (source) as they are."""
     count, entries, words = SHOWN[kind], b.get('entries') or [], []
     if kind in ('scene', 'compare') and not count[0] <= len(entries) <= count[1]:
         raise WikiError(f'{where} ({kind}) needs {count[0]} to {count[1]} entries')
@@ -367,15 +403,14 @@ def check_shown(kind, b, out, held, where):
             out['returns'].append({**x, 'label': _label(x['label'], f'the label of an arrow back in {where}', BACK_MAX)})
         words = [w for e in out['entries'] for w in (e['title'], e['text'], e['link']) if w] + [x['label'] for x in out['returns']]
     elif kind == 'compare':
+        numbers, counts = stated(source)
         out['entries'], out['unit'] = [], None if not b.get('unit') else _label(b['unit'], f'the unit of {where}', 12)
         for e in entries:
             pair = [None if n is None else int(n) if isinstance(n, float) and n.is_integer() else n for n in (e.get('value'), e.get('of'))]
             if any(n is not None and (type(n) not in (int, float) or not 0 <= n < 1e15) for n in pair) or pair[0] is None or (pair[1] is not None and not 0 < pair[1] >= pair[0]):
                 raise WikiError(f'{where}: value is a number, and of is null or a total that is not smaller')
-            forms = [f'(?:{re.escape(str(n))}|{re.escape(f"{n:,}")})' for n in pair if n is not None]
-            stated = r'\s*(?:/|of|out of)\s*(?:the\s+)?'.join(forms)
-            if not re.search(r'(?<![\d.,])' + stated + r'(?![.,]?\d)', held):
-                raise WikiError(f'{where}: no source states ' + '/'.join(str(n) for n in pair if n is not None) + '; compare only numbers that the source gives')
+            if tuple(pair) not in counts if pair[1] is not None else pair[0] not in numbers:
+                raise WikiError(f'{where}: its note does not state ' + '/'.join(str(n) for n in pair if n is not None) + '; compare only numbers that the note gives')
             out['entries'].append({'title': _label(e.get('title'), f'a name in {where}', _most('deck', 'title')), 'value': pair[0], 'of': pair[1]})
         words = [e['title'] for e in out['entries']]
     elif kind == 'code':
@@ -383,10 +418,16 @@ def check_shown(kind, b, out, held, where):
         lines = [line.rstrip() for line in body.strip('\r\n').replace('\r', '').split('\n')] if isinstance(body, str) else []
         if not any(lines) or len(lines) > CODE_LINES or len(body) > CODE_MAX:
             raise WikiError(f'{where}: code is 1 to {CODE_LINES} lines of at most {CODE_MAX} characters together')
-        known = _spaced(held)
-        for line in lines:
-            if _spaced(re.sub(r'^\s*(?:\$|>|PS>) ', '', line)) not in known:
-                raise WikiError(f'{where}: no source holds the line {line.strip()[:60]!r}; copy code word for word')
+        known, shifts = code_lines(source), None
+        for line in filter(None, (_PROMPT.sub(r'\1', x.expandtabs(4)) for x in lines)):
+            indents = known.get(line.strip())
+            if indents is None:
+                raise WikiError(f'{where}: its note does not hold the line {line.strip()[:60]!r}; copy each line of code whole and word for word, with every option')
+            if None not in indents:
+                here = {n - (len(line) - len(line.lstrip())) for n in indents}
+                shifts = here if shifts is None else shifts & here
+        if shifts is not None and not shifts:
+            raise WikiError(f'{where}: the lines of code are not indented as in its note')
         out['text'] = '\n'.join(lines)
     else:
         rows = b.get('rows') or []
@@ -394,10 +435,11 @@ def check_shown(kind, b, out, held, where):
             raise WikiError(f'{where}: a table has {count[0]} to {count[1]} rows, each with the same 2 to 4 cells')
         out['rows'] = [[_label(c, f'a cell in {where}', CELL_MAX) for c in x] for x in rows]
         words = [c for x in out['rows'] for c in x]
-        for a, z in re.findall(r'(?<![\d./])(\d+)/(\d+)(?![\d/])', '\n'.join(words)):
-            if not re.search(rf'(?<!\d){a}\s*(?:/|of|out of)\s*{z}(?!\d)', held):
-                raise WikiError(f'{where}: no source states {a}/{z}')
-    check_figures('\n'.join(words), held)
+    counts = stated(source)[1]
+    for a, z in (pair for w in words for pair in stated(w)[1]):
+        if (a, z) not in counts:
+            raise WikiError(f'{where}: its note does not state {a:g}/{z:g}')
+    check_figures('\n'.join(words), source)
 
 
 def _chronological(when):
@@ -451,7 +493,7 @@ def validate_section(report, manifest, titles, layout):
             if note is None:
                 raise WikiError(f'{where} ({kind}) names the source it comes from in note')
             refs.append(note)
-            check_shown(kind, b, out, manifest['held'], where)
+            check_shown(kind, b, out, manifest['each'][note], where)
         elif kind == 'cards':
             out['entries'] = []
             for e in entries:
@@ -754,7 +796,7 @@ class ComposeBuild(wa.Build):
         keys = {f'N{i}': n for i, n in enumerate(sources, 1)}
         bodies, cut = wa._fit_bodies({k: _clean(n['body']) for k, n in keys.items()})
         others = {f'P{i}': s['title'] for i, s in enumerate((s for s in state['sections'] if s['id'] != sid), 1)}
-        manifest = {'notes': {k: n['id'] for k, n in keys.items()}, 'diagrams': {}, 'dates': set(), 'required': [],
+        manifest = {'notes': {k: n['id'] for k, n in keys.items()}, 'diagrams': {}, 'dates': set(), 'required': [], 'each': {},
                     'held': '\n'.join([state['request'], today()])}
         refs, entries = set(state['scope']['refs']), []
         for k, n in keys.items():
@@ -771,7 +813,8 @@ class ComposeBuild(wa.Build):
                 entry['diagrams'] = len(drawn)
                 manifest['diagrams'][k] = drawn
             manifest['dates'] |= dates_in(raw)
-            manifest['held'] += '\n'.join(['', n['title'], n.get('lead') or '', str(n['updated'] or ''), raw])
+            manifest['each'][k] = '\n'.join([n['title'], n.get('lead') or '', str(n['updated'] or ''), raw])
+            manifest['held'] += '\n' + manifest['each'][k]
             entries.append(entry)
         about = {'title': sec['title'], 'purpose': sec['purpose'], 'position': self.order().index(sid) + 1, 'of': len(state['sections'])}
         if sec['words']:
