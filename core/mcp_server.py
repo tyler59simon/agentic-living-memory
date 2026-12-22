@@ -70,6 +70,9 @@ def _write_tools():
                         required=('title','summary'),hidden=True),
         'update':write('update','Change a note. Each given section, summary or list replaces its own part; add_* appends.',
                        dict({'title':{'type':'string'},
+                             'replace':{'type':'array','items':{'type':'object','properties':{'old':{'type':'string'},'new':{'type':'string'}},
+                                                                'required':['old','new'],'additionalProperties':False},
+                                        'description':'Replace exact texts of the body, in order; each old text must occur exactly once ("" as new deletes it). The way to make a small edit'},
                              'drop_section':dict(strings,description='Remove the sections with these headings'),
                              'add':dict(section,description='Append a bullet to the section with this heading, creating it (e.g. Open questions, History)'),
                              'set_detail':dict(strings,description='Replace the bullet with the same bold label in any section, e.g. "**Cause:** new text"'),
@@ -146,15 +149,19 @@ def _file_refusal(values,cwd,root):
     return None
 
 def _check(value,schema,name):
-    """None when value fits this subset of JSON Schema (string, integer, boolean, array of strings or of {heading,text}, enum, min,
+    """None when value fits this subset of JSON Schema (string, integer, boolean, array of strings or of pairs such as {heading,text}, enum, min,
     max, pattern), else why not."""
     import re
     kind=schema['type']
     if kind=='array' and schema['items']['type']=='object':
-        if not isinstance(value,list) or not all(isinstance(v,dict) and set(v)=={'heading','text'} and all(isinstance(x,str) for x in v.values()) for v in value):
-            return f'{name} must be an array of {{heading, text}} objects'
+        first,second=schema['items']['required']
+        if not isinstance(value,list) or not all(isinstance(v,dict) and set(v)=={first,second} and all(isinstance(x,str) for x in v.values()) for v in value):
+            return f'{name} must be an array of {{{first}, {second}}} objects'
         # Each pair goes to the CLI as two bare argv words. argparse reads a word that starts with - as an option unless it holds a
         # space after a lone dash, so headings never start with - and text may only as a list bullet ("- item").
+        if first=='old':
+            bad=next((x for v in value for x in v.values() if x.startswith('-') and not x.startswith('- ')),None)
+            return None if bad is None else f'{name}: old and new cannot start with - (except a list bullet "- item"); include the word before it in both'
         for v in value:
             if v['heading'].startswith('-') or (v['text'].startswith('-') and not v['text'].startswith('- ')):
                 return f'{name}: a heading cannot start with -, and text can only as a list bullet ("- item")'
@@ -200,7 +207,7 @@ def argv_for(tool,arguments,cwd='.',root=None):
         if key=='domain' or key in tool['positional']:continue
         flag='--'+key.replace('_','-')
         if isinstance(value,bool):argv+=[flag] if value else []
-        elif isinstance(value,list):argv+=[w for v in value for w in ([flag,v['heading'],v['text']] if isinstance(v,dict) else [f'{flag}={v}'])]
+        elif isinstance(value,list):argv+=[w for v in value for w in ([flag,*(v[k] for k in schema['properties'][key]['items']['required'])] if isinstance(v,dict) else [f'{flag}={v}'])]
         else:argv.append(f'{flag}={value}')
     if tool['hidden']:argv.append(f'--session={session}')
     words=[arguments[k] for k in tool['positional'] if k in arguments]

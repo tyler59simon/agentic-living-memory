@@ -180,6 +180,15 @@ class McpWrite(StoreFixture):
         text=Path(next((self.root/'domains'/'demo').rglob(f"*{ref.split(':')[1][:8]}*.md"))).read_text(encoding='utf-8')
         self.assertIn('- Compare two queues',text);self.assertIn('**Chosen:** the durable queue',text)
 
+    def test_update_replaces_an_exact_text(self):
+        ref,revision=self.capture(section=[{'heading':'Steps','text':'- Compare two queues'}])
+        failed,body=self.call('update',reference=ref,expected_revision=revision,replace=[{'old':'two queues','new':'three queues'}])
+        self.assertFalse(failed,body);revision=next(iter(body['revisions'].values()))
+        for pairs,word in (([{'old':'absent','new':'x'}],'not in the note'),([{'old':'three queues','new':'--root=C:/x'}],'cannot start with -'),([{'heading':'a','text':'b'}],'{old, new}')):
+            with self.subTest(pairs=pairs):
+                failed,body=self.call('update',reference=ref,expected_revision=revision,replace=pairs)
+                self.assertTrue(failed);self.assertIn(word,body['error']['message'])
+
     def test_a_write_without_the_hook_session_is_refused_and_writes_nothing(self):
         failed,body=self.call('capture',session=None,title='Unwired',summary='Should not land.',concern='decision')
         self.assertTrue(failed);self.assertEqual(body['error']['code'],'unwired')

@@ -11,7 +11,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'living_memory.py'
 GLOBAL_OPTIONS = {'--root', '--domain', '--cwd', '--actor'}
 VALUE_OPTIONS = ('--root', '--domain', '--cwd', '--actor')
 
-# The bulk writes (delete, merge, retag, migrate, restore-backup, import, ingest, overlay-teardown) are left out on purpose:
+# The bulk writes (replace, delete, merge, retag, migrate, restore-backup, import, ingest, overlay-teardown) are left out on purpose:
 # they are direct and undoable, and the harness asks the user before each one (the user chose this gate on 2026-11-26).
 ALLOWED_SUBCOMMANDS = {
     'ask', 'types', 'sources', 'source-sync', 'ingest-scan', 'search', 'read', 'taxonomy', 'doctor', 'history', 'logs',
@@ -27,7 +27,7 @@ MUTATING_SUBCOMMANDS = {
     'aliases',   # remove writes the domain's aliases.json
     'capture', 'capture-finalize', 'update', 'supersede', 'backup', 'check', 'confirm', 'resolve', 'reopen', 'restore',
     'off', 'on', 'undo', 'archive', 'rewrite', 'restructure', 'remap', 'promote', 'source', 'project', 'system', 'type',
-    'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',
+    'replace', 'delete', 'merge', 'retag', 'migrate', 'restore-backup', 'import', 'ingest', 'overlay-teardown', 'setup', 'upgrade',
     'sync', 'overlay-build', 'overlay-sync-all',
     'batch', 'bind', 'unbind', 'housekeep', 'ingest-skip', 'rebuild', 'recover', 'semantic',
 }

@@ -4,6 +4,11 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ## [Unreleased]
 
+### Features
+
+- **Small edits:** `alm update REF --replace OLD NEW` replaces one exact text of a note's body. The text must occur exactly once, or nothing is written and the error gives the number of matches. The `alm-write` update tool takes `replace` too.
+- **Replace across notes:** `alm replace OLD NEW` shows every match in a domain's active notes, and `--apply --expected-revision R` writes them in one operation that `undo` reverses. It leaves titles and `[[links]]` alone and lists the titles that hold the old text.
+
 ## [1.2.0] - 2026-12-13
 
 A domain can search the notes of another domain, a model can write pages about a project for one reader, the agent picks the kind of PDF, and notes record the feature branch they were written on. ALM now writes and checks text with the Simplified Technical English rules.

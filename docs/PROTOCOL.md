@@ -339,7 +339,7 @@ The flags build the note layout described in [NOTE_TYPES.md](NOTE_TYPES.md#note-
 
 ### Update
 
-On `update`, `--detail`, `--link`, `--action` and `--done` replace their whole section, and `--body` the whole note. To change part of the note, use `--section 'Heading' '…'` (rewrites that section), `--add 'Heading' '…'` (appends a bullet, creating the section), `--add-link` or `--add-action` (append), and `--set-detail '**Label:** …'` (replaces the bullet with that bold label in any section, or the section whose heading is the label; otherwise appends to Details). `--add-detail` appends to the pre-1.1.0 Details section.
+On `update`, `--detail`, `--link`, `--action` and `--done` replace their whole section, and `--body` the whole note. To change a few words, use `--replace 'old' 'new'`: the old text must occur exactly once in the body, or the update is refused with the number of matches. To change part of the note, use `--section 'Heading' '…'` (rewrites that section), `--add 'Heading' '…'` (appends a bullet, creating the section), `--add-link` or `--add-action` (append), and `--set-detail '**Label:** …'` (replaces the bullet with that bold label in any section, or the section whose heading is the label; otherwise appends to Details). `--add-detail` appends to the pre-1.1.0 Details section.
 
 `--section 'Heading' '…'` replaces one section and `--drop-section 'Heading'` removes one. `--action`/`--done` are refused with `replace_actions` when they would drop an Action Item the note already has, unless every existing item is restated or `--replace-actions` is passed. When an update overwrites or shrinks a list section, its result reports `replaced: {section: {before, after}}` (lines of content).
 

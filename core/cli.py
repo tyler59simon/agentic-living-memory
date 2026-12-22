@@ -348,7 +348,7 @@ def doctor(root,cwd,explicit=None,domain=None,read_only=False,session=None):
 
 SECTION_ARGS=('summary','detail','link','action','done','important','section')
 # update only: add to a list section, or replace one labelled bullet, without restating the rest of it.
-AMEND_ARGS=('add','add_detail','set_detail','add_link','add_action','drop_section')
+AMEND_ARGS=('replace','add','add_detail','set_detail','add_link','add_action','drop_section')
 # A replace flag and the add flag for the same section contradict each other.
 AMEND_CLASHES=(('detail','add_detail'),('detail','set_detail'),('link','add_link'),('action','add_action'),('done','add_action'))
 # update only: change the due, owner or priority of one action item in place.
@@ -365,6 +365,7 @@ def sections_args(p,update=False):
     p.add_argument('--done',action='append',help='Completed action item (repeatable).'+whole)
     p.add_argument('--important',help='A caveat the reader must see, shown right after the summary')
     if update:
+        p.add_argument('--replace',nargs=2,action='append',metavar=('OLD','NEW'),help="Replace one exact text of the body, which must occur exactly once; '' as NEW deletes it. Applied before the section flags (repeatable). For one text in many notes: the replace command")
         p.add_argument('--drop-section',action='append',metavar='HEADING',help='Remove the section with this heading (repeatable)')
         p.add_argument('--add',nargs=2,action='append',metavar=('HEADING','TEXT'),help="Append a bullet to the section with this heading, creating it: e.g. 'Open questions' '2. Who owns X?' or 'History' '2026-12-10: shipped' (repeatable)")
         p.add_argument('--add-detail',action='append',help='Append a Details bullet; the others are kept (repeatable)')
@@ -389,6 +390,9 @@ def _item_only(args,values):
 def _update_body(args,base,note_type=None,root=None):
     """The body an update's section flags leave: replace flags overwrite their section, add flags extend it."""
     from . import note_format
+    if args.replace:
+        if args.body is not None or args.body_file:raise ValueError('--replace edits the stored body and cannot be combined with --body or --body-file')
+        base=note_format.replace_text(base,args.replace)
     if _item_args(args) and (args.action or args.done or args.replace_actions):
         raise ValueError('--item changes one action item in place and cannot be combined with --action, --done or --replace-actions')
     for replace,add in AMEND_CLASHES:
@@ -402,7 +406,7 @@ def _update_body(args,base,note_type=None,root=None):
                              +'; '.join(repr(text) for text in dropped[:10])+". Add a step with --add-action, tick one with `check REF 'item'`, "
                              'or pass --replace-actions to rewrite the list')
     body=_sectioned(args,base,note_type,root) or base
-    if any(getattr(args,k) for k in AMEND_ARGS):
+    if any(getattr(args,k) for k in AMEND_ARGS if k!='replace'):
         body=note_format.amend(body,args.add_detail or (),args.add_link or (),args.add_action or (),args.set_detail or (),
                                [tuple(pair) for pair in args.add or ()],note_type,root)
     for heading in args.drop_section or ():body=note_format.drop_section(body,heading)
@@ -437,7 +441,7 @@ READ_ONLY={'help','job','config','status','start','search','read','query','docto
 DIRECT_WRITES={'archive','rewrite','remap','promote','source','project','system','type'}
 # Direct journaled writes that delete, merge or rewrite many notes at once (plans until 2026-11-26). The harness asks the user
 # before each (runtime keeps them out of the auto-allow list), and subagents are refused.
-BULK_WRITES={'delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown'}
+BULK_WRITES={'replace','delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown'}
 # Run by hand, a vault sync applies the deletions, archives and resolves found in the vault (automatic hook syncs do not come through here).
 VAULT_SYNCS={'sync','overlay-build','overlay-sync-all'}
 # Document folder writes: main actor only. `doc propose` stays open to agents.
@@ -802,7 +806,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Install the n
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
  'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip file','import':'Import an exported zip','confirm':'Mark a note still true',
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
- 'rewrite':'Rewrite several note bodies','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
+ 'rewrite':'Rewrite several note bodies','replace':'Replace one text in every note of a domain, after a preview','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
  'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types or --baseline)','rebuild':'Rebuild search indexes',
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
@@ -817,7 +821,7 @@ HELP_GROUPS=(
  ('Everyday',('help','start','capture','propose','proposals','search','read','update','supersede','open','check','confirm','resolve','reopen','ask','timeline','log','recap','capture-finalize','status','off','on','doc')),
  ('Maintenance',('review','maintenance','job','learning','aliases','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','restructure','remap','promote','source','project','system','type')),
- ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
+ ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('replace','delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
  ('Admin',('setup','upgrade','bind','unbind','config','domains','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','mcp','version')))
 
 def _grouped_commands():
@@ -1209,6 +1213,16 @@ def build_parser():
     # A direct write replacing the bodies of several notes (a prose rewrite); titles never change.
     p=sub('rewrite')
     p.add_argument('--payload-file',type=Path,help='JSON list of {"ref", "revision", "body"}; default: stdin')
+    p=sub('replace')
+    p.add_argument('old',help='The exact text to find (case-sensitive)')
+    p.add_argument('new',help="The text to put there; '' deletes it")
+    p.add_argument('--word',action='store_true',help='Match OLD only as a whole word')
+    p.add_argument('--type',type=_type_name,action='append',help='Only notes of this type (repeatable)')
+    p.add_argument('--tag',action='append',default=[],help='Only notes with this tag (repeatable: all must match)')
+    p.add_argument('--project',help='Only notes tagged project/SLUG')
+    p.add_argument('--apply',action='store_true',help='Write the change; without it the command only shows the matches')
+    p.add_argument('--expected-revision',help='With --apply: the revision the preview printed')
+    p.add_argument('--session')
     p=sub('merge')
     p.add_argument('--payload-file',type=Path,help='JSON {"target": "DOMAIN:ID@REVISION", "sources": ["DOMAIN:ID@REVISION", ...], "body": "..."}; default: stdin')
     p=sub('history')
@@ -2884,6 +2898,21 @@ def _cmd_governance_ops(args,root,domain,cwd,session,subs):
     if cmd=='rewrite':
         from .notes import rewrite
         return rewrite(_payload(args),domain,root)
+    if cmd=='replace':
+        from . import text_replace
+        if not domain:
+            raise ValueError(UNBOUND)
+        tags=args.tag+([args.project if args.project.startswith('project/') else 'project/'+args.project] if args.project else [])
+        filters={**({'type':args.type} if args.type else {}),**({'tag':tags} if tags else {})}
+        if not args.apply:
+            if args.expected_revision:
+                raise ValueError('--expected-revision goes with --apply')
+            return text_replace.plan(root,domain,args.old,args.new,filters,args.word)
+        if args.session:
+            from .private import overlap
+            if overlap(_session_state(root,args.session),[('new',args.new)]):
+                raise ValueError('private_content conflict: the new text repeats text the user marked <private>; leave it out of memory')
+        return text_replace.apply(root,domain,args.old,args.new,filters,args.word,args.expected_revision)
     if cmd=='undo':
         from .governance import undo,operation_root
         return undo(operation_root(root,args.operation_id),args.operation_id,args.include_private)
@@ -3056,7 +3085,7 @@ _COMMAND_HANDLERS={
     'overlay-sync-all':_cmd_sync_ops,'overlay-teardown':_cmd_sync_ops,'sync':_cmd_sync_ops,'overlay-build':_cmd_sync_ops,
     'logs':_cmd_store_ops,'backup':_cmd_store_ops,'housekeep':_cmd_store_ops,'restore-backup':_cmd_store_ops,
     'migrate':_cmd_store_ops,'rebuild':_cmd_store_ops,'validate':_cmd_store_ops,'rebaseline':_cmd_store_ops,
-    'rewrite':_cmd_governance_ops,'undo':_cmd_governance_ops,'retag':_cmd_governance_ops,
+    'rewrite':_cmd_governance_ops,'replace':_cmd_governance_ops,'undo':_cmd_governance_ops,'retag':_cmd_governance_ops,
     'remap':_cmd_governance_ops,'promote':_cmd_governance_ops,
     'ingest':_cmd_ingest_ops,'export':_cmd_ingest_ops,'import':_cmd_ingest_ops,
     'ingest-scan':_cmd_ingest_ops,'ingest-skip':_cmd_ingest_ops,'source-sync':_cmd_ingest_ops,

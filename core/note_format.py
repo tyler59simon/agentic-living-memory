@@ -352,6 +352,26 @@ def set_section(body, heading, text, note_type=None, root=None):
     return _join(found)
 
 
+def replace_text(body, pairs):
+    """`body` with each (old, new) of `pairs` applied in order. Each old text must occur exactly once, so an edit never
+    lands in the wrong place; otherwise nothing changes and the error says how many matches there are."""
+    for old, new in pairs:
+        old, new = (str(text).replace('\r\n', '\n') for text in (old, new))
+        if not old.strip():
+            raise ValueError('--replace needs the text to find')
+        if old == new:
+            raise ValueError('--replace: the two texts are the same')
+        # Overlapping occurrences count too: 'aa' is ambiguous in 'aaa'.
+        found = len(re.findall('(?=' + re.escape(old) + ')', body))
+        shown = repr(old if len(old) <= 80 else old[:80] + '...')
+        if not found:
+            raise ValueError(f'--replace: {shown} is not in the note body; copy the text exactly as read REF prints it')
+        if found > 1:
+            raise ValueError(f'--replace: {shown} occurs {found} times in the note body; include more of the text around the one you mean')
+        body = body.replace(old, new)
+    return body
+
+
 def drop_section(body, heading):
     """`body` without the section named `heading` (the summary cannot be dropped)."""
     key = 'important' if _letters(heading) in ('important', 'important note') else _key(heading)

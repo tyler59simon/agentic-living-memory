@@ -27,7 +27,16 @@ In practice the agent runs these commands; the hooks remind it at Stop when it e
 | Two notes exist and one replaces the other | `supersede REF --expected-revision R --by NEW@R2` | The old one is superseded |
 | You checked it and it still holds | `confirm REF --expected-revision R` | Only the `confirmed` dates and the review date |
 
-`update` changes only what you name. `--section 'Heading' '...'` rewrites one section, so the note keeps reading as the current state; `--add 'Heading' '...'` appends a bullet to a section (Open questions or History, for example), `--set-detail '**Label:** ...'` replaces one labelled bullet, and `--add-link` and `--add-action` append. Lines after an `--add-action` text become the item's indented detail: `--add-action '[P2] FIX-9 Title' 'Where it fails' 'How to check'`. `--link` and `--action` replace their whole section.
+`update` changes only what you name. `--replace 'old text' 'new text'` makes a small edit: the old text must occur exactly once in the note, or nothing is written. `--section 'Heading' '...'` rewrites one section, so the note keeps reading as the current state; `--add 'Heading' '...'` appends a bullet to a section (Open questions or History, for example), `--set-detail '**Label:** ...'` replaces one labelled bullet, and `--add-link` and `--add-action` append. Lines after an `--add-action` text become the item's indented detail: `--add-action '[P2] FIX-9 Title' 'Where it fails' 'How to check'`. `--link` and `--action` replace their whole section.
+
+To change one text in many notes, such as a renamed service, use `replace`. The first run only shows the matches and prints a `revision`:
+
+```shell
+alm replace 'billing-api' 'payments-api' --word
+alm replace 'billing-api' 'payments-api' --word --apply --expected-revision REVISION
+```
+
+The second run writes all of them as one operation that `undo` reverses. It is refused when a matching note changed after the preview. Note titles do not change; the result lists the titles that hold the old text, and `update REF --title` renames a note and its links.
 
 ## Steps
 
