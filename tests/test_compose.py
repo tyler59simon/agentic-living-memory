@@ -98,7 +98,7 @@ class Choice(unittest.TestCase):
         self.assertEqual(co.pick_layout('A page on madrigals')[0],'free')   # adr is inside madrigals
 
 class Validation(unittest.TestCase):
-    m={'notes':{'N1':'a','N2':'b'},'diagrams':{'N1':['flowchart LR\n a-->b']},'dates':co.dates_in('Shipped on 2026-11-02.'),'required':[]}
+    m={'notes':{'N1':'a','N2':'b'},'diagrams':{'N1':['flowchart LR\n a-->b']},'dates':co.dates_in('Shipped on 2026-11-02.')|{'2026-Q1','2026-02'},'required':[],'held':'Shipped on 2026-11-02 to 3,500 users, up 12.5%.'}
     def block(self,kind,**kw):return dict({'kind':kind,'title':None,'text':None,'note':None,'diagram':None,'entries':None,'state':None,'limit':None},**kw)
     def entry(self,**kw):return dict({'title':None,'text':None,'when':None,'note':None,'metric':None},**kw)
     def check(self,blocks,layout='free',lead='Lead.[N1]',cited=('N1',),**m):
@@ -107,6 +107,11 @@ class Validation(unittest.TestCase):
         out=self.check([self.block('prose',text='One [N2]. Two [N1][N2], `x [N1]` and [[P2]].'),self.block('cards',entries=[self.entry(title='A',text='Three.[N2]',note='N2')])])
         self.assertEqual((out['lead'],out['blocks'][0]['text'],out['blocks'][1]['entries'][0]['text']),('Lead.','One. Two, `x [N1]` and [[Next part]].','Three.'))
         self.assertEqual((out['sources'],out['blocks'][1]['entries'][0]),(['a','b'],{'title':'A','text':'Three.'}))
+    def test_figures_the_sources_state_pass(self):
+        self.check([self.block('prose',text='On 2026-11-02 it had 3500 users in 2026, 12.5% more, in 14 regions.')])
+    def test_a_timeline_is_in_order_of_time(self):
+        out=self.check([self.block('timeline',entries=[self.entry(when=w,title='t') for w in ('2026-11-02','2026-02','2026-Q1')])])
+        self.assertEqual([e['when'] for e in out['blocks'][0]['entries']],['2026-Q1','2026-02','2026-11-02'])
     def test_titles_are_plain(self):
         out=self.check([self.block('cards',title='The `x`',entries=[self.entry(title='Planned: `alm compose`',text='`a`')])])['blocks'][0]
         self.assertEqual((out['title'],out['entries'][0]),('The x',{'title':'Planned: alm compose','text':'`a`'}))
@@ -120,6 +125,8 @@ class Validation(unittest.TestCase):
                 ([self.block('prose',text='```mermaid\nflowchart LR\n```')],'never write a mermaid','free'),
                 ([self.block('prose',text='See [^1].')],'footnotes of its own','free'),
                 ([self.block('prose',text='x [N9]')],'N9 is not a source key','free'),
+                ([self.block('prose',text='It has 9876 open items.')],'no source states 9876','report'),
+                ([self.block('cards',entries=[self.entry(title='t',text='Since 2026-11-03, 14.5% more.')])],'no source states 2026-11-03, 14.5%','free'),
                 ([self.block('cards',entries=[self.entry(title='t',text='x')]*5)],'needs 1 to 4 entries','deck'),
                 ([self.block('cards',entries=[self.entry(title='t',text='x'*241)])],'at most 240','deck'),
                 ([self.block('prose',text='x')]*3,'1 to 2','deck'),
@@ -187,6 +194,30 @@ class Runs(Base):
         out=co.compose(self.root,'demo','A status page',project='hive',cwd=self.here,runner='session')
         self.assertEqual((out['stopped'],len(out['jobs'])),('waiting',1))
         row=jobs.get(self.root,out['jobs'][0]);self.assertEqual((row['kind'],row['owner']['name']),('compose-outline',out['run']))
+        with patch.object(wa.Build,'ask',lambda self,*a,**k:(None,'the outline is refused',False,0)):
+            again=co.resume(self.root,'demo',out['run'],runner='session')
+        self.assertEqual((again['ok'],again['run'],again['next'],self.left()),(False,out['run'],'job list',[out['run']+'.json']))   # a corrected answer still finds it
+    def test_a_query_offers_only_what_it_finds(self):
+        ids=self.notes();scope=lambda q,refs=():co.check_scope(self.root,'demo','hive',refs=refs,query=q)
+        found=lambda s:co.candidates(self.root,'demo','A status page about the release',s,co.in_scope(self.root,'demo',s,'status'))
+        self.assertEqual(found(scope('SQLite index'))[0],ids['sqlite']);self.assertNotIn(ids['plan'],found(scope('SQLite index')))
+        self.assertEqual(len(found(scope(None))),4)
+        self.assertEqual(found(scope('zebra xylophone',[ids['map']])),[ids['map']])
+        with self.assertRaisesRegex(ValueError,'matches --query'):found(scope('zebra xylophone'))
+    def test_a_note_hidden_since_the_run_began_deletes_the_run(self):
+        ids=self.notes();out=self.run_(budget='1.00',env={'FAKE_COST':'0.3'})
+        with patch.object(wa,'_withheld',lambda r,d,root:r['id']==ids['plan']),self.assertRaisesRegex(ValueError,'hidden document folder'):self.resume(out['run'])
+        self.assertEqual((self.left(),list(self.here.iterdir())),([],[]))
+    def test_the_default_path_is_outside_the_store_and_private(self):
+        self.notes()
+        with self.assertRaisesRegex(ValueError,'outside the memory store'):co.compose(self.root,'demo','A status page',cwd=self.root,executable=self.exe)
+        self.assertEqual(self.calls(),[])
+        path=co.write_new(self.here/'x.html',b'x')
+        if os.name!='nt':self.assertEqual(path.stat().st_mode&0o777,0o600)
+        self.assertEqual(co.write_new(self.here/'x.html',b'y').name,'x-2.html')
+    def test_only_the_status_page_holds_the_action_totals(self):
+        self.notes()
+        for layout in LAYOUTS:self.assertEqual('open' in self.model(self.text(self.run_(layout=layout))),layout=='status',layout)
     def test_scope(self):
         ids=self.notes()
         out=self.run_(layout='report',refs=[ids['other']],env={'FAKE_SECTIONS':'2'})
@@ -260,6 +291,8 @@ class Colors(Base):
         size=lambda w,h:cl._image(f'<svg width="{w}" height="{h}"></svg>')[1:]
         self.assertEqual((size(360,500),size(1109,200),cl._image('<svg></svg>')[1:]),((360,True),(1109,False),(None,False)))
         self.assertRegex(cl.CSS,r'@media \(min-width:900px\),print\{\.slide\.beside\{display:grid')
+    def test_a_report_of_one_section_uses_the_whole_column(self):
+        self.assertIn("D.sections.length>1?'with-rail':null",cl.JS)
     def test_a_drawing_is_keyed_by_its_colors(self):
         self.notes();self.run_(layout='architecture');folder=self.root/'.cache'/'diagrams';self.assertEqual(len(list(folder.iterdir())),1)
         with patch.object(brand,'state',return_value={'default':{'name':'D','colors':COLORS},'projects':{}}):self.run_(layout='architecture')
@@ -376,7 +409,9 @@ class Command(Base):
 
 class Browser(unittest.TestCase):
     def test_viewport_heights_become_pixels(self):
-        self.assertEqual(browser_print.fixed_height('a{min-height:100vh;top:calc(50svh - 1px);height:.5vh}'),'a{min-height:800px;top:calc(400px - 1px);height:4px}')
-        self.assertEqual(browser_print.fixed_height('url(data:font/woff2;base64,A/5vh/b+5vh=)'),'url(data:font/woff2;base64,A/5vh/b+5vh=)')
+        self.assertEqual(browser_print.fixed_height('<style>a{min-height:100vh;top:calc(50svh - 1px);height:.5vh}</style><p style="height: 50vh">'),
+                         '<style>a{min-height:800px;top:calc(400px - 1px);height:4px}</style><p style="height: 400px">')
+        for text in ('<p>Set height:100vh; on the root.</p>','<script type="application/json">{"text":"a height:100vh; rule"}</script>'):self.assertEqual(browser_print.fixed_height(text),text)
+        self.assertEqual(browser_print.fixed_height('<style>url(data:font/woff2;base64,A/5vh/b+5vh=)</style>'),'<style>url(data:font/woff2;base64,A/5vh/b+5vh=)</style>')
 
 if __name__=='__main__':unittest.main()

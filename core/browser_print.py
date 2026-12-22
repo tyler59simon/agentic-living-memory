@@ -335,8 +335,9 @@ def measure(page_text, widths, browser=None):
 
 
 def fixed_height(page_text):
-    """The page with its vh lengths as pixels of a VIEWPORT_H screen, so a window as tall as the page does not stretch it."""
-    return _VH.sub(lambda m: f'{float(m.group(1)) * VIEWPORT_H / 100:g}px', page_text)
+    """The page with the vh lengths of its CSS as pixels of a VIEWPORT_H screen, so a window as tall as the page does not stretch it."""
+    pixels = lambda css: _VH.sub(lambda m: f'{float(m.group(1)) * VIEWPORT_H / 100:g}px', css.group(0))
+    return re.sub(r'(?s)<style\b[^>]*>.*?</style>|(?<=\s)style="[^"]*"', pixels, page_text)
 
 
 def screenshot(page_text, out_path, width=SHOT_WIDTH, browser=None):

@@ -320,7 +320,7 @@ Without `--layout`, the words of the request pick a fixed layout ("a pitch deck"
 
 - `--project SLUG` limits the notes to one project. It also picks the project's brand.
 - `--type` replaces the layout's note types, and `--tag` keeps the notes with every tag given.
-- `--query WORDS` keeps the notes that a search finds.
+- `--query WORDS` keeps only the notes that a search finds. The run fails when it finds none and no `--ref` is given.
 - `--ref REF` names a note that the document must use, also a note of another project.
 
 At most 60 notes are offered to the model. The result lists the notes used in `notes_used`.
@@ -334,13 +334,13 @@ At most 60 notes are offered to the model. The result lists the notes used in `n
 
 `--dry-run` prints the layout, the number of notes and the calls, and spends nothing. `--budget` is the most to spend (default 3.00 USD). Sonnet writes the text and Opus designs a free page; `--model` sets one model for every call.
 
-The model must cite a note for each claim while it writes. ALM refuses a section that cites nothing, a timeline date that no source states, a figure that the model typed itself and a diagram that no note holds. A document never shows its sources: ALM removes every marker, and no option brings them back.
+The model must cite a note for each claim while it writes. ALM refuses a section that cites nothing and a diagram that no note holds. It also refuses a date, a percentage or a number of three or more digits that no source of the section states. It cannot check that a note supports a sentence, so read the text before you share it. A document never shows its sources: ALM removes every marker, and no option brings them back.
 
 The page source holds only what the page shows, so it has no note ref and no hidden action item. Two parts of a note can appear as they are: a listed action item, and the title of the note that replaced a decision.
 
 ### Where the file goes
 
-The default is the title as a file name in the working folder, with `-2` added when that name exists. `--out FILE` refuses a path in the store and a file that exists. The format is `--format`, else the extension of `--out`, else HTML.
+The default is the title as a file name in the working folder, with `-2` added when that name exists. `--out FILE` refuses a file that exists, and no document goes into the store. Only your user can read the file on Linux and macOS. The format is `--format`, else the extension of `--out`, else HTML.
 
 - **html:** one self-contained file. Its content security policy blocks the network and allows only ALM's own scripts, by hash. A free page has no script.
 - **pdf:** a fixed layout prints as a document, with `--cover`, `--contents` and `--paper`. A deck prints one slide on each page. A free page prints as one page as tall as it is, unless its CSS has an `@page` rule.
@@ -350,7 +350,7 @@ PDF and PNG need Edge or Chrome (`pdf browser` shows which). HTML does not, but 
 
 ### Continue a run that stopped
 
-A run that stops on its budget, on an error or on session jobs prints its `run` and keeps the text in `.cache/compose/<run>.json`. `compose --continue RUN` finishes it, and sections already written are not paid for again. A finished run deletes the file. The next compose deletes a file older than 7 days.
+A run that stops on its budget, on an error or on session jobs prints its `run` and keeps the text in `.cache/compose/<run>.json`. `compose --continue RUN` finishes it, and sections already written are not paid for again. A finished run deletes the file. The next compose deletes a file older than 7 days. A run that used a note from a document folder you have hidden since then is deleted and must start again.
 
 ### Check an edited file
 

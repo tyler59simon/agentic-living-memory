@@ -81,7 +81,7 @@ LAYOUTS = {
         'label': 'Slide deck', 'sections': (3, 12), 'blocks': ('facts', 'cards', 'timeline', 'diagram', 'prose'), 'types': (),
         'signals': ('slide', 'deck', 'presentation', 'talk', 'pitch', 'keynote'),
         'request': 'A short slide deck, like a presentation: one idea per slide.',
-        'guidance': f'Each section is one slide, and a slide must fit one screen: its lead is the headline (one short sentence, at most 12 words) and it has one block, or two when both are small. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. When a source holds a diagram that shows the point of the slide, show it alone or beside one line of prose, in place of cards. Use a timeline for dated steps, facts for figures and cards only for parallel points. Keep prose under {SLIDE_PROSE_MAX} characters. Leave detail out: the speaker says it. Begin with a slide that says what the subject is and end with what comes next.'},
+        'guidance': f"Each section is one slide, and a slide must fit one screen: its lead is the headline (one short sentence, at most 12 words) and it has one block, or two when both are small. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. When a source holds a diagram that shows the point of the slide, show it alone or beside one line of prose, in place of cards. Use a timeline for dated steps, facts for figures and cards only for parallel points. Keep prose under {SLIDE_PROSE_MAX} characters. Leave detail out: the speaker says it. Begin with a slide that says what the subject is and end with what comes next."},
     'onboarding': {
         'label': 'Onboarding guide', 'sections': (3, 12), 'blocks': ('prose', 'cards', 'diagram'), 'types': (),
         'signals': ('onboard', 'new contributor', 'new hire', 'newcomer', 'getting started', 'get started', 'ramp up', 'handover', 'hand over', 'handoff'),
@@ -305,6 +305,24 @@ def strip_citations(text, inline=False):
     return ''.join(out)
 
 
+def check_figures(text, held):
+    """Refuse a date or a number in written text that its sources (held) do not state. Whole numbers of one or two digits pass: a count
+    of a short list or a step is the model's own."""
+    from .compose_design import _NUMBER
+    from .fact_check import _DATE
+    value = lambda n: n.rstrip('%.,').replace(',', '')
+    known = {value(n) for n in _NUMBER.findall(held)}
+    lost = [d for d in dict.fromkeys(_DATE.findall(text)) if d not in held]
+    lost += [n for n in dict.fromkeys(m.rstrip('.,') for m in _NUMBER.findall(text)) if not re.fullmatch(r'\d{1,2}', n) and value(n) not in known]
+    if lost:
+        raise WikiError('no source states ' + ', '.join(lost[:8]) + '; write only figures and dates that the sources give')
+
+
+def _chronological(when):
+    """A timeline date as text that sorts by time: a quarter counts as its first month."""
+    return re.sub(r'-Q([1-4])$', lambda m: f'-{int(m.group(1)) * 3 - 2:02}', when)
+
+
 def validate_section(report, manifest, titles, layout):
     """{lead, blocks, sources: [note ids]}: the answer of a section call, checked against the layout. [N3] markers must name sources of
     the packet and are then removed; [[P4]] becomes [[Section title]]; block and entry notes become note ids."""
@@ -364,7 +382,7 @@ def validate_section(report, manifest, titles, layout):
                 body = e.get('text')
                 out['entries'].append({'when': when, 'title': _title(e.get('title'), f'a timeline title in {where}', ENTRY_TITLE_MAX),
                                        'text': None if body is None or not str(body).strip() else text(body, f'a timeline text in {where}', _most(layout, 'text'), True)})
-            out['entries'].sort(key=lambda e: e['when'])
+            out['entries'].sort(key=lambda e: _chronological(e['when']))
         elif kind == 'facts':
             out['entries'] = []
             for e in entries:
@@ -409,6 +427,7 @@ def validate_section(report, manifest, titles, layout):
     plain = [strip_citations(t, inline) for t, (_, inline) in zip(numbered, texts)]
     if any(not t.strip() for t in plain):
         raise WikiError('a text holds only citation markers')
+    check_figures('\n'.join(plain), manifest['held'])
     for b in blocks:
         for holder in [b, *(b.get('entries') or ())]:
             if isinstance(holder.get('text'), int):
@@ -495,14 +514,15 @@ def in_scope(root, domain, scope, layout):
 
 
 def candidates(root, domain, request, scope, notes):
-    """The note ids offered to the outline, at most NOTES_MAX: the refs, then the search hits for the query and the request, then the
-    newest notes unless a query narrowed the scope."""
+    """The note ids offered to the outline, at most NOTES_MAX: the refs, then the search hits for the query. Without a query, the search
+    hits for the request and then the newest notes."""
     from .search import search_domain
     found = list(scope['refs'])
-    for text in (scope['query'], request):
-        if text:
-            found += [h['id'] for h in search_domain(text, domain, limit=SEARCH_LIMIT, root=root) if h['id'] in notes]
-    if not scope['query'] or len(set(found)) == len(scope['refs']):
+    found += [h['id'] for h in search_domain(scope['query'] or request, domain, limit=SEARCH_LIMIT, root=root) if h['id'] in notes]
+    if scope['query']:
+        if not found:
+            raise ValueError('no note in scope matches --query')
+    else:
         found += [n['id'] for n in sorted(notes.values(), key=lambda n: (str(n.get('updated') or ''), n['id']), reverse=True)]
     return list(dict.fromkeys(found))[:max(NOTES_MAX, len(scope['refs']))]
 
@@ -561,7 +581,7 @@ def check_out(root, out, fmt, new=False):
     from .paths import is_within
     path = Path(out).resolve()
     if is_within(path, Path(root).resolve()):
-        raise ValueError('--out must be outside the memory store: an exported document is not part of it')
+        raise ValueError('a document goes outside the memory store: run compose in another folder or give --out')
     if path.suffix.lower() != '.' + fmt:
         raise ValueError(f'--out must end in .{fmt} for --format {fmt}')
     if path.exists() and not new:
@@ -570,13 +590,14 @@ def check_out(root, out, fmt, new=False):
 
 
 def write_new(path, data):
-    """Write bytes to a path that does not exist yet, adding -2, -3 and so on when it does; returns the path written."""
+    """Write bytes to a path that does not exist yet, adding -2, -3 and so on when it does; returns the path written. Only the user can
+    read the file: it holds text of private notes."""
     path, n = Path(path), 2
     path.parent.mkdir(parents=True, exist_ok=True)
     target = path
     while True:
         try:
-            with open(target, 'xb') as f:
+            with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o600), 'wb') as f:
                 f.write(data)
             return target
         except FileExistsError:
@@ -639,7 +660,8 @@ class ComposeBuild(wa.Build):
         keys = {f'N{i}': n for i, n in enumerate(sources, 1)}
         bodies, cut = wa._fit_bodies({k: _clean(n['body']) for k, n in keys.items()})
         others = {f'P{i}': s['title'] for i, s in enumerate((s for s in state['sections'] if s['id'] != sid), 1)}
-        manifest = {'notes': {k: n['id'] for k, n in keys.items()}, 'diagrams': {}, 'dates': set(), 'required': []}
+        manifest = {'notes': {k: n['id'] for k, n in keys.items()}, 'diagrams': {}, 'dates': set(), 'required': [],
+                    'held': '\n'.join([state['request'], today()])}
         refs, entries = set(state['scope']['refs']), []
         for k, n in keys.items():
             raw = self.bodies.get(n['id']) or n['body']   # the note's own body: the wiki model's leaves out the lead
@@ -655,6 +677,7 @@ class ComposeBuild(wa.Build):
                 entry['diagrams'] = len(drawn)
                 manifest['diagrams'][k] = drawn
             manifest['dates'] |= dates_in(raw)
+            manifest['held'] += '\n'.join(['', n['title'], n.get('lead') or '', str(n['updated'] or ''), raw])
             entries.append(entry)
         about = {'title': sec['title'], 'purpose': sec['purpose'], 'position': self.order().index(sid) + 1, 'of': len(state['sections'])}
         if sec['words']:
@@ -719,7 +742,11 @@ def compose(root, domain, request, layout=None, project=None, tags=(), types=(),
     if chosen not in LAYOUTS:
         raise ValueError('--layout is one of ' + ', '.join(LAYOUTS))
     check_format(chosen, fmt, options)
-    out = str(check_out(root, out, fmt)) if out is not None else None
+    here = Path(cwd or os.getcwd()).resolve()
+    if out is not None:
+        out = str(check_out(root, out, fmt))
+    else:
+        check_out(root, here / f'document.{fmt}', fmt, new=True)
     scope = check_scope(root, domain, project, tags, types, refs, query)
     notes = in_scope(root, domain, scope, chosen)
     offered = candidates(root, domain, request, scope, notes)
@@ -733,7 +760,7 @@ def compose(root, domain, request, layout=None, project=None, tags=(), types=(),
         browser_print._resolve(None)
     prune(root)
     state = {'version': RUN_VERSION, 'run': secrets.token_hex(4), 'domain': domain, 'request': request, 'layout': chosen, 'layout_reason': why, 'scope': scope,
-             'offered': offered, 'figures': offered if scope['query'] else sorted(notes), 'format': fmt, 'out': out, 'folder': str(Path(cwd or os.getcwd()).resolve()),
+             'offered': offered, 'figures': offered if scope['query'] else sorted(notes), 'format': fmt, 'out': out, 'folder': str(here),
              'given_title': title, 'options': dict(options or {}), 'model': model, 'cost_micro': 0, 'title': None, 'summary': None, 'sections': [],
              'page': None, 'problem': None}
     return _drive(root, state, budget_micro, progress, executable, runner)
@@ -768,7 +795,12 @@ def _drive(root, state, budget_micro, progress, executable, runner):
             if state['sections'] or path.is_file():
                 state = load_run(root, domain, run)   # read under the lock: another pass may have finished a section
             records = inventory(domain, root, retired=True)
-            _, notes, _ = wa.gather(domain, root, None, strict=False)
+            base, notes, _ = wa.gather(domain, root, None, strict=False)
+            hidden = base['withheld']
+            if hidden & {*state['offered'], *(i for s in state['sections'] for i in s['sources'])}:
+                path.unlink(missing_ok=True)   # its text may repeat what the hidden file says
+                raise ValueError('a note of this run is now in a hidden document folder, so the run was deleted: start compose again')
+            records = [r for r in records if r.get('id') not in hidden]
             design = None
             if state['layout'] == 'free':
                 from . import compose_design as cd
@@ -810,10 +842,10 @@ def _drive(root, state, budget_micro, progress, executable, runner):
             if stopped is None:
                 used = {i for s in state['sections'] for i in s['sources']}
                 result['notes_used'] = sorted(r['title'] for r in records if r.get('id') in used)
-            elif not state['sections'] and stopped != 'waiting':
+            elif not state['sections'] and not session:
                 result['kept'] = None   # nothing was written, so there is nothing to continue
             else:
-                result.update(run=run, next=f'compose --continue {run}' if stopped != 'waiting' else 'job list',
+                result.update(run=run, next='job list' if stopped == 'waiting' or not state['sections'] else f'compose --continue {run}',
                               kept=f'{sum(1 for s in state["sections"] if s["written"])} of {len(state["sections"])} sections, for {KEEP_DAYS} days')
             job.emit({'event': 'end', 'ok': result['ok'], 'stopped': stopped, 'cost_usd': result['cost_usd']})
     except TimeoutError:
@@ -884,7 +916,8 @@ def bake(root, state, records, day=None):
         from . import projects
         project = next((p.get('name') or p['slug'] for p in projects.load(root)['projects'] if p['slug'] == project), project)
     return {'layout': state['layout'], 'form': LAYOUTS[state['layout']]['label'], 'title': state['title'], 'summary': state['summary'] or '', 'project': project,
-            'today': day, 'soon_days': SOON_DAYS, 'done': values['done_items'], 'open': values['open_items'], 'sections': sections}
+            'today': day, 'soon_days': SOON_DAYS, 'sections': sections,
+            **({'done': values['done_items'], 'open': values['open_items']} if state['layout'] == 'status' else {})}   # its ring shows them
 
 
 def _standing(record, by_id):
@@ -903,7 +936,7 @@ def finish(root, state, model):
     from .brand import resolve
     brand, fmt, warnings = resolve(root, state['scope']['project']), state['format'], []
     if fmt == 'pdf' and state['layout'] not in AS_DRAWN:
-        return _written(state, *print_document(root, state['domain'], model, state['scope']['project'], state['options'], brand), warnings)
+        return _written(root, state, *print_document(root, state['domain'], model, state['scope']['project'], state['options'], brand), warnings)
     if state['layout'] == 'free':
         from . import compose_design as cd
         page = cd.page(root, model, state['page'], brand, warnings)
@@ -915,11 +948,11 @@ def finish(root, state, model):
         data = page.encode('utf-8')
     else:
         data, extra = convert(page, fmt)
-    return _written(state, data, extra, warnings)
+    return _written(root, state, data, extra, warnings)
 
 
-def _written(state, data, extra, warnings):
-    path = write_new(check_out_folder(state), data)
+def _written(root, state, data, extra, warnings):
+    path = write_new(check_out(root, check_out_folder(state), state['format'], new=True), data)
     return {'path': str(path), 'bytes': len(data), **extra, **({'warnings': warnings} if warnings else {})}
 
 

@@ -508,7 +508,7 @@ function designPage(app){
 }
 function reportPage(app){
   var hero=band(app,'hero');intro(hero);meta(hero);if(D.sections.length>1)hero.appendChild(menu());
-  var main=band(app),layout=el('div','with-rail'),nav=toc(),list=el('main','sections');
+  var main=band(app),layout=el('div',D.sections.length>1?'with-rail':null),nav=toc(),list=el('main','sections');
   D.sections.forEach(function(s){list.appendChild(section(s,{titled:true}))});
   if(D.sections.length>1)layout.appendChild(nav);layout.appendChild(list);main.appendChild(layout);footNote(main);spy(nav,list);
 }
