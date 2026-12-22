@@ -39,6 +39,7 @@ flowchart LR
 | Activity log and session ledger | core/activity.py; core/cli.py; core/runtime.py; core/backup.py | `log`, derived from journals, and the append-only session ledger |
 | Recap | core/recap.py; core/sync.py | One summary of a time window |
 | Views | core/views.py; core/repository.py; core/cli.py; core/runtime.py; core/session_start.py; core/storage.py; core/backup.py; assets/ | One note as a self-contained HTML page |
+| Compose | core/compose.py; core/compose_layouts.py; core/compose_design.py; core/browser_print.py; core/brand.py; core/cli.py | Notes written by a model into one finished HTML, PDF or PNG file |
 | Domain wiki | core/wiki.py; core/wiki_agent.py; core/links.py; core/brand.py; core/cli.py; core/runtime.py | A domain as one page, or a model-written edition |
 | PDF export | core/pdf.py; core/pdf_agent.py; core/browser_print.py; core/web_assets.py; core/cli.py | Notes printed as a PDF by a local browser, from a template or a model-written document |
 | Snapshots | core/backup.py | Verified zip backups of the canonical set |
@@ -191,6 +192,27 @@ flowchart LR
 - The model never writes a value that changes between builds. A facts block names a metric, an items block a filter, a register row or card a note, and a diagram block a note's Nth Mermaid fence; `page_model` fills them from inventory records when the page is rendered. Timeline dates must appear in a cited source.
 - `refresh` handles agent views in the written domain from the same inventory read as note views. It decides scope without the wiki model: the view's types and tags, and the project by its `project/<slug>` tag or by the `seen` list the last build saved with the exact rule. It renders only when a hash of the page model changes, and saves `changed` and `new` for `behind()`.
 - `core/view_layouts.py` draws the page with the wiki's Markdown renderer, one layout per preset. `diagram_images` draws a page's Mermaid sources in one `browser_print.dump_dom` run and caches each SVG under `.cache/view-diagrams/` by a hash of the source, the Mermaid version and the palette; the page shows them as data-URI images. Only `views render` draws (refresh never starts a browser), and the Mermaid bundle is inlined only for a diagram that has no drawing.
+
+### Compose
+
+`compose` writes one finished document and keeps no link to it. The diagram shows the path of a run.
+
+```mermaid
+flowchart LR
+  R["request"] --> P["pick_layout"]
+  P --> B["ComposeBuild: outline and section calls"]
+  B --> K["bake: facts, items, statuses"]
+  K -->|fixed layout| L["compose_layouts.render_html"]
+  K -->|free| D["compose_design: design call and checks"]
+  L --> F["HTML, PDF or PNG"]
+  D --> F
+```
+
+- `core/compose.py` holds the layouts, the section policy and schema, `validate_section`, the scope and `ComposeBuild`, a subclass of `wiki_agent.Build`. The model cites notes with markers while it writes. `strip_citations` removes them after the checks, so no format can show a source.
+- `bake` fills in the values as of the export date and copies only what the page shows. The page source therefore holds no note ref and no unlisted action item.
+- `core/compose_layouts.py` draws the fixed layouts. The content security policy blocks the network and allows only ALM's scripts, by hash. Mermaid sources are drawn before the export in one browser run and cached under `.cache/diagrams/`.
+- `core/compose_design.py` takes a body fragment and CSS from the design call. `Markup` parses it and writes it again from an allow-list, `check_css` refuses anything that loads, and `check_facts` refuses a figure that the checked sections do not hold. `layout_problem` measures the page at 390 and 1280 pixels. A refused design gets one more call.
+- Run state lives in `.cache/compose/<run>.json` until the export succeeds, so `--continue` does not pay for a section twice.
 
 ### Domain wiki
 

@@ -298,6 +298,74 @@ Auto-attribution works as for projects (above), by the system's `repos`, for act
 
 `systems` and `doctor` warn about a missing repo or architecture folder, an unregistered system tag, an unknown `depends_on` slug, a `project` that is not in the project registry or a passport ref that no longer resolves. `systems.json` is protected config and part of `backup`.
 
+## Compose
+
+`compose 'REQUEST'` writes one finished document from the notes with a model: an HTML page, a deck, a report, a PDF or a PNG image. ALM keeps no link to the file. It never refreshes the file, and a later change to a note does not touch it.
+
+| Layout | Form | Sections | Blocks | Default types |
+| --- | --- | --- | --- | --- |
+| `report` | A written document in one reading column | 1-24 | prose, diagram | all |
+| `deck` | One idea per screen; arrow keys, Page Up and Down, Space, Home, End or a swipe move between slides | 3-12 | facts, cards, timeline, diagram, prose | all |
+| `status` | Where things stand, what changed, what is next, risks | 2-6 | facts, items, cards, prose | all |
+| `onboarding` | A guide for a new contributor, in reading order | 3-12 | prose, cards, diagram | all |
+| `decisions` | A register of decisions by theme, with a search | 1-6 | register, prose | decision, policy |
+| `roadmap` | Done, now, next and later on a dated track | 2-8 | timeline, items, cards, prose | all |
+| `architecture` | Overview diagram, components, data, integrations | 3-10 | diagram, cards, register, prose | map, knowledge, decision, policy, brief |
+| `design` | A design document on a paper sheet | 4-10 | prose, cards, diagram, register, items | decision, plan, research, knowledge, risk, brief |
+| `free` | A model designs the page: a site, an infographic, a poster | 1-12 | every kind | all |
+
+Without `--layout`, the words of the request pick a fixed layout ("a pitch deck" picks `deck`). A request that names an infographic, a poster, a web page or a similar form gets `free`, and so does a request that matches no layout. The result has `layout` and `layout_reason`.
+
+### Which notes a document uses
+
+- `--project SLUG` limits the notes to one project. It also picks the project's brand.
+- `--type` replaces the layout's note types, and `--tag` keeps the notes with every tag given.
+- `--query WORDS` keeps the notes that a search finds.
+- `--ref REF` names a note that the document must use, also a note of another project.
+
+At most 60 notes are offered to the model. The result lists the notes used in `notes_used`.
+
+### What a run does
+
+1. One outline call plans the sections from note titles, leads and headings.
+2. One call for each section writes a lead and typed blocks from that section's notes, at most four calls at once.
+3. A fixed layout draws the page with no more calls. `free` makes one design call, and one more when the checks refuse the first answer.
+4. ALM fills in the values, removes the citations and writes the file.
+
+`--dry-run` prints the layout, the number of notes and the calls, and spends nothing. `--budget` is the most to spend (default 3.00 USD). Sonnet writes the text and Opus designs a free page; `--model` sets one model for every call.
+
+The model must cite a note for each claim while it writes. ALM refuses a section that cites nothing, a timeline date that no source states, a figure that the model typed itself and a diagram that no note holds. A document never shows its sources: ALM removes every marker, and no option brings them back.
+
+The page source holds only what the page shows, so it has no note ref and no hidden action item. Two parts of a note can appear as they are: a listed action item, and the title of the note that replaced a decision.
+
+### Where the file goes
+
+The default is the title as a file name in the working folder, with `-2` added when that name exists. `--out FILE` refuses a path in the store and a file that exists. The format is `--format`, else the extension of `--out`, else HTML.
+
+- **html:** one self-contained file. Its content security policy blocks the network and allows only ALM's own scripts, by hash. A free page has no script.
+- **pdf:** a fixed layout prints as a document, with `--cover`, `--contents` and `--paper`. A deck prints one slide on each page. A free page prints as one page as tall as it is, unless its CSS has an `@page` rule.
+- **png:** one image of the whole page, 1280 pixels wide at double density. A page over 8,000 pixels tall gets single density, and one over 16,000 is refused. A deck has no PNG.
+
+PDF and PNG need Edge or Chrome (`pdf browser` shows which). HTML does not, but without a browser the page carries the Mermaid library, and a free page has a warning that its layout was not checked.
+
+### Continue a run that stopped
+
+A run that stops on its budget, on an error or on session jobs prints its `run` and keeps the text in `.cache/compose/<run>.json`. `compose --continue RUN` finishes it, and sections already written are not paid for again. A finished run deletes the file. The next compose deletes a file older than 7 days.
+
+### Check an edited file
+
+The HTML is an ordinary file, so you can ask an agent to change it. `compose --check FILE` then checks the page with no model call:
+
+- the content security policy and the scripts are the ones ALM wrote;
+- the markup and the CSS load nothing and hold no unknown element;
+- the page does not scroll sideways at 390 and 1280 pixels.
+
+With `--format pdf` or `--format png` it also makes that file beside the page. The check cannot tell whether an edited sentence is still true, because the file does not know its notes. A page from another ALM version can fail, since its scripts differ.
+
+### Who may run it
+
+Every `compose` command asks the user first, `--dry-run` included, except a plain `--check FILE`. Subagents may run only that one. `--check` refuses a file in a hidden document folder.
+
 ## Views
 
 A view is a self-contained HTML dashboard of one of two kinds. A note view shows one note's action items as a work board. An agent view presents a project's notes to an audience: a model writes its text, and the page fills in counts, item lists, dates, statuses and diagrams from the notes (see [Agent views](#agent-views)).
@@ -422,6 +490,8 @@ The sidebar header of a wiki page and of a note view, and the cover or title ban
 - `config set brand '{"name": "Acme Docs", "logo": "C:/path/logo.png"}'` sets the default brand (`name` required); `config set brand null` removes it, and `config set brand false` turns the brand off.
 
 `logo` is the path of a PNG, JPEG, GIF, WebP or SVG file (checked by its bytes) of at most 256 KB. It is read once and copied into the store as `brand/project-<slug>.logo` or `brand/default.logo`, a text file holding the image as a data URI, in the same journaled change as the record, so `undo` reverts both. A brand without `logo` keeps the stored one; `"logo": null` removes it. The stored record is `{"name": ..., "logo": "brand/<owner>.logo"}`. The `brand/` folder is protected config.
+
+`colors` sets three colors as `#rrggbb`: `{"primary": "#1b2a4a", "accent": "#e07a1f", "background": "#ffffff"}`. All three are required together. ALM refuses a primary below a contrast of 4.5:1 on the background. A brand without `colors` keeps the stored ones, and `"colors": null` removes them. Only `compose` uses them: a document takes the colors of its project, else of the default brand, else emerald.
 
 Which brand a page shows:
 
@@ -1106,6 +1176,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
 | `capture-finalize` | `--note`, `--session`, `--turn` |
 | `check` | `--expected-revision`, `--index`, `--session`, `--turn`, `--undo` |
+| `compose` | `--budget`, `--check`, `--contents`, `--continue`, `--cover`, `--dry-run`, `--format`, `--layout`, `--model`, `--out`, `--paper`, `--progress`, `--project`, `--query`, `--ref`, `--runner`, `--tag`, `--title`, `--type` |
 | `config` | none |
 | `config get` | none |
 | `config set` | none |

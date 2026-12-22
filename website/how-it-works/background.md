@@ -91,6 +91,7 @@ Only these features, each opt-in:
 - **Digest refresh:** `config set digest_refresh`, through `scripts/ingest_run.py`.
 - **Agent wiki:** `alm wiki --agent --build` ([`core/wiki_agent.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/wiki_agent.py)).
 - **Agent PDF:** `alm pdf agent build` (`core/pdf_agent.py`).
+- **Documents:** `alm compose` ([`core/compose.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/compose.py)).
 - **Retrieval learning:** a judge that labels traced prompts (job kind `retrieval-labels`).
 
 Hooks, `search`, `ask`, `capture` and every other command call no model. Semantic search runs a local static model with no API. The network is reached only by `alm semantic install` and by `source-sync` for a named remote source.

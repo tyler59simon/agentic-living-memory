@@ -6,6 +6,10 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ### Features
 
+- **Compose:** `alm compose 'REQUEST'` has a model write one finished document from your notes: a deck, a status page, a report, a one-page site, an infographic. ALM keeps no link to the file and never updates it. A document never shows its sources.
+- **Compose layouts:** eight fixed layouts, and a free design that the model draws and ALM checks. The request picks the layout, or `--layout` does.
+- **Compose formats:** HTML, PDF and PNG. `compose --check FILE` checks a page after an edit and converts it, with no model call.
+- **Brand colors:** a project brand and the default brand take `colors` (primary, accent, background), which composed documents use.
 - **Small edits:** `alm update REF --replace OLD NEW` replaces one exact text of a note's body. The text must occur exactly once, or nothing is written and the error gives the number of matches. The `alm-write` update tool takes `replace` too.
 - **Replace across notes:** `alm replace OLD NEW` shows every match in a domain's active notes, and `--apply --expected-revision R` writes them in one operation that `undo` reverses. It leaves titles and `[[links]]` alone and lists the titles that hold the old text.
 - **Note folders:** `capture --folder auth/tokens` and `update REF --folder PATH` keep notes in real subfolders of `domains/DOMAIN/notes/`. `folders` lists them, `folder move OLD NEW` moves or renames one with its subfolders and archived notes, and `search --folder` looks in one. Archive, restore, merge and promote keep a note's folder.

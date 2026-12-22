@@ -19,6 +19,7 @@ Agentic Living Memory (ALM) is a single-user, local store. It runs only when a h
   - the daily digest refresh (`config set digest_refresh`);
   - retrieval learning (`config set retrieval_learning`);
   - the agent wiki and PDF builds (`wiki --agent --build`, `pdf agent build`);
+  - documents (`compose`);
   - `scripts/ingest_run.py`.
 
   With `config set model_runner session` the same work goes to the main agent of a session as jobs instead (it then reaches the model that coding agent uses), and with `none` nothing does it. ALM never puts files in hidden document folders in a maintenance packet.

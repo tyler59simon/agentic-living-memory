@@ -40,6 +40,12 @@ Each guide does one job from start to finish, with the commands to run and how t
 
     Install the local model so notes match on meaning, not only words.
 
+-   :lucide-file-output:{ .lg .middle } [Compose a document](compose.md)
+
+    ---
+
+    Turn notes into a finished deck, page, infographic or report that is yours to keep.
+
 -   :lucide-layout-dashboard:{ .lg .middle } [Write agent views](agent-views.md)
 
     ---
