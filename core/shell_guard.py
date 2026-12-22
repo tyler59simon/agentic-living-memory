@@ -16,7 +16,7 @@ VALUE_OPTIONS = ('--root', '--domain', '--cwd', '--actor')
 ALLOWED_SUBCOMMANDS = {
     'ask', 'folders', 'types', 'sources', 'source-sync', 'ingest-scan', 'search', 'read', 'taxonomy', 'doctor', 'history', 'logs',
     'capture', 'capture-finalize', 'validate', 'update', 'supersede', 'review', 'backup', 'open', 'check', 'stats',
-    'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'views', 'wiki', 'pdf', 'compose', 'resolve', 'reopen',
+    'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'wiki', 'pdf', 'compose', 'resolve', 'reopen',
     'restore', 'log', 'maintenance', 'rebaseline', 'recap', 'status', 'help', 'propose', 'proposals', 'doc', 'job',
 }
 # Subagents are read-only: these are denied for them even though the main agent gets them auto-allowed. Their one write is
@@ -657,31 +657,6 @@ def remote_sync(text, grammar, root):
     return False
 
 
-def views_build(text, grammar):
-    """True when a `views` command is `build` (it calls a model and costs money, so it is never auto-allowed, --dry-run included)."""
-    for words in _parsed(text, grammar) or []:
-        rest = _subcommand_rest(words, 'views')
-        if rest and 'build' in rest:   # any `build` word: a value that happens to be "build" only costs a prompt
-            return True
-    return False
-
-
-def views_write(text, grammar):
-    """True when a `views` command writes: add, remove, published, build, or render except `--format json` with no --out."""
-    if views_build(text, grammar):
-        return True
-    for words in _parsed(text, grammar) or []:
-        rest = _subcommand_rest(words, 'views')
-        if not rest:
-            continue
-        action = next((w for w in rest if not w.startswith('-')), 'list')
-        if action in {'add', 'remove', 'published', 'build'}:
-            return True
-        if action == 'render' and (_option_values(rest, ('--out',)) or not _json_format(rest)):
-            return True
-    return False
-
-
 def _json_format(words):
     """True when these words end up as `--format json`: argparse keeps the last value."""
     return _option_values(words, ('--format',))[-1:] == ['json']
@@ -748,31 +723,16 @@ def compose_prompted(text, grammar):
     return any(args is None or args.check is None or args.format is not None or args.out is not None for args in _pdf_commands(text, grammar, 'compose'))
 
 
-def pdf_build(text, grammar):
-    """True when a `pdf` command is `agent build` (it calls a model and costs money, so it is never auto-allowed), or does not parse."""
-    return any(args is None or getattr(args, 'agent_action', None) == 'build' for args in _pdf_commands(text, grammar))
-
-
 def pdf_prompted(text, grammar):
-    """True when a `pdf` command always asks the user first: `agent build` (costs money), `agent delete` (drops a document that cost
-    money to write), and any pdf command that does not parse."""
-    return any(args is None or getattr(args, 'agent_action', None) in {'build', 'delete'} for args in _pdf_commands(text, grammar))
+    """True when a `pdf` command does not parse: the user is asked, since what it would do is unknown."""
+    return any(args is None for args in _pdf_commands(text, grammar))
 
 
 def pdf_write(text, grammar):
-    """True when a `pdf` command writes a file, deletes a saved document or spends money: anything but `export`, `print` or
-    `agent export` with `--format json` and no --out, `agent list`, `agent show`, `suggest` and `browser`. A command that does not
-    parse counts as a write."""
-    for args in _pdf_commands(text, grammar):
-        if args is None:
-            return True
-        sub = getattr(args, 'agent_action', None)
-        if args.action in {'browser', 'suggest'} or sub in {'list', 'show'}:
-            continue
-        if (args.action in {'export', 'print'} or sub == 'export') and args.format == 'json' and args.out is None:
-            continue
-        return True
-    return False
+    """True when a `pdf` command writes a file: anything but `export` or `print` with `--format json` and no --out, `suggest` and
+    `browser`. A command that does not parse counts as a write."""
+    return any(args is None or not (args.action in {'browser', 'suggest'} or args.format == 'json' and args.out is None)
+               for args in _pdf_commands(text, grammar))
 
 
 def _pdf_outs(words):
@@ -853,7 +813,6 @@ def memory_write(subcommand, text, grammar):
     return (
         subcommand in MUTATING_SUBCOMMANDS
         or subcommand in EXACT_WRITES
-        or (subcommand == 'views' and views_write(text, grammar))
         or (subcommand == 'maintenance' and maintenance_write(text, grammar))
         or (subcommand == 'wiki' and wiki_write(text, grammar))
         or (subcommand == 'pdf' and pdf_write(text, grammar))
@@ -920,8 +879,6 @@ def subagent_write_verb(text, grammar):
         return 'job'
     if 'maintenance' in tokens and {'run', 'enable', 'disable'} & set(tokens):
         return 'maintenance'
-    if 'views' in tokens and {'add', 'remove', 'published', 'render', 'build'} & set(tokens):
-        return 'views'
     if 'wiki' in tokens:
         return 'wiki'
     if 'pdf' in tokens:
@@ -938,7 +895,7 @@ def subagent_write_verb(text, grammar):
 def auto_allowed(text, grammar, root, cwd, scratch=None):
     """True when an allow-listed memory command may skip the permission prompt."""
     parsed = _parsed(text, grammar)
-    if not parsed or wiki_build(text, grammar) or views_build(text, grammar) or pdf_prompted(text, grammar) or compose_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar, ('drop',)):
+    if not parsed or wiki_build(text, grammar) or pdf_prompted(text, grammar) or compose_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar, ('drop',)):
         return False
     try:
         from .paths import is_within

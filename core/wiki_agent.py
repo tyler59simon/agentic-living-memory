@@ -893,7 +893,7 @@ class _Live:
 
 
 class Build:
-    # What a call uses, per kind of call; a subclass (core/pdf_agent.py) swaps in its own.
+    # What a call uses, per kind of call; a subclass (core/compose.py) swaps in its own.
     POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, STDOUT_MAX, TEMP_PREFIX = POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, PAGE_STDOUT_MAX, 'alm-wiki-'
 
     def __init__(self, domain, scope, notes_by_id, revisions, edition, path, found, model, budget_micro, progress):
@@ -1087,7 +1087,7 @@ class Build:
         self.tick('page', pid, title, value is not None)
 
     def validate_answer(self, report, manifest, titles):
-        """A page call's answer, validated (a subclass, core/agent_views.py, checks its own answer shape)."""
+        """A page call's answer, validated (a subclass, core/compose.py, checks its own answer shape)."""
         return validate_page(report, manifest, titles)
 
     def apply_page(self, pid, value, cost):
@@ -1256,7 +1256,7 @@ def build(root, domain, project=None, restructure=False, model=DEFAULT_MODEL, bu
                 if str(exc) != 'model_runner_none':
                     raise
                 raise ValueError(NO_MODEL.format(alternative='`wiki` (the structured wiki)')) from None
-            for page in (edition or {}).get('pages', {}).values():    # an archived note takes no place on a page (pdf_agent.reconcile)
+            for page in (edition or {}).get('pages', {}).values():    # an archived note takes no place on a page
                 page['plan'] = [i for i in page['plan'] if i in notes_by_id]
             job = Build(domain, scope, notes_by_id, revisions, edition, path, found, 'session' if session else model, budget_micro, progress)
             job.root = root
@@ -1377,10 +1377,10 @@ def read_model(root, domain, project=None):
 def export(domain, root, project=None, out=None, fmt='html', theme=None):
     """Write the saved edition: html to `out` or <store>/.views/<domain>/agent-wiki[-<slug>].html, or the json model to `out`."""
     from . import wiki
-    from .views import _out_path
+    from .web_assets import out_path
     root = Path(root).resolve()
     model = read_model(root, domain, project)
-    path = _out_path(root, out) if out is not None else html_path(root, domain, project)
+    path = out_path(root, out) if out is not None else html_path(root, domain, project)
     from .brand import resolve
     text = json.dumps(model, ensure_ascii=False, indent=1) + '\n' if fmt == 'json' else wiki.render_html(model, theme=theme, brand=resolve(root, project))
     atomic_write(path, text)

@@ -1,16 +1,16 @@
 """`alm pdf suggest`: which kind of PDF fits a request, ranked from the request's words and the notes in scope (no model call).
 
-The kinds are the five structured templates (core/pdf.py), a new agent-written document (core/pdf_agent.py), the seven agent view
-presets printed as PDFs (core/agent_views.py) and a session document: Markdown the agent writes and `pdf print` prints. Each kind
-scores SIGNAL points for every signal phrase of SIGNALS in the request, plus BASE points from the scope; a kind whose material is
+The kinds are the five structured templates (core/pdf.py), a document that a model writes in one of the layouts of `alm compose`
+(core/compose.py) and a session document: Markdown the agent writes and `pdf print` prints. Each kind scores SIGNAL points for every
+signal phrase in the request (a layout has its own in compose.LAYOUTS), plus BASE points from the scope; a kind whose material is
 missing from the scope (no runbook notes for the runbook handbook, say) is not viable. Ties go to free kinds, then to the order of
-KINDS. A saved agent view of the same preset and project is reused: it prints without a model call when nothing it cites changed.
-The agent that asked runs the top choice's commands."""
+KINDS. The agent that asked runs the top choice's commands."""
 from __future__ import annotations
 import re
+from .compose import FREE_SIGNALS, LAYOUTS
 
 SIGNAL = 10        # points for each signal phrase in the request
-AUDIENCE = 5       # extra points for the decisions view when the request names a reader
+AUDIENCE = 5       # extra points for the composed decision log when the request names a reader
 THIN = -5          # a kind whose material is thin (a roadmap with no dated notes, an architecture with no map or diagram)
 
 KINDS = {
@@ -19,14 +19,7 @@ KINDS = {
     'template:runbooks': 'Runbook handbook (structured)',
     'template:notes': 'Selected notes (structured)',
     'template:wiki': 'Wiki book (structured)',
-    'agent:document': 'Agent-written document',
-    'view:status': 'Stakeholder status (agent view)',
-    'view:onboarding': 'Onboarding guide (agent view)',
-    'view:decisions': 'Decision log (agent view)',
-    'view:roadmap': 'Roadmap and timeline (agent view)',
-    'view:slide': 'Slide deck (agent view)',
-    'view:architecture': 'Architecture (agent view)',
-    'view:design': 'Design document (agent view)',
+    **{f'compose:{name}': f'{layout["label"]} (written by a model)' for name, layout in LAYOUTS.items()},
     'session': 'Session document (Markdown the agent writes)',
 }
 SIGNALS = {
@@ -35,14 +28,7 @@ SIGNALS = {
     'template:runbooks': ('runbook', 'how to', 'how do i', 'steps', 'procedure', 'playbook', 'checklist'),
     'template:notes': ('these notes', 'notes on', 'notes about', 'the notes for'),
     'template:wiki': ('everything', 'all notes', 'all the notes', 'all of it', 'whole', 'entire', 'book', 'archive'),
-    'agent:document': ('brief', 'explainer', 'explain', 'write-up', 'writeup', 'memo', 'essay', 'article', 'white paper'),
-    'view:status': ('status', 'progress', 'sponsor', 'manager', 'stakeholder', 'leadership', 'executive', 'exec '),
-    'view:onboarding': ('onboard', 'new contributor', 'new hire', 'newcomer', 'introduc', 'get started', 'getting started', 'ramp up', 'handover', 'hand over', 'handoff'),
-    'view:decisions': ('decision', 'decided', 'why we chose', 'why did we', 'adr', 'policy', 'policies', 'rationale'),
-    'view:roadmap': ('roadmap', 'timeline', 'milestone', 'schedule', "what's next", 'what comes next', 'quarter', 'plan for'),
-    'view:slide': ('slide', 'deck', 'present', 'meeting', 'talk', 'pitch', 'demo'),
-    'view:architecture': ('architecture', 'component', 'how it fits', 'data flow', 'system overview', 'modules', 'how it works'),
-    'view:design': ('design doc', 'design document', 'proposal', 'propose', 'rfc', 'alternatives', 'options considered', 'spec'),
+    **{f'compose:{name}': layout['signals'] or FREE_SIGNALS for name, layout in LAYOUTS.items()},
     'session': ('what i did', "what i'm doing", 'what i am doing', 'today', 'this session', 'just now', 'this change', 'this fix',
                 'my changes', 'current work', 'one-page', 'one page', 'quick', 'throwaway'),
 }
@@ -81,53 +67,24 @@ def _scope(domain, root, project, refs, query, limit):
 
 def _facts(notes, today):
     """Counts a format choice depends on, from the notes in scope."""
-    from .agent_views import _metrics, dates_in, diagrams
-    from .note_format import action_items
-    from .note_format import item_model
+    from .compose import dates_in, diagrams, metrics
+    from .note_format import action_items, item_model
     items, types = [], {}
     for n in notes:
         types[n['type']] = types.get(n['type'], 0) + 1
         for number, (done, raw) in enumerate(action_items(n.get('body') or ''), 1):
             items.append(item_model(number, done, raw))
-    cards = {n['id']: {'type': n['type'], 'updated': str(n.get('updated') or '')[:10] or None} for n in notes}
-    metrics = _metrics(items, cards, list(cards), today)
+    figures = metrics(items, notes, today)
     return {'notes': len(notes), 'types': dict(sorted(types.items())),
             'with_diagrams': sum(1 for n in notes if diagrams(n.get('body'))),
             'dated': sum(1 for n in notes if dates_in(n.get('lead'), n.get('body'))),
-            **{k: metrics[k] for k in ('open_items', 'done_items', 'overdue_items', 'last_updated')}}
-
-
-def _found(domain, root, text, ids):
-    """Whether a search for `text` among `ids` finds a note: an agent document's build offers the model only what its search finds."""
-    from .search import search_domain
-    return any(h['id'] in ids for h in search_domain(text, domain, 5, root, {'id': ids}, rebuild=True))
-
-
-def _same_scope(view, project):
-    """Whether a saved agent view has the definition a new one would get: this project, and no tags, types, refs or brief of its own."""
-    scope = view.get('scope') or {}
-    return (scope.get('project') == project and not scope.get('tags') and not scope.get('types') and not scope.get('refs')
-            and not view.get('request'))
-
-
-def _slug(text, fallback):
-    words = re.findall(r'[a-z0-9]+', str(text).lower())
-    return '-'.join(words[:6])[:40].strip('-') or fallback
-
-
-def _view_name(preset, project, taken):
-    base = f'{preset}-{_slug(project or "all", "all")[:30].strip("-")}'   # within NAME's 48 characters, with room for -N
-    name, n = base, 2
-    while name in taken:
-        name, n = f'{base}-{n}', n + 1
-    return name
+            **{k: figures[k] for k in ('open_items', 'done_items', 'overdue_items', 'last_updated')}}
 
 
 def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, today=None):
-    """{scope, existing, choices, top}: every kind of PDF ranked for `request`, with the reasons, whether it costs a model build,
+    """{scope, choices, top}: every kind of PDF ranked for `request`, with the reasons, whether it costs a model run,
     and the commands to run (argument lists after `alm`). refs are note ids of the domain; query narrows them by search."""
-    from . import pdf_agent, views
-    from .agent_views import DEFAULT_BUDGET, PRESETS, REQUEST_MAX, _today
+    from .compose import DEFAULT_BUDGET, REQUEST_MAX, today as _today
     from .runner import setting
     request = ' '.join(str(request or '').split())
     if not request:
@@ -142,16 +99,13 @@ def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, 
     scope_notes = [by_id[i] for i in picked] if narrowed else list(by_id.values())
     facts = _facts(scope_notes, today or _today())
     text = request.lower()
-    agents = [v for v in views.listing(root, domain)['views'] if v.get('kind') == 'agent']
-    docs = pdf_agent.list_documents(root, domain)
-    taken = {v['name'] for v in agents}
     types = facts['types']
     has = lambda *t: sum(types.get(x, 0) for x in t)
     choices = []
 
-    no_model = 'model_runner is none, so builds are off' if setting(root) == 'none' else None
+    no_model = 'model_runner is none, so no model writes a document' if setting(root) == 'none' else None
 
-    def add(kind, commands, paid=False, budget=None, need=None, thin=None, base=0, reasons=(), reuse=None):
+    def add(kind, commands, paid=False, budget=None, need=None, thin=None, base=0, reasons=()):
         found = _hits(text, SIGNALS[kind])
         score = SIGNAL * len(found) + base
         why = [f'the request mentions {", ".join(repr(f) for f in found)}'] if found else []
@@ -164,7 +118,7 @@ def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, 
             score += THIN
             why.append(thin)
         choices.append({'kind': kind, 'label': KINDS[kind], 'score': score if viable else None, 'viable': viable, 'paid': paid,
-                        'budget_usd': budget, 'reuse': reuse, 'reasons': why, 'commands': commands if viable else []})
+                        'budget_usd': budget, 'reasons': why, 'commands': commands if viable else []})
 
     empty = 'nothing in scope: no active notes' + (' match --ref or --query' if narrowed else ' in the domain' + (f' for project {project}' if project else ''))
     none = empty if not scope_notes else None
@@ -190,46 +144,21 @@ def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, 
     add('template:wiki', [['pdf', 'export', '--template', 'wiki', *proj, '--cover', '--contents']], need=none or whole,
         reasons=[f'{facts["notes"]} notes: a long book, hundreds of pages'] if facts['notes'] > 150 else [])
 
-    # A new agent-written document: free-form, costs a build. Its notes are the refs and search hits for the query and the request.
-    base_name, names, n = _slug(request, 'document'), {d['name'] for d in docs}, 2
-    name = base_name
-    while name in names:
-        name, n = f'{base_name[:36]}-{n}', n + 1
-    build = ['pdf', 'agent', 'build', name, '--request', request, *proj, *[a for r in refs for a in ('--ref', r)], *(['--query', query] if query else [])]
-    findable = narrowed or (scope_notes and _found(domain, root, request, set(by_id)))
-    add('agent:document', [build, ['pdf', 'agent', 'export', name, '--cover']], paid=True, budget=pdf_agent.DEFAULT_BUDGET,
-        need=none or (None if findable else 'a search for the request finds no notes: pass --ref or --query'), base=1,
-        reasons=['written to the request from up to 60 notes, with citations'])
-
-    # Agent views: a preset written for one audience from its note types in the project (a --ref only adds a required note, so a view
-    # cannot print just a selection). A saved view with the definition a new one would get is reused, built first when it is behind or
-    # unfinished.
+    # A document that a model writes. --query limits it to what the search finds, but a --ref only adds a note it must use, so a
+    # layout cannot print just the refs; the report can still be asked for around them.
     thin_of = {'roadmap': None if facts['dated'] else 'no note in scope states a date, so the timeline would be empty',
                'architecture': None if has('map') or facts['with_diagrams'] else 'no map note or diagram in scope'}
-    for preset in PRESETS:
-        kind = f'view:{preset}'
-        wanted = PRESETS[preset]['types']
-        need = none or ('covers the whole project, not only the notes picked: use the selected notes template or an agent document'
-                        if narrowed else None) or (
-            f'no {", ".join(wanted)} notes in scope' if wanted and not has(*wanted) else None)
-        base, reasons, reuse = 0, [], None
-        if preset == 'decisions' and _hits(text, READERS):
-            base += AUDIENCE
-            reasons.append('names a reader, so the view written for them beats the plain log')
-        same = next((v for v in agents if v['preset'] == preset and _same_scope(v, project)), None)
-        if same:
-            reuse = same['name']
-            behind = same.get('changed') or same.get('new') or same.get('written', 0) < same.get('sections', 0) or not same.get('written')
-            render = ['views', 'render', reuse, '--target', 'pdf']
-            commands = [['views', 'build', reuse], render] if behind else [render]
-            reasons.append(f'reuses the saved view {reuse}' + (' (built first: its notes changed or it is unfinished)' if behind else ' as written'))
-            add(kind, commands, paid=bool(behind), budget=DEFAULT_BUDGET if behind else None, need=need, thin=thin_of.get(preset),
-                base=base, reasons=reasons, reuse=reuse)
-            continue
-        vname = _view_name(preset, project, taken)
-        adds = ['views', 'add', '--preset', preset, '--name', vname, *proj]
-        add(kind, [adds, ['views', 'build', vname], ['views', 'render', vname, '--target', 'pdf']], paid=True, budget=DEFAULT_BUDGET,
-            need=need, thin=thin_of.get(preset), base=base, reasons=reasons)
+    sources = [*proj, *[a for r in refs for a in ('--ref', r)], *(['--query', query] if query else [])]
+    for layout, spec in LAYOUTS.items():
+        need = none or ('covers the whole project, not only the notes picked: use the selected notes template or a report' if refs and layout != 'report' else None) or (
+            f'no {", ".join(spec["types"])} notes in scope' if spec['types'] and not has(*spec['types']) else None)
+        base, reasons = 0, []
+        if layout == 'report':
+            base, reasons = 1, ['written to the request from up to 60 notes']
+        elif layout == 'decisions' and _hits(text, READERS):
+            base, reasons = AUDIENCE, ['names a reader, so a log written for them beats the plain one']
+        add(f'compose:{layout}', [['compose', request, '--layout', layout, *sources, '--format', 'pdf']], paid=True, budget=DEFAULT_BUDGET,
+            need=need, thin=thin_of.get(layout), base=base, reasons=reasons)
 
     # Session document: what the agent knows that the notes do not hold.
     add('session', [['pdf', 'print', '--file', 'PATH.md', '--title', 'TITLE']], base=50 if not scope_notes else 0,
@@ -241,8 +170,5 @@ def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, 
     top = choices[0]
     if top['score'] == 0 and top['kind'] != 'session':
         top['reasons'].append('no signal in the request: the default for this scope')
-    existing = {'views': [{'name': v['name'], 'preset': v['preset'], 'project': (v.get('scope') or {}).get('project'), 'written': v.get('written'),
-                           'changed': v.get('changed'), 'new': v.get('new')} for v in agents],
-                'documents': [{'name': d['name'], 'title': d['title'], 'project': d['project'], 'written': d['written'], 'stale': d['stale']} for d in docs]}
     return {'ok': True, 'domain': domain, 'request': request,
-            'scope': {'project': project, 'refs': len(refs), 'query': query, **facts}, 'existing': existing, 'top': top['kind'], 'choices': choices}
+            'scope': {'project': project, 'refs': len(refs), 'query': query, **facts}, 'top': top['kind'], 'choices': choices}

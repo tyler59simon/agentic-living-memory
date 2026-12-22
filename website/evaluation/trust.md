@@ -57,7 +57,7 @@ These are all the places the code reaches the network or a model. None runs unti
 | Note maintenance | Note text and source excerpts, credentials redacted, to `claude -p` | Daily, after `maintenance enable` |
 | Digest refresh | Changed files, through headless `claude -p` agents | Daily, after `config set digest_refresh` |
 | Retrieval learning | Traced prompts and candidate notes, to a judge | Daily, after `config set retrieval_learning` |
-| `wiki --agent --build`, `pdf agent build`, `scripts/ingest_run.py` | Notes or files, to `claude -p` | You run it |
+| `wiki --agent --build`, `compose`, `scripts/ingest_run.py` | Notes or files, to `claude -p` | You run it |
 
 Except for `scripts/ingest_run.py`, which you run yourself, the model calls go through the `model_runner` setting. `claude` runs `claude -p`, `session` hands the work to the main agent of a session as a job, and `none` does without a model. Files in hidden document folders never go into a maintenance packet, and a note withheld for one never goes to the learning judge.
 

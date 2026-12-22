@@ -46,12 +46,6 @@ Each guide does one job from start to finish, with the commands to run and how t
 
     Turn notes into a finished deck, page, infographic or report that is yours to keep.
 
--   :lucide-layout-dashboard:{ .lg .middle } [Write agent views](agent-views.md)
-
-    ---
-
-    Have a model write a page about a project for one reader, with figures read from the notes.
-
 -   :lucide-printer:{ .lg .middle } [Print PDFs](pdfs.md)
 
     ---

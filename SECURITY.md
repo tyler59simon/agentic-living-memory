@@ -18,7 +18,7 @@ Agentic Living Memory (ALM) is a single-user, local store. It runs only when a h
   - note maintenance (`maintenance enable`);
   - the daily digest refresh (`config set digest_refresh`);
   - retrieval learning (`config set retrieval_learning`);
-  - the agent wiki and PDF builds (`wiki --agent --build`, `pdf agent build`);
+  - the agent wiki build (`wiki --agent --build`);
   - documents (`compose`);
   - `scripts/ingest_run.py`.
 

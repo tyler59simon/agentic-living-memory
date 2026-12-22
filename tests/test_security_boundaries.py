@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_core import StoreFixture
-from core import backup, bundle, connectors, digest_refresh, paths, repository, runtime, semantic, storage, views
+from core import backup, bundle, connectors, digest_refresh, paths, repository, runtime, semantic, storage, web_assets
 from core.cli import main as cli_main
 
 
@@ -70,7 +70,7 @@ class SecurityBoundaries(StoreFixture):
 
     def test_abbreviated_global_options_do_not_bypass_g1_checkers(self):
         base = f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}"'
-        self.assertTrue(runtime.views_write(f'{base} --dom views views add demo:12345678', 'posix'))
+        self.assertTrue(runtime.pdf_write(f'{base} --dom pdf pdf export --template project', 'posix'))
         self.assertTrue(runtime.wiki_build(f'{base} --dom wiki wiki --agent --build', 'posix'))
         self.assertTrue(runtime.maintenance_write(f'{base} --dom maintenance maintenance enable', 'posix'))
         self.assertTrue(runtime.maintenance_paid(f'{base} --dom maintenance maintenance run', 'posix'))
@@ -115,11 +115,11 @@ class SecurityBoundaries(StoreFixture):
             res = self._pre('Write', {'file_path': str(self.root / rel)})
             self.assertIn('deny', res, rel)
 
-    def test_views_and_bundle_use_is_within_on_macos(self):
+    def test_pages_and_bundle_use_is_within_on_macos(self):
         with patch.object(paths.sys, 'platform', 'darwin'):
             mixed_view = Path(str(self.root).upper()) / 'domains' / 'demo' / 'out.html'
             with self.assertRaises(ValueError):
-                views._out_path(self.root, mixed_view)
+                web_assets.out_path(self.root, mixed_view)
             mixed_bundle = Path(str(self.root).upper()) / 'domains' / 'demo' / 'b.zip'
             with self.assertRaises(ValueError):
                 bundle.export(self.root, 'demo', mixed_bundle)
@@ -221,7 +221,7 @@ class SecurityBoundaries(StoreFixture):
         self.assertIsNone(digest_refresh.setting(relocated_cfg))
         self.assertTrue(storage._bindings_matches(self.root, dest, storage._hash(bpath)))
 
-    # connectors, views domain validation, semantic HTTPS redirect, batch recursion
+    # connectors, semantic HTTPS redirect, batch recursion
 
     def test_connectors_http_localhost_opt_in_and_safe_unlink(self):
         with patch.dict(os.environ, {}, clear=False):
@@ -234,11 +234,6 @@ class SecurityBoundaries(StoreFixture):
         folder.mkdir()
         connectors._safe_cache_unlink(folder, '../keep.txt')
         self.assertTrue(outside.exists())
-
-    def test_views_rejects_traversal_domain(self):
-        (self.root / 'views.json').write_text(json.dumps({'version': 2, 'views': [{'note': '12345678', 'domain': '../escape'}]}), encoding='utf-8')
-        with self.assertRaises(ValueError):
-            views.load(self.root)
 
     def test_semantic_refuses_http_url(self):
         with self.assertRaisesRegex(ValueError, 'https'):

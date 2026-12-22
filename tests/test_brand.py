@@ -83,28 +83,15 @@ class Brand(BrandFixture):
         code,err=self.cli('wiki','--project','nosuch');self.assertNotEqual(code,0);self.assertIn('no notes for project nosuch',err['error']['message'])
         code,err=self.cli('wiki','--project','Bad Slug');self.assertNotEqual(code,0);self.assertIn('--project takes a project slug',err['error']['message'])
 
-    def test_dashboards_follow_the_note_project(self):
-        ids=self.sample()
-        self.default({'name':'Acme'})
-        one=Path(self.ok('views','add',ids['decision'])['path']);two=Path(self.ok('views','add',ids['both'])['path'])
-        self.assertIn('<span>Acme</span>',one.read_text(encoding='utf-8'))
-        self.brand('hive',{'name':'Hive Docs','logo':self.file('logo.svg',SVG)})   # re-renders the registered pages
-        page=one.read_text(encoding='utf-8');self.assertIn('<span>Hive Docs</span>',page);self.assertIn(self.uri('svg+xml',SVG),page)
-        self.assertIn('<span>Acme</span>',two.read_text(encoding='utf-8'))   # tagged with two projects: the default brand
-        art=Path(self.ok('views','render',ids['decision'],'--target','artifact')['path']).read_text(encoding='utf-8')
-        self.assertIn('<span>Hive Docs</span>',art)
-
     def test_brand_false_hides_the_row_and_projects_take_precedence(self):
         ids=self.sample()
         self.default({'name':'Acme','logo':self.file('logo.png',PNG)})
-        dash=Path(self.ok('views','add',ids['decision'])['path'])
         off=self.default(False)
         self.assertIs(self.ok('config','get','brand')['settings']['brand']['value'],False);self.assertFalse((self.root/'brand'/'default.logo').exists())
         def hidden(page):
             self.assertIn('class="brand-block no-brand"><button',page);self.assertNotIn('<span>Living Memory</span>',page)
             self.assertNotIn('<span>Acme</span>',page);self.assertNotIn('from Living Memory',page)
         hidden(self.page());hidden(self.page('--project','lm'))   # a project with no brand follows the default
-        self.assertNotIn('<div class="brand">',dash.read_text(encoding='utf-8'))   # the dashboard re-rendered without its brand
         pdf=lambda *a:Path(self.ok('pdf','export','--template','decisions','--format','html',*a)['path']).read_text(encoding='utf-8')
         self.assertNotIn('class="brand-row"',pdf())
         self.brand('hive',{'name':'Hive Docs'})   # a project's own brand shows even when the default is off
@@ -157,19 +144,6 @@ class BrandSafety(BrandFixture):
             if p['slug']=='hive':p['brand']['logo']=str(outside)
         (self.root/'projects.json').write_text(json.dumps(data),encoding='utf-8')
         self.assertNotIn(self.uri('png',PNG),self.page('--project','hive'))   # only brand/project-hive.logo is ever read
-
-    def test_undo_and_a_project_rename_re_render_dashboards(self):
-        ids=self.sample()
-        path=Path(self.ok('views','add',ids['decision'])['path'])
-        self.brand('hive',{'logo':self.file('logo.svg',SVG)})
-        self.assertIn('<span>Hive</span>',path.read_text(encoding='utf-8'))
-        payload=self.base/'rename.json';payload.write_text(json.dumps({'slug':'hive','name':'Hive Two'}))
-        self.ok('project','update','--payload-file',str(payload))
-        self.assertIn('<span>Hive Two</span>',path.read_text(encoding='utf-8'))   # the brand has no name, so it follows the project's
-        self.default({'name':'Acme'})
-        reset=self.brand('hive',None);self.assertIn('<span>Acme</span>',path.read_text(encoding='utf-8'))
-        self.ok('undo',reset['operation_id'])
-        page=path.read_text(encoding='utf-8');self.assertIn('<span>Hive Two</span>',page);self.assertIn(self.uri('svg+xml',SVG),page)
 
     def test_project_scope_drops_other_projects_charter_and_external_links(self):
         ids=self.sample();self.registry(charter='demo:'+ids['both'])   # the hive charter is a note of lm

@@ -1036,7 +1036,7 @@ def _tag_text(tags):
 
 def reconcile(domain, root=None, sync_overlay=True, skipped=None, full=False):
     """Rebuild a domain's derived state after a write: INDEX.md and ARCHIVE.md, the search index (only the changed notes'
-    rows unless full), the Obsidian overlay (in a background worker when background work is allowed) and note views."""
+    rows unless full) and the Obsidian overlay (in a background worker when background work is allowed)."""
     from .search import rebuild_index, update_index
     root = Path(root or memory_root()).resolve()
     with store_lock(root):
@@ -1054,10 +1054,6 @@ def reconcile(domain, root=None, sync_overlay=True, skipped=None, full=False):
             from .sync import build_overlay, is_managed, schedule_overlay
             if is_managed(state["vault"]) and not schedule_overlay(domain, root):
                 build_overlay(domain, Path(state["vault"]), root, trigger="memory change")
-        # Note views (HTML dashboards): derived from the notes, so every write path that reconciles keeps them current.
-        # refresh never raises, and costs one stat when the store has no views.
-        from . import views
-        views.refresh(domain, root)
     # Hookless mode's context files (core/hookless.py), outside the lock: rendering reads the store like a session start does.
     # refresh never raises, and costs one stat when hookless mode is off.
     from . import hookless

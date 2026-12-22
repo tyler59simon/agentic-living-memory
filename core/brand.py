@@ -163,10 +163,3 @@ def note_project(note,known):
     """The registered project a note belongs to when it carries exactly one registered project/<slug> tag, else None."""
     slugs=[t[8:] for t in note.get('tags') or [] if isinstance(t,str) and t.startswith('project/') and t[8:] in known['projects']]
     return slugs[0] if len(slugs)==1 else None
-
-def refresh_views(root):
-    """Re-render the local dashboard pages after a brand change (their cache records the brand they show). It never raises."""
-    from . import views
-    try:domains=sorted({v['domain'] for v in views.rows(root)})
-    except Exception:return
-    for domain in domains:views.refresh(domain,root)

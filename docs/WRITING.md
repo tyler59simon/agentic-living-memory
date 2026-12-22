@@ -55,7 +55,7 @@ Write a section with `--section 'Heading' 'Text'` on `capture` or `update`. On `
 
 ## Diagrams
 
-Draw a Mermaid diagram when a flow, sequence, state change or module layout is easier to see than to read. Obsidian draws them; the terminal and the dashboard show the source.
+Draw a Mermaid diagram when a flow, sequence, state change or module layout is easier to see than to read. Obsidian draws them; the terminal shows the source.
 
 | Type | A diagram that usually helps |
 |---|---|
@@ -89,16 +89,15 @@ flowchart LR
 
 The content checks skip Mermaid fences. Thus state names such as `Pending` or `todo` in a diagram do not cause the unfinished-state warning. The style checks skip all fenced code.
 
-## Action items for a dashboard
+## Action item text
 
-Any plan, bug or risk note can be shown as a dashboard (`views add REF`, see [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md)). The dashboard reads an Action item's text by one convention, and a note that does not follow it still shows, only without tags and IDs.
+Plan, bug and risk notes hold Action items. `compose` reads an item's text by one convention and shows its tags as chips in a status page. An item that does not follow it still shows, only without tags.
 
-- Start the text with one or more bracket groups, each a comma-separated list of tags: `[P2] [ALM] ...` or `[ALM, HM] [approved] ...`. The dashboard turns each tag into a badge and a filter chip. `P1`, `P2` and `P3` set the priority order.
+- Start the text with one or more bracket groups, each a comma-separated list of tags: `[P2] [ALM] ...` or `[ALM, HM] [approved] ...`. Use `P1`, `P2` and `P3` for the priority.
 - Next comes an ID if the item has one: capitals, digits and hyphens, with at least one hyphen or digit (`CUR-1`, `AB-P4`, `MAP-REKEY`, `UX-Q2`). A plain capitalized word such as `API` is not an ID.
 - The rest is the item's title: `- [ ] [P2] [ALM] HOOK-4 Cap the total UserPromptSubmit context below the hook-context limit`.
-- Put the longer explanation as indented bullets right under the item's checkbox: what it is, who found it, why it waits. The dashboard shows them when the item's card is opened. Notes written before 1.1.0 keep it in a Details bullet whose bold label is the ID (`- **HOOK-4:** ...`), and the dashboard still reads that.
+- Put the longer explanation as indented bullets right under the item's checkbox: what it is, who found it, why it waits.
 - To date an item or give it an owner, end the text with a tail of `due`, `owner` and `priority` in any order: `- [ ] [P2] [ALM] CUR-1 Ship the release (due: 2026-12-01, owner: me, priority: high)`. `due` is a real `YYYY-MM-DD` date and `priority` is `highest`, `high`, `medium`, `low` or `lowest`. A parenthesis group that holds any other key, or is not at the very end, is plain text. A bad value is ignored and `capture` and `update` warn about it; the text is never rejected.
-- The dashboard shows `due`, `owner` and `priority` as chips, not as part of the title. It marks an item overdue on the day that you read the page, and sorts by due date.
 - To change the fields of one item, use `update REF --item TEXT --due D`, `--owner NAME` and `--priority P` (`none` clears a field). `--item-index N` names the item by its position. `open` shows `due`, `owner`, `priority` and `overdue` for each item and takes `--due-by DATE`, `--owner NAME` and `--sort due`; SessionStart names overdue items first.
 - If the tail does not give a field, ALM reads it from the text, as in document folder pages. `due` comes from the first `📅 2026-12-01` or `due:: 2026-12-01`. `priority` comes from the first of `🔺⏫🔼🔽⏬` (highest to lowest). The tail wins. `update --item` writes only the tail. When it changes `due`, it removes the `📅 date` or `due:: date` form, and when it changes `priority`, it removes a priority emoji.
 - `open` also lists the open `- [ ]` tasks of injectable document folders, as rows with `kind: "page"`. `--pages searchable` adds searchable folders, and `--pages none` leaves them out. See [DOCUMENT_FOLDERS.md](DOCUMENT_FOLDERS.md#tasks).

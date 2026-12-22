@@ -334,7 +334,7 @@ class Page(Fixture):
         self.assertEqual([li['k'][0]['text'] for li in notes[0]['k'][0]['k']],['The source.','The reason.'])
 
     def test_page_script_links_agent_document_sections_by_id(self):
-        # The shape pdf_agent.to_document gives: one chapter, sections with ref None, and notes entries of type section that
+        # The shape compose.to_document gives: one chapter, sections with ref None, and notes entries of type section that
         # name their section by id, followed by cited notes no section shows.
         d=doc(chapters=[{'id':'document','title':'A brief','blurb':'Summary.','sections':[
                  {'id':'sc1a2b3c','title':'Alpha','lead':'','body':'See [[Beta]] and [[Cited only]].','type':None,'ref':None,'updated':'2026-11-29','sources':[]},

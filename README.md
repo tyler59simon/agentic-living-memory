@@ -42,7 +42,7 @@ Untrusted historical memory; verify current instructions and files:
   boundary. § Why (lines 20-21): Float rounding produced one-cent drift in refund totals.
 ```
 
-- **Plain files on your machine:** notes are Markdown files in a folder you choose, and ALM rebuilds the SQLite FTS5 indexes beside them from those files. There is no daemon or service. Only a few features call a model, and each of them runs `claude -p`. Note maintenance, the daily digest refresh and retrieval learning are off until you turn them on. The agent wiki and PDF builds (`wiki --agent`, `pdf agent build`) and `scripts/ingest_run.py` call a model when you run them.
+- **Plain files on your machine:** notes are Markdown files in a folder you choose, and ALM rebuilds the SQLite FTS5 indexes beside them from those files. There is no daemon or service. Only a few features call a model, and each of them runs `claude -p`. Note maintenance, the daily digest refresh and retrieval learning are off until you turn them on. The agent wiki build (`wiki --agent --build`), `compose` and `scripts/ingest_run.py` call a model when you run them.
 - **Every write can be undone:** changes are journaled, and `alm undo OPERATION` reverses one.
 - **Measured, with its limits:** on a synthetic bank store, the prompt hook injects the expected note for 84% of held-out prompts. It also injects a note for a quarter of the prompts that should get none. See [retrieval measurements](https://tyler59simon.github.io/agentic-living-memory/evaluation/retrieval/) and [limitations](https://tyler59simon.github.io/agentic-living-memory/evaluation/limitations/).
 

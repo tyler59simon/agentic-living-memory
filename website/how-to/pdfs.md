@@ -1,6 +1,6 @@
 # Print PDFs
 
-Agentic Living Memory (ALM) prints notes as PDFs from templates, a model document, an [agent view](agent-views.md) or a Markdown file from the agent. When you ask an agent for a PDF, it runs `alm pdf suggest` to pick the kind, then prints the top choice. You can run the same commands yourself.
+Agentic Living Memory (ALM) prints notes as PDFs from a template, a [composed document](compose.md) or a Markdown file from the agent. When you ask an agent for a PDF, it runs `alm pdf suggest` to pick the kind, then prints the top choice. You can run the same commands yourself.
 
 ## From request to PDF
 
@@ -11,16 +11,14 @@ flowchart TD
   Req["Your request"] --> Sug["alm pdf suggest --request TEXT"]
   Sug --> Top{"Top choice"}
   Top -->|template| Exp["alm pdf export --template T"]
-  Top -->|"agent document"| Doc["alm pdf agent build, then export"]
-  Top -->|"agent view"| View["alm views build, then render --target pdf"]
+  Top -->|compose| Doc["alm compose REQUEST --format pdf"]
   Top -->|session| Print["alm pdf print --file PATH.md"]
   Exp --> Edge["Edge or Chrome prints the page"]
   Doc --> Edge
-  View --> Edge
   Print --> Edge
   classDef alm fill:#251332,stroke:#d2aee7,stroke-width:1.5px,color:#f6f1fa
   classDef ext fill:#251332,stroke:#9177a8,stroke-width:1.5px,stroke-dasharray:5 4,color:#f6f1fa
-  class Sug,Exp,Doc,View,Print alm
+  class Sug,Exp,Doc,Print alm
   class Req,Edge ext
 ```
 
@@ -29,20 +27,19 @@ flowchart TD
 | Kind | What it prints | Cost |
 | --- | --- | --- |
 | `template:project`, `template:decisions`, `template:runbooks`, `template:notes`, `template:wiki` | Notes in a fixed layout, with no model | Free |
-| `agent:document` | A document a model writes to the request, with citations | Paid build |
-| `view:status`, `view:onboarding` and the other five presets | An agent view | Paid build, or free when a current view exists |
+| `compose:status`, `compose:report` and the other seven layouts | A document that a model writes to the request | Paid |
 | `session` | Markdown the agent wrote in the session | Free |
 
 ## Let ALM pick the kind
 
 Run `pdf suggest` with the request. It reads the request's words and the notes in scope. It calls no paid model and changes no notes, but it can refresh the search index.
 
-```text title="alm pdf suggest --request 'a one-page status for my manager' (trimmed: 13 lower choices left out, each command on one line)"
-top: view:status
+```text title="alm pdf suggest --request 'a one-page status for my manager' (trimmed: 14 lower choices left out, the command on one line)"
+top: compose:status
 choices:
   -
-    kind: view:status
-    label: Stakeholder status (agent view)
+    kind: compose:status
+    label: Status (written by a model)
     score: 20
     viable: true
     paid: true
@@ -50,14 +47,11 @@ choices:
     reasons:
       - the request mentions 'status', 'manager'
     commands:
-      - [views, add, --preset, status, --name, status-all]
-      - [views, build, status-all]
-      - [views, render, status-all, --target, pdf]
+      - [compose, a one-page status for my manager, --layout, status, --format, pdf]
 ```
 
-- **Scope:** `--project SLUG` limits the notes to one project. `--ref REF` and `--query Q` pick notes. Then the kinds that print a whole project or domain are not viable. `template:notes` prints exactly the notes picked, an agent document can add notes that match the request, and `session` cites no notes.
+- **Scope:** `--project SLUG` limits the notes to one project. `--ref REF` and `--query Q` pick notes. Then the templates that print a whole project or domain are not viable. `template:notes` prints exactly the notes picked. A composed document uses only what `--query` finds, but it can add other notes to a `--ref`.
 - **Ties:** a free kind wins a tie.
-- **Reuse:** a saved agent view can print with no new build. It must have the same preset and project, and no tags, types, refs or request of its own. It is built again first when its notes changed, new notes are in scope, or a section is unwritten.
 - **Not viable:** a kind with no notes to print, or one that would fail, has no commands and gives the reason.
 
 ## Print a template
@@ -90,7 +84,7 @@ Start the file with a `# Title` line, or give `--title`. Each `## ` heading outs
 
 ## Change the look
 
-These flags work for `pdf export`, `pdf agent export` and `pdf print`:
+These flags work for `pdf export` and `pdf print`:
 
 - `--cover` and `--contents` add a cover page and a contents page with page numbers.
 - `--theme` is `emerald-light` (default), `emerald` or `purple`. `--paper` is `letter` (default) or `a4`.
@@ -103,5 +97,5 @@ These flags work for `pdf export`, `pdf agent export` and `pdf print`:
 
 ## Next
 
-- [Write agent views](agent-views.md) covers the paid view kinds.
+- [Compose a document](compose.md) covers the paid kinds.
 - [Command line](../reference/command-line.md) has every `pdf` option.

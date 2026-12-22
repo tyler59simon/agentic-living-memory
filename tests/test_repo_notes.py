@@ -159,7 +159,7 @@ class PromptCap(Fixture):
     """The brief and two maps with their note lists would pass Claude Code's 10,000-character hook limit; the prompt
     hook trims them to runtime.PROMPT_HARD_CAP, summaries first, then maps to pointer lines, and never cuts governance lines."""
     REPOS = ('ledgerbook', 'harborview')
-    BEHIND = 'Dashboard "Fix backlog" is behind its note.'
+    GOVERNANCE = 'A governance line that must stay whole.'
 
     @staticmethod
     def details(label, count):
@@ -184,7 +184,7 @@ class PromptCap(Fixture):
         self.hook('session-start')
 
     def capped(self, text):
-        with patch('core.views.behind', lambda *a, **k: [('fix-backlog', self.BEHIND)]):
+        with patch('core.private.remember', lambda *a: True), patch('core.private.NOTICE', self.GOVERNANCE):
             return self.prompt(text)
 
     PROMPT = 'change ledgerbook and harborview together'
@@ -192,7 +192,7 @@ class PromptCap(Fixture):
     def test_two_maps_and_a_brief_stay_under_the_cap_with_governance_last(self):
         text = self.capped(self.PROMPT)
         self.assertLessEqual(len(text), runtime.PROMPT_HARD_CAP)
-        self.assertTrue(text.endswith(self.BEHIND), text[-200:])
+        self.assertTrue(text.endswith(self.GOVERNANCE), text[-200:])
         self.assertIn('Project brief —', text)
         self.assertIn('Codebase map for ledgerbook —', text)   # the first named map stays whole
         self.assertIn('Codebase map for harborview:', text)    # the second is a pointer
@@ -221,7 +221,7 @@ class PromptCap(Fixture):
         text = self.capped(self.PROMPT + '; show me the exact steps for the index rebuild procedure')
         self.assertLessEqual(len(text), runtime.PROMPT_HARD_CAP)
         self.assertIn('code block is left out', text)
-        self.assertTrue(text.endswith(self.BEHIND))
+        self.assertTrue(text.endswith(self.GOVERNANCE))
 
     def test_a_resume_protocol_comes_whole_before_the_brief_and_maps(self):
         runtime._update(self.root, 's1', lambda s: s.update(resumed=True))
@@ -230,7 +230,7 @@ class PromptCap(Fixture):
             text = self.capped(self.PROMPT)
         self.assertLessEqual(len(text), runtime.PROMPT_HARD_CAP)
         self.assertIn('CMD = alm --json --domain demo', text)
-        self.assertTrue(text.endswith(self.BEHIND))
+        self.assertTrue(text.endswith(self.GOVERNANCE))
 
     def test_a_resume_with_a_huge_protocol_still_fits_and_keeps_governance(self):
         (self.project / 'quarrystone' / '.git').mkdir(parents=True)
@@ -238,7 +238,7 @@ class PromptCap(Fixture):
         with patch.object(runtime, 'protocol', lambda *a, **k: 'protocol line\n' * 1000):
             text = self.capped(self.PROMPT + ' and quarrystone')
         self.assertLessEqual(len(text), runtime.PROMPT_HARD_CAP)
-        self.assertTrue(text.endswith(self.BEHIND))
+        self.assertTrue(text.endswith(self.GOVERNANCE))
         self.assertNotIn('Codebase map for', text)   # no room for the brief or maps this prompt
         # Nothing was delivered, so the maps and the unmapped-repo notice come on the next prompt.
         later = self.prompt('now ledgerbook and quarrystone')

@@ -149,8 +149,6 @@ class Subparsers(JsonCli):
         # Bare defaults still work
         self.assertTrue(self.ok('proposals')['ok'])
         self.assertTrue(self.ok('proposals', '--status', 'all')['ok'])
-        self.assertTrue(self.ok('views')['ok'])
-        self.assertTrue(self.ok('views', '--all-domains')['ok'])
         self.assertIn('tags', self.ok('taxonomy'))
         self.assertTrue(self.ok('maintenance', 'status')['ok'])
         self.assertIn('enabled', self.ok('semantic', 'status'))
@@ -160,5 +158,11 @@ class Subparsers(JsonCli):
         self.assertEqual(self.cli('maintenance', 'status', '--dry-run')[0], 2)
         self.assertEqual(self.cli('semantic', 'status', '--model', 'x')[0], 2)
         self.assertEqual(self.cli('proposals', 'list', '--reason', 'x')[0], 2)
-        self.assertEqual(self.cli('views', 'list', '--url', 'https://x')[0], 2)
+
+    def test_a_replaced_command_names_compose(self):
+        for argv in (('views',), ('views', 'render', 'x'), ('pdf', 'agent', 'build', 'x')):
+            code, err = self.cli(*argv)
+            self.assertEqual(code, 2)
+            self.assertIn("compose 'REQUEST'", err['error']['message'])
+        self.assertNotIn('compose', self.cli('pdf', 'nope')[1]['error']['message'])
 

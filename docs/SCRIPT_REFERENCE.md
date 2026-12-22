@@ -48,7 +48,6 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Note types | types [--all] (read-only): `{ok, types:[{name,builtin,status,description,summary,sections,actions,review_days,concern,subject,created?,updated?}], warnings}`, built-in types first; `--all` adds retired custom types; warnings name note types in use that are not registered. type create\|update\|retire [--payload-file FILE] (payload on stdin otherwise; direct, journaled, undoable): create takes `name`, `description` and optionally `summary`, `sections`, `actions`, `review_days`, `concern`, `subject`; update takes `name` and any of those plus `status` (active\|retired); retire takes `name`. See [NOTE_TYPES.md](NOTE_TYPES.md#custom-types). |
 | Knowledge base | ask QUESTION [--limit 5]; search QUERY --sources; sources; source-sync [NAME] [--rebuild] [--all-remote]; source add\|remove\|implicit [--payload-file FILE] (see Knowledge base commands below) |
 | Digest notes | ingest-scan [--source NAME] [--limit 50] [--changed] (`--changed`: neither current nor skipped files; read-only, subagents may run it; needs a synced index): `{ok, domain, total, counts:{new,stale,current,skipped}, shown, items:[{path, source, kind, size, status, abs, digest?, file?}]}`, ranked; capture\|update `--source PATH` (repeatable; stores `sources: [{path, sha256}]`); `scripts/ingest_run.py` (below); ingest-skip [--payload-file FILE] (`{"skipped": [{"path", "reason"}, ...], "clear": ["path", ...]}`) |
-| Views | views [--all-domains] (read-only): `{ok, views:[...]}`, one row per view (note view: `{note,domain,title,note_title,path,fresh,artifact_url,artifact_current,exists}`; agent view: `{kind:"agent",name,preset,scope,...}`); views add REF [--title SHORT]; views add --preset status\|onboarding\|decisions\|roadmap\|slide\|architecture\|design [--name NAME] [--project SLUG] [--tag TAG]... [--type TYPE]... [--ref REF]... [--request TEXT] [--title SHORT]; views build NAME [--restructure] [--model M] [--budget USD] [--dry-run] [--progress] [--runner R]; views remove REF\|NAME; views render REF\|NAME\|--all [--target local\|artifact\|pdf] [--format html\|json] [--out FILE] [--paper] [--theme] [--cover] [--contents]; views published REF\|NAME --url URL (see Views below) |
 | Wiki | wiki [--project SLUG] [--archived] [--format html\|json] [--out FILE] [--theme purple\|emerald\|emerald-light]; `wiki --agent [--project SLUG] [--format html\|json] [--out FILE] [--theme T]`; `wiki --agent --build [--project SLUG] [--restructure] [--model ALIAS] [--budget USD] [--dry-run] [--progress]` (see Wiki commands and Wiki below) |
 | Import/export | ingest [--source DIR] [--redact] [--allow-similar]; export --out FILE [--store] [--format zip\|markdown\|json] [--type T]... [--tag TAG]... [--all]; import FILE [--domain D] [--dry-run] [--on-conflict skip\|theirs\|both] [--add-missing] [--map OLD=NEW]...; import PATH --from markdown\|list [--type T] [--add-missing] [--dry-run] [--redact] [--allow-similar] (see Bundles below) |
 | Derived views | sync VAULT; overlay-build VAULT; overlay-teardown VAULT; overlay-sync-all [--primary DOMAIN] (every domain with a managed vault; the Claude Code SessionEnd hook runs it) |
@@ -366,100 +365,6 @@ With `--format pdf` or `--format png` it also makes that file beside the page. T
 
 Every `compose` command asks the user first, `--dry-run` included, except a plain `--check FILE`. Subagents may run only that one. `--check` refuses a file in a hidden document folder.
 
-## Views
-
-A view is a self-contained HTML dashboard of one of two kinds. A note view shows one note's action items as a work board. An agent view presents a project's notes to an audience: a model writes its text, and the page fills in counts, item lists, dates, statuses and diagrams from the notes (see [Agent views](#agent-views)).
-
-The registry is `<store>/views.json`: `{"version":2,"views":[{"note":"<full id>","domain":"...","title":"<short title>","added":"<iso>","artifact_url":null,"published_revision":null}]}`. A version 1 file still loads. Once an agent view is added the file is version 3, which ALM 1.1.0 and earlier refuse to read; removing the last agent view writes version 2 again.
-
-It is protected config and part of `backup`, and its writes are journaled (kinds `views_add`, `views_remove`, `views_published`), so `undo` reverts them. The commands are direct: they change only derived output, never a note, so there is no plan or digest step.
-
-`views` lists the registry with `note`, `domain`, `title` (the short title), `note_title`, `path` (the absolute path of the local page), `fresh` (the page was rendered from the note's current revision), `artifact_url`, `artifact_current` (the published revision equals the note's current one) and `exists`; it is read-only and allowed for subagents, `--all-domains` lists every domain and without it the bound domain is listed.
-
-`views add REF` registers the note (`--title` is the short title, 120 characters at most, default the note's title), renders the page at once and returns its `path` and the `operation_id`; adding a note that has a view re-renders it. `views remove REF` drops the entry and deletes its pages.
-
-`views render REF|--all` writes the pages again: with no `--out` and `--target local` (default) it rewrites the standard path, with `--target artifact` it writes `<name>.artifact.html` beside it, and `--out FILE` writes one page there (a note without a view needs `--out` or `--format json`).
-
-`--format json` prints the view model as `{ok, model}` (`--all`: `{ok, count, models}`) instead of a page, writes nothing without `--out`, and is allowed for subagents like `views` itself; the other subcommands need `--actor main`.
-
-`views published REF --url URL` records `artifact_url`, sets `published_revision` to the note's current revision, and records `project`: the origin identity of the git repo around `--cwd` (else that repo's folder), or drops it when `--cwd` is outside a repo.
-
-### Note view paths
-
-The standard path is `<store>/.views/<domain>/<slug>-<id8>.html`: the slug of the view's short title (the note filename rule) and the first eight characters of the note ID. `.views/` and `.cache/views.json` (the revision each page was rendered from) are derived: they are left out of snapshots and relocation, PreToolUse denies agent writes to `.views/`, and `views render --all` rebuilds them.
-
-`reconcile` re-renders the local page of every view in its domain whose note revision differs from the cached one, so each write that changes a note keeps its pages current; a failure there is logged and never fails the write.
-
-A view of a resolved, superseded or archived note still renders, with a status line (and the replacing note's title); a view of a note that no longer exists renders a "note not found" page, and `doctor` warns about it.
-
-### Note view model
-
-The model (`views render --format json`): `id`, `domain`, `title`, `type`, `status`, `updated`, `revision`, `summary` (plain text), `important`, `items` (`index` is the 1-based number `check --index` uses, `done`, `text`, `tags`, `id`, `detail`), `sections` (`heading`, `text`: Details bullets that no item took, Links and the named sections), `counts` (`open`, `done`, `total`), `superseded_by` (the replacing note's title, else its short ID) and `view_title` (the short title).
-
-Action items are read as described in [WRITING.md](WRITING.md). The page has no network access: styles, script, the Plus Jakarta Sans font (SIL OFL, `assets/OFL-plus-jakarta-sans.txt`) and the logo are inline, and note text only reaches the page as JSON that the script turns into text nodes.
-
-Each item also carries `due`, `owner` and `priority` from its tail (`(due: YYYY-MM-DD, owner: NAME, priority: high)`, see [WRITING.md](WRITING.md)), and its `text` leaves the tail out. The page shows them as chips; a due date is marked overdue or due soon from the date the page is read, not the date it was rendered.
-
-The page lists the items under Open, Done and All tabs, with a search box, a sort (written order, priority, due date, ID) and one chip per tag. A `[P1]` tag sets the priority order; an item without one sorts by its tail's priority. Chips combine by kind: tags of one kind (priority `P1`-`P3`, status words such as `approved` or `failed`, and any other tag) match with OR, and different kinds match with AND.
-
-The local page is dark, reloads itself every 15 seconds while visible, and keeps its filters in `location.hash`; the artifact page follows the viewer's light or dark theme and never reloads. Both use the Emerald Enterprise Dark colours; the artifact page uses Emerald Enterprise Light for light-mode viewers.
-
-### Published note views
-
-A page published as a Claude artifact is a copy: nothing local can push to claude.ai.
-
-Claude's session start and prompt context therefore carry one line per view whose `artifact_url` is set and whose `published_revision` differs from the note's current revision (read from `.cache/views.json`) and whose `project` is unset or is the session's repo: run `views render REF --target artifact`, publish the printed file to the URL with the Artifact tool, then run `views published REF --url URL`.
-
-Other agents never see the line.
-
-### Agent views
-
-An agent view is a project's notes written up for one audience by a model, as a page you can open locally, publish as an artifact or print. `core/agent_views.py` holds the presets and the engine, `core/view_layouts.py` the page.
-
-| Preset | Audience and form | Sections | Blocks | Default types |
-| --- | --- | --- | --- | --- |
-| `status` | A manager or sponsor: where things stand, what changed, what is next, risks | 2-6 | facts, items, cards, prose | all |
-| `onboarding` | A new contributor, in reading order, with a contents rail | 3-12 | prose, cards, diagram | all |
-| `decisions` | Reviewers: a searchable register of decisions by theme | 1-6 | register, prose | decision, policy |
-| `roadmap` | Done, now, next and later on a timeline | 2-8 | timeline, items, cards, prose | all |
-| `slide` | A deck, one idea per screen; arrow keys, Page Up and Down, Space, Home, End or a swipe move between slides | 3-12 | facts, cards, timeline, diagram, prose | all |
-| `architecture` | Engineers: overview diagram, components, data, integrations, decisions, constraints | 3-10 | diagram, cards, register, prose | map, knowledge, decision, policy, brief |
-| `design` | A design document: context, goals, proposed design, alternatives, decisions, risks, open questions | 4-10 | prose, cards, diagram, register, items | decision, plan, research, knowledge, risk, brief |
-
-`views add --preset P` registers the view (journaled as `views_add`) and renders a page that says it is not built yet. `--name` defaults to the preset, or `PRESET-PROJECT` with `--project`. The scope is the active notes of `--project` (the wiki's project rule; the whole domain without it), narrowed to `--type` (default: the preset's types) and to notes that carry every `--tag`; each `--ref` note is always in scope, even a note of another project. `--request` adds to the preset's brief (subject, reader, tone, at most 2,000 characters). Running `views add --preset` again with the same name changes the definition, and the next build plans the text again; the result says `status: changed`.
-
-`views build NAME` writes the text with the agent PDF engine (outline call, a place call for new notes, one call per section; `--budget` default 3.00 USD, `--model` default sonnet, `--runner session` writes jobs of kinds `view-outline`, `view-place` and `view-section`). A rebuild calls the model only for sections whose cited notes changed, plus one place call when new notes are in scope. It is never auto-allowed (the harness asks first, `--dry-run` included), subagents cannot run it, and it is refused inside a model call. The text is saved to `<store>/.views/<domain>/agent-view/view-<name>.json` (derived, not journaled; `--out` may not point there). `views remove NAME` keeps that file, so `undo` brings the view back built.
-
-### Agent view blocks
-
-Each section is a lead (its headline) and one to six blocks. The model writes the text; the page fills in what the notes say now:
-
-| Block | The model writes | The page fills in |
-| --- | --- | --- |
-| prose | Markdown with [N] citations (no Mermaid) | nothing |
-| cards | a title and text per card, optionally the note it is about | that note's type, status and updated date |
-| timeline | a date, title and text per entry; the date must appear in one of the section's sources (a quarter, YYYY-Qn, needs a date in it or the quarter written out) | nothing |
-| facts | a metric and an optional label, never a value | the value: `open_items`, `done_items`, `overdue_items`, `due_soon_items` (7 days), `notes`, `decisions`, `open_risks`, `open_bugs`, `last_updated` |
-| register | one row per note, with what was decided and why | the note's date, status and successor |
-| items | a state (`open`, `overdue`, `due_soon`, `done`, `all`), a limit and optionally some notes | the action items, with due, owner and priority |
-| diagram | a cited note and which of its Mermaid diagrams to show, and a caption | the diagram's source, read from the note |
-
-Validation refuses a block kind the preset does not use, a facts entry with a value, a timeline date no source states, a diagram index the note does not have, a Mermaid fence in prose and a section that cites nothing. Citation markers across the lead and every block share one footnote order. Overdue and due-soon counts are worked out in the page from the day it is read.
-
-### Agent view staleness
-
-`reconcile` re-renders the local page of every agent view in the written domain with no model call, so figures, lists, statuses and diagrams follow every write. It also records in `.cache/views.json` how many written sections cite a changed or retired note (`changed`) and how many notes in scope the last build did not see (`new`). Between builds a note counts as in the project when it carries the `project/<slug>` tag; the build saves the tagged notes the exact project rule left out (`passed`), so they are not counted as new.
-
-A note tagged for another project since the build leaves the view at once. A note made from a file now in a hidden document folder is left out of the page, with every section that cites it, as the build leaves it out.
-
-The page shows a banner when either is above zero, and Claude's session start and prompt context carry `View "T" is behind its notes (...): run alm views build NAME`, once per state, under the same repo rule as published views. A published agent view also gets the republish line whenever its rendered page changed.
-
-`views render NAME --target pdf` prints the view through the PDF pipeline to `<store>/.views/<domain>/pdf/views/<name>.pdf` (or `--out`), with `--paper`, `--theme`, `--cover` and `--contents`; facts become a table with the values of the day, items a checklist and diagrams Mermaid figures. A slide deck prints as continuous sections. `views render NAME --format json` prints the page model and is allowed for subagents.
-
-Each preset has its own page in the emerald palette, the same in light and dark viewers: `status` opens with a done-versus-open ring and the first facts block; `decisions` is one ledger with a search and status filter for every register; `roadmap` has a dated track of every timeline entry, coloured by section; `onboarding` is a route of numbered stops with reading times; `architecture` is a blueprint with the first diagram on its first screen and a contents rail; `design` is a paper document with a document table and numbered sections; `slide` is the deck.
-
-`views render` (and the render at the end of `views build`) draws the page's Mermaid diagrams once in a headless browser and keeps them in `<store>/.cache/view-diagrams/`, so the page carries SVG images and not the Mermaid library (about 5.5 MB). The refresh after a write only reuses drawings already there; a diagram with none is drawn in the reader's browser, and the page then carries the library. Drawing runs before the store lock is taken, so other writes do not wait for the browser; printing a PDF does too. With no usable browser the result (of `views render` or `views build`) has a `warning` and the page draws its diagrams itself.
-
 ## Wiki
 
 `wiki` shows one domain as a structured wiki, on demand only (nothing re-renders it on write). `core/wiki.py` builds the model with no model calls.
@@ -484,7 +389,7 @@ In Emerald Light the page tree stays dark; its routes are plain hash names (`#p-
 
 ### Brand
 
-The sidebar header of a wiki page and of a note view, and the cover or title band of a PDF, show a name and a logo, "Living Memory" and its emblem by default. A project can carry its own brand and the store a default one, and either can turn the brand off:
+The sidebar header of a wiki page, and the cover or title band of a PDF, show a name and a logo, "Living Memory" and its emblem by default. A project can carry its own brand and the store a default one, and either can turn the brand off:
 
 - `project update` with `{"slug": "billing", "brand": {"name": "Billing Docs", "logo": "C:/path/logo.svg"}}`. Without `name` the page shows the project's registered name. `brand: null` removes the brand, and `brand: false` turns it off for the project.
 - `config set brand '{"name": "Acme Docs", "logo": "C:/path/logo.png"}'` sets the default brand (`name` required); `config set brand null` removes it, and `config set brand false` turns the brand off.
@@ -495,12 +400,12 @@ The sidebar header of a wiki page and of a note view, and the cover or title ban
 
 Which brand a page shows:
 
-- A page scoped to one project (`wiki --project`, `wiki --agent --project`, or a note view whose note carries exactly one registered `project/<slug>` tag) shows that project's brand when it has one. When the project brand has no logo, the page shows the default logo, else the emblem.
+- A page scoped to one project (`wiki --project` or `wiki --agent --project`) shows that project's brand when it has one. When the project brand has no logo, the page shows the default logo, else the emblem.
 - Every other page shows the default brand, else Living Memory.
 - A brand of `false` shows no brand row at all, neither name nor logo, and the wiki footer drops "from Living Memory". A project with `false` hides the row even when the store has a default brand; a project with its own brand shows it even when the default is `false`; a project with no brand follows the default. Turning a brand off drops its stored logo in the same journaled change.
-- `pdf export --no-brand` and `pdf agent export --no-brand` leave the row out of one PDF, whatever is stored.
+- `pdf export --no-brand` and `pdf print --no-brand` leave the row out of one PDF, whatever is stored.
 
-Any write that changes `projects.json`, `bindings.json` or a logo (a brand, a project rename, an `undo` of either, `restore-backup`) re-renders the local note views at once; their cache records the brand they show. Wiki pages show the change at the next `wiki`.
+Wiki pages show a changed brand at the next `wiki`, and PDFs at the next export. A file from `compose` keeps the brand that it was written with.
 
 ALM ignores a logo file that is not a valid data URI, and the page shows the emblem. `backup` saves the logos with the registries, and `verify` reports a logo member that is not a valid data URI.
 
@@ -548,20 +453,20 @@ There is one pseudo-project `wiki`, and the agent's sections are keyed `a1`, `a2
 
 ## PDF
 
-`pdf export --template T` prints notes as a PDF with no model calls. The templates are `project` (one project's report, `--project` required), `decisions`, `runbooks`, `notes` (`--ref` in reading order, or `--query`) and `wiki` (the structured wiki as a book, or `--agent` for the saved agent edition). `pdf agent build NAME --request '...'` has a model write a saved document from the notes (it costs money; main agent only), and `pdf agent export NAME` prints it. `pdf browser` shows which Edge or Chrome prints; `LIVING_MEMORY_BROWSER` (the absolute path of the browser executable) chooses one.
+`pdf export --template T` prints notes as a PDF with no model calls. The templates are `project` (one project's report, `--project` required), `decisions`, `runbooks`, `notes` (`--ref` in reading order, or `--query`) and `wiki` (the structured wiki as a book, or `--agent` for the saved agent edition). [`compose --format pdf`](#compose) has a model write a document from the notes. `pdf browser` shows which Edge or Chrome prints; `LIVING_MEMORY_BROWSER` (the absolute path of the browser executable) chooses one.
 
-The output flags are the same for both exports:
+The output flags of `pdf export`:
 
 - `--cover` and `--contents` add a cover page and a contents page. With `--contents`, the PDF is printed twice: the bookmarks of the first print give each contents entry its page number. If the numbers change the page count, the first print is kept without them and the result has `contents_numbered: false`.
 - `--theme` is `emerald-light` (default), `emerald` or `purple`; `--paper` is `letter` (default) or `a4`; `--tone warm` prints the pages on warm off-white paper instead of white.
 - `--history` prints each note's History section and `--show-refs` each note's DOMAIN:ID; both are hidden by default. `--no-brand` leaves out the brand row (see Brand).
 - `--format` is `pdf`, `html` (the print page) or `json` (the document model); without it, the `--out` extension decides, else `pdf`. The default path is `<store>/.views/<domain>/pdf/`.
 
-Each note prints once: its summary is the lead, Important and Open questions are callouts, open action items go in a Next steps box, and References are end matter. In the project report, a bug or risk appears only under Known issues. A document of one chapter that repeats the document's title (most agent documents) prints no chapter band.
+Each note prints once: its summary is the lead, Important and Open questions are callouts, open action items go in a Next steps box, and References are end matter. In the project report, a bug or risk appears only under Known issues. A document of one chapter that repeats the document's title (a composed report or a session document) prints no chapter band.
 
 Mermaid diagrams are drawn before printing. A left-to-right flowchart that would print below 70 percent of its size is redrawn top to bottom, and a diagram still too small goes on a landscape page. A page with diagrams or contents is printed from its drawn page with scripts removed; if the diagrams have not settled after a second, longer try, the export fails with `diagrams_unsettled`.
 
-A PDF export returns `{ok, domain, template|name, project?, path, format, theme, paper, chapters, sections, diagrams, pages, browser: {name, path}, diagram_results?: {drawn, failed, turned, landscape}, contents_numbered?}`.
+A PDF export returns `{ok, domain, template, project?, path, format, theme, paper, chapters, sections, diagrams, pages, browser: {name, path}, diagram_results?: {drawn, failed, turned, landscape}, contents_numbered?}`.
 
 ### Choosing a PDF
 
@@ -570,25 +475,24 @@ A PDF export returns `{ok, domain, template|name, project?, path, format, theme,
 | Kind | What it is | Cost |
 | --- | --- | --- |
 | `template:project`, `template:decisions`, `template:runbooks`, `template:notes`, `template:wiki` | The structured templates above | Free |
-| `agent:document` | A new `pdf agent build` document written to the request | Paid build |
-| `view:status`, `view:onboarding`, `view:decisions`, `view:roadmap`, `view:slide`, `view:architecture`, `view:design` | An agent view printed with `views render NAME --target pdf` (see Agent views) | Paid build, or free when a written view of the same preset and project is current |
+| `compose:deck`, `compose:onboarding`, `compose:roadmap`, `compose:decisions`, `compose:architecture`, `compose:design`, `compose:status`, `compose:report`, `compose:free` | A document that a model writes with `compose --layout L --format pdf` (see [Compose](#compose)) | Paid |
 | `session` | Markdown the agent writes, printed with `pdf print` | Free |
 
-Each kind scores 10 points for every signal phrase of `SIGNALS` (`core/pdf_suggest.py`) that starts a word of the request, such as `status` and `manager` for `view:status` or `slide` and `meeting` for `view:slide`. The decisions view gets 5 more when the request names a reader (`READERS`), so a plain "why did we choose" request gets the free decision log. The project report scores 2 when `--project` is given, and the selected notes template scores 6 with `--ref` or `--query`.
+Each kind scores 10 points for every signal phrase of `SIGNALS` (`core/pdf_suggest.py`) that starts a word of the request, such as `runbook` for the runbook handbook. A `compose` kind uses the signal words of its layout, such as `status` and `manager` for `compose:status`. `compose:decisions` gets 5 more when the request names a reader (`READERS`), so a plain "why did we choose" request gets the free decision log. The project report scores 2 when `--project` is given, and the selected notes template scores 6 with `--ref` or `--query`.
 
 A kind is not viable, and has no commands, when following it would fail or print the wrong notes:
 
-- `--ref` or `--query` rules out every kind that prints the whole project or domain: the project report, decision log, runbook handbook and wiki templates, and every agent view (a view's `--ref` only adds a required note).
+- `--ref` or `--query` rules out every template that prints the whole project or domain: the project report, decision log, runbook handbook and wiki. `--ref` also rules out every `compose` kind but the report, because `compose --ref` only adds a note that the document must use.
 - The project report needs `--project` and a note it prints (a brief, context, map, decision, policy, status, bug, risk or a plan with open items). The notes template needs `--ref` or `--query`. The runbook handbook needs runbook notes, and the decision log template decision, policy or preference notes.
-- An agent view needs a note of its preset's types (the decisions view: decision or policy). An agent document needs `--ref`, `--query` or a request whose search finds a note.
-- Paid builds are not viable when `model_runner` is `none`; a current saved view still prints.
+- A `compose` kind needs a note of its layout's types (`compose:decisions`: decision or policy).
+- Paid kinds are not viable when `model_runner` is `none`.
 - When nothing is in scope (a registered project with no notes, or a query that finds none), only `session` is viable, and it scores 50.
 
-A roadmap with no dated note and an architecture view with no map or diagram lose 5 points. Ties go to free kinds, then to the order of the kinds above. A saved agent view is reused when it has the definition a new one would get: the same preset and project, and no tags, types, refs or `--request` of its own. It is built first when its notes changed, new notes are in scope, or a section is unwritten.
+A roadmap with no dated note and an architecture document with no map or diagram lose 5 points. Ties go to free kinds, then to the order of the kinds above.
 
-The result is `{ok, domain, request, scope, existing, top, choices}`. `scope` has `project`, `refs`, `query`, `notes`, `types` (count by type), `with_diagrams`, `dated`, `open_items`, `done_items`, `overdue_items` and `last_updated`. `existing` lists the domain's agent views and saved agent documents. Each choice is `{kind, label, score, viable, paid, budget_usd, reuse, reasons, commands}`; `commands` are the argument lists to run after `alm`, in order (empty when the kind is not viable), and `reuse` names the saved view a view choice prints.
+The result is `{ok, domain, request, scope, top, choices}`. `scope` has `project`, `refs`, `query`, `notes`, `types` (count by type), `with_diagrams`, `dated`, `open_items`, `done_items`, `overdue_items` and `last_updated`. Each choice is `{kind, label, score, viable, paid, budget_usd, reasons, commands}`; `commands` are the argument lists to run after `alm`, in order (empty when the kind is not viable).
 
-`pdf print --file PATH.md [--title T] [--project SLUG]` prints a session document with the output flags above. A leading `# Title` line is the title unless `--title` is given; each `## ` heading outside a code fence starts a section, and text before the first one is an Overview section. The document prints as one chapter, like an agent document, and cites no notes. The default path is `<store>/.views/<domain>/pdf/session-<name>.pdf`. The file is read as UTF-8 (a BOM is dropped), at most 500,000 characters; a file inside a hidden document folder is refused. The hook auto-allows `pdf print` only when `--file` and `--out` are in the working folder or the session scratchpad.
+`pdf print --file PATH.md [--title T] [--project SLUG]` prints a session document with the output flags above. A leading `# Title` line is the title unless `--title` is given; each `## ` heading outside a code fence starts a section, and text before the first one is an Overview section. The document prints as one chapter and cites no notes. The default path is `<store>/.views/<domain>/pdf/session-<name>.pdf`. The file is read as UTF-8 (a BOM is dropped), at most 500,000 characters; a file inside a hidden document folder is refused. The hook auto-allows `pdf print` only when `--file` and `--out` are in the working folder or the session scratchpad.
 
 ## Binding
 
@@ -745,7 +649,7 @@ The settings:
 - `search_scope`: `{"global_domains": [...], "foreign_domains": [...]}`, default `["_global"]` and `[]`.
 - `repo_aliases`: `{"REPO_FOLDER_NAME": ["alias", ...]}`, other names a prompt may use for a repo.
 - `suggest_bind`, `auto_resolve`, `auto_rebaseline` and `cross_project`: each `true` by default. `false` turns off, in the same order, the unbound-repo bind hint, SessionStart auto-resolve, re-baselining and the sibling-domain lookup.
-- `brand`: the default brand of wiki and dashboard pages, `{"name": "Acme Docs", "logo": "C:/path/logo.svg"}` (see Brand under Wiki).
+- `brand`: the default brand of wiki pages, PDFs and composed documents, `{"name": "Acme Docs", "logo": "C:/path/logo.svg"}` (see Brand under Wiki).
 - `model_runner`: how note maintenance, the digest refresh, retrieval learning and the agent wiki and PDF builds reach a model (see `model_runner` below).
 - `digest_refresh`: off by default; turns on the daily digest refresh (see `digest_refresh` below).
 - `retrieval_learning`: off by default; turns on retrieval learning (see `retrieval_learning` below).
@@ -1235,12 +1139,6 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `overlay-sync-all` | `--primary` |
 | `overlay-teardown` | none |
 | `pdf` | none |
-| `pdf agent` | none |
-| `pdf agent build` | `--budget`, `--dry-run`, `--model`, `--progress`, `--project`, `--query`, `--ref`, `--request`, `--restructure`, `--runner` |
-| `pdf agent delete` | none |
-| `pdf agent export` | `--contents`, `--cover`, `--format`, `--history`, `--no-brand`, `--out`, `--paper`, `--show-refs`, `--theme`, `--tone` |
-| `pdf agent list` | none |
-| `pdf agent show` | none |
 | `pdf browser` | none |
 | `pdf export` | `--agent`, `--archived`, `--contents`, `--cover`, `--format`, `--history`, `--limit`, `--no-brand`, `--out`, `--paper`, `--project`, `--query`, `--ref`, `--show-refs`, `--template`, `--theme`, `--title`, `--tone` |
 | `pdf print` | `--contents`, `--cover`, `--file`, `--format`, `--history`, `--no-brand`, `--out`, `--paper`, `--project`, `--show-refs`, `--theme`, `--title`, `--tone` |
@@ -1301,12 +1199,5 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `upgrade` | `--no-pdf`, `--no-rewire`, `--pdf`, `--rewire` |
 | `validate` | none |
 | `version` | none |
-| `views` | none |
-| `views add` | `--name`, `--preset`, `--project`, `--ref`, `--request`, `--tag`, `--title`, `--type` |
-| `views build` | `--budget`, `--dry-run`, `--model`, `--progress`, `--restructure`, `--runner` |
-| `views list` | `--all-domains` |
-| `views published` | `--url` |
-| `views remove` | none |
-| `views render` | `--all`, `--contents`, `--cover`, `--format`, `--out`, `--paper`, `--target`, `--theme` |
 | `wiki` | `--agent`, `--archived`, `--budget`, `--build`, `--dry-run`, `--format`, `--model`, `--out`, `--progress`, `--project`, `--restructure`, `--runner`, `--theme` |
 <!-- flags:end -->

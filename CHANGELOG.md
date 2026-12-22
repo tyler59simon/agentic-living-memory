@@ -19,6 +19,12 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 - **Open formats:** `export --format markdown` writes the note files in their folders, and `--format json` writes one JSON file.
 - **Notes from other tools:** `import FOLDER --from markdown` and `import FILE --from list` turn Markdown files, or a list of memories, into notes.
 
+### Removed
+
+- **Views and agent PDFs:** `views` (note views and agent views) and `pdf agent` are gone. `compose` replaces them, and the old commands answer with an error that names it. For the open items of a note, use `alm open`.
+- **Before you upgrade:** export what you still want with 1.2.0: `alm views render NAME --out FILE` for a view, `alm pdf agent export NAME --out FILE` for a saved agent PDF. ALM keeps the old pages, `views.json` and the saved text on disk, but no longer reads or updates them.
+- `pdf suggest` offers the `compose` layouts in place of the views, and its result has no `existing` and no `reuse`.
+
 ### Changes
 
 - `export` leaves out notes that `read` withholds and counts them as `withheld`. `--include-hidden` adds them (the user at a terminal only).
@@ -51,7 +57,7 @@ Search and speed:
 - Long searches, archives, a first capture and imports are faster in large stores. Hooks start about 0.1 s sooner on Python 3.15.
 - A source folder that is offline keeps its index, and no longer stops the staleness check of the others.
 - Search finds words with `ß`. If yours hold such words, run `alm rebuild` once for notes and `alm source-sync --rebuild` once for indexed files.
-- Search snippets, the wiki and views keep the `*` of code and formulas, such as `` `0 3 * * *` ``.
+- Search snippets and the wiki keep the `*` of code and formulas, such as `` `0 3 * * *` ``.
 
 Hooks:
 
@@ -60,16 +66,16 @@ Hooks:
 - Stop no longer says "You edited X" when a command only ran or read X, and read-only MCP tools no longer count as edits.
 - Subagents can pipe a memory search into other programs. "We've decided" and curly apostrophes count as signals.
 
-Wiki, views and PDF:
+Wiki and PDF:
 
-- The agent wiki, agent PDFs and agent views were written without the summary of each source note that has sections. Build them again with `--restructure` to correct the text.
-- Numbered steps keep their numbers after a code block or a bullet list. A list, table or code block under the summary keeps its form. Note views show tables and numbered lists.
-- A new title for a view removes the page under the old title. Archived notes no longer fill the pages of an agent wiki.
+- The agent wiki was written without the summary of each source note that has sections. Build it again with `--restructure` to correct the text.
+- Numbered steps keep their numbers after a code block or a bullet list. A list, table or code block under the summary keeps its form.
+- Archived notes no longer fill the pages of an agent wiki.
 - A restructure run no longer refuses unchanged text such as `$20/month`. Word import reads content controls, and an accepted page edit keeps CRLF line ends.
 
 Privacy:
 
-- Notes made from a file in a document folder that is now hidden no longer show in `log`, `history`, `recap`, `timeline`, the wiki, views or PDFs.
+- Notes made from a file in a document folder that is now hidden no longer show in `log`, `history`, `recap`, `timeline`, the wiki or PDFs.
 
 Install and maintenance:
 

@@ -19,7 +19,7 @@ from .shell_guard import (
     active,_norm,shell_command,shell_grammar,argv_grammar,_words,_parsed,_option_width,_subcommand,memory_subcommand,
     _names_memory,_doc_action,doc_write,serve_command,_command_words,_memory_option_words,include_private,
     _settles_page,_option_name,_settle_args,_page_settle_words,page_settle,page_settle_unparsed,_memory_commands,_subcommand_rest,config_write,_option_values,remote_sync,
-    views_write,views_build,_json_format,wiki_build,wiki_write,pdf_build,pdf_prompted,pdf_write,compose_prompted,maintenance_write,maintenance_paid,rebaseline_write,
+    _json_format,wiki_build,wiki_write,pdf_prompted,pdf_write,compose_prompted,maintenance_write,maintenance_paid,rebaseline_write,
     proposals_write,taxonomy_write,memory_write,subagent_write_verb,auto_allowed,
     _positional,_sed_script_safe,_sed_readonly,_awk_readonly,_xargs_command,_readonly_segment,_shell_pipelines,
     readonly_shell,writing_shell_text,shell_write_targets,
@@ -1490,17 +1490,6 @@ def _process(harness,event,payload,root=None,info=None):
         from .sources import session_line
         kb=session_line(root,domain,bindings,detail.setdefault('sources',{}))
         if kb:prefix+=kb+'\n'
-        # A dashboard published as a Claude artifact only changes when a session republishes it, so say when it is behind its note.
-        if harness=='claude':
-            try:
-                from . import views
-                from .session_start import _scope
-                behind=views.behind(root,lambda:_scope(domain,root,bindings),project=views.project_key(cwd))
-                if behind:prefix+='\n'.join(line for _,line in behind)+'\n'
-                if session!='unknown' and (behind or state.get('views_told')):_update(root,session,lambda s:s.update(views_told=[key for key,_ in behind]))
-            except Exception as exc:
-                from .logs import swallowed
-                swallowed('runtime.views_hint',exc,root)
         # Automatic maintenance (core/maintenance.py): the latest run's summary or a blocked notice, then a detached worker when one is due.
         if not _subagent(payload):
             try:
@@ -1630,18 +1619,6 @@ def _process(harness,event,payload,root=None,info=None):
         if detail.get('signal') in SIGNAL_TEXT:
             changing=next((statements[k] for k in NUDGE_KINDS if k in statements),None)
             governance.append(signal_nudge(detail['signal'],session,detail.get('signals'),signal_notes(changing,domain,root,bindings) if changing else None))
-        if harness=='claude':
-            # Once per session and revision: the session start already said so, and a prompt every turn would only repeat it.
-            try:
-                from . import views
-                from .session_start import _scope
-                told=state.get('views_told') if isinstance(state.get('views_told'),list) else []
-                behind=[(key,line) for key,line in views.behind(root,lambda:_scope(domain,root,bindings),hint_command(root,state,domain),views.project_key(cwd)) if key not in told]
-                governance+=[line for _,line in behind]
-                if behind and session!='unknown':_update(root,session,lambda s:s.update(views_told=(list(s.get('views_told') or [])+[key for key,_ in behind])[-50:]))
-            except Exception as exc:
-                from .logs import swallowed
-                swallowed('runtime.views_hint',exc,root)
         governance_len=sum(len(g)+1 for g in governance)
         # Everything is bounded before anything is recorded as delivered. The resume protocol comes first (it restores the
         # rules and CMD) and is cut to whole lines only when it could not fit even with no brief or maps.

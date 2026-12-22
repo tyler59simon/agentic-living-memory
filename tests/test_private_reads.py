@@ -57,12 +57,10 @@ class PrivateReads(StoreFixture):
         capture('Dana settlement terms','The settlement with Dana is agreed.',['subject/project','concern/architecture'],'demo',self.root,files=['diary/a.md'])
         run=lambda *argv:json.dumps(JsonCli.cli(self,*argv)[1])
         self.assertIn('Dana',run('log'));self.assertIn('dana-settlement',run('history'))
-        ref=json.loads(run('search','settlement'))['results'][0]['id'];run('views','add',ref,'--title','Dana view')
+        ref=json.loads(run('search','settlement'))['results'][0]['id']
         self.register(visibility='hidden')
-        for argv in (('views','render',ref),('views','render',ref,'--format','json')):self.assertNotIn('Dana settlement',run(*argv))
-        self.assertNotIn('settlement',''.join(p.read_text(encoding='utf-8') for p in (self.root/'.views').rglob('*.html')))
         for argv in (('log',),('recap',),('timeline',),('history',),('restructure','--dry-run'),('wiki','--format','json','--out',str(self.base/'w.json'))):
-            with self.subTest(argv=argv):self.assertNotIn('dana',run(*argv).casefold().replace('dana view',''))
+            with self.subTest(argv=argv):self.assertNotIn('dana',run(*argv).casefold())
         self.assertEqual(wiki.wiki_model('demo',self.root)['notes'],[])
         self.assertNotIn('dana-settlement',run('history',ref))
         from core import wiki_agent

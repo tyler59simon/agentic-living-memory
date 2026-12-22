@@ -38,10 +38,9 @@ flowchart LR
 | Operational log | core/logs.py | Daily JSONL of hook runs and commands |
 | Activity log and session ledger | core/activity.py; core/cli.py; core/runtime.py; core/backup.py | `log`, derived from journals, and the append-only session ledger |
 | Recap | core/recap.py; core/sync.py | One summary of a time window |
-| Views | core/views.py; core/repository.py; core/cli.py; core/runtime.py; core/session_start.py; core/storage.py; core/backup.py; assets/ | One note as a self-contained HTML page |
 | Compose | core/compose.py; core/compose_layouts.py; core/compose_design.py; core/browser_print.py; core/brand.py; core/cli.py | Notes written by a model into one finished HTML, PDF or PNG file |
 | Domain wiki | core/wiki.py; core/wiki_agent.py; core/links.py; core/brand.py; core/cli.py; core/runtime.py | A domain as one page, or a model-written edition |
-| PDF export | core/pdf.py; core/pdf_agent.py; core/browser_print.py; core/web_assets.py; core/cli.py | Notes printed as a PDF by a local browser, from a template or a model-written document |
+| PDF export | core/pdf.py; core/pdf_suggest.py; core/browser_print.py; core/web_assets.py; core/cli.py | Notes printed as a PDF by a local browser, from a template, a composed document or a Markdown file |
 | Snapshots | core/backup.py | Verified zip backups of the canonical set |
 | Capture and controlled tagging | core/cli.py; core/notes.py; core/repository.py; core/tag_taxonomy.py | Script-only capture with controlled tags |
 | Guard writes and review capture | core/runtime.py; core/capture.py; core/governance.py | Stop reminders and subagent proposals |
@@ -158,41 +157,6 @@ The file is append-only and never pruned; `log` keeps the last row of each sessi
 
 `recap` combines the activity rows of a window, the maintenance run records, `open_work` and the cheap review worklist into one JSON result and a Markdown page. The overlay's `Dashboards/Recap.md` caches the page once per local day in `.cache/recap-DOMAIN.json`.
 
-### Views
-
-A note view is an entry in `views.json` (note ID, domain, short title, artifact URL, published revision and the repo it was published from) that shows one note as a self-contained HTML page.
-
-The page is derived and never read back:
-
-- `view_model(note)` splits the note into items and sections. Items are Action items, numbered as `check --index` numbers them, with bracket tags, an ID and, as detail, the indented lines under the item's checkbox (or, in a note written before 1.1.0, the matching `**ID:**` Details bullet).
-- `render_html` writes one file with inline CSS, script, font and logo, and the model as a JSON block that the script renders with text nodes only (no network, nothing from the note is markup).
-- Fonts and the logo are vendored as base64 text in `assets/` because the installer copies text files only.
-
-The single hook point is the end of `repository.reconcile()`, after the overlay block and whether or not `sync_overlay` is set. Agent writes, bulk writes and Obsidian sync therefore all reach `views.refresh(domain, root)`. With no `views.json` it costs one stat. Otherwise it re-renders the local page of each view in that domain whose note revision differs from the one cached in `.cache/views.json`. It catches and logs its own errors (`logs.swallowed`), so a rendering failure never changes the write's receipt.
-
-Pages live under `.views/<domain>/`. That folder and `.cache/views.json` are excluded from snapshots and relocation (`views render --all` rebuilds them) and denied to agent writes. `views.json` itself is protected config, backed up, journaled through `repository.transaction` (kinds `views_add`, `views_remove`, `views_published`) and reverted by `undo`.
-
-The `artifact` target is a copy that someone else hosts. A local hook cannot push to claude.ai, so an artifact is refreshed only when a Claude session sees the hint in its session-start or prompt context, republishes it with the Artifact tool, then records it with `views published`. The hint is decided from `views.json` and the cache alone, with no note parsed, and appears only in the repo that published the view when the entry records one.
-
-An agent view (`kind: 'agent'` in `views.json`, which makes the file version 3) presents a project's notes to an audience. Its text is model-written and its facts are live, so the two parts go stale on different clocks:
-
-```mermaid
-flowchart LR
-  A["views add --preset P"] --> R["views.json entry"]
-  R --> B["views build NAME: model calls"]
-  B --> D[".views/D/agent-view/view-NAME.json"]
-  W["Committed write"] --> F["views.refresh: no model call"]
-  D --> F
-  F --> L["Local page: live counts, items, statuses, diagrams"]
-  F --> C[".cache/views.json: changed, new"]
-  C --> H["behind(): build and republish hints"]
-```
-
-- `core/agent_views.py` holds the presets, the section policy and schema per preset, `validate_section` and `ViewBuild`, a subclass of `pdf_agent.PdfBuild`. A section is a lead and typed blocks; `wiki_agent.Build.validate_answer` and `wiki_agent.number_citations` let the subclass check its own answer shape with the same citation numbering.
-- The model never writes a value that changes between builds. A facts block names a metric, an items block a filter, a register row or card a note, and a diagram block a note's Nth Mermaid fence; `page_model` fills them from inventory records when the page is rendered. Timeline dates must appear in a cited source.
-- `refresh` handles agent views in the written domain from the same inventory read as note views. It decides scope without the wiki model: the view's types and tags, and the project by its `project/<slug>` tag or by the `seen` list the last build saved with the exact rule. It renders only when a hash of the page model changes, and saves `changed` and `new` for `behind()`.
-- `core/view_layouts.py` draws the page with the wiki's Markdown renderer, one layout per preset. `diagram_images` draws a page's Mermaid sources in one `browser_print.dump_dom` run and caches each SVG under `.cache/view-diagrams/` by a hash of the source, the Mermaid version and the palette; the page shows them as data-URI images. Only `views render` draws (refresh never starts a browser), and the Mermaid bundle is inlined only for a diagram that has no drawing.
-
 ### Compose
 
 `compose` writes one finished document and keeps no link to it. The diagram shows the path of a run.
@@ -227,11 +191,11 @@ flowchart LR
 
 `--build` costs money, so `runtime.wiki_write` counts it as a write and `runtime.auto_allowed` never allows it.
 
-`core/brand.py` picks the name and logo of a wiki or note view page: the brand of the one project the page is scoped to, else the store's default brand (`config set brand`), else Living Memory. Logos are stored as data URI text files under `brand/`, written in the same journaled change as their record.
+`core/brand.py` picks the name and logo of a wiki or PDF page: the brand of the one project the page is scoped to, else the store's default brand (`config set brand`), else Living Memory. Logos are stored as data URI text files under `brand/`, written in the same journaled change as their record.
 
 ### PDF export
 
-`pdf export` (core/pdf.py) builds a document model (chapters of sections, each a note or an agent-written article in Markdown) from the wiki model, or takes one from a saved agent document (core/pdf_agent.py, built like the agent wiki). `render_html` turns it into one self-contained print page: the same Markdown renderer as the wiki (`MARKDOWN_JS`), Plus Jakarta Sans and JetBrains Mono inline, Mermaid inline, and named pages for landscape diagrams and the per-chapter running header.
+`pdf export` (core/pdf.py) builds a document model (chapters of sections, each a note or an article in Markdown) from the wiki model, or takes one from `compose` or `pdf print`. `render_html` turns it into one self-contained print page: the same Markdown renderer as the wiki (`MARKDOWN_JS`), Plus Jakarta Sans and JetBrains Mono inline, Mermaid inline, and named pages for landscape diagrams and the per-chapter running header.
 
 `core/browser_print.py` prints the page with headless Edge or Chrome. A page with diagrams or a contents page goes through more than one pass:
 
@@ -428,7 +392,7 @@ This shared store serves one user on one computer. Adapters retain project-domai
 
 There are no daemons or extra model APIs; everything runs when a script or hook is called.
 
-Three opt-in features start a detached run from SessionStart at most once a day: note maintenance (`maintenance enable`, core/maintenance.py), the digest refresh (`config set digest_refresh`, core/digest_refresh.py, which runs `scripts/ingest_run.py`) and retrieval learning (`config set retrieval_learning`, core/learning.py, which runs `scripts/learn_retrieval.py`). All three, and the agent wiki and PDF builds (`wiki --agent --build`, `pdf agent build`), call `claude -p`.
+Three opt-in features start a detached run from SessionStart at most once a day: note maintenance (`maintenance enable`, core/maintenance.py), the digest refresh (`config set digest_refresh`, core/digest_refresh.py, which runs `scripts/ingest_run.py`) and retrieval learning (`config set retrieval_learning`, core/learning.py, which runs `scripts/learn_retrieval.py`). All three, the agent wiki build (`wiki --agent --build`) and `compose` call `claude -p`.
 
 ### Model runner and session jobs
 

@@ -254,7 +254,6 @@ def render(result):
     elif isinstance(result.get('entries'),list) and 'level_setting' in result:lines=_logs(result)
     elif result.get('applied') is False and isinstance(result.get('notes'),list):lines=_replacement(result)
     elif isinstance(result.get('folders'),list) and all('archived' in f for f in result['folders']):lines=_folders(result)
-    elif isinstance(result.get('views'),list):lines=_named_list(result,'views')
     elif isinstance(result.get('projects'),list):lines=_named_list(result,'projects')
     elif isinstance(result.get('systems'),list):lines=_named_list(result,'systems')
     elif isinstance(result.get('proposals'),list):lines=_named_list(result,'proposals')

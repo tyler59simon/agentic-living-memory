@@ -1,10 +1,9 @@
-"""NOCLI-1: the agent wiki and PDF builds with the session runner. The main agent's answers come from the tests' fake claude, fed each
+"""NOCLI-1: the agent wiki build with the session runner. The main agent's answers come from the tests' fake claude, fed each
 job's packet, so a session build ends with the same edition a claude build writes."""
 import json,os,subprocess,sys,unittest
 from unittest.mock import patch
-import test_pdf_agent as tp
 import test_wiki_agent as tw
-from core import jobs,maintenance_agent as agent,pdf_agent as pa,wiki_agent as wa
+from core import jobs,maintenance_agent as agent,wiki_agent as wa
 
 def fake_answer(case,job_id,env=None):
     """What the fake claude answers to this job's packet (the argv it reads is given; nothing else of claude is used)."""
@@ -135,30 +134,5 @@ class Wiki(tw.Base):
         with patch.object(agent,'provider',probe),self.assertRaisesRegex(ValueError,'claude is not available [(]provider_timeout'):
             wa.build(self.root,'demo',runner='claude')
         self.assertEqual(len(seen),1)
-
-class Pdf(tp.Base):
-    def test_a_new_document_carries_its_request_through_the_outline_job(self):
-        self.notes()
-        r=pa.build(self.root,'demo','brief',request=tp.REQUEST,runner='session')
-        row=jobs.get(self.root,r['jobs'][0])
-        self.assertEqual((row['kind'],row['owner']['request']),('pdf-outline',tp.REQUEST))
-        out=jobs.resume(self.root,jobs.submit(self.root,row['id'],fake_answer(self,row['id'])))
-        self.assertEqual({jobs.get(self.root,j)['kind'] for j in out['jobs']},{'pdf-section'})
-        done=answer_all(self,out)
-        self.assertEqual((done['stopped'],done['name']),(None,'brief'))
-        self.assertTrue(all(s['written'] for s in self.doc()['sections']))
-        self.assertEqual(jobs.rows(self.root),[])
-
-    def test_a_newer_restructure_request_drops_the_older_outline_job(self):   # stage 4 review C2
-        self.notes()
-        first=pa.build(self.root,'demo','brief',request=tp.REQUEST,runner='session')
-        old=first['jobs'][0]
-        second=pa.build(self.root,'demo','brief',request=tp.REQUEST+' Keep it short.',runner='session')
-        self.assertNotEqual(second['jobs'][0],old)
-        self.assertEqual([j['id'] for j in jobs.rows(self.root)],second['jobs'])
-
-    def test_none_names_the_template_export(self):
-        self.notes()
-        with self.assertRaisesRegex(ValueError,'pdf export --template'):pa.build(self.root,'demo','brief',request=tp.REQUEST,runner='none')
 
 if __name__=='__main__':unittest.main()

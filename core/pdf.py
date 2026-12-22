@@ -2,7 +2,7 @@
 
 document() builds the document model from the wiki model (core/wiki.py): one project's report, the decision log, the runbook
 handbook, picked or searched notes, or the whole wiki as a book (the structured wiki, or the saved agent edition with its cited
-sources). The model is chapters of sections, each section a note or an agent-written article in Markdown; core/pdf_agent.py
+sources). The model is chapters of sections, each section a note or an agent-written article in Markdown; core/compose.py
 produces the same shape for its saved documents. render_html() turns it into one self-contained print page: print CSS with
 running header and page numbers, an optional cover and contents page (numbered from the PDF's bookmarks), citations as per-section
 footnotes, and Mermaid diagrams drawn before printing. export() writes the page, the JSON model, or a PDF through core/browser_print.py.
@@ -386,7 +386,7 @@ function nh(n){return n.href}
 '''+wiki.MARKDOWN_JS+r'''// ---- the document ----
 // Anchors come from the model's ids (ch-ID, sec-ID), so a rebuilt document keeps them; an id that is not a plain token, or one
 // already taken, falls back to its position. A note listed twice (its open items, then the whole note under Known issues) is
-// linked at its last place, its full text. A notes entry of type section (pdf_agent) names a section by its id.
+// linked at its last place, its full text. A notes entry of type section names a section by its id.
 var USED={},SEC={},SHOW=D.show||{};
 // A document of one chapter that repeats its title (an agent-written document) prints no chapter band and lists its sections in
 // the contents directly.
@@ -633,8 +633,8 @@ def markdown_document(domain,text,title=None,project=None):
 
 def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
                     history=False,show_refs=False,tone='white',no_brand=False,stem=None,colors=None):
-    """Write a document model built elsewhere (compose.to_document, pdf_agent.to_document, agent_views.to_document): default path
-    <store>/.views/<domain>/pdf/<stem>.<ext>, where stem is agent-<name> unless given (an agent view's is views/<name>)."""
+    """Write a document model built elsewhere (compose.to_document, markdown_document): default path
+    <store>/.views/<domain>/pdf/<stem>.<ext>, where stem is agent-<name> unless given."""
     if doc.get('domain')!=domain:raise ValueError('the document belongs to another domain')
     if out is None and not name:raise ValueError('export_document needs a name or --out')
     return _write(root,doc,stem or f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone,no_brand,colors)

@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 from test_wiki import Fixture
 from test_pdf_cli import fake_print
-from core import browser_print,pdf,private_reach,runtime,views
+from core import browser_print,pdf,private_reach,runtime
 
 def top(result):return result['top']
 def choice(result,kind):return next(c for c in result['choices'] if c['kind']==kind)
@@ -18,27 +18,25 @@ class Suggest(Fixture):
         return self.ok('pdf','suggest','--request',request,*extra,**kw)
 
     def test_request_words_pick_the_kind(self):
-        cases={'a status update for my manager':'view:status','slides for the meeting':'view:slide','the runbooks':'template:runbooks',
-               'why we chose SQLite':'template:decisions','why we chose SQLite, for the reviewers':'view:decisions',
-               'an onboarding guide for a new hire':'view:onboarding','a brief explaining the store':'agent:document',
+        cases={'a status update for my manager':'compose:status','slides for the meeting':'compose:deck','the runbooks':'template:runbooks',
+               'why we chose SQLite':'template:decisions','why we chose SQLite, for the reviewers':'compose:decisions',
+               'an onboarding guide for a new hire':'compose:onboarding','a brief explaining the store':'compose:report','an infographic':'compose:free',
                'a one-page note on today\'s fix':'session','export this':'template:project'}
         for request,kind in cases.items():
             self.assertEqual(top(self.suggest(request,'--project','hive')),kind,request)
 
     def test_every_kind_is_listed_with_commands_and_cost(self):
         r=self.suggest('a status update on the hive app','--project','hive')
-        self.assertEqual(len(r['choices']),14);self.assertEqual(r['scope']['notes'],7)   # hive's six sample notes and the runbook ('both' belongs to lm);self.assertEqual(r['scope']['types']['runbook'],1)
-        status=choice(r,'view:status')
+        self.assertEqual(len(r['choices']),15);self.assertEqual(r['scope']['notes'],7)   # hive's six sample notes and the runbook ('both' belongs to lm);self.assertEqual(r['scope']['types']['runbook'],1)
+        status=choice(r,'compose:status')
         self.assertTrue(status['paid']);self.assertEqual(status['budget_usd'],'3.00')
-        self.assertEqual([c[:2] for c in status['commands']],[['views','add'],['views','build'],['views','render']])
-        self.assertIn('--project',status['commands'][0]);self.assertEqual(status['commands'][2][-2:],['--target','pdf'])
+        self.assertEqual(status['commands'],[['compose','a status update on the hive app','--layout','status','--project','hive','--format','pdf']])
         runbooks=choice(r,'template:runbooks');self.assertFalse(runbooks['paid']);self.assertEqual(runbooks['commands'][0][:4],['pdf','export','--template','runbooks'])
-        doc=choice(r,'agent:document');self.assertEqual(doc['commands'][0][:3],['pdf','agent','build']);self.assertIn('a status update on the hive app',doc['commands'][0])
 
     def test_missing_material_is_not_viable(self):
         r=self.suggest('the runbooks','--project','lm')   # lm has one note and no runbook or decision
         self.assertNotEqual(top(r),'template:runbooks')
-        for kind in ('template:runbooks','template:decisions','view:decisions'):
+        for kind in ('template:runbooks','template:decisions','compose:decisions'):
             c=choice(r,kind);self.assertFalse(c['viable'],kind);self.assertIsNone(c['score']);self.assertEqual(c['commands'],[])
         self.assertFalse(choice(self.suggest('a report'),'template:project')['viable'])   # no --project
 
@@ -62,31 +60,16 @@ class Suggest(Fixture):
         args=choice(r,'template:notes')['commands'][0]
         self.assertNotIn('--query',args);self.assertEqual(args.count('--ref'),r['scope']['notes']);self.assertIn(self.ids['bug'],args)
 
-    def test_a_selection_rules_out_views(self):
-        # A view covers its preset's notes in the whole project, so it cannot print only the notes picked.
-        r=self.suggest('slides for the meeting','--project','hive','--query','crashed')
-        self.assertTrue(all(not c['viable'] for c in r['choices'] if c['kind'].startswith('view:')))
-        self.assertIn(top(r),('template:notes','agent:document'))
-
-    def test_a_written_view_is_reused(self):
-        row={'kind':'agent','name':'status-hive','preset':'status','scope':{'project':'hive','tags':[],'types':[],'refs':[]},'request':None,
-             'sections':3,'written':3,'changed':0,'new':0}
-        def reused(**change):
-            with patch.object(views,'listing',return_value={'ok':True,'views':[dict(row,**change)]}):
-                return choice(self.suggest('a status update','--project','hive'),'view:status')
-        c=reused()
-        self.assertEqual(c['reuse'],'status-hive');self.assertFalse(c['paid']);self.assertEqual(c['commands'],[['views','render','status-hive','--target','pdf']])
-        for change in ({'changed':1},{'written':2},{'written':0}):   # behind, or unfinished: built first
-            c=reused(**change);self.assertTrue(c['paid'],change);self.assertEqual([x[1] for x in c['commands']],['build','render'],change)
-        for change in ({'scope':dict(row['scope'],project='lm')},{'scope':dict(row['scope'],tags=['project/hive'])},
-                       {'scope':dict(row['scope'],refs=[self.ids['bug']])},{'request':'Only the API team'}):   # another definition
-            self.assertIsNone(reused(**change)['reuse'],change)
+    def test_a_model_document_takes_a_query_but_not_a_pick_of_refs(self):
+        r=self.suggest('slides for the meeting','--project','hive','--query','crashed')   # compose --query uses only what the search finds
+        self.assertEqual(top(r),'compose:deck');self.assertEqual(choice(r,'compose:deck')['commands'][0][-4:],['--query','crashed','--format','pdf'])
+        r=self.suggest('slides for the meeting','--project','hive','--ref','Use SQLite')   # compose --ref only adds a note
+        self.assertEqual([c['kind'] for c in r['choices'] if c['viable'] and c['kind'].startswith('compose:')],['compose:report'])
 
     def test_kinds_whose_build_or_export_would_fail_are_not_viable(self):
         lm=self.suggest('export this','--project','lm')   # lm holds one knowledge note: no report section, no decision or policy
-        self.assertFalse(choice(lm,'template:project')['viable']);self.assertFalse(choice(lm,'view:decisions')['viable'])
-        self.assertTrue(choice(lm,'view:status')['viable'])   # status takes every type
-        self.assertFalse(choice(self.suggest('this'),'agent:document')['viable'])   # nothing to search for
+        self.assertFalse(choice(lm,'template:project')['viable']);self.assertFalse(choice(lm,'compose:decisions')['viable'])
+        self.assertTrue(choice(lm,'compose:status')['viable'])   # status takes every type
         path=self.root/'bindings.json';data=__import__('json').loads(path.read_text()) if path.exists() else {}
         path.write_text(__import__('json').dumps(dict(data,model_runner='none')))
         r=self.suggest('a status update','--project','hive')
