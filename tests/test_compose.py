@@ -256,6 +256,10 @@ class Colors(Base):
                 self.assertEqual(brand.resolve(self.root,None)['colors'],DARK)
         with patch.object(brand,'state',return_value={'default':None,'projects':{'hive':('Hive',{'colors':{'primary':'x'}})}}):
             self.assertIsNone(brand.resolve(self.root,'hive')['colors'])
+    def test_a_tall_drawing_is_marked_and_stands_beside_the_headline_in_print_too(self):
+        size=lambda w,h:cl._image(f'<svg width="{w}" height="{h}"></svg>')[1:]
+        self.assertEqual((size(360,500),size(1109,200),cl._image('<svg></svg>')[1:]),((360,True),(1109,False),(None,False)))
+        self.assertRegex(cl.CSS,r'@media \(min-width:900px\),print\{\.slide\.beside\{display:grid')
     def test_a_drawing_is_keyed_by_its_colors(self):
         self.notes();self.run_(layout='architecture');folder=self.root/'.cache'/'diagrams';self.assertEqual(len(list(folder.iterdir())),1)
         with patch.object(brand,'state',return_value={'default':{'name':'D','colors':COLORS},'projects':{}}):self.run_(layout='architecture')

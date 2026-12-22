@@ -255,15 +255,23 @@ html[data-layout=report] .prose{font-size:1.06rem;line-height:1.7;max-width:66ch
 html.deck,html.deck body,html.deck #app{height:100%}
 html.deck body{overflow:hidden}
 .deck-track{position:relative;height:100%;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scroll-behavior:smooth}
-.slide{--lane:var(--accent);min-height:100%;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;gap:1.4rem;padding:clamp(28px,6vw,72px) max(6vw,18px,calc((100% - 1100px)/2)) 88px;background:var(--bg);color:var(--ink);position:relative;overflow:hidden}
+.slide{--lane:var(--accent);min-height:100%;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;gap:1.4rem;padding:clamp(28px,6vw,72px) max(5vw,18px,calc((100% - 1240px)/2)) 88px;background:var(--bg);color:var(--ink);position:relative;overflow:hidden}
 .slide>*{width:100%}
 .slide .sec-head{margin:0}
 .slide .sec-label{font-size:1rem}
-.slide h2{font-size:clamp(24px,3.4vw,40px);line-height:1.15;letter-spacing:-.015em;font-weight:700;max-width:30ch}
+.slide h2{font-size:clamp(26px,4.4vw,56px);line-height:1.08;letter-spacing:-.025em;font-weight:700;max-width:24ch}
 .slide .sec-body{gap:1.2rem}
 .slide .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
-.slide .plate-scroll img{width:auto;min-width:0!important;max-height:min(44vh,360px)}
-.slide .block{font-size:clamp(16px,1.5vw,19px)}
+.slide .plate-scroll img{width:auto;min-width:0!important;max-height:min(25vh,300px)}
+/* a tall diagram stands beside the headline: under it, the slide would not fit one screen. A print names itself, because a browser
+   matches min-width against its default paper there, not against the slide */
+@media (min-width:900px),print{.slide.beside{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:center;align-content:center;gap:3rem}
+.slide.beside h2{font-size:clamp(26px,3.6vw,46px)}
+.slide.beside .plate-scroll img{max-height:min(42vh,460px)}
+.slide.beside .sec-body>:only-child .plate-scroll img{max-height:min(56vh,620px)}}
+.slide .block{font-size:clamp(16px,1.6vw,20px)}
+.slide .card{padding:1.4rem 1.5rem;gap:.6rem}
+.slide .card h4{font-size:1.2em;line-height:1.2}
 .slide.t-lime{--bg:#7ecf1c;--ink:#06261c;--sub:#0f3a2a;--muted:#123a26;--accent:#06261c;--panel:rgba(6,38,28,.1);--panel2:rgba(6,38,28,.16);--line:rgba(6,38,28,.2);--line2:rgba(6,38,28,.35);--deep:rgba(6,38,28,.12);--code:rgba(6,38,28,.12);--gold:#3d2c00;--coral:#7a1408;--lane:#06261c}
 .slide.t-mint{--bg:#e6f5ee;--ink:#0b2b28;--sub:#244743;--muted:#4f6b66;--accent:#2f6b12;--panel:#ffffff;--panel2:#f1f8f4;--line:#cfdcd5;--line2:#a9bfb5;--deep:#d6ebe1;--code:#d9ebe2;--gold:#8a5a00;--coral:#a3341f;--lane:#2f6b12;color-scheme:light}
 .slide.t-deep{--bg:#00211f;--panel:#0c3835}
@@ -509,7 +517,7 @@ function deck(){
   var app=document.getElementById('app'),track=el('div','deck-track');app.appendChild(track);
   var first=el('section','slide title-slide');intro(first);meta(first);track.appendChild(first);
   var themes=['t-lime','t-deep','t-mint',''];
-  D.sections.forEach(function(s,k){track.appendChild(section(s,{cls:'slide '+themes[k%themes.length]}))});
+  D.sections.forEach(function(s,k){track.appendChild(section(s,{cls:'slide '+themes[k%themes.length]+(s.blocks.some(function(b){return b.tall})?' beside':'')}))});
   var slides=track.querySelectorAll('.slide'),bar=el('div','deck-progress'),nav=el('nav','deck-nav'),count=el('span','count');nav.setAttribute('aria-label','Slides');
   var prev=el('button');prev.type='button';prev.setAttribute('aria-label','Previous slide');prev.appendChild(icon(I_UP));
   var next=el('button');next.type='button';next.setAttribute('aria-label','Next slide');next.appendChild(icon(I_DOWN));
@@ -631,6 +639,7 @@ def render_html(model, brand):
 # ---- diagram drawings ----
 
 _WIDTH = re.compile(r'<svg\b[^>]*?\swidth="([\d.]+)"')
+_HEIGHT = re.compile(r'<svg\b[^>]*?\sheight="([\d.]+)"')
 _SHEET_OUT = re.compile(r'<textarea data-k="(\d+)">(.*?)</textarea>', re.S)
 SHEET_CSP = ('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; '
              'img-src data:; font-src data:">')
@@ -654,9 +663,9 @@ window.almDiagrams(document,'base',{vars:@@VARS@@}).then(function(){
 
 
 def _image(svg):
-    """(data URI, width in CSS pixels or None) of a drawn SVG."""
-    m = _WIDTH.search(svg[:2000])
-    return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('ascii'), (round(float(m.group(1))) if m else None)
+    """(data URI, width in CSS pixels or None, whether it is tall for its width) of a drawn SVG."""
+    m, h = _WIDTH.search(svg[:2000]), _HEIGHT.search(svg[:2000])
+    return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('ascii'), (round(float(m.group(1))) if m else None), bool(m and h and float(h.group(1)) > .4 * float(m.group(1)))
 
 
 def _draw(sources, vars, browser=None):
@@ -708,7 +717,7 @@ def attach_images(root, model, brand):
                 warnings.append(f'a diagram in "{sec["title"]}" could not be drawn, so the document leaves it out')
                 continue
             if b['kind'] == 'diagram' and b['src'] in drawn:
-                b['img'], b['w'] = _image(drawn[b['src']])
+                b['img'], b['w'], b['tall'] = _image(drawn[b['src']])
                 del b['src']
             kept.append(b)
         sec['blocks'] = kept
