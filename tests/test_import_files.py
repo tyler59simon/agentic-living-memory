@@ -1,8 +1,11 @@
 """import --from markdown and --from list: notes other tools wrote."""
 import json, os, unittest
+from unittest.mock import patch
 
 from cli_case import Cli
+from core.folder_policy import set_folder
 from core.import_files import items, _title
+from core.init_domain import init_domain
 from core.note_folders import folder_of
 from core.repository import inventory
 
@@ -70,6 +73,46 @@ class Files(Cli):
         self.assertEqual([c['title'] for c in done['created']], ['Prefers tabs over spaces', 'Works on the billing team', 'Lives in Oslo'])
         self.assertIn('Even in Python.', self.notes()['Prefers tabs over spaces']['body'])
         self.assertEqual({n['type'] for n in self.notes().values()}, {'preference'})
+
+    def test_a_credential_in_a_list_never_reaches_a_title_or_a_part(self):
+        token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'
+        key = '-----BEGIN RSA PRIVATE KEY-----\nMIIEabc123\nMIIEdef456\n-----END RSA PRIVATE KEY-----'
+        file = self.write('m.txt', f'- Use {token} for deploys\n- A plain fact\n{key}\n- Another fact\n')
+        done = self.ok('import', str(file), '--from', 'list', '--dry-run')
+        self.assertEqual([c['title'] for c in done['created']], ['A plain fact', 'Another fact'])
+        self.ok('import', str(file), '--from', 'list', '--redact')
+        text = json.dumps([[n['title'], n['body']] for n in self.notes().values()])
+        for part in (token[4:], 'MIIEabc123', 'MIIEdef456'):
+            self.assertNotIn(part, text)
+
+    def test_two_domains_get_two_notes(self):
+        init_domain('other', [str(self.base / 'other')], self.root)
+        file = self.write('m.txt', '- One fact\n')
+        a, b = (self.run_cli('--domain', d, 'import', str(file), '--from', 'list')[1]['created'][0]['ref'].split(':')[1] for d in ('demo', 'other'))
+        self.assertNotEqual(a, b)
+
+    def test_files_never_become_maps_or_briefs(self):
+        self.write('Map.md', '---\ntype: map\n---\nThe layout of the code.\n')
+        self.assertEqual(self.ok('import', str(self.source), '--from', 'markdown')['created'][0]['type'], 'knowledge')
+        code, _, err = self.run_cli('import', str(self.source), '--from', 'markdown', '--type', 'brief')
+        self.assertIn('cannot become one', err['error']['message'])
+
+    def test_document_folders_are_left_out(self):
+        self.write('open.md', 'An open note.')
+        for name, level in (('hidden', 'hidden'), ('pages', 'searchable')):
+            self.write(f'{name}/Page.md', f'Text of the {name} page.')
+            set_folder(self.root, self.source / name, 'demo', visibility=level)
+        done = self.ok('import', str(self.source), '--from', 'markdown', '--dry-run')
+        self.assertEqual([c['title'] for c in done['created']], ['open'])
+        self.assertNotIn('hidden', json.dumps(done))
+        code, _, err = self.run_cli('import', str(self.source / 'hidden'), '--from', 'markdown')
+        self.assertIn('cannot be imported', err['error']['message'])
+
+    def test_a_link_as_the_source_is_refused(self):
+        self.write('a.md', 'Text.')
+        with patch('core.paths.is_link_or_junction', return_value=True):
+            code, _, err = self.run_cli('import', str(self.source), '--from', 'markdown')
+        self.assertIn('is a link', err['error']['message'])
 
     def test_items_and_titles(self):
         self.assertEqual(items('1. One\n2) Two\n\t more\n---\n* Three'), [(1, 'One'), (2, 'Two\nmore'), (5, 'Three')])

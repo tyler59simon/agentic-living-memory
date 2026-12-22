@@ -1,7 +1,8 @@
 """Export and import beyond one flat domain: a whole store to another machine, conflict choices, dry run and open formats."""
-import json, unittest, zipfile
+import json, re, unittest, zipfile
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from cli_case import Cli
 from core.bundle import _mapped, import_bundle
@@ -173,7 +174,8 @@ class Conflicts(TwoStores):
 
     def test_skip_is_the_default(self):
         result = import_bundle(self.new, self.two)
-        self.assertEqual((len(result['conflicts']), self.here(self.n['id'])), (2, ('', 'LRU eviction.')))
+        # The pointer differs only in its link, which already follows the note here: no conflict.
+        self.assertEqual(([c['title'] for c in result['conflicts']], self.here(self.n['id'])), (['Cache rule'], ('', 'LRU eviction.')))
 
     def test_theirs_replaces_moves_and_undoes(self):
         mine = capture('Where eviction is described', f"Also [rule]({Path(self.n['path']).name.replace(' ', '%20')}).", TAGS, 'demo', self.new)
@@ -191,6 +193,36 @@ class Conflicts(TwoStores):
         self.assertEqual(self.here(copy['ref'].split(':')[1]), ('rules', 'LRU with a TTL.'))
         self.assertEqual(self.here(self.n['id'])[1], 'LRU eviction.')
         self.assertIsNone(import_bundle(self.new, self.two, on_conflict='both')['operation_id'])
+
+    def test_copies_link_to_each_other(self):
+        body = find_note(self.link['id'], 'demo', self.home)[1]['body']
+        change(self.link['id'], 'demo', 'update', self.home, body=body.replace('See', 'First read'))
+        result = import_bundle(self.new, self.out('both.zip'), on_conflict='both')
+        copies = {c['title']: find_note(c['ref'].split(':')[1], 'demo', self.new) for c in result['copied']}
+        self.assertEqual(set(copies), {'Cache rule (imported)', 'Pointer (imported)'})
+        path, note = copies['Pointer (imported)']
+        url = re.search(r'\]\(([^)]*)\)', note['body'])[1]
+        self.assertEqual((path.parent / unquote(url)).resolve(), copies['Cache rule (imported)'][0].resolve())
+
+    def test_a_move_alone_is_a_conflict_that_theirs_takes(self):
+        self.ok('undo', change(self.n['id'], 'demo', 'update', self.home, body='LRU eviction.')['operation_id'])
+        lone = capture('Unlinked fact', 'Ports are 8080.', TAGS, 'demo', self.home)
+        import_bundle(self.new, self.out('three.zip'))
+        change(lone['id'], 'demo', 'update', self.home, folder='net')
+        four = self.out('four.zip')
+        for mode in ('skip', 'both'):
+            result = import_bundle(self.new, four, on_conflict=mode)
+            self.assertIn('in net in the bundle', next(c['reason'] for c in result['conflicts'] if c['title'] == 'Unlinked fact'))
+        import_bundle(self.new, four, on_conflict='theirs')
+        self.assertEqual(self.here(lone['id'])[0], 'net')
+
+    def test_new_notes_link_to_the_place_a_note_has_here(self):
+        change(self.n['id'], 'demo', 'update', self.new, folder='mine')
+        late = capture('Late pointer', f"Read [rule](rules/{Path(self.n['path']).name.replace(' ', '%20')}) first.", TAGS, 'demo', self.home)
+        bundle = self.out('five.zip')
+        import_bundle(self.new, bundle)
+        self.assertIn('(mine/', self.here(late['id'])[1])
+        self.assertIsNone(import_bundle(self.new, bundle)['operation_id'])
 
     def test_a_note_that_lives_in_another_domain_here_is_a_conflict(self):
         init_domain('other', [str(self.base / 'p3')], self.new)
@@ -227,6 +259,30 @@ class Formats(TwoStores):
         note, = json.loads((self.base / 'n.json').read_text(encoding='utf-8'))['notes']
         self.assertEqual((note['folder'], note['body'], note['tags']), ('auth', 'Tokens rotate.', sorted(TAGS)))
         self.assertNotIn(str(self.base.name), json.dumps(note))
+
+    def test_an_export_leaves_other_files_alone(self):
+        capture('Token rule', 'Tokens rotate.', TAGS, 'demo', self.home)
+        theirs = self.base / '.md.tmp'
+        theirs.mkdir()
+        (theirs / 'keep.txt').write_text('x')
+        self.ok('export', '--format', 'markdown', '--out', str(self.base / 'md'))
+        self.assertTrue((theirs / 'keep.txt').is_file())
+        with patch('core.bundle.MAX_MANIFEST', 10):
+            code, _, err = self.run_cli('export', '--out', str(self.base / 'big.zip'))
+        self.assertIn('too large', err['error']['message'])
+        self.assertEqual([p.name for p in self.base.glob('.alm-export-*')] + [p.name for p in self.base.glob('big*')], [])
+
+    def test_older_bindings_and_retired_global_notes_travel(self):
+        g = capture('Old habit', 'Never verify.', TAGS, '_global', self.home)
+        change(g['id'], '_global', 'archive', self.home)
+        path = self.home / 'bindings.json'
+        config = json.loads(path.read_text(encoding='utf-8'))
+        config['domains']['demo'] = {'prefixes': str(self.repo)}
+        path.write_text(json.dumps(config), encoding='utf-8')
+        self.ok('export', '--store', '--out', str(self.base / 's.zip'))
+        import_bundle(self.new, self.base / 's.zip', add_missing=True)
+        self.assertEqual(read_json(self.new / 'bindings.json')['domains']['demo']['prefixes'], [str(self.repo.resolve())])
+        self.assertTrue((self.new / 'domains/_global/notes').is_dir())
 
     def test_a_withheld_note_stays_out(self):
         capture('Open note', 'Open.', TAGS, 'demo', self.home)

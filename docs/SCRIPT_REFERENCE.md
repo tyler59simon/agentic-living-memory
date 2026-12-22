@@ -947,12 +947,12 @@ A folder that does not exist on this machine is not bound. It is listed under `u
 `import FOLDER --from markdown` makes one note of each `.md` file, and its subfolders become note folders. `import FILE --from list` makes one note of each top-level bullet or line of a text file, such as a memory list copied from another assistant.
 
 - **Title:** the frontmatter `title`, else the first `#` heading, else the file name. A list item uses its first sentence.
-- **Type:** the frontmatter `type` when this store has it, else `--type`, else `knowledge`.
+- **Type:** the frontmatter `type` when this store has it, else `--type`, else `knowledge`. Files cannot become a map or a brief.
 - **Tags:** frontmatter tags this store knows are kept, and the others are listed under `dropped_tags`. `--add-missing` adds the ones with a facet, such as `technology/redis`, but no project or system tags.
-- **Skipped, with the reason:** symbolic links, files over 64 KB, text that is not UTF-8, credentials (`--redact` replaces them) and titles close to an existing note (`--allow-similar` imports them). Hidden files and folders are left out.
+- **Skipped, with the reason:** symbolic links, files over 64 KB, text that is not UTF-8, credentials (`--redact` replaces them) and titles close to an existing note (`--allow-similar` imports them). Files and folders whose name starts with a dot are left out, and so is every registered document folder.
 - **Limits:** at most 2,000 items in one run. Links between the files are not rewritten.
 
-The hash of the text is the capture key, so a second run adds nothing. Each note records `origin: import:markdown` or `import:list`. `--dry-run` shows the result first.
+The domain and the hash of the text are the capture key, so a second run adds nothing. Each note records `origin: import:markdown` or `import:list`. `--dry-run` shows the result first.
 
 ## Duplicates and batches
 

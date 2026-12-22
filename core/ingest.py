@@ -155,7 +155,7 @@ def add(root,domain,source,entries,kind,redact=False,allow_similar=False,origin=
         if entry.get('folder'):row['folder']=entry['folder']
         if entry.get('dropped_tags'):row['dropped_tags']=entry['dropped_tags']
         if inferred:row['inferred_tags']=inferred
-        if redacted:row['redacted']=sorted(set(redacted))
+        if redacted or entry.get('redacted'):row['redacted']=sorted({*redacted,*entry.get('redacted',())})
         warnings=quality_warnings(note,root)
         if warnings:row['quality_warnings']=warnings
         created.append(row)

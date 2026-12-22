@@ -79,7 +79,7 @@ def _fields(domain,folder,note):
 
 def export(root,domain,out,types=(),tags=(),retired=False,fmt='zip',store=False,include_hidden=False):
     """Write the notes that match every filter (active ones, or all with retired) of `domain`, or with store of every domain."""
-    from .common import global_domains,load_bindings
+    from .common import global_domains,load_bindings,_entries
     from .notes import domain_folders
     from .repository import canonical_json
     from .paths import is_within
@@ -89,7 +89,7 @@ def export(root,domain,out,types=(),tags=(),retired=False,fmt='zip',store=False,
     if fmt=='markdown':
         if out.exists() and (not out.is_dir() or any(out.iterdir())):raise ValueError(f'{out} already exists and is not an empty folder; choose a new one')
     elif out.exists():raise ValueError(f'{out} already exists; choose a new file')
-    bound=load_bindings(root).get('domains',{})
+    bound={d:(e,prefixes) for d,e,prefixes in _entries(load_bindings(root))}
     names=sorted(set(domain_folders(root))|set(bound)) if store else [domain]
     # Retired notes only on request; a store is exported whole.
     rows,withheld=_selected(root,names,types,tags,retired or store,include_hidden)
@@ -111,10 +111,10 @@ def export(root,domain,out,types=(),tags=(),retired=False,fmt='zip',store=False,
         entries.append({'id':note['id'],'path':name,'sha256':hashlib.sha256(data).hexdigest()})
     exported=clock.now().isoformat(timespec='seconds')
     out.parent.mkdir(parents=True,exist_ok=True)
-    temp=out.with_name('.'+out.name+'.tmp')
+    work=Path(tempfile.mkdtemp(prefix='.alm-export-',dir=out.parent))
+    temp=work/out.name
     try:
         if fmt=='markdown':
-            shutil.rmtree(temp,ignore_errors=True)
             for name,data in files:
                 target=temp/name
                 target.parent.mkdir(parents=True,exist_ok=True)
@@ -125,14 +125,15 @@ def export(root,domain,out,types=(),tags=(),retired=False,fmt='zip',store=False,
         else:
             manifest={'schema':schema,'domain':None if store else domain,'exported':exported,'notes':entries,**registries}
             if schema==STORE_SCHEMA:manifest.update(store=store,**{'global':global_domains(root)[0]},logos={k:hashlib.sha256(v).hexdigest() for k,v in logos.items()})
-            if store:manifest['domains']={d:{'prefixes':list(e.get('prefixes') or []),'include':list(e.get('include') or [])} for d,e in bound.items() if isinstance(e,dict)}
+            if store:manifest['domains']={d:{'prefixes':[os.path.expandvars(str(p)) for p in prefixes],'include':list(e.get('include') or [])} for d,(e,prefixes) in bound.items()}
+            listing=canonical_json(manifest)
+            size=len(listing.encode('utf-8'))
+            if size>MAX_MANIFEST or total+size+sum(map(len,logos.values()))>MAX_TOTAL or any(len(v)>MAX_MEMBER for v in logos.values()):raise ValueError('The notes and logos are too large for one bundle; export one domain at a time')
             with zipfile.ZipFile(temp,'w',zipfile.ZIP_DEFLATED) as archive:
                 for name,data in files+sorted(logos.items()):archive.writestr(name,data)
-                archive.writestr('manifest.json',canonical_json(manifest))
+                archive.writestr('manifest.json',listing)
         os.replace(temp,out)
-    finally:
-        if temp.is_dir():shutil.rmtree(temp,ignore_errors=True)
-        elif temp.exists():temp.unlink()
+    finally:shutil.rmtree(work,ignore_errors=True)
     result={'ok':True,'bundle':str(out),'format':fmt,'domain':None if store else domain,'notes':len(entries),'tags':registries['tags']}
     if withheld:result['withheld']=withheld
     if store:result.update(domains=names,left_out=LEFT_OUT,warnings=['the export is not encrypted: keep it where only you can read it'])
@@ -343,7 +344,7 @@ def _import_bundle(root,source,domain,dry_run,on_conflict,add_missing,maps,stage
     from .common import global_domains
     from .governance import commit
     from .migration import rewrite_type_links
-    from .note_folders import clean,place
+    from .note_folders import clean,folder_of,place
     from .note_types import KEYED_TYPES,definition,normalize
     from .notes import taxonomy,domain_folders
     from .repository import parse_text,serialize,validate,inventory,read_json
@@ -387,6 +388,10 @@ def _import_bundle(root,source,domain,dry_run,on_conflict,add_missing,maps,stage
     moved={}
     touched=set(unknown)
     created,unchanged,conflicts,replaced,copied=[],[],[],[],[]
+    # First where each note will be, so that the links between the bundle's notes can follow the ones that live elsewhere here.
+    plan=[]
+    places={}   # where the bundle has a note: where this store has it
+    claimed=set()
     for name,own,side,folder,file_name in rows:
         note=parsed[name]
         target=names[own]
@@ -396,45 +401,59 @@ def _import_bundle(root,source,domain,dry_run,on_conflict,add_missing,maps,stage
         path=place(root,target,side=='notes',folder,file_name)
         note['path']=str(path)
         validate(note,target,stage)
-        text=serialize(note)
+        at,mine=present.get(note['id'],(None,None))
+        current=Path(mine['path']) if mine else None
+        free=current==path or not (path.exists() or path in claimed)
+        if free and (mine is None or on_conflict=='theirs'):claimed.add(path)
+        elif mine:places[path.resolve()]=current
+        plan.append((note,target,path,at,mine,current,free))
+    places={k:v for k,v in places.items() if k!=v.resolve()}
+    copies=[]
+    for note,target,path,at,mine,current,free in plan:
+        original=serialize(note)
+        text=serialize({**note,'body':rewrite_type_links(note['body'],path,places)}) if places else original
         rel=path.relative_to(root).as_posix()
         row={'ref':f"{target}:{note['id']}",'title':note['title']}
-        if note['id'] in present:
-            at,mine=present[note['id']]
-            current=Path(mine['path'])
-            if at==target and current.read_bytes().decode('utf-8').replace('\r\n','\n')==text:
-                unchanged.append(row)
+        if mine is None:
+            if not free:
+                conflicts.append({**row,'reason':f'{path.name} already exists'})
                 continue
-            if on_conflict=='both' and note.get('type') not in KEYED_TYPES:
-                new=_copy_of(normalize(note),text,target)
-                if new['id'] in present:
-                    unchanged.append({**row,'ref':f"{target}:{new['id']}"})
-                    continue
-                validate(new,target,stage)
-                changes[Path(new['path']).relative_to(root).as_posix()]=serialize(new)
-                touched.add(target)
-                copied.append({'ref':f"{target}:{new['id']}",'title':new['title'],'of':f"{at}:{note['id']}"})
-                continue
-            before=current.relative_to(root).as_posix()
-            if on_conflict=='theirs' and (rel==before or not (path.exists() or rel in changes)):
-                if rel!=before:
-                    changes[before]=None
-                    moved[current.resolve()]=path
-                changes[rel]=text
-                guard[before]=mine['revision']
-                touched|={at,target}
-                replaced.append(row)
-                continue
-            reason=f'{path.name} already exists' if on_conflict=='theirs' else 'one map per repo and one brief per project: choose this one or the bundle\'s (--on-conflict theirs)' if on_conflict=='both' else \
-                   'this ID already exists here with different content; update that note instead, or pass --on-conflict theirs or both' if at==target else f'this note is in {at} here'
-            conflicts.append({**row,'reason':reason})
+            changes[rel]=text
+            touched.add(target)
+            created.append({**row,'status':note.get('status','active')})
             continue
-        if path.exists() or rel in changes:
-            conflicts.append({**row,'reason':f'{path.name} already exists'})
+        before=current.relative_to(root).as_posix()
+        as_here=text if rel==before else serialize({**note,'body':rewrite_type_links(note['body'],current,places,moved_from=path)})
+        same=at==target and current.read_bytes().decode('utf-8').replace('\r\n','\n')==as_here
+        if same and rel==before:
+            unchanged.append(row)
             continue
-        changes[rel]=text
+        if on_conflict=='both' and not same and note.get('type') not in KEYED_TYPES:
+            copies.append((note,target,path,at,row,_copy_of(normalize(note),original,target)))
+            continue
+        if on_conflict=='theirs' and free:
+            if rel!=before:
+                changes[before]=None
+                moved[current.resolve()]=path
+            changes[rel]=text
+            guard[before]=mine['revision']
+            touched|={at,target}
+            replaced.append(row)
+            continue
+        reason=f'{path.name} already exists' if on_conflict=='theirs' else f"this note is in {folder_of(current,root) or 'no folder'} here, and in {folder_of(path,root) or 'no folder'} in the bundle" if same else \
+               'one map per repo and one brief per project: choose this one or the bundle\'s (--on-conflict theirs)' if on_conflict=='both' else \
+               'this ID already exists here with different content; update that note instead, or pass --on-conflict theirs or both' if at==target else f'this note is in {at} here'
+        conflicts.append({**row,'reason':reason})
+    # A copy links to the other copies, and to the notes here for the rest.
+    links={**places,**{path.resolve():Path(present[new['id']][1]['path'] if new['id'] in present else new['path']) for _,_,path,_,_,new in copies}}
+    for note,target,path,at,row,new in copies:
+        if new['id'] in present:
+            unchanged.append({**row,'ref':f"{target}:{new['id']}"})
+            continue
+        validate(new,target,stage)
+        changes[Path(new['path']).relative_to(root).as_posix()]=serialize({**new,'body':rewrite_type_links(new['body'],path,links)})
         touched.add(target)
-        created.append({**row,'status':note.get('status','active')})
+        copied.append({'ref':f"{target}:{new['id']}",'title':new['title'],'of':f"{at}:{note['id']}"})
     if moved:   # notes here that link to a replaced note whose file moved follow it
         for d in domain_folders(root):
             for other in inventory(d,root,retired=True):
@@ -454,7 +473,7 @@ def _import_bundle(root,source,domain,dry_run,on_conflict,add_missing,maps,stage
     if missing.unbound:result['unbound']=missing.unbound
     if dry_run:return {**result,'dry_run':True,'operation_id':None}
     if not changes:return {**result,'operation_id':None}
-    for name in unknown:
+    for name in touched:   # a domain is one that has notes/, so an import of only retired notes needs it too
         for side in ('notes','archive'):(root/'domains'/name/side).mkdir(parents=True,exist_ok=True)
     # A note with one of these IDs under another filename would pass the file checks; the guard stops it.
     result.update(commit(root,changes,'import',sorted(touched),{'source':source.name,'notes':len(created)+len(replaced)+len(copied)},
