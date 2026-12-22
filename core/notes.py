@@ -990,10 +990,10 @@ def capture(title,body,tags,domain,root=None,**metadata):
             resolved.append(ref_id)
             if revision:superseded_revisions[ref_id]=revision
         supersedes=resolved
-        if folder is None:   # a successor takes the folder of the note it replaces
-            folder=next((folder_of(n['path'],root) for i in supersedes for n in existing if n['id']==i),'')
         digesting=bool(metadata.get('sources'))
         if digesting:supersedes+=_redigested(existing,metadata['sources'],set(supersedes))
+        if folder is None:   # a successor takes the folder of the note it replaces
+            folder=next((folder_of(n['path'],root) for i in supersedes for n in existing if n['id']==i),'')
         for note in existing:
             if key and note.get('capture_key')==key and not (key.startswith(DIGEST_KEY) and note.get('status','active')!='active'):
                 # A digest key names a file and its hash: the same file content is already digested, whatever the new wording.

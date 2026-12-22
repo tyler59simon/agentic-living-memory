@@ -40,8 +40,9 @@ def folder_of(path,root=None):
     return found[1] if found else ''
 
 def inside(folder,parent):
-    """True when `folder` is `parent` or lies under it, whatever the case."""
-    folder,parent=folder.casefold(),parent.casefold()
+    """True when `folder` is `parent` or lies under it, whatever the case or Unicode form."""
+    from .paths import name_key
+    folder,parent=name_key(folder),name_key(parent)
     return not parent or folder==parent or folder.startswith(parent+'/')
 
 def spelled(root,domain,folder):
@@ -93,7 +94,7 @@ def move(root,domain,old,new):
     """One journaled write that moves every note of a folder and its subfolders, archived ones included, to another folder (a rename
     is a move). Links follow, in every domain; `updated` stays."""
     from .governance import commit
-    from .notes import _move_set
+    from .notes import _move_set,touched_domains
     from .repository import inventory,store_lock
     root=Path(root).resolve()
     old,new=clean(old),clean(new)
@@ -108,4 +109,4 @@ def move(root,domain,old,new):
             moves.append({'note':note,'target':domain,'folder':clean('/'.join(p for p in (new,folder[len(old)+1:]) if p))})
         if not moves:raise ValueError(f'No folder {old!r} in {domain}; the folders command lists them')
         changes,_=_move_set(moves,root)
-        return commit(root,changes,'folder_move',[domain],{'domain':domain,'from':old,'to':new or None,'notes':len(moves),'files':len(changes)})
+        return commit(root,changes,'folder_move',touched_domains(changes),{'domain':domain,'from':old,'to':new or None,'notes':len(moves),'files':len(changes)})

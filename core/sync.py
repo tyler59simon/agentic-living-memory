@@ -84,6 +84,15 @@ def _vault_folder(rel,domain):
     parts=str(rel or '').split('/')
     return '/'.join(parts[2:-1]) if len(parts)>2 and parts[:2]==[NOTES,domain] else None
 
+_LINK=re.compile(r'(!?\[[^\]\n]*\]\()([^)\n]*)(?=\))|(?m:^)( {0,3}\[[^\]\r\n]+\]:[^\S\r\n]*)([^\r\n]+)')
+
+def _carry_links(body,before,after):
+    """A vault edit of a note that moved: links it left as they were in `before` follow the move as they did in `after` (the same body
+    with its links rewritten); a link the edit changed, or that Obsidian adjusted itself, stays as it is."""
+    urls=lambda text:[m[2] if m[1] else m[4] for m in _LINK.finditer(text)]
+    moved={old:new for old,new in zip(urls(before),urls(after)) if old!=new}
+    return _LINK.sub(lambda m:(m[1] or m[3])+moved.get(m[2] if m[1] else m[4],m[2] if m[1] else m[4]),body) if moved else body
+
 def _prune_legacy_dirs(vault):
     legacy=vault/LEGACY
     if not legacy.is_dir() or legacy.is_symlink():return
@@ -201,6 +210,7 @@ def sync(domain,vault,root=None,trigger=None):
         applied=[]
         view_changes={}
         staging_changes={}
+        also=set()   # domains a folder move in the vault wrote to
         wrote_canonical=any(r['ok'] and not r.get('idempotent') for r in rolled[root])   # a recovered write still needs INDEX.md rebuilt
         owner={}
         def row(action,note_id,title,operation_id):
@@ -315,7 +325,7 @@ def sync(domain,vault,root=None,trigger=None):
                 deferred+=1
                 if entry:entries[note_id]=entry
                 continue
-            misplaced=None
+            misplaced=relinked=None
             wanted_folder=_vault_folder(old_rel,domain) if active and note_id in moved else None
             if wanted_folder is not None and wanted_folder!=folder_of(src,root) and _vault_folder(entry.get('overlay'),domain)==folder_of(src,root):
                 # Moved to another folder in Obsidian, and not in memory since the last sync: the note moves too, as one journaled write.
@@ -336,7 +346,9 @@ def sync(domain,vault,root=None,trigger=None):
                         log(done)
                         src,source_text,source_hash=canonical_target,new_text,new_hash
                         after_hash=after_source=source_hash
-                        note=dict(note,path=str(src))
+                        also.update(p.split('/')[1] for p in changes if p.startswith('domains/'))
+                        relinked=(note['body'],parse_text(new_text,src)['body'])
+                        note=dict(note,path=str(src),body=relinked[1])
                         rel=after_rel=note_rel(domain,src,active)
                         known_paths.add(rel)
                 except ValueError as exc:
@@ -401,6 +413,7 @@ def sync(domain,vault,root=None,trigger=None):
                 try:
                     if not proposed_note:raise ValueError('Frontmatter could not be read')
                     if proposed_note.get('id')!=note_id:raise ValueError('ID cannot change')
+                    if relinked:proposed_note['body']=_carry_links(proposed_note['body'],*relinked)
                     wanted=proposed_note.get('status') or note.get('status')
                     if wanted!=note.get('status') and wanted not in LIFECYCLE:
                         raise ValueError(f"Status '{wanted}' can't be set from the vault; ask Claude")
@@ -627,6 +640,7 @@ def sync(domain,vault,root=None,trigger=None):
             if content is None:
                 confined(root,rel).unlink(missing_ok=True)
         if wrote_canonical:reconcile(domain,root,sync_overlay=False)
+        for other in sorted(also-{domain}):reconcile(other,root,sync_overlay=False)   # its notes link to a note that moved; its own next sync copies them
         _prune_legacy_dirs(vault)
         result={'ok':True,'domain':domain,'copied':copied,'staged':staged,'conflicts':conflicts,'applied':applied,
                 'deferred':deferred+skipped,'restored':restored,'renamed':renamed,'new_vault':new_vault}

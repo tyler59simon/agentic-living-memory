@@ -1,12 +1,13 @@
 """Note folders on disk: capture, update, folders, folder move and search --folder, and every command that moves a note file."""
-import json, os, unittest
+import json, os, sqlite3, unicodedata, unittest
 from pathlib import Path
 
 from cli_case import Cli
 from core import activity
 from core.governance import merge, promote, undo
-from core.note_folders import clean, folder_of
-from core.notes import change, find_note
+from core.note_folders import clean, folder_of, inside
+from core.init_domain import init_domain
+from core.notes import capture, change, find_note
 from core.sync import build_overlay
 from core.render import render
 from core.repository import inventory
@@ -107,6 +108,22 @@ class Commands(Folders):
         rows = activity._note_rows(value['id'], value['kind'], value['created'], value['effects'])
         self.assertEqual([(r['event'], r['summary']) for r in rows], [('moved', 'moved to auth')])
 
+    def test_links_in_other_domains_stay_searchable(self):
+        init_domain('other', [str(self.base / 'other')], self.root)
+        a = self.note(folder='auth')
+        rel = Path(os.path.relpath(find_note(a['id'], 'demo', self.root)[0], self.root / 'domains/other/notes')).as_posix().replace(' ', '%20')
+        b = capture('Far pointer', f'See [it]({rel}).', ['subject/project', 'concern/decision'], 'other', self.root)
+        self.ok('folder', 'move', 'auth', 'ops')
+        path, note = find_note(b['id'], 'other', self.root)
+        self.assertIn('/ops/', note['body'])
+        with sqlite3.connect(self.root / 'domains/other/search.sqlite3') as db:
+            self.assertEqual(db.execute('SELECT revision FROM notes').fetchall(), [(note['revision'],)])
+        db.close()
+
+    def test_membership_ignores_the_unicode_form(self):
+        self.assertTrue(inside(unicodedata.normalize('NFD', 'Café/menu'), 'café'))
+        self.assertFalse(inside('Cafés', 'café'))
+
     def test_the_terminal_shows_the_tree(self):
         self.note(folder='auth')
         self.note('Keys', 'The keys.', folder='auth/tokens')
@@ -166,6 +183,24 @@ class Lifecycle(Folders):
         self.assertEqual(self.at(self.target['id'])[1], 'auth/tokens')
         self.check('notes')
 
+    def test_a_new_digest_takes_the_folder_of_the_old(self):
+        from core.digests import describe
+        project = self.base / 'project'
+        project.mkdir(exist_ok=True)
+        page = project / 'page.md'
+        ids = []
+        for text, folder in (('One.', {'folder': 'digests'}), ('Two.', {})):
+            page.write_text(text, encoding='utf-8')
+            ids.append(self.note('Digest of page', text, sources=[describe(self.root, 'demo', str(page), project)], allow_similar=True, **folder)['id'])
+        self.assertEqual([self.at(i)[:2] for i in ids], [('archive', 'digests'), ('notes', 'digests')])
+
+    def test_a_proposal_keeps_its_folder(self):
+        self.prompt('s1')
+        done = self.ok('propose', '--session', 's1', '--title', 'Staged', '--summary', 'A staged note.', '--tag', 'subject/project', '--tag', 'concern/decision', '--folder', 'auth/')
+        saved = self.ok('proposals', 'accept', done['id'], '--session', 's1')
+        note, = [n for n in inventory('demo', self.root) if n['title'] == 'Staged']
+        self.assertEqual(self.at(note['id'])[1], 'auth', saved)
+
 
 class Vault(Folders):
     def setUp(self):
@@ -209,6 +244,20 @@ class Vault(Folders):
         result = self.sync()
         self.assertEqual((result['conflicts'], self.at(self.n['id'])[1]), (0, 'ops'))
         self.assertIn('disposable', self.body(self.n['id']))
+
+    def test_links_follow_a_move_with_an_edit(self):
+        name = self.name.replace(' ', '%20')
+        p = self.note('Linked page', f'See [cache]({name}) and [web](https://example.org).', folder='auth')
+        self.sync()
+        file = Path(p['path']).name
+        text = (self.vault / 'Domains/demo/auth' / file).read_text(encoding='utf-8').replace('See', 'Read')
+        os.remove(self.vault / 'Domains/demo/auth' / file)
+        (self.vault / 'Domains/demo/ops').mkdir()
+        (self.vault / 'Domains/demo/ops' / file).write_text(text, encoding='utf-8')
+        self.sync()
+        self.assertEqual(self.at(p['id'])[1], 'ops')
+        self.assertEqual(self.body(p['id']), f'Read [cache](../auth/{name}) and [web](https://example.org).')
+        self.assertEqual((self.sync()['applied'], self.at(p['id'])[1]), ([], 'ops'))
 
     def test_memory_wins_when_both_moved(self):
         self.move('ops')

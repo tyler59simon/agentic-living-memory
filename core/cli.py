@@ -788,6 +788,9 @@ def _propose(root,data,domain,session,to_global,redact=False,cwd=None,branch_mod
     unknown=[t for t in data.get('tags') or [] if t not in known]
     if unknown:raise ValueError('Unknown tags: '+', '.join(unknown)+'; use tags that taxonomy lists')
     data=dict(data,title=title,body=format_body(data['body']))
+    if data.get('folder') is not None:
+        from .note_folders import clean as clean_folder
+        data['folder']=clean_folder(data['folder'])
     branch=_branch_of(data,target,root,cwd,_branch_mode(None,data) or branch_mode)   # the subagent's checkout; accepting keeps it
     if branch:data['branch']=branch
     warnings=quality_warnings({'title':title,'body':data['body'],'type':data.get('type') or 'knowledge'},root)
