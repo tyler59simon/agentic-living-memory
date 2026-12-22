@@ -50,7 +50,7 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Digest notes | ingest-scan [--source NAME] [--limit 50] [--changed] (`--changed`: neither current nor skipped files; read-only, subagents may run it; needs a synced index): `{ok, domain, total, counts:{new,stale,current,skipped}, shown, items:[{path, source, kind, size, status, abs, digest?, file?}]}`, ranked; capture\|update `--source PATH` (repeatable; stores `sources: [{path, sha256}]`); `scripts/ingest_run.py` (below); ingest-skip [--payload-file FILE] (`{"skipped": [{"path", "reason"}, ...], "clear": ["path", ...]}`) |
 | Views | views [--all-domains] (read-only): `{ok, views:[...]}`, one row per view (note view: `{note,domain,title,note_title,path,fresh,artifact_url,artifact_current,exists}`; agent view: `{kind:"agent",name,preset,scope,...}`); views add REF [--title SHORT]; views add --preset status\|onboarding\|decisions\|roadmap\|slide\|architecture\|design [--name NAME] [--project SLUG] [--tag TAG]... [--type TYPE]... [--ref REF]... [--request TEXT] [--title SHORT]; views build NAME [--restructure] [--model M] [--budget USD] [--dry-run] [--progress] [--runner R]; views remove REF\|NAME; views render REF\|NAME\|--all [--target local\|artifact\|pdf] [--format html\|json] [--out FILE] [--paper] [--theme] [--cover] [--contents]; views published REF\|NAME --url URL (see Views below) |
 | Wiki | wiki [--project SLUG] [--archived] [--format html\|json] [--out FILE] [--theme purple\|emerald\|emerald-light]; `wiki --agent [--project SLUG] [--format html\|json] [--out FILE] [--theme T]`; `wiki --agent --build [--project SLUG] [--restructure] [--model ALIAS] [--budget USD] [--dry-run] [--progress]` (see Wiki commands and Wiki below) |
-| Import/export | ingest [--source DIR] [--redact] [--allow-similar]; export --out FILE [--type T]... [--tag TAG]... [--all]; import FILE [--domain D] |
+| Import/export | ingest [--source DIR] [--redact] [--allow-similar]; export --out FILE [--store] [--format zip\|markdown\|json] [--type T]... [--tag TAG]... [--all]; import FILE [--domain D] [--dry-run] [--on-conflict skip\|theirs\|both] [--add-missing] [--map OLD=NEW]...; import PATH --from markdown\|list [--type T] [--add-missing] [--dry-run] [--redact] [--allow-similar] (see Bundles below) |
 | Derived views | sync VAULT; overlay-build VAULT; overlay-teardown VAULT; overlay-sync-all [--primary DOMAIN] (every domain with a managed vault; the Claude Code SessionEnd hook runs it) |
 
 ### Read results
@@ -921,13 +921,38 @@ Files with credentials are skipped unless `--redact` is given; near-duplicate ti
 
 ## Bundles
 
-`export --out FILE` writes a zip of the active domain's notes: active notes only, or every note with `--all`. `--type` (repeatable) keeps any of the types, and `--tag` (repeatable) keeps notes carrying all the given tags.
+`export --out FILE` writes a zip of the active domain's notes: active notes only, or every note with `--all`. `--type` (repeatable) keeps any of the types, and `--tag` (repeatable) keeps notes carrying all the given tags. It refuses an existing file or a path inside the store's domains.
 
-The zip holds the canonical files as they are, under `notes/` and `archive/`, plus `manifest.json` (`schema`, `domain`, `exported`, each note's `id`, `path` and `sha256`, and the tags used). It refuses an existing file or a path inside the store's domains. `import FILE` checks that every member is listed in the manifest with a matching hash and lies inside the bundle layout.
+- **`--store`** exports every domain with its retired notes, the whole tag taxonomy, custom types, projects with their logos, systems, and the folder bindings and includes of the domains. It leaves out settings, maintenance state, document folders, knowledge base sources, views, indexes, journals and backups (`left_out`). The file is not encrypted.
+- **`--format`** is `zip` (default), `markdown` (the note files in their folders, into a new or empty folder) or `json` (one file with every field and body). Only the zip can be imported as a bundle.
+- **Withheld notes** (made from a file now in a hidden document folder) stay out and are counted as `withheld`. The user at a terminal can add them with `--include-hidden`.
 
-It then adds the bundle's notes in one journaled write, keeping their IDs, to the bundle's domain, or to the domain `--domain` names, which must be bound. A note already present unchanged is listed as `unchanged`. One present with other content is a `conflict` and is not written, so update it instead. Retired notes go to `archive/`.
+The zip holds the canonical files as they are, plus `manifest.json`: `schema`, `domain`, `exported`, each note's `id`, `path` and `sha256`, and the tags, custom types, projects and systems the notes use. The registry entries in a bundle of one domain do not name folders of this machine. Schema 1 (one domain, no note folders) uses `notes/` and `archive/`, and ALM 1.2.0 can read it. Schema 2 uses `domains/D/notes/...` and `domains/D/archive/...`.
 
-Tags outside this store's taxonomy reject the import, and the message names the `taxonomy add` command to run first. Re-importing a bundle writes nothing. Neither command is auto-allowed, and subagents may run neither.
+`import FILE` checks that every member is listed in the manifest with a matching hash and lies inside the bundle layout. It then adds the notes in one journaled write, keeping their IDs and folders, to the bundle's domain, or to the bound domain `--domain` names. A bundle of a whole store takes no `--domain`. `undo` reverses the import with everything it added.
+
+| Flag | Effect |
+| --- | --- |
+| `--dry-run` | Returns the same result and writes nothing |
+| `--on-conflict skip` | A note that is here with other content stays as it is and is listed under `conflicts` (default) |
+| `--on-conflict theirs` | The bundle's version replaces it, in the bundle's folder; links to it follow (`replaced`) |
+| `--on-conflict both` | The bundle's version becomes a new note with "(imported)" in its title (`copied`). Maps and briefs stay conflicts, because a repo has one of each |
+| `--add-missing` | Adds the tags, types, projects, systems and domains this store lacks (`added`). What is already here always wins |
+| `--map OLD=NEW` | Renames a folder of the other machine, for the bindings of domains and the repos of projects and systems (repeatable) |
+
+A folder that does not exist on this machine is not bound. It is listed under `unbound` with the command that adds it. Without `--add-missing`, a missing tag, type or domain refuses the import and the message names what is missing. A second import of the same bundle writes nothing. Neither command is auto-allowed, and subagents may run neither.
+
+### Notes from other tools
+
+`import FOLDER --from markdown` makes one note of each `.md` file, and its subfolders become note folders. `import FILE --from list` makes one note of each top-level bullet or line of a text file, such as a memory list copied from another assistant.
+
+- **Title:** the frontmatter `title`, else the first `#` heading, else the file name. A list item uses its first sentence.
+- **Type:** the frontmatter `type` when this store has it, else `--type`, else `knowledge`.
+- **Tags:** frontmatter tags this store knows are kept, and the others are listed under `dropped_tags`. `--add-missing` adds the ones with a facet, such as `technology/redis`, but no project or system tags.
+- **Skipped, with the reason:** symbolic links, files over 64 KB, text that is not UTF-8, credentials (`--redact` replaces them) and titles close to an existing note (`--allow-similar` imports them). Hidden files and folders are left out.
+- **Limits:** at most 2,000 items in one run. Links between the files are not rewritten.
+
+The hash of the text is the capture key, so a second run adds nothing. Each note records `origin: import:markdown` or `import:list`. `--dry-run` shows the result first.
 
 ## Duplicates and batches
 
@@ -1097,14 +1122,14 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `domains` | none |
 | `eval` | none |
 | `eval sample` | `--days`, `--n`, `--out` |
-| `export` | `--all`, `--out`, `--tag`, `--type` |
+| `export` | `--all`, `--format`, `--include-hidden`, `--include-private`, `--out`, `--store`, `--tag`, `--type` |
 | `folder` | none |
 | `folder move` | none |
 | `folders` | `--all-domains` |
 | `help` | none |
 | `history` | `--include-hidden`, `--include-private`, `--limit`, `--markdown`, `--note` |
 | `housekeep` | none |
-| `import` | none |
+| `import` | `--add-missing`, `--allow-similar`, `--dry-run`, `--from`, `--map`, `--on-conflict`, `--redact`, `--type` |
 | `ingest` | `--allow-similar`, `--redact`, `--source` |
 | `ingest-scan` | `--changed`, `--limit`, `--source` |
 | `ingest-skip` | `--payload-file` |

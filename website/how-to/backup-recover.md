@@ -43,6 +43,20 @@ A file that is not a readable note is saved byte for byte and listed under `unre
 - **Automatic snapshots:** session housekeeping takes one at most once a day, from SessionEnd in Claude Code and from session start or end in the other agents.
 - **Safe rotation:** rotation never deletes an older snapshot that holds at least twice the notes of the new one. It lists it under `retained` with a warning, because the store may have lost a folder.
 
+## Move the store to another machine
+
+A backup restores into the store it came from. To set up a second machine, export the whole store and import it there:
+
+```shell
+alm export --store --out store.zip
+alm import store.zip --add-missing --dry-run --map C:/Users/me=/Users/me
+alm import store.zip --add-missing --map C:/Users/me=/Users/me
+```
+
+Run the first command on the old machine and the other two on the new one. `--map` renames the folders your projects are in. A project folder that does not exist yet is listed under `unbound` with the `alm bind` command to run later. The zip is not encrypted, and it leaves out settings, document folders and knowledge base sources. `alm undo OPERATION` reverses the import.
+
+`alm import FOLDER --from markdown` and `alm import FILE --from list` turn Markdown files, or a list of memories from another assistant, into notes. Add `--dry-run` to see the result first.
+
 ## Check
 
 Run `alm doctor`. It warns when no snapshot is newer than 48 hours. A store over 1,500 notes is never snapshotted automatically, and doctor says so:

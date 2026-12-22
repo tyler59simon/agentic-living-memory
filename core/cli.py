@@ -160,7 +160,7 @@ def _type_name(value):
     raise argparse.ArgumentTypeError(f'invalid note type {value!r}; built-in types: '+', '.join(NOTE_TYPES))
 
 # Commands whose --type is a note type (log has a --type of its own).
-NOTE_TYPE_ARGS={'replace','capture','propose','update','timeline','export','search','views'}
+NOTE_TYPE_ARGS={'replace','capture','propose','update','timeline','export','import','search','views'}
 
 def _check_type_args(args,root):
     """Unknown --type values name the store's types, built-in and custom (argparse cannot: custom types live in the store)."""
@@ -811,7 +811,7 @@ def _maintenance_hint(root):
 
 HELP={'setup':'Choose or move the shared memory folder','upgrade':'Install the newest release (the latest branch) from the source checkout','bind':'Bind a domain to project folders or include another domain','unbind':'Remove a domain binding','capture':'Save a note','propose':'Stage a draft note for the main agent (subagents)','proposals':'List, show, accept or reject staged notes and page edits','job':'Model work waiting for this session: list, show, submit or drop','search':'Find notes, pages, sources and links; list notes','read':'Show one note',
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
- 'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip file','import':'Import an exported zip','confirm':'Mark a note still true',
+ 'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip, a Markdown folder or JSON','import':'Import an exported zip, Markdown files or a list','confirm':'Mark a note still true',
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
  'rewrite':'Rewrite several note bodies','folder':'Move or rename a note folder','folders':'List note folders with their note counts','replace':'Replace one text in every note of a domain, after a preview','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
@@ -1170,12 +1170,23 @@ def build_parser():
     p.add_argument('--redact',action='store_true',help="Replace credentials with <redacted type='KIND'/> instead of skipping the file")
     p.add_argument('--allow-similar',action='store_true')
     p=sub('export')
-    p.add_argument('--out',type=Path,required=True,help='New .zip file, outside the store')
+    p.add_argument('--out',type=Path,required=True,help='New file, or with --format markdown a new or empty folder, outside the store')
+    p.add_argument('--format',choices=['zip','markdown','json'],default='zip',help='zip: a bundle that import reads (default); markdown: the note files in their folders; json: every note with its fields in one file')
+    p.add_argument('--store',action='store_true',help='Every domain with its retired notes, tags, types, projects and systems, to move to another machine')
+    p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='Export notes withheld because a file they were made from is now in a hidden document folder (user only; refused to agents)')
     p.add_argument('--type',type=_type_name,action='append')
     p.add_argument('--tag',action='append',default=[],help='Only notes with this tag (repeatable: all must match)')
     p.add_argument('--all',action='store_true',help='Include superseded, archived and resolved notes')
     p=sub('import')
-    p.add_argument('file',type=Path)
+    p.add_argument('file',type=Path,help='A zip that export wrote; with --from, a folder of Markdown files or a text file')
+    p.add_argument('--from',dest='source_kind',choices=['bundle','markdown','list'],default='bundle',help='bundle: a zip that export wrote (default); markdown: a folder of .md files, one note each; list: a text file, one note per bullet or line')
+    p.add_argument('--dry-run',action='store_true',help='Show what the import would do and write nothing')
+    p.add_argument('--on-conflict',choices=['skip','theirs','both'],help="A note that is here with other content. skip: keep the one here (default); theirs: take the bundle's; both: add the bundle's as a new note")
+    p.add_argument('--add-missing',action='store_true',help='Add the tags, note types, projects, systems and domains the import needs and this store lacks (files: tags only)')
+    p.add_argument('--map',action='append',default=[],metavar='OLD=NEW',help='A folder of the other machine and its folder here, for domains and projects (repeatable)')
+    p.add_argument('--type',type=_type_name,help='--from markdown or list: the type of a note that names none (default: knowledge)')
+    p.add_argument('--redact',action='store_true',help='--from markdown or list: replace credentials instead of skipping the item')
+    p.add_argument('--allow-similar',action='store_true',help='--from markdown or list: import an item whose title is close to an existing note')
     p=sub('confirm')
     p.add_argument('reference')
     p.add_argument('--expected-revision',help=REV_HELP)
@@ -2993,15 +3004,26 @@ def _cmd_ingest_ops(args,root,domain,cwd,session,subs):
     cmd=args.command
     if cmd=='import':
         from .bundle import import_bundle
-        return import_bundle(root,args.file,args.domain)
-    if not domain:
+        files={'--type':args.type,'--redact':args.redact,'--allow-similar':args.allow_similar}
+        bundles={'--on-conflict':args.on_conflict,'--map':args.map}
+        if args.source_kind=='bundle':
+            wrong=[k for k,v in files.items() if v]
+            if wrong:raise ValueError(', '.join(wrong)+' goes with --from markdown or --from list')
+            return import_bundle(root,args.file,args.domain,args.dry_run,args.on_conflict or 'skip',args.add_missing,args.map)
+        wrong=[k for k,v in bundles.items() if v]
+        if wrong:raise ValueError(', '.join(wrong)+' goes with a bundle')
+        if not domain:
+            raise ValueError(UNBOUND)
+        from .import_files import import_files
+        return import_files(root,domain,args.file,args.source_kind,args.type or 'knowledge',args.redact,args.allow_similar,args.add_missing,args.dry_run)
+    if not domain and not (cmd=='export' and args.store):
         raise ValueError(UNBOUND)
     if cmd=='ingest':
         from .ingest import ingest,default_source
         return ingest(root,domain,args.source or default_source(cwd),args.redact,args.allow_similar)
     if cmd=='export':
         from .bundle import export
-        return export(root,domain,args.out,args.type or (),args.tag,args.all)
+        return export(root,domain,args.out,args.type or (),args.tag,args.all,args.format,args.store,_sees_withheld(args))
     if cmd=='ingest-scan':
         from .digests import scan
         return scan(root,domain,args.source,max(1,min(100000,args.limit)),args.changed,load_bindings(root))

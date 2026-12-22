@@ -10,9 +10,19 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 - **Replace across notes:** `alm replace OLD NEW` shows every match in a domain's active notes, and `--apply --expected-revision R` writes them in one operation that `undo` reverses. It leaves titles and `[[links]]` alone and lists the titles that hold the old text.
 - **Note folders:** `capture --folder auth/tokens` and `update REF --folder PATH` keep notes in real subfolders of `domains/DOMAIN/notes/`. `folders` lists them, `folder move OLD NEW` moves or renames one with its subfolders and archived notes, and `search --folder` looks in one. Archive, restore, merge and promote keep a note's folder.
 - **Folders in Obsidian:** the vault shows the same folders. A note moved to another folder in Obsidian moves in the store too, where the sync used to move it back.
+- **Move to another machine:** `export --store` writes every domain with its tags, types, projects, systems and folder bindings to one zip. `import FILE --add-missing` adds all of it to another store in one write, and `--map OLD=NEW` renames folders on the way.
+- **Import preview and conflicts:** `import --dry-run` shows the result first. `--on-conflict theirs` or `both` takes or adds the bundle's version of a note that differs here.
+- **Open formats:** `export --format markdown` writes the note files in their folders, and `--format json` writes one JSON file.
+- **Notes from other tools:** `import FOLDER --from markdown` and `import FILE --from list` turn Markdown files, or a list of memories, into notes.
+
+### Changes
+
+- `export` leaves out notes that `read` withholds and counts them as `withheld`. `--include-hidden` adds them (the user at a terminal only).
+- `import` lists a note as a conflict when it already exists in another domain of the store, where it used to add a second note with the same ID.
 
 ### Compatibility
 
+- ALM 1.2.0 cannot import a bundle of a whole store or of notes in folders. It still reads a bundle of one domain without folders.
 - ALM 1.2.0 and older read notes in folders, but put a note back at the top level when they archive or restore it.
 
 ## [1.2.0] - 2026-12-13
