@@ -69,7 +69,7 @@ html.deck body{overflow:hidden}
 .slide .where{position:absolute;left:max(5vw,20px,calc((100% - 1320px)/2));bottom:30px;width:auto;max-width:60%;font-size:.95rem;font-weight:650;color:var(--muted)}
 .slide .stuff{display:flex;flex-direction:column;gap:1.4rem}
 .slide .block>h3{font-size:1.15rem;color:var(--ink)}
-.points{list-style:none;margin:0;padding:0;font-size:clamp(16px,1.45vw,20px);line-height:1.45}
+.points{list-style:none;margin:0;overflow-wrap:anywhere;padding:0;font-size:clamp(16px,1.45vw,20px);line-height:1.45}
 .points h4{margin:0 0 .3rem;font-size:1.25em;line-height:1.15;letter-spacing:-.015em;font-weight:750}
 .points p{margin:0;color:var(--sub)}
 .points .when{display:block;font-weight:800;font-size:1.5em;letter-spacing:-.02em;line-height:1.1;margin-bottom:.25rem;font-variant-numeric:tabular-nums}
@@ -115,20 +115,21 @@ html.deck body{overflow:hidden}
 .slide .points{font-size:calc(clamp(16px,1.45vw,20px)*var(--k,1))}
 .slide .prose{font-size:calc(clamp(18px,1.9vw,26px)*var(--p,1))}
 .slide .bubbles{flex-wrap:nowrap}
-.pair .bubble{width:15vw}.pair .bubble:nth-child(2){width:12vw}.pair .bubble:nth-child(3){width:13vw}.pair .bubble:nth-child(4){width:11vw}
-.pair .bubble b{font-size:3.4vw}.pair .bubble b.date{white-space:nowrap;font-size:1.5vw}
+.pair .bubble{width:min(15vw,220px)}.pair .bubble:nth-child(2){width:min(12vw,176px)}.pair .bubble:nth-child(3){width:min(13vw,190px)}.pair .bubble:nth-child(4){width:min(11vw,161px)}
+.pair .bubble b{font-size:min(3.4vw,50px)}.pair .bubble b.date{font-size:min(1.5vw,22px)}
 .cover .words{width:58%}
-.s-river{gap:0}
-.s-river .wave{display:block;width:100%;height:auto;overflow:visible;margin:1.6rem 0 1.2rem}
+.s-river{gap:0}.s-river .block>h3{margin-top:.8rem}
+.s-river .wave{display:block;width:100%;height:auto;overflow:visible;margin:calc(1.6rem - var(--t,0)*1rem) 0 calc(1.2rem - var(--t,0)*.6rem)}
 .s-river .points{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
 .s-river .points li{padding:0 1.3rem;text-align:center}
 .s-river .points li>.disc{display:none}
 .s-arcs,.s-words{padding-left:46%}
+.s-arcs{gap:calc(2rem - var(--t,0)*.5rem)}.s-arcs .stuff{gap:1.1rem}.s-arcs .block{gap:.5rem}
 .s-arcs h2,.s-words h2{font-size:clamp(26px,calc(3.6vw*var(--h,1)),52px)}
 .s-arcs .where,.s-words .where,.s-leaves .where,.s-wide .where{left:auto;right:12.5rem;text-align:right;max-width:34%}
 .s-arches .points{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:1.4rem;align-items:end}
-.s-arches .points li{border-radius:14rem 14rem 2rem 2rem;padding:2rem 1.8rem 1.8rem;text-align:center;min-height:21rem;display:flex;flex-direction:column;align-items:center;background:var(--soft)}
-.s-arches .points li:nth-child(even){min-height:24rem}
+.s-arches .points li{border-radius:14rem 14rem 2rem 2rem;padding:2rem 1.8rem 1.8rem;text-align:center;min-height:calc(21rem - var(--t,0)*2.6rem);display:flex;flex-direction:column;align-items:center;background:var(--soft)}
+.s-arches .points li:nth-child(even){min-height:calc(24rem - var(--t,0)*2.6rem)}
 .s-arches .disc{width:6.5rem;height:6.5rem;margin-bottom:1.3rem}
 .s-arches .disc svg{width:46px;height:46px}
 .s-leaves{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:3rem;align-items:center;align-content:center}
@@ -140,13 +141,14 @@ html.deck body{overflow:hidden}
 .s-leaves .points[style*="--n:3"] li:first-child{grid-column:1/-1}
 .s-tall{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:center;align-content:center;gap:3rem}
 .s-tall h2{font-size:clamp(26px,calc(3.9vw*var(--h,1)),56px)}
-.s-tall .plate-scroll img{max-height:66vh}
+.s-tall .plate-scroll img{max-height:calc(66vh - var(--t,0)*1.9rem)}
 .s-facts .stuff{flex-direction:row;align-items:center;gap:3rem}.s-facts .stuff>*{flex:1 1 0}.s-facts .block-facts{flex:none}
-.s-wide .plate-scroll img{max-height:36vh}.s-wide.pair .plate-scroll img{max-height:26vh}
+.s-wide .plate-scroll img{max-height:calc(35vh - var(--t,0)*1.9rem)}.s-wide.pair .plate-scroll img{max-height:calc(26vh - var(--t,0)*1.9rem)}
 .s-wide.pair{gap:1.2rem}.s-wide.pair h2{font-size:calc(3.3vw*var(--h,1));max-width:36ch}.s-wide.pair .stuff{gap:1rem}
 }
 @media screen and (max-width:899px){
 .slide{justify-content:flex-start;gap:1.4rem;padding-top:0}
+.slide .where{position:static;max-width:none;margin-top:auto}
 .slide .art:not(.phone){display:none}
 .slide .phone{position:static;flex:none;width:100vw;height:auto;margin:0 calc(-1*max(5vw,20px))}
 .slide .plate-scroll img{max-height:78vh}.s-wide .plate-scroll img{min-width:640px!important}
@@ -230,7 +232,7 @@ function bubbles(b){
   b.entries.forEach(function(e){var c=el('div','bubble');c.appendChild(el('b',e.metric==='last_updated'?'date':null,fmt(e.metric,e.value)));c.appendChild(el('span',null,e.label));g.appendChild(c)});
   return g;
 }
-var CARD_SHAPES=@@SHAPES@@,used=0;
+var CARD_SHAPES=@@SHAPES@@,used=0,last='';
 // The shape of a slide: its first diagram or figures decide, then its points; cards take the next card shape.
 function shapeOf(s){
   var kinds=s.blocks.map(function(b){return b.kind}),d=s.blocks.filter(function(b){return b.kind==='diagram'})[0];
@@ -240,25 +242,27 @@ function shapeOf(s){
   if(s.blocks.length>1)return 'arcs';
   var n=(s.blocks[0].entries||[]).length;
   if(kinds[0]==='timeline')return n>2?'river':'arcs';
-  if(kinds[0]==='cards'){var shape=CARD_SHAPES[used++%CARD_SHAPES.length];return n>2?shape:'arcs'}
+  if(kinds[0]==='cards'){if(n<3)return 'arcs';if(CARD_SHAPES[used%CARD_SHAPES.length]===last)used++;return CARD_SHAPES[used++%CARD_SHAPES.length]}
   return 'words';
 }
 var SHAPE_ART={arcs:'arcs',words:'words',arches:'corner',leaves:'low',tall:'side',wide:'sweep',facts:'corner'};
 // How much smaller the words of a slide are drawn, from how many there are: a slide does not scroll in a presentation or a print.
 function shrink(room,length,least){return Math.max(least,Math.min(1,Math.sqrt(room/Math.max(1,length)))).toFixed(3)}
 function fit(w,s,shape){
-  var most=0,sum=0,words=0,n=1;
+  var most=0,sum=0,words=0,n=1,titles=0;   // titles: the lines that block titles take
   s.blocks.forEach(function(b){
+    if(b.title)titles+=Math.ceil(b.title.length/(shape==='tall'?44:shape==='arcs'||shape==='leaves'?52:90));
     if(b.kind==='prose'||b.kind==='diagram')words+=plain(b.text).length;
     if(b.kind!=='cards'&&b.kind!=='timeline')return;
-    n=b.entries.length;b.entries.forEach(function(e){var size=plain(e.title).length*1.6+plain(e.text).length+(e.when==null?0:36);most=Math.max(most,size);sum+=size})});
-  w.style.setProperty('--h',shrink(76,plain(s.lead).length,.5));
-  w.style.setProperty('--k',shape==='arcs'?shrink(540,sum+words*1.5+(s.blocks.length>1?150:0),.7):shape==='facts'?shrink(420,sum,.7):shrink(shape==='leaves'?136:148,shape==='leaves'?most:most*n/4,.7));
+    n=b.entries.length;b.entries.forEach(function(e){var size=plain(e.title).length*2.2+plain(e.text).length+(e.when==null?0:36);most=Math.max(most,size);sum+=size})});
+  w.style.setProperty('--t',titles);most*=1+.3*titles;sum+=100*titles;
+  w.style.setProperty('--h',shrink(76,plain(s.lead).length*(1+.25*titles),.5));
+  w.style.setProperty('--k',shape==='arcs'?shrink(540,sum+words*1.5+(s.blocks.length>1?150:0),.66):shape==='facts'?shrink(420,sum,.7):shrink(shape==='leaves'?136:148,shape==='leaves'?most:most*n/4,.66));
   if(words>(shape==='tall'?150:shape==='wide'&&s.blocks.length>1?0:1e9))w.classList.add('full');   // its words reach down to where the ribbon would run
   w.style.setProperty('--p',shrink(shape==='words'?400:shape==='arcs'?160:280,words,.62));
 }
 function slide(s,theme,k){
-  var shape=shapeOf(s),w=el('section','slide '+theme+' s-'+shape+(s.blocks.length>1?' pair':'')),head=el('div'),h=el('h2');w.id=s.id;
+  var shape=last=shapeOf(s),w=el('section','slide '+theme+' s-'+shape+(s.blocks.length>1?' pair':'')),head=el('div'),h=el('h2');w.id=s.id;
   inline(h,s.lead.replace(/([^.])\.$/,'$1'));
   fit(w,s,shape);if(SHAPE_ART[shape])w.appendChild(ART[w.classList.contains('full')?'corner':SHAPE_ART[shape]]());
   w.appendChild(phone(k+1));head.appendChild(h);w.appendChild(head);

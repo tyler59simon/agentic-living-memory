@@ -42,8 +42,8 @@ TAGS_MAX, TYPES_MAX, NOTES_MAX = 12, 12, 60   # NOTES_MAX: notes offered to the 
 SEARCH_LIMIT = 100
 WORDS_MIN, WORDS_MAX = 50, 5_000
 WRITE_MODEL, DESIGN_MODEL, DEFAULT_BUDGET = 'sonnet', 'opus', '3.00'
-BLOCKS_MAX, BLOCK_TITLE_MAX, ENTRY_TITLE_MAX, ENTRY_TEXT_MAX, PROSE_MAX, SLIDE_PROSE_MAX = 6, 100, 100, 700, 6_000, 600
-SLIDE = {'blocks': 2, 'cards': 4, 'timeline': 5, 'facts': 4, 'register': 4, 'text': 180}   # a slide has to fit one screen
+BLOCKS_MAX, BLOCK_TITLE_MAX, ENTRY_TEXT_MAX, PROSE_MAX, SLIDE_PROSE_MAX = 6, 100, 700, 6_000, 600
+SLIDE = {'blocks': 2, 'cards': 4, 'timeline': 5, 'facts': 4, 'register': 4, 'text': 180, 'title': 50}   # a slide has to fit one screen
 ENTRIES_MAX = {'cards': 12, 'timeline': 20, 'facts': 8, 'register': SOURCES_MAX, 'items': SOURCES_MAX}
 ITEMS_DEFAULT, ITEMS_MAX, SOON_DAYS = 8, 20, 7
 WHEN = re.compile(r'[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?|-Q[1-4])?')
@@ -175,8 +175,8 @@ Cite every claim: put a marker such as [N3] at the end of the sentence or clause
 
 
 def _most(layout, what):
-    """The most blocks, characters of an entry's text, or entries of a block kind that a section of the layout may have."""
-    most = {'blocks': BLOCKS_MAX, 'text': ENTRY_TEXT_MAX, **ENTRIES_MAX}[what]
+    """The most blocks, characters of a title or of an entry's text, or entries of a block kind that a section of the layout may have."""
+    most = {'blocks': BLOCKS_MAX, 'text': ENTRY_TEXT_MAX, 'title': BLOCK_TITLE_MAX, **ENTRIES_MAX}[what]
     return min(most, SLIDE.get(what, most)) if layout == 'deck' else most
 
 
@@ -198,10 +198,10 @@ def outline_schema(layout):
 
 def section_schema(layout):
     icon = {'icon': {'type': ['string', 'null'], 'enum': [*ICONS, None]}} if layout == 'deck' else {}
-    entry = _schema({'title': _str(ENTRY_TITLE_MAX, null=True), 'text': _str(_most(layout, 'text'), null=True), 'when': _str(10, null=True),
+    entry = _schema({'title': _str(_most(layout, 'title'), null=True), 'text': _str(_most(layout, 'text'), null=True), 'when': _str(10, null=True),
                      'note': _str(8, NOTE_KEY, null=True), 'metric': {'type': ['string', 'null'], 'enum': [*METRICS, None]}, **icon},
                     ['title', 'text', 'when', 'note', 'metric', *icon])
-    block = _schema({'kind': {'type': 'string', 'enum': list(LAYOUTS[layout]['blocks'])}, 'title': _str(BLOCK_TITLE_MAX, null=True),
+    block = _schema({'kind': {'type': 'string', 'enum': list(LAYOUTS[layout]['blocks'])}, 'title': _str(_most(layout, 'title'), null=True),
                      'text': _str(PROSE_MAX, null=True), 'note': _str(8, NOTE_KEY, null=True), 'diagram': {'type': ['integer', 'null'], 'minimum': 1},
                      'entries': {'type': ['array', 'null'], 'maxItems': SOURCES_MAX, 'items': entry},
                      'state': {'type': ['string', 'null'], 'enum': [*STATES, None]}, 'limit': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': ITEMS_MAX}},
@@ -354,7 +354,7 @@ def validate_section(report, manifest, titles, layout):
         kind = b['kind']
         if kind not in allowed:
             raise WikiError(f'{where}: this layout has no {str(kind)[:20]!r} blocks; it uses ' + ', '.join(allowed))
-        out = {'kind': kind, 'title': _opt_line(b.get('title'), f'the title of {where}', BLOCK_TITLE_MAX)}
+        out = {'kind': kind, 'title': _opt_line(b.get('title'), f'the title of {where}', _most(layout, 'title'))}
         entries = b.get('entries') or []
         if not isinstance(entries, list) or any(not isinstance(e, dict) or not set(e) <= set(ENTRY_FIELDS) for e in entries):
             raise WikiError(f'the entries of {where} are each {{' + ', '.join(ENTRY_FIELDS) + '}')
@@ -370,7 +370,7 @@ def validate_section(report, manifest, titles, layout):
             out['entries'] = []
             for e in entries:
                 refs.append(_note_key(e.get('note'), notes, where))
-                out['entries'].append({'title': _title(e.get('title'), f'a card title in {where}', ENTRY_TITLE_MAX),
+                out['entries'].append({'title': _title(e.get('title'), f'a card title in {where}', _most(layout, 'title')),
                                        'text': text(e.get('text'), f'a card text in {where}', _most(layout, 'text'), True),
                                        **({'icon': e.get('icon') if e.get('icon') in tuple(ICONS) else None} if layout == 'deck' else {})})
         elif kind == 'timeline':
@@ -383,7 +383,7 @@ def validate_section(report, manifest, titles, layout):
                 if when not in manifest['dates']:
                     raise WikiError(f'{where}: no source states the date {when}; use only dates the sources give')
                 body = e.get('text')
-                out['entries'].append({'when': when, 'title': _title(e.get('title'), f'a timeline title in {where}', ENTRY_TITLE_MAX),
+                out['entries'].append({'when': when, 'title': _title(e.get('title'), f'a timeline title in {where}', _most(layout, 'title')),
                                        'text': None if body is None or not str(body).strip() else text(body, f'a timeline text in {where}', _most(layout, 'text'), True)})
             out['entries'].sort(key=lambda e: _chronological(e['when']))
         elif kind == 'facts':
@@ -404,7 +404,7 @@ def validate_section(report, manifest, titles, layout):
                     continue
                 rows.add(note)
                 refs.append(note)
-                out['entries'].append({'note': note, 'title': _title(e.get('title'), f'a register title in {where}', ENTRY_TITLE_MAX),
+                out['entries'].append({'note': note, 'title': _title(e.get('title'), f'a register title in {where}', _most(layout, 'title')),
                                        'text': text(e.get('text'), f'a register text in {where}', _most(layout, 'text'), True)})
         elif kind == 'items':
             if b.get('state') not in STATES:

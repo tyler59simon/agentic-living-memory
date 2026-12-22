@@ -135,6 +135,8 @@ class Validation(unittest.TestCase):
                 ([self.block('cards',entries=[self.entry(title='t',text='Since 2026-11-03, 14.5% more.')])],'no source states 2026-11-03, 14.5%','free'),
                 ([self.block('cards',entries=[self.entry(title='t',text='x')]*5)],'needs 1 to 4 entries','deck'),
                 ([self.block('cards',entries=[self.entry(title='t',text='x'*181)])],'at most 180','deck'),
+                ([self.block('cards',entries=[self.entry(title='t'*51,text='x')])],'50','deck'),
+                ([self.block('cards',title='t'*51,entries=[self.entry(title='t',text='x')])],'50','deck'),
                 ([self.block('prose',text='x')]*3,'1 to 2','deck'),
                 ([self.block('register',entries=[self.entry(title='t',text='x')])],'names its note','free')):
             with self.assertRaisesRegex(wa.WikiError,text):self.check(blocks,layout)
@@ -431,5 +433,25 @@ class Browser(unittest.TestCase):
                          '<style>a{min-height:800px;top:calc(400px - 1px);height:4px}</style><p style="height: 400px">')
         for text in ('<p>Set height:100vh; on the root.</p>','<script type="application/json">{"text":"a height:100vh; rule"}</script>'):self.assertEqual(browser_print.fixed_height(text),text)
         self.assertEqual(browser_print.fixed_height('<style>url(data:font/woff2;base64,A/5vh/b+5vh=)</style>'),'<style>url(data:font/woff2;base64,A/5vh/b+5vh=)</style>')
+
+@unittest.skipUnless(os.environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw the deck in the installed browser')
+class DeckInABrowser(unittest.TestCase):
+    TEXT=('A step that the reader can follow, in the words that a real note would use for it. '*3)[:co.SLIDE['text']]
+    def cards(self,count,**kw):return dict({'kind':'cards','title':None,'entries':[{'title':'LIVING_MEMORY_MAINTENANCE_CHILD','text':self.TEXT,'icon':'lock'}]*count},**kw)
+    def page(self,slides):
+        model={'layout':'deck','form':'Slide deck','title':'A deck','summary':'What it holds.','project':'Hive','today':'2026-12-22','soon_days':7,
+               'sections':[{'id':f's{k}','title':'Part','lead':'One headline that has about twelve words in it, and no more words.','blocks':b} for k,b in enumerate(slides)]}
+        return cl.render_html(model,{'name':'Hive','logo':None,'off':False,'colors':None})
+    def test_a_full_slide_prints_on_one_page(self):
+        svg='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22360%22 height=%22900%22/%3E';title='A block title that is as long as a deck permits it'
+        drawing=lambda tall:{'kind':'diagram','title':title,'text':self.TEXT,'img':svg,'w':360 if tall else 1100,'tall':tall}
+        slides=[[self.cards(4,title=title)] for _ in range(4)]+[[drawing(True)],[drawing(False)],[self.cards(3,title=title),{'kind':'prose','title':title,'text':self.TEXT[:90]}]]
+        self.assertEqual(co.convert(self.page(slides),'pdf')[1]['pages'],1+len(slides))
+    def test_neighbouring_card_slides_have_different_shapes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'deck.html';path.write_text(self.page([[self.cards(n)] for n in (2,3,4,4,3,4)]+[[],[{'kind':'diagram','title':None,'text':None,'src':'flowchart LR\n a-->b'}]]),encoding='utf-8')
+            dom=browser_print.dump_dom(browser_print._resolve(None)[0],folder,path,1)
+        self.assertEqual(re.findall(r'class="slide t-\w+ s-(\w+)',dom),['arcs','river','arcs','arches','leaves','river','words','wide'])
 
 if __name__=='__main__':unittest.main()
