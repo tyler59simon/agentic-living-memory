@@ -159,7 +159,7 @@ def _type_name(value):
     raise argparse.ArgumentTypeError(f'invalid note type {value!r}; built-in types: '+', '.join(NOTE_TYPES))
 
 # Commands whose --type is a note type (log has a --type of its own).
-NOTE_TYPE_ARGS={'capture','propose','update','timeline','export','search','views'}
+NOTE_TYPE_ARGS={'replace','capture','propose','update','timeline','export','search','views'}
 
 def _check_type_args(args,root):
     """Unknown --type values name the store's types, built-in and custom (argparse cannot: custom types live in the store)."""
@@ -391,7 +391,6 @@ def _update_body(args,base,note_type=None,root=None):
     """The body an update's section flags leave: replace flags overwrite their section, add flags extend it."""
     from . import note_format
     if args.replace:
-        if args.body is not None or args.body_file:raise ValueError('--replace edits the stored body and cannot be combined with --body or --body-file')
         base=note_format.replace_text(base,args.replace)
     if _item_args(args) and (args.action or args.done or args.replace_actions):
         raise ValueError('--item changes one action item in place and cannot be combined with --action, --done or --replace-actions')
@@ -2207,6 +2206,11 @@ def _cmd_update(args,root,domain,cwd,session,subs):
         current=find_note(n,d,root)[1]
         stored=current['body']
         replaced={}
+        if args.replace:   # a moved note is stale, whatever its text says now
+            from .notes import check_revision
+            if 'body' in values:
+                raise ValueError('--replace edits the stored body and cannot be combined with a new body (--body, --body-file or a payload body)')
+            check_revision(current['revision'],_need_revision(values.get('expected_revision') or args.expected_revision,args.reference),f'{d}:{n}')
         if any(getattr(args,k) for k in SECTION_ARGS+AMEND_ARGS) or _item_args(args):
             values['body']=_update_body(args,values['body'] if 'body' in values else stored,args.type or current.get('type'),root)
         if isinstance(values.get('body'),str):
@@ -2908,11 +2912,12 @@ def _cmd_governance_ops(args,root,domain,cwd,session,subs):
             if args.expected_revision:
                 raise ValueError('--expected-revision goes with --apply')
             return text_replace.plan(root,domain,args.old,args.new,filters,args.word)
+        check=None
         if args.session:
-            from .private import overlap
-            if overlap(_session_state(root,args.session),[('new',args.new)]):
-                raise ValueError('private_content conflict: the new text repeats text the user marked <private>; leave it out of memory')
-        return text_replace.apply(root,domain,args.old,args.new,filters,args.word,args.expected_revision)
+            from .private import check as private_check
+            state=_session_state(root,args.session)
+            check=lambda values:private_check(state,values)
+        return text_replace.apply(root,domain,args.old,args.new,filters,args.word,args.expected_revision,check)
     if cmd=='undo':
         from .governance import undo,operation_root
         return undo(operation_root(root,args.operation_id),args.operation_id,args.include_private)

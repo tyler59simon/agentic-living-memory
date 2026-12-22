@@ -81,6 +81,15 @@ def _receipt(r):
         for item in r.get(key) or []:lines.append(f'  {key}: '+(f"{item.get('ref','')}  {item.get('title','')}".strip() if isinstance(item,dict) else str(item)))
     return lines
 
+def _replacement(r):
+    """`replace` without --apply: every match with its line, then the revision that --apply needs (in `next`)."""
+    lines=[f"{r['matches']} match(es) in {len(r['notes'])} note(s) of {r['domain']}"]
+    for n in r['notes']:lines+=['',f"{n['title']}  {n['ref']}"]+[f"  line {m['line']}: {m['text']}" for m in n['matches']]
+    if r.get('titles'):lines+=['','Titles that hold the text:']+[f"  {t['title']}  {t['ref']}" for t in r['titles']]
+    if r.get('links_kept'):lines+=['',f"{r['links_kept']} match(es) inside [[links]] stay as they are."]
+    if r.get('withheld'):lines+=['',f"{r['withheld']} withheld note(s) were not searched."]
+    return lines+['',r['next']]   # not wrapped: it holds the flags to copy
+
 def _rows(r):
     lines=[]
     for key in LISTS:
@@ -230,6 +239,7 @@ def render(result):
     elif 'enabled' in result and 'domains' in result and 'limits' in result and 'accounting' in result:lines=_maintenance_status(result)
     elif isinstance(result.get('domains'),list) and 'aliases' in result:lines=_domains(result)
     elif isinstance(result.get('entries'),list) and 'level_setting' in result:lines=_logs(result)
+    elif result.get('applied') is False and isinstance(result.get('notes'),list):lines=_replacement(result)
     elif isinstance(result.get('views'),list):lines=_named_list(result,'views')
     elif isinstance(result.get('projects'),list):lines=_named_list(result,'projects')
     elif isinstance(result.get('systems'),list):lines=_named_list(result,'systems')

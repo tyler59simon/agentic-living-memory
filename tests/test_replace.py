@@ -1,9 +1,14 @@
 """update --replace (one exact text in one note) and the replace command (one text in every note of a domain)."""
 import json, unittest
+from unittest.mock import patch
 
 from cli_case import Cli
 from core.notes import find_note
+from core.digests import CLOSED
 from core.note_format import replace_text
+from core.render import render
+from core.repository import serialize
+from core.text_replace import apply
 
 
 class OneNote(Cli):
@@ -51,7 +56,7 @@ class OneNote(Cli):
             replace_text('aaa', [('aa', 'b')])
 
 
-class ManyNotes(Cli):
+class Store(Cli):
     def setUp(self):
         super().setUp()
         self.a = self.note(title='Billing calls', body='The billing-api is slow. Use billing-api v2.')
@@ -61,6 +66,8 @@ class ManyNotes(Cli):
     def read(self, n):
         return find_note(n['id'], 'demo', self.root)[1]
 
+
+class ManyNotes(Store):
     def test_preview_writes_nothing_and_apply_is_one_undoable_operation(self):
         before = {n['id']: self.read(n) for n in (self.a, self.b, self.c)}
         plan = self.ok('replace', 'billing-api', 'payments-api')
@@ -101,6 +108,69 @@ class ManyNotes(Cli):
         self.assertEqual(len(self.ok('replace', 'billing-api', 'x')['notes']), 1)
         code, _, err = self.run_cli('--actor', 'subagent', 'replace', 'a', 'b')
         self.assertIn('read-only', json.dumps(err))
+
+
+class Review(Store):
+    """Regressions for the Codex review of 2026-12-21."""
+    def test_a_withheld_note_is_neither_shown_nor_changed(self):
+        with patch('core.digests.stale_note', side_effect=lambda n, *a, **k: CLOSED):
+            path, note = find_note(self.a['id'], 'demo', self.root)
+            path.write_text(serialize({**note, 'sources': [{'path': 'x.md', 'sha256': 'a' * 64}]}), encoding='utf-8')
+            plan = self.ok('replace', 'billing-api', 'payments-api')
+        self.assertEqual((plan['withheld'], [n['title'] for n in plan['notes']]), (1, ['The billing-api owner']))
+
+    def test_the_terminal_preview_shows_every_match_and_the_revision(self):
+        self.ok('update', 'demo:' + self.a['id'], '--body', '\n'.join(f'{i}. billing-api step {i}' for i in range(1, 8)))
+        plan = self.ok('replace', 'billing-api', 'payments-api', '--word')
+        text = render(plan)
+        for part in ('line 1: ', 'step 7', '--expected-revision ' + plan['revision'][:12], 'Titles that hold'):
+            self.assertIn(part, text)
+
+    def test_an_edit_during_the_write_is_not_overwritten(self):
+        plan = self.ok('replace', 'billing-api', 'payments-api')
+        path = find_note(self.a['id'], 'demo', self.root)[0]
+
+        def edited(values):
+            path.write_text(path.read_text(encoding='utf-8') + '\nEdited by hand.\n', encoding='utf-8')
+        with self.assertRaises(ValueError):
+            apply(self.root, 'demo', 'billing-api', 'payments-api', expected_revision=plan['revision'], check=edited)
+        self.assertIn('Edited by hand.', path.read_text(encoding='utf-8'))
+        self.assertNotIn('payments-api', path.read_text(encoding='utf-8'))
+
+    def test_the_check_sees_each_whole_body(self):
+        plan = self.ok('replace', 'billing-api', 'payments-api')
+        seen = []
+
+        def check(values):
+            seen.append(values['body'])
+            raise ValueError('private_content conflict')
+        with self.assertRaisesRegex(ValueError, 'private_content'):
+            apply(self.root, 'demo', 'billing-api', 'payments-api', expected_revision=plan['revision'], check=check)
+        self.assertIn('payments-api', seen[0])
+        self.assertGreater(len(seen[0]), len('payments-api'))
+        self.assertNotIn('payments-api', self.body(self.a['id']))
+
+    def test_link_syntax_stays(self):
+        self.ok('update', 'demo:' + self.c['id'], '--body', 'See [[Billing calls|the calls]] | more ]] end.')
+        plan = self.ok('replace', '|', '/')
+        self.ok('replace', '|', '/', '--apply', '--expected-revision', plan['revision'])
+        self.assertIn('[[Billing calls|the calls]] / more', self.body(self.c['id']))
+        self.assertEqual(self.ok('replace', 'the calls', 'those calls')['matches'], 1)
+
+    def test_an_unknown_type_is_refused(self):
+        code, _, err = self.run_cli('replace', 'a', 'b', '--type', 'knowlege')
+        self.assertIn('unknown note type', err['error']['message'])
+
+    def test_update_checks_the_revision_and_the_payload_body_first(self):
+        revision = self.read(self.a)['revision']
+        self.ok('update', 'demo:' + self.a['id'], '--body', 'Something else.')
+        code, _, err = self.run_cli('update', 'demo:' + self.a['id'], '--expected-revision', revision, '--replace', 'is slow', 'is fast')
+        self.assertIn('stale_revision', err['error']['message'])
+        payload = self.base / 'p.json'
+        payload.write_text(json.dumps({'body': 'Only in the payload.'}), encoding='utf-8')
+        code, _, err = self.run_cli('update', 'demo:' + self.a['id'], '--payload-file', str(payload), '--replace', 'Only', 'Just')
+        self.assertIn('cannot be combined', err['error']['message'])
+        self.assertEqual(self.body(self.a['id']), 'Something else.')
 
 
 if __name__ == '__main__':
