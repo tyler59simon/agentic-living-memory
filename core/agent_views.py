@@ -684,7 +684,7 @@ def page_model(root, entry, doc, records, today=None):
     notes in scope were not in scope at the last build)."""
     from .note_format import action_items
     from .notes import short_ref
-    from .views import item_model
+    from .note_format import item_model
     today = today or _today()
     domain = entry['domain']
     hidden = _withheld_ids(root, domain, records, scope_ids(entry, doc, records),

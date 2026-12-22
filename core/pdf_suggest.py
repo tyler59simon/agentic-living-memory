@@ -83,7 +83,7 @@ def _facts(notes, today):
     """Counts a format choice depends on, from the notes in scope."""
     from .agent_views import _metrics, dates_in, diagrams
     from .note_format import action_items
-    from .views import item_model
+    from .note_format import item_model
     items, types = [], {}
     for n in notes:
         types[n['type']] = types.get(n['type'], 0) + 1

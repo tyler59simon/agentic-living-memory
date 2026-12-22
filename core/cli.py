@@ -175,7 +175,7 @@ def _type_name(value):
     raise argparse.ArgumentTypeError(f'invalid note type {value!r}; built-in types: '+', '.join(NOTE_TYPES))
 
 # Commands whose --type is a note type (log has a --type of its own).
-NOTE_TYPE_ARGS={'replace','capture','propose','update','timeline','export','import','search','views'}
+NOTE_TYPE_ARGS={'compose','replace','capture','propose','update','timeline','export','import','search','views'}
 
 def _check_type_args(args,root):
     """Unknown --type values name the store's types, built-in and custom (argparse cannot: custom types live in the store)."""
@@ -451,7 +451,7 @@ def _sectioned(args,body='',note_type=None,root=None):
 # source-sync writes only the derived knowledge-base index (as search --rebuild does the notes' one), so subagents may run it
 # (not for a remote source, which it would pull from the network: sources.sync refuses that for them).
 # start writes only the session's own state in .turns/ (and the hookless context files), as a SessionStart hook would.
-READ_ONLY={'help','folders','job','config','status','start','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
+READ_ONLY={'help','folders','job','config','status','start','search','read','query','doctor','validate','history','logs','open','stats','timeline','domains','version','projects','systems','types','ask','sources','source-sync','ingest-scan','views','wiki','pdf','compose','log','maintenance','rebaseline','recap','proposals','doc','review','taxonomy','diff'}
 # Direct journaled writes; `taxonomy add` is the same kind of write under a read command. Refused to subagents.
 DIRECT_WRITES={'archive','rewrite','remap','promote','source','project','system','type'}
 # Direct journaled writes that delete, merge or rewrite many notes at once (plans until 2026-11-26). The harness asks the user
@@ -834,7 +834,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Install the n
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
  'project':'Create or change a project','projects':'List projects','system':'Create or change a system','systems':'List systems','type':'Create, change or retire a custom note type','types':'List note types, built-in and custom','source':'Add or remove a knowledge-base source','sources':'List knowledge-base sources',
  'source-sync':'Re-index knowledge-base sources','ingest-scan':'Scan for files to ingest','ingest-skip':'Skip an ingest candidate','ask':'Ask a question about the project',
- 'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
+ 'views':'Saved views','wiki':'Domain wiki','pdf':'PDF documents from notes','compose':'Write a finished page, deck, report or graphic from notes with a model','batch':'Run several commands from a JSON file','retag':'Rename tags across notes','remap':'Move notes between domains','promote':'Promote notes to the global domain',
  'off':'Turn Living Memory off for this session','on':'Turn Living Memory back on for this session','status':'Whether Living Memory is on for this session','start':'Open a session and print its context where Claude Code runs no hooks (hookless mode)','capture-finalize':'Record which notes a turn saved','domains':'List domains','config':'Show or change store settings','learning':'Automatic retrieval learning: status, run, accept or reject a proposal, label a prompt','aliases':'List or remove learned aliases (learned_aliases)',
  'help':'Protocol details by topic','version':'Version and command list','doc':'Document folder pages: read them, and stage edits with doc propose','mcp':'MCP server a harness starts from its MCP config (setup.py --mcp)','sync':'Sync a domain with an Obsidian vault','overlay-build':'Build the Obsidian overlay','overlay-teardown':'Remove the overlay from a vault','overlay-sync-all':'Sync every domain with the vault'}
 
@@ -844,7 +844,7 @@ HELP_GROUPS=(
  ('Maintenance',('review','maintenance','job','learning','aliases','rebaseline','stats','eval','history','diff','undo','recover','restore','doctor','validate','rebuild','semantic','backup','housekeep','logs')),
  ('Direct writes (journaled, undo OPERATION)',('archive','rewrite','restructure','remap','promote','source','project','system','type')),
  ('Bulk writes (journaled, undo OPERATION; the harness asks first)',('replace','folder','delete','merge','retag','migrate','restore-backup','import','ingest','overlay-teardown')),
- ('Admin',('setup','upgrade','bind','unbind','config','domains','folders','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','export','query','batch','sync','overlay-build','overlay-sync-all','mcp','version')))
+ ('Admin',('setup','upgrade','bind','unbind','config','domains','folders','projects','systems','types','sources','source-sync','ingest-scan','ingest-skip','taxonomy','views','wiki','pdf','compose','export','query','batch','sync','overlay-build','overlay-sync-all','mcp','version')))
 
 def _grouped_commands():
     width=max(len(name) for _,names in HELP_GROUPS for name in names)+2
@@ -1472,6 +1472,28 @@ def build_parser():
     p.add_argument('--dry-run',action='store_true',help='Print the notes, the calls and packet sizes; spends nothing and saves nothing')
     p.add_argument('--progress',action='store_true',help='One JSON line per finished call on stderr')
     p.add_argument('--runner',choices=['claude','session','none'],help='The model runner (default: the model_runner setting; session writes jobs for this session)')
+    p=sub('compose')
+    p.description='Write one finished document from notes with a model: a page, a deck, a report or a graphic. The file is yours: Living Memory keeps no link to it and never updates it'
+    p.add_argument('request',nargs='?',help='What the document should be, in plain words, for example a pitch deck for investors')
+    p.add_argument('--layout',choices=['report','deck','status','onboarding','decisions','roadmap','architecture','design','free'],help='A fixed layout, or free (a model designs the page); default: the layout the request names, else free')
+    p.add_argument('--project',help='Only the notes of this project slug (also picks the project brand and colors)')
+    p.add_argument('--tag',action='append',default=[],help='Only notes with this tag (repeatable: a note needs every one)')
+    p.add_argument('--type',action='append',default=[],help='Only notes of this type (repeatable)')
+    p.add_argument('--ref',action='append',default=[],help='A note the document must use, from any project (REF, ID prefix or exact title; repeatable)')
+    p.add_argument('--query',help='Only the notes a search finds')
+    p.add_argument('--format',choices=['html','pdf','png'],help='One HTML file, a PDF or one PNG image; default: from the --out extension, else html')
+    p.add_argument('--out',type=Path,help='Write here, never over an existing file (default: the title as a file name in the current folder)')
+    p.add_argument('--title',help='Document title (default: the model writes one)')
+    p.add_argument('--cover',action='store_true',help='pdf: start with a cover page')
+    p.add_argument('--contents',action='store_true',help='pdf: add a contents page')
+    p.add_argument('--paper',choices=['letter','a4'],help='pdf: paper size (default letter)')
+    p.add_argument('--model',help='The Claude model alias for every call (default: sonnet writes, opus designs a free layout)')
+    p.add_argument('--budget',help='Most to spend, in USD (default 3.00)')
+    p.add_argument('--runner',choices=['claude','session','none'],help='The model runner (default: the model_runner setting; session writes jobs for this session)')
+    p.add_argument('--dry-run',action='store_true',help='Print the layout, the notes offered and the calls; spends nothing and writes nothing')
+    p.add_argument('--progress',action='store_true',help='One JSON line per finished call on stderr')
+    p.add_argument('--continue',dest='resume',metavar='RUN',help='Finish a run that stopped on its budget or an error; what it already wrote is kept')
+    p.add_argument('--check',type=Path,metavar='FILE',help='Check an exported HTML file after an edit: safe, self-contained and fitting the screen (no model call); with --format, make a PDF or PNG of it')
     p=sub('pdf')
     ps=p.add_subparsers(dest='action',required=True,metavar='ACTION')
     def pdf_output(q):
@@ -1756,6 +1778,9 @@ def main(argv=None):
             raise ValueError('Notes cannot be restructured from inside a model call')
         if cmd=='pdf' and getattr(args,'agent_action',None)=='build':
             if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('An agent PDF document cannot be built from inside a model call')
+        if cmd=='compose':
+            if args.actor=='subagent' and (args.check is None or args.format or args.out):raise ValueError('Subagents are read-only: compose --check FILE is allowed; run the rest as --actor main')
+            if os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD'):raise ValueError('A document cannot be composed from inside a model call')
         if cmd=='config' and args.action=='set' and args.actor=='subagent':
             raise ValueError('Subagents are read-only: config get is allowed; run config set as --actor main')
         if cmd=='rebaseline' and not args.dry_run and args.actor=='subagent':
@@ -1781,7 +1806,7 @@ def main(argv=None):
         # recorded is refused before anything changes, not after (MCP-1 stage 2 review S1).
         if cmd in RECEIPT_COMMANDS and getattr(args,'session',None):args.turn=_turn(root,args.session,getattr(args,'turn',None))
         result=handler(args,root,domain,cwd,session,subs)
-        code=1 if cmd in {'wiki','pdf','views'} and isinstance(result,dict) and result.get('ok') is False else 0   # a build that stopped on an error
+        code=1 if cmd in {'wiki','pdf','views','compose'} and isinstance(result,dict) and result.get('ok') is False else 0   # a build that stopped on an error
         invocation['result']=result
         invocation['code']=code
         _emit(result,args)
@@ -2807,13 +2832,7 @@ def _cmd_pdf(args,root,domain,cwd,session,subs):
                 from . import projects
                 if args.project not in {p['slug'] for p in projects.load(root)['projects']}:
                     raise ValueError(f'unknown project {args.project}: the projects command lists the registered ones')
-            from . import private_reach
-            source=Path(os.path.abspath(args.file))
-            try:
-                hidden=private_reach.inside(str(source),private_reach.folders(root))
-            except ValueError:
-                raise ValueError('the document folder registry is damaged (doctor says how to fix it); pdf print reads no file until it is') from None
-            if hidden:raise ValueError(f'--file is in the hidden document folder {hidden[2]}; agents never read hidden folders')
+            source=_visible_file(args.file,root,'--file')
             try:
                 with source.open(encoding='utf-8-sig') as fh:text=fh.read(pdf.SESSION_MAX+1)   # bounded: markdown_document refuses more
             except (OSError,UnicodeDecodeError) as exc:
@@ -2838,6 +2857,45 @@ def _cmd_pdf(args,root,domain,cwd,session,subs):
         refs=[note_id(r) for r in args.ref]
         return pdf_agent.build(root,domain,args.name,args.request,args.project,refs,args.query,args.restructure,args.model or pdf_agent.DEFAULT_MODEL,
                                pdf_agent.DEFAULT_BUDGET if args.budget is None else args.budget,args.dry_run,progress if args.progress else None,runner=args.runner)
+    except browser_print.PrintError as exc:
+        raise ValueError(f'{exc.reason_code}: {exc.detail}') from None
+
+def _visible_file(path,root,option):
+    """The absolute path of a file an agent names, refused when it is in a hidden document folder."""
+    from . import private_reach
+    source=Path(os.path.abspath(path))
+    try:
+        hidden=private_reach.inside(str(source),private_reach.folders(root))
+    except ValueError:
+        raise ValueError(f'the document folder registry is damaged (doctor says how to fix it); {option} reads no file until it is') from None
+    if hidden:raise ValueError(f'{option} is in the hidden document folder {hidden[2]}; agents never read hidden folders')
+    return source
+
+def _cmd_compose(args,root,domain,cwd,session,subs):
+    from . import browser_print,compose
+    ways=[args.request is not None,args.resume is not None,args.check is not None]
+    if sum(ways)!=1:raise ValueError("bad_arguments: compose takes a request in quotes, --continue RUN or --check FILE")
+    allowed={'resume':{'budget','runner','progress'},'check':{'format','out'}}.get('resume' if args.resume else 'check' if args.check else '')
+    if allowed is not None:
+        stray=['--'+k.replace('_','-') for k in ('layout','project','tag','type','ref','query','format','out','title','cover','contents','paper','model','budget','runner','dry_run','progress') if getattr(args,k) and k not in allowed]
+        if stray:raise ValueError('bad_arguments: '+', '.join(stray)+(' does' if len(stray)==1 else ' do')+' not go with '+('--continue' if args.resume else '--check'))
+    ext={'.html':'html','.pdf':'pdf','.png':'png'}.get(args.out.suffix.lower()) if args.out else None
+    if args.format and ext and args.format!=ext:raise ValueError(f'--format {args.format} does not match the {args.out.suffix} extension of --out')
+    fmt=args.format or ext
+    def progress(event):
+        print(json.dumps(event,separators=(',',':')),file=sys.stderr,flush=True)
+    progress=progress if args.progress else None
+    try:
+        if args.check:
+            from .compose_design import check
+            if fmt=='html' or args.out and not fmt:raise ValueError('--check makes a pdf or a png: give --format pdf or --format png')
+            return check(root,_visible_file(args.check,root,'--check'),fmt,args.out)
+        if not domain:raise ValueError(UNBOUND)
+        budget=compose.DEFAULT_BUDGET if args.budget is None else args.budget
+        if args.resume:return compose.resume(root,domain,args.resume,budget,progress,runner=args.runner)
+        options={k:v for k,v in (('cover',args.cover),('contents',args.contents),('paper',args.paper)) if v}
+        return compose.compose(root,domain,args.request,args.layout,args.project,args.tag,args.type,args.ref,args.query,fmt or 'html',args.out,args.title,cwd,options,
+                               args.model,budget,args.dry_run,progress,runner=args.runner)
     except browser_print.PrintError as exc:
         raise ValueError(f'{exc.reason_code}: {exc.detail}') from None
 
@@ -3190,7 +3248,7 @@ _COMMAND_HANDLERS={
     'version':_cmd_version,'update':_cmd_update,'supersede':_cmd_supersede,'review':_cmd_review,
     'open':_cmd_open,'check':_cmd_check,'timeline':_cmd_timeline,'merge':_cmd_merge,
     'history':_cmd_history,'log':_cmd_log,'recover':_cmd_recover,'diff':_cmd_diff,
-    'maintenance':_cmd_maintenance,'semantic':_cmd_semantic,'views':_cmd_views,'wiki':_cmd_wiki,'pdf':_cmd_pdf,'restructure':_cmd_restructure,'batch':_cmd_batch,
+    'maintenance':_cmd_maintenance,'semantic':_cmd_semantic,'views':_cmd_views,'wiki':_cmd_wiki,'pdf':_cmd_pdf,'compose':_cmd_compose,'restructure':_cmd_restructure,'batch':_cmd_batch,
     'confirm':_cmd_state_change,'resolve':_cmd_state_change,'reopen':_cmd_state_change,
     'restore':_cmd_state_change,'delete':_cmd_state_change,'archive':_cmd_state_change,
     'project':_cmd_registry,'projects':_cmd_registry,'type':_cmd_registry,'types':_cmd_registry,

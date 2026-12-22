@@ -16,6 +16,7 @@ from __future__ import annotations
 import html,json,re,textwrap
 from pathlib import Path
 from .common import atomic_write,safe_domain
+from .note_format import item_model,parse_item   # parse_item is imported for its callers
 from .repository import read_json,canonical_json,store_lock,transaction,now
 from .web_assets import DARK,LIGHT,ALM_LOGO_SVG,asset as _asset,font_face as _font_face,script_json as _script_json,out_path as _out_path
 
@@ -82,27 +83,7 @@ def view_path(root,entry,target='local'):
 
 # ---- the view model ----
 
-_BRACKET=re.compile(r'\[([^\[\]]*)\](?!\()\s*')
-_ID=re.compile(r'[A-Z][A-Z0-9]*(?:-[A-Z0-9]+[a-z]?)*')
 _BOLD_LABEL=re.compile(r'^\s*(?:[-*+]\s+)?\*\*[^*]+?\*\*\s*:?\s*')
-
-def parse_item(text):
-    """(groups, id, text) from an action item's text: leading [bracket groups] (each split on commas), then an ID
-    such as CUR-1, AB-P4 or OPS-1b (capitals, digits and hyphens, with a hyphen or a digit; a segment may end in one
-    lowercase letter), then the rest."""
-    groups=[]
-    rest=(text or '').strip()
-    while True:
-        found=_BRACKET.match(rest)
-        if not found:break
-        tags=[t.strip() for t in found[1].split(',') if t.strip()]
-        if tags:groups.append(tags)
-        rest=rest[found.end():]
-    first=rest.split(None,1)
-    token=first[0].rstrip(':') if first else ''
-    if _ID.fullmatch(token) and (('-' in token) or any(c.isdigit() for c in token)):
-        return groups,token,(first[1].strip() if len(first)>1 else '')
-    return groups,None,rest
 
 def _blocks(text):
     """Lines of a Details section grouped as bullets: a line that starts at the margin, then its indented continuation lines."""
@@ -126,14 +107,6 @@ def _successor(note,root):
         from .notes import find_note
         return find_note(ref,note.get('domain'),root)[1]['title']
     except (ValueError,OSError,TypeError,KeyError):return ref[:8]
-
-def item_model(number,done,raw):
-    """One action item as the pages show it: its bracket tags and ID (parse_item), then the due, owner and priority of its tail
-    (note_format.item_fields), with the tail left out of the text."""
-    from .note_format import item_fields
-    groups,ident,text=parse_item(raw)
-    task,fields,_=item_fields(text)
-    return {'index':number,'done':bool(done),'text':task,'tags':[t for g in groups for t in g],'id':ident,'detail':None,**fields}
 
 def view_model(note,root=None):
     """The JSON-safe model of any note. Items are the Action items, numbered as `check --index` numbers them;

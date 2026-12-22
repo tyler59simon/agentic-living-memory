@@ -479,30 +479,43 @@ def _chapter_pages(doc,theme,cover,contents):
                 f'main#doc>section.chapter:nth-of-type({i}){{page:ch{i}}}' for i,c in enumerate(doc['chapters'],1))
     return css+('' if cover or contents else 'header.title-band{page:ch1}')
 
-def _css(theme,paper,title,logo,doc=None,cover=False,contents=False,tone='white'):
+def _palette(theme,colors=None):
+    """(accent, band, ink) of a theme, or of brand colors ({primary, accent, background}): the accent readable on white, the bands in the
+    primary color, the text neutral."""
+    if not colors:return ACCENT[theme],BAND[theme],INK[theme]
+    from .brand import best,mix,readable
+    primary=colors['primary']
+    fg=best(primary)
+    ink=lambda share:mix('#111318','#ffffff',share)
+    return (readable(colors['accent'],'#ffffff',4.5),
+            {'bg':primary,'bg2':mix(primary,fg,.08),'fg':fg,'muted':readable(mix(fg,primary,.25),primary,4.5),'accent':readable(colors['accent'],primary,4.5)},
+            {'fg':ink(0),'fg-soft':ink(.15),'muted':ink(.35),'border':ink(.8),'border-strong':ink(.45),'bg-code':ink(.92),'pre-bg':ink(.96),'th-bg':ink(.94)})
+
+def _css(theme,paper,title,logo,doc=None,cover=False,contents=False,tone='white',colors=None):
     from .web_assets import ALM_LOGO_SVG,font_face,mono_font_face
     from .note_types import NOTE_TYPES
-    band=BAND[theme]
-    tokens=wiki.LIGHT+f'--accent:{ACCENT[theme]};'+''.join(f'--{k}:{v};' for k,v in INK[theme].items())+''.join(f'--band-{k}:{v};' for k,v in band.items())
+    accent,band,ink=_palette(theme,colors)
+    tokens=wiki.LIGHT+f'--accent:{accent};'+''.join(f'--{k}:{v};' for k,v in ink.items())+''.join(f'--band-{k}:{v};' for k,v in band.items())
     size,height=PAPER[paper]
     types=''.join(f'.type-{t}{{color:var(--t-{t})}}' for t in NOTE_TYPES)
     # The header holds the title, which may contain a placeholder such as @@LOGO@@, so it goes in last; chapter titles follow it.
     fit=FIT[paper]
-    return (font_face()+mono_font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@PAPER_BG@@',TONES[tone]).replace('@@MARGIN@@',INK[theme]['muted'])
+    return (font_face()+mono_font_face()+CSS.replace('@@TOKENS@@',tokens).replace('@@PAPER_BG@@',TONES[tone]).replace('@@MARGIN@@',ink['muted'])
             .replace('@@SIZE@@',size).replace('@@HEIGHT@@',height).replace('@@FIT_H@@',str(fit['h'])).replace('@@FIT_LH@@',str(fit['lh']))
             .replace('@@LOGO@@',logo or ALM_LOGO_SVG).replace('@@TYPES@@',types).replace('@@HEADER@@',css_string(_clip(title))))+_chapter_pages(doc,theme,cover,contents)
 
-def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None,history=False,refs=False,tone='white'):
+def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=False,brand=None,history=False,refs=False,tone='white',colors=None):
     """One self-contained print page for the document model. `brand` ({name, logo, off} from core.brand.resolve) replaces the
     Living Memory name and emblem on the cover and title band; off leaves the brand row out. Mermaid is inlined only when a section body has a diagram.
-    history prints each note's History, refs each note's DOMAIN:ID; tone is the paper of the body pages (TONES)."""
+    history prints each note's History, refs each note's DOMAIN:ID; tone is the paper of the body pages (TONES). colors is a brand
+    palette in place of the theme's; a document's own `label` and `where` replace the ones above its title."""
     from .web_assets import script_json
     _check(theme,paper,tone)
     esc=lambda v:html.escape(str(v),quote=True)
     brand=brand or {}
     title=doc['title']
-    label=LABELS.get(doc.get('template')) if doc.get('kind')=='template' else 'Agent-written document'
-    where=[('Domain',doc['domain'])]+([('Project',doc['project'])] if doc.get('project') else [])+[('Generated',doc['generated'])]
+    label=doc.get('label') or (LABELS.get(doc.get('template')) if doc.get('kind')=='template' else 'Agent-written document')
+    where=doc['where'] if doc.get('where') else [('Domain',doc['domain'])]+([('Project',doc['project'])] if doc.get('project') else [])+[('Generated',doc['generated'])]
     brand_row='' if brand.get('off') else f'<div class="brand-row"><span class="logo" aria-hidden="true"></span><span>{esc(brand.get("name") or "Living Memory")}</span></div>'
     if cover:
         top=(f'<section class="cover">{brand_row}<div class="cover-main"><div class="cover-rule"></div><p class="eyebrow">{esc(label)}</p>'
@@ -521,15 +534,15 @@ def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=Fa
     return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
             f'<meta http-equiv="Content-Security-Policy" content="{CSP}">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{esc(title)}</title><style>{_css(theme,paper,title,brand.get("logo"),doc,cover,contents,tone)}</style></head><body>'
+            f'<title>{esc(title)}</title><style>{_css(theme,paper,title,brand.get("logo"),doc,cover,contents,tone,colors)}</style></head><body>'
             f'{top}{toc}<main id="doc"></main>'
             f'<script type="application/json" id="pdf-data">{script_json(dict(doc,show={"history":bool(history),"refs":bool(refs)}))}</script>{scripts}'
-            f'<script>{JS.replace("@@DIAGRAMS@@","true" if diagrams else "false").replace("@@DIAGRAM_OPTS@@",script_json(_diagram_options(theme,paper)))}</script></body></html>\n')
+            f'<script>{JS.replace("@@DIAGRAMS@@","true" if diagrams else "false").replace("@@DIAGRAM_OPTS@@",script_json(_diagram_options(theme,paper,colors)))}</script></body></html>\n')
 
-def _diagram_options(theme,paper):
+def _diagram_options(theme,paper,colors=None):
     """What the page hands almDiagrams: Mermaid's base theme in the print palette, and the space each diagram has (FIT)."""
-    ink=INK[theme]
-    vars={'primaryColor':ink['th-bg'],'primaryBorderColor':ACCENT[theme],'primaryTextColor':ink['fg'],'secondaryColor':ink['pre-bg'],
+    accent,_,ink=_palette(theme,colors)
+    vars={'primaryColor':ink['th-bg'],'primaryBorderColor':accent,'primaryTextColor':ink['fg'],'secondaryColor':ink['pre-bg'],
           'tertiaryColor':'#ffffff','lineColor':ink['border-strong'],'textColor':ink['fg'],'noteBkgColor':ink['pre-bg'],'noteTextColor':ink['fg'],
           'fontFamily':'"Plus Jakarta Sans Variable","Segoe UI",sans-serif','fontSize':'13px'}
     return {'vars':vars,'fit':dict(FIT[paper],min=FIT_MIN)}
@@ -538,7 +551,7 @@ def _diagram_options(theme,paper):
 
 def default_path(root,domain,name,fmt):return Path(root)/'.views'/domain/'pdf'/f'{name}.{fmt}'
 
-def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,refs=False,tone='white',no_brand=False):
+def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,refs=False,tone='white',no_brand=False,colors=None):
     from .web_assets import out_path
     from .brand import resolve
     _check(theme,paper,tone)
@@ -550,7 +563,7 @@ def _write(root,doc,name,theme,paper,cover,contents,fmt,out,label,history=False,
     if fmt=='json':atomic_write(path,json.dumps(doc,ensure_ascii=False,indent=1)+'\n')
     else:
         brand=dict(resolve(root,doc.get('project')),off=True) if no_brand else resolve(root,doc.get('project'))
-        page=render_html(doc,theme,paper,cover,contents,brand=brand,history=history,refs=refs,tone=tone)
+        page=render_html(doc,theme,paper,cover,contents,brand=brand,history=history,refs=refs,tone=tone,colors=colors)
         if fmt=='html':atomic_write(path,page)
         else:
             from . import browser_print   # through the module, so tests patch browser_print.print_pdf; PrintError reaches the caller
@@ -619,9 +632,9 @@ def markdown_document(domain,text,title=None,project=None):
             'notes':[{'id':s['id'],'ref':s['id'],'title':s['title'],'type':'section'} for s in out]}
 
 def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
-                    history=False,show_refs=False,tone='white',no_brand=False,stem=None):
-    """Write a document model built elsewhere (pdf_agent.to_document, agent_views.to_document): default path
+                    history=False,show_refs=False,tone='white',no_brand=False,stem=None,colors=None):
+    """Write a document model built elsewhere (compose.to_document, pdf_agent.to_document, agent_views.to_document): default path
     <store>/.views/<domain>/pdf/<stem>.<ext>, where stem is agent-<name> unless given (an agent view's is views/<name>)."""
     if doc.get('domain')!=domain:raise ValueError('the document belongs to another domain')
     if out is None and not name:raise ValueError('export_document needs a name or --out')
-    return _write(root,doc,stem or f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone,no_brand)
+    return _write(root,doc,stem or f'agent-{name}',theme,paper,cover,contents,fmt,out,{'name':name} if name else {'template':doc.get('template')},history,show_refs,tone,no_brand,colors)

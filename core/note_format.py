@@ -773,3 +773,34 @@ def plain(body):
         if stripped:
             lines.append(stripped)
     return ' '.join(lines)
+
+
+_BRACKET=re.compile(r'\[([^\[\]]*)\](?!\()\s*')
+_ID=re.compile(r'[A-Z][A-Z0-9]*(?:-[A-Z0-9]+[a-z]?)*')
+
+
+def parse_item(text):
+    """(groups, id, text) from an action item's text: leading [bracket groups] (each split on commas), then an ID
+    such as CUR-1, AB-P4 or OPS-1b (capitals, digits and hyphens, with a hyphen or a digit; a segment may end in one
+    lowercase letter), then the rest."""
+    groups=[]
+    rest=(text or '').strip()
+    while True:
+        found=_BRACKET.match(rest)
+        if not found:break
+        tags=[t.strip() for t in found[1].split(',') if t.strip()]
+        if tags:groups.append(tags)
+        rest=rest[found.end():]
+    first=rest.split(None,1)
+    token=first[0].rstrip(':') if first else ''
+    if _ID.fullmatch(token) and (('-' in token) or any(c.isdigit() for c in token)):
+        return groups,token,(first[1].strip() if len(first)>1 else '')
+    return groups,None,rest
+
+
+def item_model(number,done,raw):
+    """One action item as the pages show it: its bracket tags and ID (parse_item), then the due, owner and priority of its tail
+    (item_fields), with the tail left out of the text."""
+    groups,ident,text=parse_item(raw)
+    task,fields,_=item_fields(text)
+    return {'index':number,'done':bool(done),'text':task,'tags':[t for g in groups for t in g],'id':ident,'detail':None,**fields}

@@ -292,6 +292,80 @@ def diagram_report(dom):
             'turned': dom.count('data-fit="turned"'), 'landscape': dom.count('data-fit="landscape"')}
 
 
+VIEWPORT_H = 800            # CSS pixels: the screen height a page is laid out for when it is measured or captured
+SHOT_WIDTH, SHOT_MAX = 1280, 16000   # a taller page comes out blank below the browser's texture limit
+_VH = re.compile(r'(?<=[\s:(,])(\d*\.?\d+)[dsl]?vh(?=[\s;,)}"\'!])')   # as a CSS value, so never inside the base64 of a font
+MEASURE_JS = r"""
+(function(){
+var out=document.getElementById('out'),frames=Array.prototype.slice.call(document.querySelectorAll('iframe')),left=frames.length,rows=[];
+function scrolls(e){for(;e&&e.nodeType===1;e=e.parentElement){var o=e.ownerDocument.defaultView.getComputedStyle(e);if(o.overflowX!=='visible'&&e!==e.ownerDocument.body&&e!==e.ownerDocument.documentElement)return true}return false}
+function read(f,k){
+  var d=f.contentDocument,h=d.documentElement,w=h.clientWidth,wide=[];
+  Array.prototype.forEach.call(d.body.querySelectorAll('*'),function(e){
+    var r=e.getBoundingClientRect();
+    if(wide.length<3&&r.width&&r.right>w+1&&!scrolls(e.parentElement))wide.push(e.tagName.toLowerCase()+(e.getAttribute('class')?'.'+e.getAttribute('class').split(/\s+/)[0]:'')+' "'+(e.textContent||'').trim().slice(0,40)+'"')});
+  rows[k]={width:f.width|0,height:Math.max(h.scrollHeight,d.body.scrollHeight),over:Math.max(0,Math.max(h.scrollWidth,d.body.scrollWidth)-w),wide:wide};
+}
+function done(f,k){f.contentDocument.fonts.ready.then(function(){read(f,k);if(!--left){out.textContent=JSON.stringify(rows);document.documentElement.setAttribute('data-alm-ready','1')}})}
+frames.forEach(function(f,k){f.addEventListener('load',function(){done(f,k)});f.srcdoc=document.getElementById('page').value});
+})();
+"""
+
+
+def measure(page_text, widths, browser=None):
+    """[{width, height, over, wide}] of a page laid out at each width: its full height, by how many pixels it is wider than the
+    screen, and up to three elements that stick out. The page runs in frames of one sheet, under its own policy."""
+    import html
+    import json
+    prefix, _ = _resolve(browser)
+    folder = tempfile.mkdtemp(prefix='alm-measure-')
+    try:
+        page = Path(folder) / 'sheet.html'
+        frames = ''.join(f'<iframe width="{w}" height="{VIEWPORT_H}" style="border:0"></iframe>' for w in widths)
+        _write_page(page, f'<!doctype html><html><head><meta charset="utf-8"></head><body><textarea id="page" hidden>\n{html.escape(page_text)}</textarea>'
+                          f'<pre id="out"></pre>{frames}<script>{MEASURE_JS}</script></body></html>')
+        dom = dump_dom(prefix, folder, page, 0)
+    finally:
+        _remove(folder)
+    found = re.search(r'<pre id="out">(.*?)</pre>', dom, re.S)
+    try:
+        return json.loads(html.unescape(found.group(1)))
+    except (AttributeError, ValueError):
+        raise PrintError('browser_failed', 'the page could not be measured') from None
+
+
+def fixed_height(page_text):
+    """The page with its vh lengths as pixels of a VIEWPORT_H screen, so a window as tall as the page does not stretch it."""
+    return _VH.sub(lambda m: f'{float(m.group(1)) * VIEWPORT_H / 100:g}px', page_text)
+
+
+def screenshot(page_text, out_path, width=SHOT_WIDTH, browser=None):
+    """One PNG of the whole page at `width` CSS pixels, at twice the pixels when it is short enough. Returns {path, width, height}."""
+    page_text = fixed_height(page_text)
+    height = measure(page_text, [width], browser)[0]['height']
+    if height > SHOT_MAX:
+        raise PrintError('page_too_tall', f'the page is {height} pixels tall, and one image holds {SHOT_MAX}: use html or pdf')
+    scale = 2 if height * 2 <= SHOT_MAX else 1
+    prefix, _ = _resolve(browser)
+    folder = tempfile.mkdtemp(prefix='alm-shot-')
+    try:
+        page, made = Path(folder) / 'page.html', Path(folder) / 'out.png'
+        _write_page(page, page_text)
+        argv = [*_common(prefix, folder), '--hide-scrollbars', f'--force-device-scale-factor={scale}', f'--window-size={width},{height}',
+                f'--screenshot={made}', page.resolve().as_uri()]
+        try:
+            code, stdout, stderr, timed_out = _run(argv, folder, BASE_TIMEOUT)
+        except OSError as exc:
+            raise PrintError('browser_unavailable', _excerpt(str(exc).encode())) from None
+        data = made.read_bytes() if made.is_file() else b''
+        if timed_out or code != 0 or not data.startswith(b'\x89PNG'):
+            raise PrintError('browser_timeout' if timed_out else 'browser_failed', _excerpt(stderr) or 'no image written')
+        Path(out_path).write_bytes(data)
+    finally:
+        _remove(folder)
+    return {'path': str(out_path), 'width': width * scale, 'height': height * scale}
+
+
 def _objects(data):
     """Object number -> byte offset, from the PDF's cross-reference tables (the last one and those it points back to)."""
     found = {}

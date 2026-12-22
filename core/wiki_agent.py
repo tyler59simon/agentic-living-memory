@@ -911,6 +911,9 @@ class Build:
     JOB_KINDS = {'outline': 'wiki-outline', 'place': 'wiki-place', 'page': 'wiki-page'}
     JOB_TITLES = {'outline': 'Wiki outline', 'place': 'Wiki placement of new notes', 'page': 'Wiki page'}
 
+    def model_for(self, kind):
+        return self.model
+
     # -- plumbing
     def cancel(self, signum=None, frame=None):
         self.cancelled = True
@@ -948,7 +951,7 @@ class Build:
         result, usage, cwd = {'ok': False}, None, None    # an unknown cost is charged at the cap
         try:
             cwd = tempfile.mkdtemp(prefix=self.TEMP_PREFIX)
-            argv = agent.build_argv(self.found['argv'], {'model': self.model}, {'budget_passed_micro': grant}, self.POLICIES[kind], self.SCHEMAS[kind])
+            argv = agent.build_argv(self.found['argv'], {'model': self.model_for(kind)}, {'budget_passed_micro': grant}, self.POLICIES[kind], self.SCHEMAS[kind])
             try:
                 code, out, err, flags = agent._spawn(argv, cwd, packet.encode('utf-8'), self.CALL_TIMEOUT[kind], self.STDOUT_MAX, self.live)
             except OSError as exc:

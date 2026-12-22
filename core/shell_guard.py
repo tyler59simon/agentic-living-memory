@@ -16,7 +16,7 @@ VALUE_OPTIONS = ('--root', '--domain', '--cwd', '--actor')
 ALLOWED_SUBCOMMANDS = {
     'ask', 'folders', 'types', 'sources', 'source-sync', 'ingest-scan', 'search', 'read', 'taxonomy', 'doctor', 'history', 'logs',
     'capture', 'capture-finalize', 'validate', 'update', 'supersede', 'review', 'backup', 'open', 'check', 'stats',
-    'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'views', 'wiki', 'pdf', 'resolve', 'reopen',
+    'confirm', 'timeline', 'archive', 'rewrite', 'promote', 'projects', 'systems', 'views', 'wiki', 'pdf', 'compose', 'resolve', 'reopen',
     'restore', 'log', 'maintenance', 'rebaseline', 'recap', 'status', 'help', 'propose', 'proposals', 'doc', 'job',
 }
 # Subagents are read-only: these are denied for them even though the main agent gets them auto-allowed. Their one write is
@@ -714,8 +714,8 @@ def wiki_write(text, grammar):
 _PARSER = []   # the CLI parser, built on first use
 
 
-def _pdf_namespace(rest):
-    """The `pdf` command whose words after `pdf` are `rest`, read by the CLI's own parser (so argparse abbreviations such as --dom, --cw
+def _namespace(command, rest):
+    """The `pdf` or `compose` command whose words after its name are `rest`, read by the CLI's own parser (so argparse abbreviations such as --dom, --cw
     and --o mean what they mean to the CLI), with its format resolved as the CLI does; None when it does not parse (callers fail closed)."""
     import contextlib
     import io
@@ -724,22 +724,28 @@ def _pdf_namespace(rest):
         if not _PARSER:
             _PARSER.append(build_parser())
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):   # --help prints and exits
-            args = _PARSER[0].parse_args(['pdf', *rest])
-        if hasattr(args, 'format'):
+            args = _PARSER[0].parse_args([command, *rest])
+        if command == 'pdf' and hasattr(args, 'format'):
             args.format = pdf_format(args.format, args.out)
         return args
     except (Exception, SystemExit):
         return None
 
 
-def _pdf_commands(text, grammar):
-    """The parsed namespace (or None when it does not parse) of each `pdf` command in the text."""
+def _pdf_commands(text, grammar, command='pdf'):
+    """The parsed namespace (or None when it does not parse) of each `pdf` (or `compose`) command in the text."""
     found = []
     for words in _parsed(text, grammar) or []:
-        rest = _subcommand_rest(words, 'pdf')
+        rest = _subcommand_rest(words, command)
         if rest is not None:
-            found.append(_pdf_namespace(rest))
+            found.append(_namespace(command, rest))
     return found
+
+
+def compose_prompted(text, grammar):
+    """True when a `compose` command is anything but a plain `--check FILE`, which only reads: it calls a model and costs money
+    (--dry-run is asked about too, so the answer never rests on one word) or writes a file. A command that does not parse counts."""
+    return any(args is None or args.check is None or args.format is not None or args.out is not None for args in _pdf_commands(text, grammar, 'compose'))
 
 
 def pdf_build(text, grammar):
@@ -770,15 +776,17 @@ def pdf_write(text, grammar):
 
 
 def _pdf_outs(words):
-    """The --out value of a `pdf` command, and the --file that `pdf print` reads, as the CLI reads them, as a list ([] for none);
-    ['']: the command does not parse."""
-    rest = _subcommand_rest(words, 'pdf')
-    if rest is None:
-        return []
-    args = _pdf_namespace(rest)
-    if args is None:
-        return ['']
-    return [str(v) for v in (getattr(args, 'out', None), getattr(args, 'file', None)) if v is not None]
+    """The --out value of a `pdf` command, the --file that `pdf print` reads and the FILE of `compose --check`, as the CLI reads them, as
+    a list ([] for none); ['']: the command does not parse."""
+    for command in ('pdf', 'compose'):
+        rest = _subcommand_rest(words, command)
+        if rest is None:
+            continue
+        args = _namespace(command, rest)
+        if args is None:
+            return ['']
+        return [str(v) for v in (getattr(args, name, None) for name in ('out', 'file', 'check')) if v is not None]
+    return []
 
 
 def maintenance_write(text, grammar):
@@ -849,6 +857,7 @@ def memory_write(subcommand, text, grammar):
         or (subcommand == 'maintenance' and maintenance_write(text, grammar))
         or (subcommand == 'wiki' and wiki_write(text, grammar))
         or (subcommand == 'pdf' and pdf_write(text, grammar))
+        or (subcommand == 'compose' and compose_prompted(text, grammar))
         or (subcommand == 'proposals' and proposals_write(text, grammar))
         or (subcommand == 'job' and job_write(text, grammar))
         or (subcommand == 'taxonomy' and taxonomy_write(text, grammar))
@@ -917,6 +926,8 @@ def subagent_write_verb(text, grammar):
         return 'wiki'
     if 'pdf' in tokens:
         return 'pdf'
+    if 'compose' in tokens and '--check' not in tokens:   # docker compose beside a memory command is caught too, as wiki and pdf are
+        return 'compose'
     if 'rebaseline' in tokens:
         return 'rebaseline'
     if 'doc' in tokens and any(t in DOC_WRITE_ACTIONS for t in tokens):
@@ -927,7 +938,7 @@ def subagent_write_verb(text, grammar):
 def auto_allowed(text, grammar, root, cwd, scratch=None):
     """True when an allow-listed memory command may skip the permission prompt."""
     parsed = _parsed(text, grammar)
-    if not parsed or wiki_build(text, grammar) or views_build(text, grammar) or pdf_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar, ('drop',)):
+    if not parsed or wiki_build(text, grammar) or views_build(text, grammar) or pdf_prompted(text, grammar) or compose_prompted(text, grammar) or maintenance_paid(text, grammar) or job_write(text, grammar, ('drop',)):
         return False
     try:
         from .paths import is_within

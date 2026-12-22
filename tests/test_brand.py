@@ -60,7 +60,7 @@ class Brand(BrandFixture):
         for brand,text in (({'logo':self.file('fake.png',b'just text')},'not a PNG, JPEG, GIF, WebP or SVG'),
                            ({'logo':self.file('big.svg',b'<svg>'+b' '*(256*1024))},'larger than 256 KB'),
                            ({'logo':str(self.base/'nowhere.png')},'is not a file'),({'name':''},'brand.name must be'),
-                           ({'name':'x'*61},'brand.name must be'),({'colour':'red'},'brand takes name and logo'),('Acme','brand takes name and logo')):
+                           ({'name':'x'*61},'brand.name must be'),({'colour':'red'},'brand takes name, logo and colors'),('Acme','brand takes name, logo and colors')):
             with self.subTest(brand=brand):
                 code,err=self.update('hive',brand);self.assertNotEqual(code,0);self.assertIn(text,err['error']['message'])
         self.assertEqual((self.root/'projects.json').read_bytes(),before);self.assertFalse((self.root/'brand').exists())

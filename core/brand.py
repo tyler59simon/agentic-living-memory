@@ -10,6 +10,9 @@ A brand of false turns the brand off: the page shows no brand row, neither name 
 hides it even when the store has a default brand, a project with its own brand shows it even when the default is off,
 and a project with no brand follows the default, on or off. `alm pdf --no-brand` turns it off for one export.
 
+A brand may also carry colors, {"primary", "accent", "background"} as #rrggbb. Documents that `alm compose` writes use them: the
+project's, else the default brand's, else emerald, also when the brand row is off. The other pages keep their own themes.
+
 The logo is copied into the store when the brand is set, as a text file `brand/<owner>.logo` that holds the image as a
 data URI, so it is written, journaled and undone like any other store file and the page inlines it with no network."""
 from __future__ import annotations
@@ -24,6 +27,44 @@ _SVG=re.compile(r'<svg[\s>]',re.I)
 DATA_URI=re.compile(r'data:image/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]*={0,2}')
 # The only files under brand/: one per owner.
 FILE=re.compile(r'brand/(?:default|project-[a-z0-9][a-z0-9-]{0,39})\.logo')
+
+COLOR_KEYS=('primary','accent','background')
+MIN_CONTRAST=4.5   # WCAG AA for text
+
+def _light(color):
+    part=lambda v:v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4
+    r,g,b=(part(int(color[i:i+2],16)/255) for i in (1,3,5))
+    return .2126*r+.7152*g+.0722*b
+
+def contrast(a,b):
+    """The WCAG contrast ratio of two #rrggbb colors, 1 to 21."""
+    high,low=sorted((_light(a),_light(b)),reverse=True)
+    return (high+.05)/(low+.05)
+
+def mix(a,b,share):
+    """Color a with `share` (0 to 1) of color b in it."""
+    return '#'+''.join(f'{round(int(a[i:i+2],16)*(1-share)+int(b[i:i+2],16)*share):02x}' for i in (1,3,5))
+
+def best(ground):
+    """Black or white, whichever reads better on the ground color."""
+    return max(('#ffffff','#000000'),key=lambda c:contrast(c,ground))
+
+def readable(color,ground,ratio):
+    """The color, moved toward black or white only as far as it needs to reach the contrast ratio on the ground (or as near as it can)."""
+    for step in range(21):
+        found=mix(color,best(ground),step/20)
+        if contrast(found,ground)>=ratio:break
+    return found
+
+def clean_colors(value):
+    """The three colors in lower case; ValueError when one is missing, not #rrggbb, or the primary cannot be read on the background."""
+    if not isinstance(value,dict) or set(value)!=set(COLOR_KEYS) or any(not isinstance(v,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',v) for v in value.values()):
+        raise ValueError('invalid_value: brand.colors takes primary, accent and background, each as #rrggbb')
+    colors={k:value[k].lower() for k in COLOR_KEYS}
+    ratio=contrast(colors['primary'],colors['background'])
+    if ratio<MIN_CONTRAST:
+        raise ValueError(f'invalid_value: brand.colors: primary on background has a contrast of {ratio:.1f}, and headings need {MIN_CONTRAST} or more; choose a darker or lighter one')
+    return colors
 
 def _sniff(data):
     """The image type of the bytes (png, jpeg, gif, webp or svg+xml), else None."""
@@ -50,11 +91,11 @@ def logo_path(owner):return f'brand/{owner}.logo'
 def clean(value,old,owner,name_required):
     """(record, file changes) for a brand value from a payload or setting. value None removes the brand and False turns
     it off (both drop a stored logo); {"name": N, "logo": PATH} sets it, where a missing logo keeps the stored one and
-    "logo": null removes it. old is the stored record."""
+    "logo": null removes it; colors work the same way. old is the stored record."""
     rel=logo_path(owner)
     had=bool(isinstance(old,dict) and old.get('logo'))
     if value is None or value is False:return value,({rel:None} if had else {})
-    if not isinstance(value,dict) or set(value)-{'name','logo'}:raise ValueError('invalid_value: brand takes name and logo, for example {"name": "Acme Docs", "logo": "C:/path/logo.svg"}, or false for no brand')
+    if not isinstance(value,dict) or set(value)-{'name','logo','colors'}:raise ValueError('invalid_value: brand takes name, logo and colors, for example {"name": "Acme Docs", "logo": "C:/path/logo.svg", "colors": {"primary": "#123456", "accent": "#e07a1f", "background": "#ffffff"}}, or false for no brand')
     record={}
     name=value.get('name')
     if name is not None:
@@ -63,6 +104,8 @@ def clean(value,old,owner,name_required):
         if find_secrets(name):raise ValueError('Potential credential detected in brand.name; remove it')
         record['name']=name.strip()
     elif name_required:raise ValueError('invalid_value: the default brand needs a name')
+    colors=value.get('colors',old.get('colors') if isinstance(old,dict) else None)
+    if colors is not None:record['colors']=clean_colors(colors)
     changes={}
     if 'logo' not in value:
         if had:record['logo']=rel
@@ -93,9 +136,9 @@ def state(root):
     return {'default':kept(default),'projects':{p['slug']:(p.get('name') or p['slug'],kept(p.get('brand'))) for p in entries}}
 
 def resolve(root,project=None,known=None):
-    """{name, logo, off, key} for a page: project is the slug the page is scoped to (None: several or none). logo is a data
+    """{name, logo, off, key, colors} for a page: project is the slug the page is scoped to (None: several or none). logo is a data
     URI, or None for the Living Memory emblem; off means the page shows no brand row; key changes whenever what the page
-    shows changes. known: a state() result."""
+    shows changes. colors is the project's or the default brand's palette, or None. known: a state() result."""
     known=known or state(root)
     default=known['default']
     name,logo,off=DEFAULT_NAME,None,default is False
@@ -109,7 +152,12 @@ def resolve(root,project=None,known=None):
             logo=_stored_logo(root,record,f'project-{project}') or logo
     if off:name,logo=DEFAULT_NAME,None
     key=hashlib.sha256(('off' if off else f'{name}\n{logo or ""}').encode('utf-8')).hexdigest()[:16]
-    return {'name':name,'logo':logo,'off':off,'key':key}
+    palette=None
+    for record in (known['projects'].get(project,(None,None))[1],default):
+        if palette is None and isinstance(record,dict) and record.get('colors'):
+            try:palette=clean_colors(record['colors'])
+            except ValueError:pass   # a hand-edited record: the page falls back, as it does for a damaged logo
+    return {'name':name,'logo':logo,'off':off,'key':key,'colors':palette}
 
 def note_project(note,known):
     """The registered project a note belongs to when it carries exactly one registered project/<slug> tag, else None."""

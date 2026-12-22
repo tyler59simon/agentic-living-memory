@@ -209,7 +209,7 @@ class RepositoryDocs(unittest.TestCase):
     # the reference pages follow in a later release. Add a page here once it passes.
     STE_PAGES = ('README.md', 'docs/INSTALLATION.md', 'docs/WRITING.md', 'website/index.md', 'website/getting-started/index.md',
                  'website/getting-started/install.md', 'website/getting-started/connect.md', 'website/getting-started/first-session.md',
-                 'website/how-to/agent-views.md', 'website/how-to/pdfs.md')
+                 'website/how-to/agent-views.md', 'website/how-to/compose.md', 'website/how-to/pdfs.md')
 
     def test_first_read_pages_follow_the_ste_rules(self):
         from core.ste import ste_warnings

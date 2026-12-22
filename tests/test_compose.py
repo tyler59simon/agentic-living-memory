@@ -1,0 +1,378 @@
+"""`alm compose` (core/compose.py, compose_layouts.py, compose_design.py): layout choice, section validation, a run with a fake `claude`,
+continue, the detached page, brand colors, the free design's checks, --check and the hook guard. No test calls a real model or browser."""
+import json,os,re,sys,unittest
+from pathlib import Path
+from unittest.mock import patch
+import test_wiki as tw
+from core import brand,browser_print,compose as co,compose_design as cd,compose_layouts as cl,maintenance_agent as agent,runtime,wiki_agent as wa
+from core.notes import change,find_note
+
+# A stand-in for `claude -p`. FAKE_BAD: value, date, mermaid, nocite, keyless (a section answer the validator refuses). FAKE_COST: dollars
+# per call. FAKE_DESIGN: a JSON list of design answers, one for each design call in turn.
+FAKE='''import json,os,re,sys,time
+args=sys.argv[1:]
+if '--help' in args:
+    print('Usage: claude [options]\\n'+'\\n'.join('  '+f+' <value>' for f in %r));sys.exit(0)
+packet=json.loads(sys.stdin.read());task=packet['task'];env=os.environ.get;schema=json.loads(args[args.index('--json-schema')+1])
+os.makedirs(env('FAKE_LOG'),exist_ok=True);seen=sum(1 for f in os.listdir(env('FAKE_LOG')) if task in f)
+open(os.path.join(env('FAKE_LOG'),'%%d-%%d-%%s.json'%%(time.time_ns(),os.getpid(),task)),'w',encoding='utf-8').write(json.dumps({'task':task,'model':args[args.index('--model')+1],'packet':packet}))
+def done(report):
+    print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':'','structured_output':report,'total_cost_usd':float(env('FAKE_COST','0.01'))}));sys.exit(0)
+bad=env('FAKE_BAD','')
+if task=='outline':
+    keys=[n['key'] for n in packet['notes']];count=int(env('FAKE_SECTIONS','4'));groups=[keys[i::count] or [keys[i%%len(keys)]] for i in range(count)]
+    names=['Where things stand','What changed','What comes next','Risks','Later','More']
+    done({'title':'Hive at a glance','summary':'The hive app, in short.','sections':[{'key':'P%%d'%%(i+1),'title':names[i],'purpose':'Part %%d.'%%(i+1),'sources':g,'words':None} for i,g in enumerate(groups)]})
+if task=='design':
+    answers=json.loads(env('FAKE_DESIGN'));done(answers[min(seen,len(answers)-1)])
+src=packet['sources'];keys=[s['key'] for s in src];allowed=schema['properties']['blocks']['items']['properties']['kind']['enum']
+def block(kind,**kw):
+    b={'kind':kind,'title':None,'text':None,'note':None,'diagram':None,'entries':None,'state':None,'limit':None};b.update(kw);return b
+def entry(**kw):
+    e={'title':None,'text':None,'when':None,'note':None,'metric':None};e.update(kw);return e
+dates=[d for s in src for d in re.findall(r'(?<![0-9])[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])',s['body'])]
+made={'prose':block('prose',text='The hive app reads memory [%%s]. It is plain.'%%keys[0]),
+      'cards':block('cards',title='Parts',entries=[entry(title='Card '+k,text='About it.[%%s]'%%k,note=k) for k in keys[:3]]),
+      'facts':block('facts',entries=[entry(metric='open_items'),entry(metric='overdue_items',title='Late items')]),
+      'register':block('register',entries=[entry(note=k,title='Pick '+k,text='Decided it.[%%s]'%%k) for k in keys]),
+      'items':block('items',state='open',limit=1),
+      'timeline':block('timeline',entries=[entry(when=d,title='Event on '+d) for d in dates[:2]]) if dates else None,
+      'diagram':next((block('diagram',note=s['key'],diagram=1,text='The flow.[%%s]'%%s['key']) for s in src if s.get('diagrams')),None)}
+blocks=[made[k] for k in allowed if made.get(k)][:schema['properties']['blocks']['maxItems']]
+if bad=='value':blocks=[block('facts',entries=[entry(metric='open_items',text='12')])]
+if bad=='date':blocks=[block('timeline',entries=[entry(when='1999-01-02',title='Invented')])]
+if bad=='mermaid':blocks=[block('prose',text='```mermaid\\nflowchart LR\\n a-->b\\n```')]
+if bad=='nocite':done({'lead':'Nothing cited.','blocks':[block('facts',entries=[entry(metric='open_items')])],'cited':[]})
+done({'lead':'%%s, in short.[%%s]'%%(packet['section']['title'],keys[-1]),'blocks':blocks,'cited':keys})
+''' % (list(agent.REQUIRED_FLAGS),)
+
+MAP='The hive app has a UI and a store.\n\n```mermaid\nflowchart LR\n  UI-->Store\n```\n\nIt shipped on 2026-11-02.'
+SVG='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80" viewBox="0 0 320 80"><text>UI</text></svg>'
+LAYOUTS=[k for k in co.LAYOUTS if k!='free']
+COLORS={'primary':'#1b2a4a','accent':'#e07a1f','background':'#ffffff'}
+DARK={'primary':'#ffb000','accent':'#40c4ff','background':'#0b0d12'}
+
+def design(html='<main><h1>Hive at a glance</h1><p>{{fact:open_items}} open</p></main>',css='h1{color:#123456}'):return {'html':html,'css':css}
+
+class Base(tw.Fixture):
+    def setUp(self):
+        super().setUp()
+        script=self.base/'fake_claude.py';script.write_text(FAKE,encoding='utf-8');self.exe=[sys.executable,str(script)]
+        self.log,self.here=self.base/'fake.log',self.base/'work';self.here.mkdir()
+        env=patch.dict(os.environ,{'FAKE_LOG':str(self.log)});env.start();self.addCleanup(env.stop)
+        for name in ('LIVING_MEMORY_MAINTENANCE_CHILD','LIVING_MEMORY_CLAUDE','FAKE_BAD','FAKE_COST','FAKE_DESIGN','FAKE_SECTIONS'):os.environ.pop(name,None)
+        real=agent.provider
+        for target,name,new in ((agent,'provider',lambda cfg=None,executable=None:{'ok':True,'argv':agent._argv(executable)} if executable==self.exe else real(cfg,executable)),
+                                (cl,'_draw',lambda sources,vars,browser=None:{s:SVG for s in sources}),
+                                (browser_print,'measure',lambda text,widths,browser=None:[{'width':w,'height':900,'over':0,'wide':[]} for w in widths])):
+            p=patch.object(target,name,new);p.start();self.addCleanup(p.stop)
+    def notes(self):
+        ids={'map':self.add('Hive architecture map',MAP,['project/hive'],type='knowledge'),
+             'sqlite':self.add('Use SQLite for the hive index','Store the index in SQLite, decided on 2026-10-01.',['project/hive'],type='decision'),
+             'plan':self.add('Hive release plan','Ship the hive app.\n\n## Action items\n- [ ] Ship the UI (due: 2020-01-01, owner: Sam)\n- [ ] Write docs (due: 2999-01-01)\n- [x] Pick a store',['project/hive'],type='plan'),
+             'crash':self.add('Crash on start','The app crashed on launch on 2026-11-20.',['project/hive'],type='bug'),
+             'other':self.add('LM fact','Belongs to the memory store.',['project/lm'])}
+        return ids
+    def run_(self,request='A status page',env=None,**kw):
+        kw.setdefault('project','hive')
+        with patch.dict(os.environ,{k:v if isinstance(v,str) else json.dumps(v) for k,v in (env or {}).items()}):
+            return co.compose(self.root,'demo',request,cwd=self.here,executable=self.exe,**kw)
+    def resume(self,run,env=None,**kw):
+        with patch.dict(os.environ,{k:v if isinstance(v,str) else json.dumps(v) for k,v in (env or {}).items()}):
+            return co.resume(self.root,'demo',run,executable=self.exe,**kw)
+    def calls(self):return [json.loads(p.read_text(encoding='utf-8')) for p in sorted(self.log.glob('*.json'))] if self.log.exists() else []
+    def kinds(self):
+        c=self.calls();return tuple(sum(1 for x in c if x['task']==k) for k in ('outline','section','design'))
+    def text(self,out):return Path(out['path']).read_text(encoding='utf-8')
+    def model(self,html):return json.loads(re.search(r'id="document-data">(.*?)</script>',html,re.S).group(1))
+    def left(self):return [p.name for p in co.folder(self.root).glob('*.json')]
+
+class Choice(unittest.TestCase):
+    def test_the_request_picks_the_layout(self):
+        for request,layout in (('A pitch deck for investors','deck'),('A status update for my manager','status'),('An onboarding guide for a new hire','onboarding'),
+                               ('A roadmap with milestones','roadmap'),('A log of decisions','decisions'),('An architecture overview','architecture'),
+                               ('A design doc with the alternatives','design'),('A two-page report','report'),('An infographic about our roadmap','free'),
+                               ('A landing page','free'),('Something lovely','free')):
+            self.assertEqual(co.pick_layout(request)[0],layout,request)
+    def test_a_signal_starts_a_word(self):
+        self.assertEqual(co.pick_layout('A page on madrigals')[0],'free')   # adr is inside madrigals
+
+class Validation(unittest.TestCase):
+    m={'notes':{'N1':'a','N2':'b'},'diagrams':{'N1':['flowchart LR\n a-->b']},'dates':co.dates_in('Shipped on 2026-11-02.'),'required':[]}
+    def block(self,kind,**kw):return dict({'kind':kind,'title':None,'text':None,'note':None,'diagram':None,'entries':None,'state':None,'limit':None},**kw)
+    def entry(self,**kw):return dict({'title':None,'text':None,'when':None,'note':None,'metric':None},**kw)
+    def check(self,blocks,layout='free',lead='Lead.[N1]',cited=('N1',),**m):
+        return co.validate_section({'lead':lead,'blocks':blocks,'cited':list(cited)},dict(self.m,**m),{'P2':'Next part'},layout)
+    def test_markers_are_checked_then_removed(self):
+        out=self.check([self.block('prose',text='One [N2]. Two [N1][N2], `x [N1]` and [[P2]].'),self.block('cards',entries=[self.entry(title='A',text='Three.[N2]',note='N2')])])
+        self.assertEqual((out['lead'],out['blocks'][0]['text'],out['blocks'][1]['entries'][0]['text']),('Lead.','One. Two, `x [N1]` and [[Next part]].','Three.'))
+        self.assertEqual((out['sources'],out['blocks'][1]['entries'][0]),(['a','b'],{'title':'A','text':'Three.'}))
+    def test_titles_are_plain(self):
+        out=self.check([self.block('cards',title='The `x`',entries=[self.entry(title='Planned: `alm compose`',text='`a`')])])['blocks'][0]
+        self.assertEqual((out['title'],out['entries'][0]),('The x',{'title':'Planned: alm compose','text':'`a`'}))
+    def test_what_it_refuses(self):
+        for blocks,text,layout in (
+                ([self.block('register',entries=[self.entry(note='N1',title='t',text='x')])],"no 'register' blocks",'status'),
+                ([self.block('facts',entries=[self.entry(metric='revenue')])],'not a metric','free'),
+                ([self.block('facts',entries=[self.entry(metric='open_items',text='12')])],'no value or text','free'),
+                ([self.block('timeline',entries=[self.entry(when='1999-01-02',title='x')])],'no source states the date','free'),
+                ([self.block('diagram',note='N2',diagram=1)],'diagram block names','free'),
+                ([self.block('prose',text='```mermaid\nflowchart LR\n```')],'never write a mermaid','free'),
+                ([self.block('prose',text='See [^1].')],'footnotes of its own','free'),
+                ([self.block('prose',text='x [N9]')],'N9 is not a source key','free'),
+                ([self.block('cards',entries=[self.entry(title='t',text='x')]*5)],'needs 1 to 4 entries','deck'),
+                ([self.block('cards',entries=[self.entry(title='t',text='x'*241)])],'at most 240','deck'),
+                ([self.block('prose',text='x')]*3,'1 to 2','deck'),
+                ([self.block('register',entries=[self.entry(title='t',text='x')])],'names its note','free')):
+            with self.assertRaisesRegex(wa.WikiError,text):self.check(blocks,layout)
+        with self.assertRaisesRegex(wa.WikiError,'cites no source'):self.check([self.block('facts',entries=[self.entry(metric='open_items')])],lead='Bare.',cited=())
+        with self.assertRaisesRegex(wa.WikiError,'does not cite N2'):self.check([self.block('prose',text='x [N1]')],required=['N2'])
+
+class Runs(Base):
+    def test_a_run_writes_one_file_and_keeps_nothing(self):
+        self.notes()
+        out=self.run_()
+        self.assertEqual((out['ok'],out['stopped'],out['layout'],Path(out['path']).name),(True,None,'status','hive-at-a-glance.html'))
+        self.assertEqual((self.kinds(),self.left()),((1,4,0),[]))
+        self.assertEqual({c['model'] for c in self.calls()},{'sonnet'})
+        self.assertIn('Hive release plan',out['notes_used']);self.assertNotIn('LM fact',out['notes_used'])
+        self.assertTrue(self.run_()['path'].endswith('hive-at-a-glance-2.html'))   # the first file is never overwritten
+    def test_the_file_does_not_follow_its_notes(self):
+        ids=self.notes();out=self.run_();before=Path(out['path']).read_bytes()
+        _,note=find_note(ids['plan'],'demo',self.root)
+        change(ids['plan'],'demo','update',self.root,expected_revision=note['revision'],body=note['body'].replace('Ship the UI','Ship nothing'))
+        self.assertEqual(Path(out['path']).read_bytes(),before)
+        self.assertFalse((self.root/'views.json').exists())
+        for word in (b'location.reload',b'alm views',b'behind its notes'):self.assertNotIn(word,before)
+    def test_the_file_holds_only_what_it_shows(self):
+        ids=self.notes();self.add('ZEBRA title','ZEBRA body.\n\n## Action items\n- [ ] ZEBRA item (due: 2999-02-02)',['project/hive'],type='plan')
+        for layout in LAYOUTS:
+            html=self.text(self.run_(layout=layout));data=json.dumps(self.model(html))
+            self.assertNotIn('ZEBRA',data,layout)
+            for ref in ids.values():self.assertNotIn(ref[:8],data,layout)
+            for title in ('Hive release plan','Crash on start','Hive architecture map'):self.assertNotIn(title,data,layout)
+            self.assertIsNone(re.search(r'\[\^?N?\d+\]|"sources"|"scope"',data),layout)
+    def test_figures_items_and_standing_come_from_the_notes(self):
+        self.notes();data=self.model(self.text(self.run_(layout='status')))
+        blocks=[b for s in data['sections'] for b in s['blocks']]
+        facts=next(b for b in blocks if b['kind']=='facts');items=next(b for b in blocks if b['kind']=='items')
+        self.assertEqual([(e['label'],e['value'],e['tone']) for e in facts['entries']],[('Open items',2,None),('Late items',1,'bad')])
+        self.assertEqual((items['total'],[(e['text'],e['due'],e['when']) for e in items['entries']]),(2,[('Ship the UI','2020-01-01','late')]))
+        row=next(b for s in self.model(self.text(self.run_(layout='decisions')))['sections'] for b in s['blocks'] if b['kind']=='register')['entries'][0]
+        self.assertEqual(set(row),{'title','text','date','status','successor'})
+    def test_refused_answers_stop_the_run(self):
+        self.notes()
+        for bad,why in (('value','no value or text'),('mermaid','never write a mermaid'),('nocite','cites no source')):
+            out=self.run_(layout='free',env={'FAKE_BAD':bad})
+            self.assertEqual((out['ok'],out['stopped']),(False,'error'),bad);self.assertIn(why,out['error'])
+        self.assertEqual(list(self.here.iterdir()),[])
+    def test_a_budget_stop_continues_without_paying_twice(self):
+        self.notes()
+        out=self.run_(budget='1.00',env={'FAKE_COST':'0.3'})
+        self.assertEqual((out['ok'],out['stopped'],self.left()),(True,'budget',[out['run']+'.json']))
+        first=self.kinds()[1];self.assertGreater(first,0);self.assertLess(first,4)
+        done=self.resume(out['run'])
+        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(1,4,0),[]));self.assertTrue(Path(done['path']).is_file())
+        with self.assertRaisesRegex(ValueError,'no unfinished compose run'):self.resume(out['run'])
+    def test_a_file_that_cannot_be_written_keeps_the_text(self):
+        self.notes()
+        with patch.object(browser_print,'_resolve',lambda b:([],{})),patch.object(browser_print,'screenshot',side_effect=browser_print.PrintError('page_too_tall','x')):
+            out=self.run_(fmt='png')
+        self.assertEqual((out['ok'],self.left()),(False,[out['run']+'.json']));self.assertIn('not written',out['error'])
+        with patch.object(browser_print,'screenshot',side_effect=lambda t,p,**k:Path(p).write_bytes(b'png') and {'width':2560,'height':1800}):
+            done=self.resume(out['run'])
+        self.assertEqual((done['ok'],done['width'],self.kinds()),(True,2560,(1,4,0)))
+    def test_the_session_runner_writes_jobs(self):
+        self.notes();from core import jobs
+        out=co.compose(self.root,'demo','A status page',project='hive',cwd=self.here,runner='session')
+        self.assertEqual((out['stopped'],len(out['jobs'])),('waiting',1))
+        row=jobs.get(self.root,out['jobs'][0]);self.assertEqual((row['kind'],row['owner']['name']),('compose-outline',out['run']))
+    def test_scope(self):
+        ids=self.notes()
+        out=self.run_(layout='report',refs=[ids['other']],env={'FAKE_SECTIONS':'2'})
+        self.assertIn('LM fact',out['notes_used'])   # a named note counts whatever its project
+        for kw,why in (({'project':'nope'},'unknown project'),({'tags':['project/nope']},'unknown tag'),({'types':['nope']},'unknown note type'),
+                       ({'fmt':'png','layout':'deck'},'no single image'),({'options':{'cover':True}},'--cover'),({'out':self.root/'x.html'},'outside the memory store'),
+                       ({'out':self.here/'x.pdf'},'must end in .html')):
+            with self.assertRaisesRegex(ValueError,why):self.run_(**kw)
+        taken=self.here/'taken.html';taken.write_text('mine')
+        with self.assertRaisesRegex(ValueError,'never overwrites'):self.run_(out=taken)
+    def test_old_runs_are_pruned(self):
+        self.notes();old=co.folder(self.root)/'0123abcd.json';old.parent.mkdir(parents=True);old.write_text('{}');os.utime(old,(1,1))
+        self.run_();self.assertFalse(old.exists())
+    def test_a_dry_run_calls_nothing(self):
+        self.notes();out=self.run_('A pitch deck',dry_run=True)
+        self.assertEqual((out['layout'],out['calls']['outline'],self.calls(),self.left()),('deck',1,[],[]));self.assertIn('deck',out['layout_reason'])
+
+class Page(Base):
+    def test_every_layout_is_self_contained_and_passes_its_own_check(self):
+        self.notes();self.add('Hive <script>alert(1)</script> note','Text with </script> in it.',['project/hive'],type='decision')
+        for layout in LAYOUTS:
+            out=self.run_(layout=layout);html=self.text(out)
+            self.assertIn(f'data-layout="{layout}"',html);self.assertNotIn('<script>alert',html);self.assertNotIn("script-src 'unsafe-inline'",html)
+            self.assertIsNone(re.search(r'(?:src|href)=["\']https?:',html),layout)
+            self.assertEqual(cd.check(self.root,out['path']),{'ok':True,'checked':str(Path(out['path']).resolve())},layout)
+            self.assertNotIn('warnings',out)
+    def test_a_diagram_is_an_image_or_the_bundle(self):
+        self.notes();html=self.text(self.run_(layout='architecture'))
+        self.assertIn('data:image/svg+xml;base64,',json.dumps(self.model(html)));self.assertNotIn('flowchart LR',html)
+        with patch.object(cl,'_draw',side_effect=RuntimeError('no browser')),patch.object(cl,'MERMAID_VERSION','other'):
+            out=self.run_(layout='architecture')
+        self.assertIn('not drawn ahead',out['warnings'][0]);self.assertIn('flowchart LR',self.text(out))
+        self.assertTrue(cd.check(self.root,out['path'])['ok'])
+        with patch.object(cl,'_draw',side_effect=lambda s,v,browser=None:{x:'' for x in s}),patch.object(cl,'MERMAID_VERSION','third'):
+            out=self.run_(layout='architecture')
+        self.assertIn('leaves it out',out['warnings'][0]);self.assertNotIn('"diagram"',json.dumps(self.model(self.text(out))))
+    def test_the_print_document(self):
+        self.notes();seen={}
+        def printed(page,path,**kw):
+            seen.update(page=page,**kw);Path(path).write_bytes(b'%PDF-');return {'pages':3,'browser':'fake'}
+        with patch.object(browser_print,'_resolve',lambda b:([],{})),patch.object(browser_print,'print_pdf',printed):
+            out=self.run_(layout='status',fmt='pdf',options={'cover':True})
+            self.assertEqual((out['pages'],Path(out['path']).suffix),(3,'.pdf'))
+            self.assertIn('| Open items | 2 |',seen['page']);self.assertNotIn('Hive release plan',seen['page']);self.assertNotIn('<b>Domain</b>',seen['page'])
+            self.run_(layout='deck',fmt='pdf');self.assertIn('@page{size:13.333in 7.5in',seen['page'])
+
+class Colors(Base):
+    def test_every_scheme_is_readable(self):
+        for colors in (COLORS,DARK,cl.EMERALD,{'primary':'#777777','accent':'#808080','background':'#ffffff'}):
+            for ground,mark in ((colors['background'],colors['accent']),(colors['primary'],colors['accent']),(colors['accent'],colors['primary'])):
+                t=cl.scheme(ground,mark)
+                for name in ('ink','sub','muted','accent','gold','coral'):self.assertGreaterEqual(brand.contrast(t[name],t['bg']),4.5,(ground,name))
+                for name in ('ink','sub'):self.assertGreaterEqual(brand.contrast(t[name],t['panel']),4.0,(ground,name))
+                self.assertGreaterEqual(brand.contrast(t['on-accent'],t['accent']),4.5)
+    def test_brand_colors_are_stored_checked_and_used(self):
+        self.notes();from core import projects
+        rev=lambda:next(p for p in projects.load(self.root)['projects'] if p['slug']=='hive')
+        for bad in ({'primary':'red','accent':'#000000','background':'#ffffff'},{'primary':'#123456'},{'primary':'#eeeeee','accent':'#000000','background':'#ffffff'}):
+            with self.assertRaisesRegex(ValueError,'brand.colors'):brand.clean({'colors':bad},None,'project-hive',False)
+        self.assertEqual(brand.clean({'name':'H'},{'colors':COLORS},'project-hive',False)[0],{'name':'H','colors':COLORS})   # a missing key keeps them
+        self.assertEqual(brand.clean({'colors':None},{'colors':COLORS},'project-hive',False)[0],{})
+        self.assertIn('hive',rev()['slug'])
+        for colors in (COLORS,DARK):
+            with patch.object(brand,'state',return_value={'default':{'name':'D','colors':DARK},'projects':{'hive':('Hive',{'colors':colors})}}):
+                for layout in LAYOUTS:
+                    html=self.text(self.run_(layout=layout));self.assertIn(colors['primary'],html);self.assertIn('--bg:'+colors['background'],html)
+                self.assertEqual(brand.resolve(self.root,None)['colors'],DARK)
+        with patch.object(brand,'state',return_value={'default':None,'projects':{'hive':('Hive',{'colors':{'primary':'x'}})}}):
+            self.assertIsNone(brand.resolve(self.root,'hive')['colors'])
+    def test_a_drawing_is_keyed_by_its_colors(self):
+        self.notes();self.run_(layout='architecture');folder=self.root/'.cache'/'diagrams';self.assertEqual(len(list(folder.iterdir())),1)
+        with patch.object(brand,'state',return_value={'default':{'name':'D','colors':COLORS},'projects':{}}):self.run_(layout='architecture')
+        self.assertEqual(len(list(folder.iterdir())),2)
+
+MODEL={'layout':'free','form':'Document','title':'Hive','summary':'Hive ships.','project':'Hive','today':'2026-12-22','soon_days':7,'done':1,'open':1234,'sections':[
+    {'id':'s1','title':'Now','lead':'It shipped on 2026-11-02 and starts in 30 ms.','blocks':[{'kind':'facts','title':None,'entries':[{'metric':'open_items','label':'Open items','value':1234,'tone':None}]},
+     {'kind':'prose','title':None,'text':'It serves 480 users at 95% uptime. See https://hive.example/docs and core/api.py.'},{'kind':'diagram','title':None,'src':'flowchart LR','text':'The flow'}]}]}
+
+class Design(Base):
+    def ok(self,html,css=''):return cd.validate({'html':html,'css':css},MODEL)
+    def test_what_the_checker_refuses(self):
+        for html,why in (('<script>1</script>','<script> is not allowed'),('<p onclick="x()">a</p>','attribute onclick'),('<form><p>a</p></form>','<form>'),('<iframe src="x"></iframe>','<iframe>'),
+                ('<img src="https://x.example/a.png">','src on <img>'),('<img src=x onerror=alert(1)>','src on <img>'),('<a href="javascript:alert(1)">a</a>','href'),('<a href="https://evil.example/">a</a>','link: '),
+                ('<svg><foreignObject><p>a</p></foreignObject></svg>','<foreignobject>'),('<svg><script>1</script></svg>','<script>'),('<svg><style>a{}</style></svg>','<style>'),('<svg><use href="https://x.example/#a"/></svg>','href'),
+                ('<svg><a href="#x"><text>a</text></a></svg>','<a> is not allowed inside svg'),('<style>p{}</style>','<style>'),('<link rel=stylesheet href=x>','<link>'),('<meta http-equiv=refresh content=0>','<meta>'),
+                ('<object data="x"></object>','<object>'),('<video src="x"></video>','<video>'),('<input>','<input>'),('<template><p>a</p></template>','<template>'),('<math></math>','<math>'),('<noscript>a</noscript>','<noscript>'),
+                ('<!-- a --><p>a</p>','comments'),('<!doctype html><p>a</p>','declaration'),('<?php ?><p>a</p>','instructions'),('<p style="background:url(https://x.example/a)">a</p>','url('),('<rect width="1"/>','<rect>'),
+                ('<svg><rect fill="url(https://x.example/#a)"/></svg>','url('),('<p>a','never closed'),('<div><p>a</div>','close every element'),('<p id="a" id="b">a</p>','twice'),
+                ('<p>{{fact:revenue}}</p>','not a token'),('<p>{{diagram:2}}</p>','not a token'),('<p>{{open_items}}</p>','not written as'),('<p title="{{diagram:1}}">a</p>','not written as'),('<p>Done [N1]</p>','citation'),
+                ('<p>Shipped on 2025-01-01</p>','date: 2025-01-01'),('<p>Runs in 90 ms</p>','90 ms'),('<p>See core/evil.py</p>','core/evil.py'),('<p>Over 5,000 users</p>','number: 5,000'),('<p>99% uptime</p>','99%'),
+                ('<svg aria-label="In 1999"></svg>','number: 1999'),(' ','1 to')):
+            with self.assertRaises(wa.WikiError,msg=html) as got:self.ok(html)
+            self.assertIn(why,str(got.exception),html)
+    def test_css(self):
+        for css,why in (('@import "x";','@import'),('p{background:url(https://x.example/a.png)}','url('),('p{background:url( "//x.example/a" )}','url('),('p{background:\\75rl(x)}','escaped'),('p{background:u\\rl(x)}','escaped'),
+                ('@font-face{font-family:x;src:url(data:font/woff2;base64,AA==)}','@font-face'),('p{}</style><script>','markup'),('p{width:expression(1)}','expression'),('p{background:image-set("x" 1x)}','image-set'),('p{color:red','braces'),
+                ('p::after{content:"Loved by thousands"}','generated text'),('p{background:url(data:text/html;base64,AA==)}','url(')):
+            with self.assertRaises(wa.WikiError,msg=css) as got:self.ok('<p>a</p>',css)
+            self.assertIn(why,str(got.exception),css)
+        for css in ('p::before{content:"\\2192"}','p{background:url(#g)}','p{background:url(data:image/png;base64,AA==)}','/* url(x) */p{}','p::after{content:"/"}'):self.ok('<p>a</p>',css)
+    def test_what_passes_is_written_again(self):
+        out=self.ok('<section id="top"><h1>Hive &amp; 30 ms</h1><p>480 users, 95%<br>since 2026-11-02, step 3 of 12</p><a href="#top">Up</a> <a href="https://hive.example/docs">Docs</a>'
+                    '<svg viewBox="0 0 9 9"><defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs><rect fill="url(#g)" width="9" height="9"/></svg><p title="a &lt;b&gt;">1 &lt; 2</p></section>')
+        self.assertIn('<h1>Hive &amp; 30 ms</h1>',out['html']);self.assertIn('title="a &lt;b&gt;">1 &lt; 2<',out['html']);self.assertIn('<rect fill="url(#g)" width="9" height="9"></rect>',out['html'])
+    def test_tokens_are_filled_when_the_file_is_written(self):
+        model=json.loads(json.dumps(MODEL));model['sections'][0]['blocks'][2].update(img='data:image/svg+xml;base64,AA==',w=320)
+        html=cd.render(model,self.ok('<p>{{fact:open_items}}</p><figure>{{ diagram:1 }}</figure>'),{'colors':None})
+        self.assertIn('<p>1,234</p>',html);self.assertIn('src="data:image/svg+xml;base64,AA==" alt="Diagram: The flow"',html);self.assertIn("script-src 'none'",html);self.assertNotIn('<script',html)
+    def test_a_free_run_asks_opus_and_repairs_once(self):
+        self.notes()
+        out=self.run_('A landing page',env={'FAKE_DESIGN':[design('<p onclick="x">a</p>'),design()]})
+        self.assertEqual((out['stopped'],out['layout'],self.kinds(),self.left()),(None,'free',(1,4,2),[]));html=self.text(out)
+        self.assertIn('<p>2 open</p>',html);self.assertTrue(cd.check(self.root,out['path'])['ok'])
+        calls=[c for c in self.calls() if c['task']=='design'];self.assertEqual([c['model'] for c in calls],['opus','opus'])
+        self.assertNotIn('problem',calls[0]['packet']);self.assertIn('onclick',calls[1]['packet']['problem'])
+        self.assertNotIn('Hive release plan',json.dumps(calls[0]['packet']))
+    def test_two_refusals_keep_the_content(self):
+        self.notes();bad=design('<p>In 1999</p>')
+        out=self.run_('A landing page',env={'FAKE_DESIGN':[bad]})
+        self.assertEqual((out['ok'],out['stopped'],self.kinds()),(False,'error',(1,4,2)));self.assertIn('1999',out['error'])
+        self.log.rename(self.base/'old.log')
+        done=self.resume(out['run'],env={'FAKE_DESIGN':[design()]})
+        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(0,0,1),[]));self.assertIn('1999',self.calls()[0]['packet']['problem'])
+    def test_a_page_that_scrolls_sideways_is_repaired(self):
+        self.notes();wide=lambda text,widths,browser=None:[{'width':w,'height':9,'over':50 if 'WIDE' in text and w==390 else 0,'wide':['div "x"']} for w in widths]
+        with patch.object(browser_print,'measure',wide):
+            out=self.run_('A landing page',env={'FAKE_DESIGN':[design('<p>WIDE</p>'),design()]})
+        self.assertEqual((out['stopped'],self.kinds()[2]),(None,2));self.assertNotIn('warnings',out)
+    def test_no_browser_is_a_warning_for_html(self):
+        self.notes()
+        with patch.object(browser_print,'measure',side_effect=browser_print.PrintError('browser_unavailable','none')):
+            out=self.run_('A landing page',env={'FAKE_DESIGN':[design()]})
+        self.assertEqual((out['ok'],self.kinds()[2]),(True,1));self.assertIn('not checked',out['warnings'][0])
+
+class Check(Base):
+    def file(self):
+        self.notes();out=self.run_('A landing page',env={'FAKE_DESIGN':[design()]});return Path(out['path'])
+    def test_an_edit_passes_and_an_unsafe_one_does_not(self):
+        path=self.file();page=path.read_text(encoding='utf-8')
+        path.write_text(page.replace('Hive at a glance</h1>','Hive, edited in 1999</h1>'),encoding='utf-8');self.assertTrue(cd.check(self.root,path)['ok'])
+        path.write_bytes(path.read_bytes().replace(b'\n',b'\r\n'));self.assertTrue(cd.check(self.root,path)['ok'])   # a Windows editor
+        for old,new,why in (('<main>','<main><script>1</script>','script'),("default-src 'none'",'default-src *','policy'),('<main>','<main><img src="https://x.example/a.png">','src on'),
+                            ('<head>','<head><base href="https://x.example/">','security policy'),('</style>','p{background:url(//x.example)}</style>','url('),
+                            ('<title>','<meta http-equiv="refresh" content="0"><title>','refresh')):
+            path.write_text(page.replace(old,new,1),encoding='utf-8')
+            with self.assertRaisesRegex(ValueError,re.escape(why)):cd.check(self.root,path)
+    def test_a_changed_script_is_refused(self):
+        self.notes();path=Path(self.run_(layout='status')['path']);page=path.read_text(encoding='utf-8')
+        path.write_text(page.replace("'use strict';","'use strict';fetch('x');"),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'did not write'):cd.check(self.root,path)
+    def test_it_makes_a_pdf_beside_the_file(self):
+        path=self.file()
+        with patch.object(browser_print,'print_pdf',side_effect=lambda t,p,**k:Path(p).write_bytes(b'%PDF-') and {'pages':1}):
+            out=cd.check(self.root,path,'pdf');self.assertEqual((Path(out['path']),out['pages']),(path.with_suffix('.pdf').resolve(),1))
+            self.assertTrue(cd.check(self.root,path,'pdf')['path'].endswith('-2.pdf'))
+
+class Command(Base):
+    def test_the_command(self):
+        self.notes()
+        out=self.ok('compose','A pitch deck','--project','hive','--dry-run');self.assertEqual((out['layout'],out['format']),('deck','html'))
+        self.assertEqual(self.ok('compose','A poster','--out',str(self.here/'x.png'),'--dry-run')['format'],'png')
+        for words in ((),('A deck','--continue','0123abcd'),('--continue','0123abcd','--title','x'),('--check','x.html','--project','hive'),('A deck','--format','pdf','--out','x.html'),
+                      ('--check','x.html','--format','html'),('--continue','nope'),('--continue','0123abcd'),('A deck','--type','nope')):
+            self.assertNotEqual(self.cli('compose',*words)[0],0,words)
+        self.assertNotEqual(self.cli('compose','A deck','--dry-run',actor='subagent')[0],0)
+        with patch.dict(os.environ,{'LIVING_MEMORY_MAINTENANCE_CHILD':'1'}):self.assertNotEqual(self.cli('compose','A deck','--dry-run')[0],0)
+    def test_check_refuses_a_hidden_folder(self):
+        from core import private_reach
+        secret=self.base/'secret';secret.mkdir();(secret/'a.html').write_text('x')
+        with patch('core.private_reach.folders',return_value=[(private_reach._keys(str(secret)),str(secret),'Secret folder')]):
+            code,err=self.cli('compose','--check',str(secret/'a.html'))
+        self.assertNotEqual(code,0);self.assertIn('hidden document folder',str(err))
+    def test_the_guard_asks_before_anything_but_a_plain_check(self):
+        base=f'"{sys.executable}" "{runtime.SCRIPT}" --root "{self.root}" --domain demo compose'
+        for extra,prompted in ((' "A deck"',True),(' "A deck" --dry-run',True),(' --continue 0123abcd',True),(' --check x.html',False),(' --check x.html --format pdf',True),(' --check x.html --o y.pdf',True),
+                               (' --che x.html --form pdf',True),(' --check x.html --bogus',True),(' "A deck" --check x.html',False),(' --help',True)):
+            self.assertEqual(runtime.compose_prompted(base+extra,'posix'),prompted,extra)
+            payload={'cwd':str(self.base/'project'),'session_id':'h','tool_name':'Bash','tool_input':{'command':base+extra}}
+            self.assertEqual('allow' in runtime.process('claude','pre-tool-use',payload,self.root),not prompted,extra)
+            self.assertEqual('deny' in runtime.process('claude','pre-tool-use',{**payload,'agent_id':'sub-1'},self.root),prompted,extra)
+        payload={'cwd':str(self.base/'project'),'session_id':'h','tool_name':'Bash','tool_input':{'command':base+' --check '+(self.base/'elsewhere'/'x.html').as_posix()}}
+        self.assertNotIn('allow',runtime.process('claude','pre-tool-use',payload,self.root))
+
+class Browser(unittest.TestCase):
+    def test_viewport_heights_become_pixels(self):
+        self.assertEqual(browser_print.fixed_height('a{min-height:100vh;top:calc(50svh - 1px);height:.5vh}'),'a{min-height:800px;top:calc(400px - 1px);height:4px}')
+        self.assertEqual(browser_print.fixed_height('url(data:font/woff2;base64,A/5vh/b+5vh=)'),'url(data:font/woff2;base64,A/5vh/b+5vh=)')
+
+if __name__=='__main__':unittest.main()
