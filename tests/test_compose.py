@@ -4,7 +4,7 @@ import json,os,re,sys,unittest
 from pathlib import Path
 from unittest.mock import patch
 import test_wiki as tw
-from core import brand,browser_print,compose as co,compose_design as cd,compose_layouts as cl,maintenance_agent as agent,runtime,wiki_agent as wa
+from core import brand,browser_print,compose as co,compose_deck,compose_design as cd,compose_layouts as cl,maintenance_agent as agent,runtime,wiki_agent as wa
 from core.notes import change,find_note
 
 # A stand-in for `claude -p`. FAKE_BAD: value, date, mermaid, nocite, keyless (a section answer the validator refuses). FAKE_COST: dollars
@@ -115,6 +115,12 @@ class Validation(unittest.TestCase):
     def test_titles_are_plain(self):
         out=self.check([self.block('cards',title='The `x`',entries=[self.entry(title='Planned: `alm compose`',text='`a`')])])['blocks'][0]
         self.assertEqual((out['title'],out['entries'][0]),('The x',{'title':'Planned: alm compose','text':'`a`'}))
+    def test_only_the_cards_of_a_deck_have_icons_and_only_known_ones(self):
+        cards=lambda icon:[self.block('cards',entries=[dict(self.entry(title='t',text='x'),icon=icon)])]
+        for icon,layout,want in (('lock','deck',{'icon':'lock'}),('constructor','deck',{'icon':None}),(['lock'],'deck',{'icon':None}),('lock','free',{})):
+            self.assertEqual(self.check(cards(icon),layout)['blocks'][0]['entries'][0],{'title':'t','text':'x',**want})
+        entry=lambda layout:co.section_schema(layout)['properties']['blocks']['items']['properties']['entries']['items']
+        self.assertEqual(entry('deck')['properties']['icon']['enum'],[*compose_deck.ICONS,None]);self.assertIn('icon',entry('deck')['required']);self.assertNotIn('icon',entry('status')['properties'])
     def test_what_it_refuses(self):
         for blocks,text,layout in (
                 ([self.block('register',entries=[self.entry(note='N1',title='t',text='x')])],"no 'register' blocks",'status'),
@@ -128,7 +134,7 @@ class Validation(unittest.TestCase):
                 ([self.block('prose',text='It has 9876 open items.')],'no source states 9876','report'),
                 ([self.block('cards',entries=[self.entry(title='t',text='Since 2026-11-03, 14.5% more.')])],'no source states 2026-11-03, 14.5%','free'),
                 ([self.block('cards',entries=[self.entry(title='t',text='x')]*5)],'needs 1 to 4 entries','deck'),
-                ([self.block('cards',entries=[self.entry(title='t',text='x'*241)])],'at most 240','deck'),
+                ([self.block('cards',entries=[self.entry(title='t',text='x'*181)])],'at most 180','deck'),
                 ([self.block('prose',text='x')]*3,'1 to 2','deck'),
                 ([self.block('register',entries=[self.entry(title='t',text='x')])],'names its note','free')):
             with self.assertRaisesRegex(wa.WikiError,text):self.check(blocks,layout)
@@ -296,7 +302,13 @@ class Colors(Base):
     def test_a_tall_drawing_is_marked_and_stands_beside_the_headline_in_print_too(self):
         size=lambda w,h:cl._image(f'<svg width="{w}" height="{h}"></svg>')[1:]
         self.assertEqual((size(360,500),size(1109,200),cl._image('<svg></svg>')[1:]),((360,True),(1109,False),(None,False)))
-        self.assertRegex(cl.CSS,r'@media \(min-width:900px\),print\{\.slide\.beside\{display:grid')
+        rules=cl.CSS.split('@media (min-width:900px),print{')[1].split('\n}\n')[0]
+        self.assertIn('.s-tall{display:grid',rules)
+    def test_a_deck_draws_its_ribbon_in_the_brand_colors(self):
+        self.assertNotIn('@@',compose_deck.JS);self.assertNotRegex(compose_deck.CSS,'@(cover|mint|lime)')
+        for colors in (DARK,{'primary':'#1b1f4b','accent':'#ff6b4a','background':'#fff8f0'}):
+            css=compose_deck.ribbons(colors);self.assertIn('.slide.t-base{--r1:'+colors['primary'],css)
+            for where in ('.slide.cover','.slide.t-deep','.slide.t-mint','.slide.t-base','.slide.t-lime'):self.assertIn(where,css)
     def test_a_report_of_one_section_uses_the_whole_column(self):
         self.assertIn("D.sections.length>1?'with-rail':null",cl.JS)
     def test_a_drawing_is_keyed_by_its_colors(self):

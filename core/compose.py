@@ -24,6 +24,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from . import wiki_agent as wa
+from .compose_deck import ICONS
 from .common import atomic_write, file_lock
 from .maintenance_state import MICRO, parse_usd
 from .repository import read_json
@@ -42,7 +43,7 @@ SEARCH_LIMIT = 100
 WORDS_MIN, WORDS_MAX = 50, 5_000
 WRITE_MODEL, DESIGN_MODEL, DEFAULT_BUDGET = 'sonnet', 'opus', '3.00'
 BLOCKS_MAX, BLOCK_TITLE_MAX, ENTRY_TITLE_MAX, ENTRY_TEXT_MAX, PROSE_MAX, SLIDE_PROSE_MAX = 6, 100, 100, 700, 6_000, 600
-SLIDE = {'blocks': 2, 'cards': 4, 'timeline': 5, 'facts': 4, 'register': 4, 'text': 240}   # a slide has to fit one screen
+SLIDE = {'blocks': 2, 'cards': 4, 'timeline': 5, 'facts': 4, 'register': 4, 'text': 180}   # a slide has to fit one screen
 ENTRIES_MAX = {'cards': 12, 'timeline': 20, 'facts': 8, 'register': SOURCES_MAX, 'items': SOURCES_MAX}
 ITEMS_DEFAULT, ITEMS_MAX, SOON_DAYS = 8, 20, 7
 WHEN = re.compile(r'[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?|-Q[1-4])?')
@@ -81,7 +82,7 @@ LAYOUTS = {
         'label': 'Slide deck', 'sections': (3, 12), 'blocks': ('facts', 'cards', 'timeline', 'diagram', 'prose'), 'types': (),
         'signals': ('slide', 'deck', 'presentation', 'talk', 'pitch', 'keynote'),
         'request': 'A short slide deck, like a presentation: one idea per slide.',
-        'guidance': f"Each section is one slide, and a slide must fit one screen: its lead is the headline (one short sentence, at most 12 words) and it has one block, or two when both are small. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. When a source holds a diagram that shows the point of the slide, show it alone or beside one line of prose, in place of cards. Use a timeline for dated steps, facts for figures and cards only for parallel points. Keep prose under {SLIDE_PROSE_MAX} characters. Leave detail out: the speaker says it. Begin with a slide that says what the subject is and end with what comes next."},
+        'guidance': f"Each section is one slide, and a slide must fit one screen: its lead is the headline (one short sentence, at most 12 words) and it has one block, or two when both are small. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. When a source holds a diagram that shows the point of the slide, show it alone or beside one line of prose, in place of cards. Use a timeline for dated steps, facts for figures and cards only for parallel points. Give each card the icon that pictures it best, and no two cards of a slide the same one. Keep prose under {SLIDE_PROSE_MAX} characters. Leave detail out: the speaker says it. Begin with a slide that says what the subject is and end with what comes next."},
     'onboarding': {
         'label': 'Onboarding guide', 'sections': (3, 12), 'blocks': ('prose', 'cards', 'diagram'), 'types': (),
         'signals': ('onboard', 'new contributor', 'new hire', 'newcomer', 'getting started', 'get started', 'ramp up', 'handover', 'hand over', 'handoff'),
@@ -196,9 +197,10 @@ def outline_schema(layout):
 
 
 def section_schema(layout):
+    icon = {'icon': {'type': ['string', 'null'], 'enum': [*ICONS, None]}} if layout == 'deck' else {}
     entry = _schema({'title': _str(ENTRY_TITLE_MAX, null=True), 'text': _str(_most(layout, 'text'), null=True), 'when': _str(10, null=True),
-                     'note': _str(8, NOTE_KEY, null=True), 'metric': {'type': ['string', 'null'], 'enum': [*METRICS, None]}},
-                    ['title', 'text', 'when', 'note', 'metric'])
+                     'note': _str(8, NOTE_KEY, null=True), 'metric': {'type': ['string', 'null'], 'enum': [*METRICS, None]}, **icon},
+                    ['title', 'text', 'when', 'note', 'metric', *icon])
     block = _schema({'kind': {'type': 'string', 'enum': list(LAYOUTS[layout]['blocks'])}, 'title': _str(BLOCK_TITLE_MAX, null=True),
                      'text': _str(PROSE_MAX, null=True), 'note': _str(8, NOTE_KEY, null=True), 'diagram': {'type': ['integer', 'null'], 'minimum': 1},
                      'entries': {'type': ['array', 'null'], 'maxItems': SOURCES_MAX, 'items': entry},
@@ -276,7 +278,7 @@ def validate_outline(report, manifest, layout):
 
 
 BLOCK_FIELDS = ('kind', 'title', 'text', 'note', 'diagram', 'entries', 'state', 'limit')
-ENTRY_FIELDS = ('title', 'text', 'when', 'note', 'metric')
+ENTRY_FIELDS = ('title', 'text', 'when', 'note', 'metric', 'icon')   # icon: only on the cards of a deck
 
 
 def _title(value, name, limit):
@@ -369,7 +371,8 @@ def validate_section(report, manifest, titles, layout):
             for e in entries:
                 refs.append(_note_key(e.get('note'), notes, where))
                 out['entries'].append({'title': _title(e.get('title'), f'a card title in {where}', ENTRY_TITLE_MAX),
-                                       'text': text(e.get('text'), f'a card text in {where}', _most(layout, 'text'), True)})
+                                       'text': text(e.get('text'), f'a card text in {where}', _most(layout, 'text'), True),
+                                       **({'icon': e.get('icon') if e.get('icon') in tuple(ICONS) else None} if layout == 'deck' else {})})
         elif kind == 'timeline':
             out['entries'] = []
             for e in entries:

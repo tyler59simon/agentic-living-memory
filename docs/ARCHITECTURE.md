@@ -38,7 +38,7 @@ flowchart LR
 | Operational log | core/logs.py | Daily JSONL of hook runs and commands |
 | Activity log and session ledger | core/activity.py; core/cli.py; core/runtime.py; core/backup.py | `log`, derived from journals, and the append-only session ledger |
 | Recap | core/recap.py; core/sync.py | One summary of a time window |
-| Compose | core/compose.py; core/compose_layouts.py; core/compose_design.py; core/browser_print.py; core/brand.py; core/cli.py | Notes written by a model into one finished HTML, PDF or PNG file |
+| Compose | core/compose.py; core/compose_layouts.py; core/compose_deck.py; core/compose_design.py; core/browser_print.py; core/brand.py; core/cli.py | Notes written by a model into one finished HTML, PDF or PNG file |
 | Domain wiki | core/wiki.py; core/wiki_agent.py; core/links.py; core/brand.py; core/cli.py; core/runtime.py | A domain as one page, or a model-written edition |
 | PDF export | core/pdf.py; core/pdf_suggest.py; core/browser_print.py; core/web_assets.py; core/cli.py | Notes printed as a PDF by a local browser, from a template, a composed document or a Markdown file |
 | Snapshots | core/backup.py | Verified zip backups of the canonical set |
@@ -174,7 +174,7 @@ flowchart LR
 
 - `core/compose.py` holds the layouts, the section policy and schema, `validate_section`, the scope and `ComposeBuild`, a subclass of `wiki_agent.Build`. The model cites notes with markers while it writes. `strip_citations` removes them after the checks, so no format can show a source.
 - `bake` fills in the values as of the export date and copies only what the page shows. The page source therefore holds no note ref and no unlisted action item.
-- `core/compose_layouts.py` draws the fixed layouts. The content security policy blocks the network and allows only ALM's scripts, by hash. Mermaid sources are drawn before the export in one browser run and cached under `.cache/diagrams/`.
+- `core/compose_layouts.py` draws the fixed layouts, and `core/compose_deck.py` holds the styles, shapes, icons and script of the deck. The content security policy blocks the network and allows only ALM's scripts, by hash. Mermaid sources are drawn before the export in one browser run and cached under `.cache/diagrams/`.
 - `core/compose_design.py` takes a body fragment and CSS from the design call. `Markup` parses it and writes it again from an allow-list, `check_css` refuses anything that loads, and `check_facts` refuses a figure that the checked sections do not hold. `layout_problem` measures the page at 390 and 1280 pixels. A refused design gets one more call.
 - Run state lives in `.cache/compose/<run>.json` until the export succeeds, so `--continue` does not pay for a section twice.
 

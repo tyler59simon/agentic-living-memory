@@ -14,7 +14,8 @@ Every layout has its own first screen and section style:
 - architecture: a blueprint. A grid ground, the first diagram as the first screen's plate, and a contents rail.
 - design: a design document. A paper sheet with a document table, numbered contents and numbered sections.
 - report: a cover band and one reading column with a contents rail.
-- deck: one section per screen, moved by scrolling or swiping, the arrow keys, Page Up and Down, Space, Home and End.
+- deck (core/compose_deck.py): one section per screen, each slide with a shape of its own,
+  moved by scrolling or swiping, the arrow keys, Page Up and Down, Space, Home and End.
 
 Colours: without brand colours the pages are emerald (CSS). With them (core/brand.py) brand_css() puts a palette derived from the
 three colours over it: background is the ground, primary the first screen and the fields, accent the highlights.
@@ -31,7 +32,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from . import wiki
+from . import compose_deck, wiki
 from .brand import best, contrast, mix, readable
 from .common import atomic_write
 from .web_assets import ALM_LOGO_SVG, MERMAID_RUNTIME_JS, MERMAID_VERSION, asset, font_face, mermaid_script, script_json
@@ -251,42 +252,9 @@ html[data-layout=report] .sec .lead{font-size:1.15rem;color:var(--sub);margin:0;
 html[data-layout=report] .sec-label{display:none}
 html[data-layout=report] .prose{font-size:1.06rem;line-height:1.7;max-width:66ch}
 
-/* slide: a deck */
-html.deck,html.deck body,html.deck #app{height:100%}
-html.deck body{overflow:hidden}
-.deck-track{position:relative;height:100%;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scroll-behavior:smooth}
-.slide{--lane:var(--accent);min-height:100%;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;gap:1.4rem;padding:clamp(28px,6vw,72px) max(5vw,18px,calc((100% - 1240px)/2)) 88px;background:var(--bg);color:var(--ink);position:relative;overflow:hidden}
-.slide>*{width:100%}
-.slide .sec-head{margin:0}
-.slide .sec-label{font-size:1rem}
-.slide h2{font-size:clamp(26px,4.4vw,56px);line-height:1.08;letter-spacing:-.025em;font-weight:700;max-width:24ch}
-.slide .sec-body{gap:1.2rem}
-.slide .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
-.slide .plate-scroll img{width:auto;min-width:0!important;max-height:min(25vh,300px)}
-/* a tall diagram stands beside the headline: under it, the slide would not fit one screen. A print names itself, because a browser
-   matches min-width against its default paper there, not against the slide */
-@media (min-width:900px),print{.slide.beside{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:center;align-content:center;gap:3rem}
-.slide.beside h2{font-size:clamp(26px,3.6vw,46px)}
-.slide.beside .plate-scroll img{max-height:min(42vh,460px)}
-.slide.beside .sec-body>:only-child .plate-scroll img{max-height:min(56vh,620px)}}
-.slide .block{font-size:clamp(16px,1.6vw,20px)}
-.slide .card{padding:1.4rem 1.5rem;gap:.6rem}
-.slide .card h4{font-size:1.2em;line-height:1.2}
-.slide.t-lime{--bg:#7ecf1c;--ink:#06261c;--sub:#0f3a2a;--muted:#123a26;--accent:#06261c;--panel:rgba(6,38,28,.1);--panel2:rgba(6,38,28,.16);--line:rgba(6,38,28,.2);--line2:rgba(6,38,28,.35);--deep:rgba(6,38,28,.12);--code:rgba(6,38,28,.12);--gold:#3d2c00;--coral:#7a1408;--lane:#06261c}
-.slide.t-mint{--bg:#e6f5ee;--ink:#0b2b28;--sub:#244743;--muted:#4f6b66;--accent:#2f6b12;--panel:#ffffff;--panel2:#f1f8f4;--line:#cfdcd5;--line2:#a9bfb5;--deep:#d6ebe1;--code:#d9ebe2;--gold:#8a5a00;--coral:#a3341f;--lane:#2f6b12;color-scheme:light}
-.slide.t-deep{--bg:#00211f;--panel:#0c3835}
-.slide.title-slide{background:radial-gradient(circle at 85% 20%,color-mix(in srgb,var(--accent) 35%,transparent),transparent 45%),radial-gradient(circle at 10% 100%,color-mix(in srgb,var(--teal) 25%,transparent),transparent 50%),var(--deep)}
-.slide.title-slide h1{font-size:clamp(36px,7vw,84px);line-height:1.02;letter-spacing:-.03em;margin:0;max-width:16ch}
-.slide.title-slide .summary{font-size:clamp(18px,2.2vw,24px);color:var(--sub);margin:0;max-width:52ch}
-.deck-nav{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:.3rem;background:rgba(0,33,31,.9);color:#f2f7f5;border-radius:999px;padding:.25rem;z-index:5}
-.deck-nav button{width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;color:inherit}
-.deck-nav .count{font-variant-numeric:tabular-nums;font-size:.9rem;min-width:3.6rem;text-align:center}
-.deck-progress{position:fixed;left:0;top:0;height:4px;background:#7ecf1c;z-index:5;transition:width .2s}
-@media (prefers-reduced-motion:reduce){.deck-track{scroll-behavior:auto}.deck-progress{transition:none}}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media print{
-html.deck body{overflow:visible}.deck-track{height:auto;overflow:visible}.deck-nav,.deck-progress,.progress{display:none}
-.slide{min-height:100vh;break-after:page}.slide:last-child{break-after:auto}
+.progress{display:none}
 .with-rail>.toc,details.menu,.ledger-tools{display:none}.with-rail{display:block}
 }
 '''
@@ -512,36 +480,13 @@ function reportPage(app){
   D.sections.forEach(function(s){list.appendChild(section(s,{titled:true}))});
   if(D.sections.length>1)layout.appendChild(nav);layout.appendChild(list);main.appendChild(layout);footNote(main);spy(nav,list);
 }
-function deck(){
-  document.documentElement.classList.add('deck');
-  var app=document.getElementById('app'),track=el('div','deck-track');app.appendChild(track);
-  var first=el('section','slide title-slide');intro(first);meta(first);track.appendChild(first);
-  var themes=['t-lime','t-deep','t-mint',''];
-  D.sections.forEach(function(s,k){track.appendChild(section(s,{cls:'slide '+themes[k%themes.length]+(s.blocks.some(function(b){return b.tall})?' beside':'')}))});
-  var slides=track.querySelectorAll('.slide'),bar=el('div','deck-progress'),nav=el('nav','deck-nav'),count=el('span','count');nav.setAttribute('aria-label','Slides');
-  var prev=el('button');prev.type='button';prev.setAttribute('aria-label','Previous slide');prev.appendChild(icon(I_UP));
-  var next=el('button');next.type='button';next.setAttribute('aria-label','Next slide');next.appendChild(icon(I_DOWN));
-  nav.appendChild(prev);nav.appendChild(count);nav.appendChild(next);document.body.appendChild(bar);document.body.appendChild(nav);
-  function current(){var best=0,top=track.scrollTop;for(var k=0;k<slides.length;k++){if(slides[k].offsetTop-top<=track.clientHeight/2)best=k}return best}
-  function go(k){k=Math.max(0,Math.min(slides.length-1,k));track.scrollTo({top:slides[k].offsetTop})}
-  function show(){var k=current();count.textContent=(k+1)+' / '+slides.length;bar.style.width=((k+1)/slides.length*100)+'%';
-    try{history.replaceState(null,'',location.href.split('#')[0]+(k?'#s='+(k+1):''))}catch(e){}}
-  prev.addEventListener('click',function(){go(current()-1)});next.addEventListener('click',function(){go(current()+1)});
-  track.addEventListener('scroll',function(){window.requestAnimationFrame(show)},{passive:true});
-  document.addEventListener('keydown',function(e){
-    if(e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName))return;
-    var k=current();
-    if(e.key==='ArrowRight'||e.key==='ArrowDown'||e.key==='PageDown'||(e.key===' '&&!e.shiftKey)){e.preventDefault();go(k+1)}
-    else if(e.key==='ArrowLeft'||e.key==='ArrowUp'||e.key==='PageUp'||(e.key===' '&&e.shiftKey)){e.preventDefault();go(k-1)}
-    else if(e.key==='Home'){e.preventDefault();go(0)}else if(e.key==='End'){e.preventDefault();go(slides.length-1)}
-  });
-  var m=/^#s=(\d+)$/.exec(location.hash);if(m){track.style.scrollBehavior='auto';go(+m[1]-1);track.style.scrollBehavior=''}
-  show();diagrams(track);
-}
-var LAYOUT={status:statusPage,decisions:decisionsPage,roadmap:roadmapPage,onboarding:onboardingPage,architecture:architecturePage,design:designPage,report:reportPage};
+@@DECK@@var LAYOUT={status:statusPage,decisions:decisionsPage,roadmap:roadmapPage,onboarding:onboardingPage,architecture:architecturePage,design:designPage,report:reportPage};
 if(D.layout==='deck')deck();else{LAYOUT[D.layout](shell());diagrams(document)}
 })();
 '''
+
+CSS += compose_deck.CSS
+JS = JS.replace('@@DECK@@', compose_deck.JS)
 
 
 # ---- colours ----
@@ -582,9 +527,9 @@ def brand_css(colors):
         return ''
     primary, accent, ground = colors['primary'], colors['accent'], colors['background']
     base, field, bright = _names(scheme(ground, accent)), _names(scheme(primary, accent)), _names(scheme(accent, primary))
-    return (f':root,.plate,.paper,.paper .plate,.slide,.slide.t-mint,.slide .plate{{{base}}}'
-            f'html:is([data-layout=status],[data-layout=report],[data-layout=onboarding],[data-layout=architecture]) .hero,.slide.t-deep,.slide.title-slide,.deck-nav{{{field}}}'
-            f'.slide.t-lime{{{bright}}}'
+    return (f':root,.plate,.paper,.paper .plate,.slide,.slide.t-mint,.slide.t-base,.slide .plate{{{base}}}'
+            f'html:is([data-layout=status],[data-layout=report],[data-layout=onboarding],[data-layout=architecture]) .hero,.slide.t-deep,.slide.cover,.deck-nav{{{field}}}'
+            f'.slide.t-lime{{{bright}}}{compose_deck.ribbons(colors)}'
             'html:is([data-layout=status],[data-layout=report],[data-layout=onboarding],[data-layout=architecture]) .hero{background:var(--bg);color:var(--ink)}'
             f'html:is([data-layout=roadmap],[data-layout=decisions]) .hero{{border-top:10px solid {primary}}}'
             f'html[data-layout=design] body{{background:{primary}}}.sec h2,.paper h1{{color:{primary}}}'

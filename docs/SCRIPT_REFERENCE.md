@@ -342,7 +342,7 @@ The page source holds only what the page shows, so it has no note ref and no hid
 The default is the title as a file name in the working folder, with `-2` added when that name exists. `--out FILE` refuses a file that exists, and no document goes into the store. Only your user can read the file on Linux and macOS. The format is `--format`, else the extension of `--out`, else HTML.
 
 - **html:** one self-contained file. Its content security policy blocks the network and allows only ALM's own scripts, by hash. A free page has no script.
-- **pdf:** a fixed layout prints as a document, with `--cover`, `--contents` and `--paper`. A deck prints one slide on each page. A free page prints as one page as tall as it is, unless its CSS has an `@page` rule.
+- **pdf:** a fixed layout prints as a document, with `--cover`, `--contents` and `--paper`. A deck prints one slide on each page. Long text on a slide gets smaller type, so that the slide fits. A free page prints as one page as tall as it is, unless its CSS has an `@page` rule.
 - **png:** one image of the whole page, 1280 pixels wide at double density. A page over 8,000 pixels tall gets single density, and one over 16,000 is refused. A deck has no PNG.
 
 PDF and PNG need Edge or Chrome (`pdf browser` shows which). HTML does not, but without a browser the page carries the Mermaid library, and a free page has a warning that its layout was not checked.
