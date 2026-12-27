@@ -37,7 +37,7 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | Housekeeping | housekeep: the daily backup plus pruning of old journals and logs (SessionStart starts it in the background) |
 | Document folder pages | doc read --file PATH [--max-chars N] [--include-hidden]; doc propose --file PATH [--base-revision R] [--note T] [--body-file F] [--include-hidden]; doc folder set PATH [--visibility hidden\|searchable\|injectable] [--title T]; doc folder unset PATH [--forget]; doc undo (`proposals` settles staged page edits; see Document folder commands below) |
 | Bulk writes | merge [--payload-file FILE] (`{"target": "DOMAIN:ID@REV", "sources": ["DOMAIN:ID@REV", ...], "body": "..."}`: the target takes the body, each source is archived as superseded by it); retag [--payload-file FILE] (`{"OLD": "NEW"}` across every note and the taxonomy); remap [--payload-file FILE] (direct: moves notes between domains, journaled kind `reference_remap`; each mapping carries the `revision` its caller read); taxonomy add TAG... (direct: registers tags, kind `taxonomy_expansion`; plain `taxonomy` lists them) |
-| Note folders | capture ... --folder PATH; update REF --expected-revision R --folder PATH\|none; folders [--all-domains] (each folder with its note counts); folder move OLD NEW\|none (the folder, its subfolders and their archived notes, in one journaled write); search ... --folder PATH (see Note folders below) |
+| Note folders | capture ... --topic NAME (files it in PROJECT/NAME) or --folder PATH; update REF --expected-revision R --folder PATH\|none; folders [--all-domains] (each folder with its note counts); folders --unsorted (the active notes in no topic folder); folder sort --payload-file PLAN [--apply --expected-revision R] (files notes by topic, after a preview); folder move OLD NEW\|none (the folder, its subfolders and their archived notes, in one journaled write); search ... --folder PATH (see Note folders below) |
 | Replace a text in many notes | replace OLD NEW [--word] [--type T]... [--tag TAG]... [--project SLUG] [--folder PATH]: shows each match in the active notes of the domain and writes nothing. The same command with `--apply --expected-revision R` (the `revision` the preview printed) writes them in one journaled operation; it is refused as `stale_revision` when a matching note changed since. At most 500 notes. Titles and the titles inside `[[links]]` stay as they are (`links_kept` counts them, `titles` lists the notes to rename with `update --title`); `updated`, `checked` and `review_by` are kept. |
 | Prose rewrite | rewrite [--payload-file FILE]: one direct, journaled write that replaces the bodies of up to 50 notes, from a JSON list of `{"ref", "revision", "body"}`. A stale revision or a title is refused; `updated` and `review_by` are kept, and `sources` and `file_hashes` are not re-hashed (nor by `check`). Result: `operation_id`, `undo`, `summary`, `notes` (each with any `quality_warnings`) and `unchanged`. See [WRITING.md](WRITING.md#rewriting-a-note). |
 | Restructure | restructure [--ref REF]... [--type TYPE]... [--project SLUG] [--limit N] [--split] [--archive-done] [--model M] [--budget USD] [--runner R] [--dry-run] [--run RUN]; restructure show RUN [--ref REF]...; restructure apply RUN [--ref REF]...; restructure list. Rewrites notes into the current layout with a model, after a preview the user reads. See [Restructure](#restructure). |
@@ -658,6 +658,7 @@ The settings:
 - `search_scope`: `{"global_domains": [...], "foreign_domains": [...]}`, default `["_global"]` and `[]`.
 - `repo_aliases`: `{"REPO_FOLDER_NAME": ["alias", ...]}`, other names a prompt may use for a repo.
 - `suggest_bind`, `auto_resolve`, `auto_rebaseline` and `cross_project`: each `true` by default. `false` turns off, in the same order, the unbound-repo bind hint, SessionStart auto-resolve, re-baselining and the sibling-domain lookup.
+- `auto_folders`: `true` by default. `false` stops ALM from choosing a folder for a new note (see [Where a new note goes](#where-a-new-note-goes)).
 - `brand`: the default brand of wiki pages, PDFs and composed documents, `{"name": "Acme Docs", "logo": "C:/path/logo.svg"}` (see Brand under Wiki).
 - `model_runner`: how note maintenance, the digest refresh, retrieval learning and the agent wiki and PDF builds reach a model (see `model_runner` below).
 - `digest_refresh`: off by default; turns on the daily digest refresh (see `digest_refresh` below).
@@ -1066,6 +1067,31 @@ The report gives, for the `listing` bar (top 3 hits) and the `owed` bar: `notes_
 
 A note folder is a real subfolder of `domains/DOMAIN/notes/`, such as `auth/tokens`. The place of the file is the only record of it: the note has no folder property. `capture --folder` makes the folder when it is new, and a folder goes when its last note leaves it. A folder that differs from an existing one only in letter case takes the existing spelling.
 
+### Where a new note goes
+
+`capture` and `proposals accept` choose the folder in this order:
+
+1. `--folder PATH`: exactly that folder (`none`: the top level).
+2. `--topic NAME`: `PROJECT/NAME`. The name is one level. A name that says the same as a topic in use (`Hook` and `hooks`) takes that topic.
+3. The folder of the note it supersedes, when that note is in one.
+4. The topic of the most similar notes of the same project: of the five closest that have a topic, at least two and more than for any other topic.
+5. The project folder, `PROJECT`.
+
+- **Project:** the slug of the note's one `project/` tag. A note with no project tag, or with several, stays out of project folders: with a topic it goes to `NAME`, else to the top level.
+- **Maps and briefs** stay in the project folder unless `--topic` or `--folder` says otherwise.
+- **Links:** when ALM picks the folder (steps 2, 4 and 5), relative links in the new note count from `domains/DOMAIN/notes/`, and ALM rewrites them for the folder. With `--folder`, they stay as written.
+- **Receipt:** `folder` names the folder. `folder_hint` appears when no topic was given and says how the folder was chosen.
+- **Setting:** with `auto_folders` set to `false`, steps 4 and 5 are off.
+- **Other writers:** `import`, `ingest` and the Obsidian sync keep the folder of their source.
+
+### File the notes that are already there
+
+`folders --unsorted` returns `{ok, domain, unsorted:[{ref, title, type, project, folder}], topics:{PROJECT:{TOPIC:COUNT}}, next}`. It is read-only. An agent reads the titles and writes a plan, `{"TOPIC": ["REF", ...]}`. The topic `none` means the project folder alone.
+
+`folder sort --payload-file PLAN` writes nothing and returns `{applied: false, moves, sorted:[{folder, notes:[{ref, title, from}]}], revision, next}`. The same plan with `--apply --expected-revision R` moves the notes in one journaled write (`folder_sort`). It is refused when a note of the plan changed or moved since the preview. Only active notes can be in a plan.
+
+### Folder rules
+
 - **Names:** at most 4 levels and 80 characters, of letters, digits, spaces, `-`, `_` and `.`. A level cannot start with a dot, end with a dot or space, or be a name Windows reserves.
 - **Retired notes keep their folder** inside `archive/`, so `restore` and `reopen` bring a note back to it. A note that supersedes another takes the folder of the note it replaces, unless `--folder` names one.
 - **A move changes nothing else:** `updated` stays, and the relative links to and from the note follow. `undo` reverses it.
@@ -1086,7 +1112,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `backup` | `--keep` |
 | `batch` | `--payload-file` |
 | `bind` | `--include` |
-| `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
+| `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--topic`, `--turn`, `--type` |
 | `capture-finalize` | `--note`, `--session`, `--turn` |
 | `check` | `--expected-revision`, `--index`, `--session`, `--turn`, `--undo` |
 | `compose` | `--budget`, `--check`, `--contents`, `--continue`, `--cover`, `--dry-run`, `--format`, `--layout`, `--limit`, `--model`, `--out`, `--paper`, `--progress`, `--project`, `--query`, `--ref`, `--runner`, `--tag`, `--title`, `--type` |
@@ -1110,7 +1136,8 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `export` | `--all`, `--format`, `--include-hidden`, `--include-private`, `--out`, `--store`, `--tag`, `--type` |
 | `folder` | none |
 | `folder move` | none |
-| `folders` | `--all-domains` |
+| `folder sort` | `--apply`, `--expected-revision`, `--payload-file` |
+| `folders` | `--all-domains`, `--unsorted` |
 | `help` | none |
 | `history` | `--include-hidden`, `--include-private`, `--limit`, `--markdown`, `--note` |
 | `housekeep` | none |
@@ -1160,7 +1187,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `proposals list` | `--folder-id`, `--include-hidden`, `--include-private`, `--kind`, `--session`, `--status` |
 | `proposals reject` | `--include-hidden`, `--include-private`, `--reason`, `--session` |
 | `proposals show` | `--include-hidden`, `--include-private` |
-| `propose` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--turn`, `--type` |
+| `propose` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--topic`, `--turn`, `--type` |
 | `query` | none |
 | `read` | `--include-hidden`, `--include-private`, `--max-chars`, `--metadata-only`, `--section`, `--session` |
 | `rebaseline` | `--dry-run` |

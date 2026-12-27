@@ -801,9 +801,12 @@ def _propose(root,data,domain,session,to_global,redact=False,cwd=None,branch_mod
     unknown=[t for t in data.get('tags') or [] if t not in known]
     if unknown:raise ValueError('Unknown tags: '+', '.join(unknown)+'; use tags that taxonomy lists')
     data=dict(data,title=title,body=format_body(data['body']))
+    from .note_folders import clean as clean_folder,topic_of
     if data.get('folder') is not None:
-        from .note_folders import clean as clean_folder
-        data['folder']=clean_folder(data['folder'])
+        data['folder']=clean_folder(data['folder']) or 'none'   # none is a choice: accepting must not file the note elsewhere
+    if data.get('topic') is not None:
+        data['topic']=topic_of(data['topic'])
+        if data['topic'] and data.get('folder'):raise ValueError('Pass --topic (PROJECT/TOPIC) or --folder (a whole path), not both')
     branch=_branch_of(data,target,root,cwd,_branch_mode(None,data) or branch_mode)   # the subagent's checkout; accepting keeps it
     if branch:data['branch']=branch
     warnings=quality_warnings({'title':title,'body':data['body'],'type':data.get('type') or 'knowledge'},root)
@@ -826,7 +829,7 @@ HELP={'setup':'Choose or move the shared memory folder','upgrade':'Install the n
  'update':'Change a note','supersede':'Retire a note in favour of another','review':'Notes that are due, stale or duplicated','open':'Open plans, bugs, risks and action items','check':'Tick an action item',
  'timeline':'Notes around a date or note','ingest':'Import Claude auto-memory files','export':'Write notes to a zip, a Markdown folder or JSON','import':'Import an exported zip, Markdown files or a list','confirm':'Mark a note still true',
  'resolve':'Finish a plan, bug or risk','reopen':'Reopen a resolved note','restore':'Bring back an archived note','archive':'Retire a note without a replacement','stats':'Usage over the last days','eval':'Draft a retrieval fixture from the trace journal','logs':'Show the operational log','delete':'Delete one note',
- 'rewrite':'Rewrite several note bodies','folder':'Move or rename a note folder','folders':'List note folders with their note counts','replace':'Replace one text in every note of a domain, after a preview','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
+ 'rewrite':'Rewrite several note bodies','folder':'Move or rename a note folder, or file notes by topic','folders':'List note folders with their note counts','replace':'Replace one text in every note of a domain, after a preview','restructure':'Rewrite notes into the current layout with a model, after a preview','merge':'Merge notes into one','history':'Recent operations','recap':'Summary of recent activity','log':'Note history',
  'undo':'Undo an operation','recover':'Finish or abandon an interrupted operation','diff':'Show what an operation changed','doctor':'Check the install and the store','backup':'Back up the store','housekeep':'Run daily backup and prune old journals and logs',
  'restore-backup':'Restore the store from a backup','migrate':'Migrate the store (--schema, --note-types or --baseline)','rebuild':'Rebuild search indexes',
  'maintenance':'Automatic maintenance','rebaseline':'Re-baseline notes a file change did not touch','semantic':'Semantic search settings','validate':'Check notes against the rules','query':'Query the store','taxonomy':'Show the tag taxonomy, or add tags',
@@ -1048,6 +1051,7 @@ def build_parser():
      p.add_argument('--redact',action='store_true',help="Replace credentials with <redacted type='KIND'/> instead of rejecting the note")
      sections_args(p)
      _file_flags(p)
+     p.add_argument('--topic',help='The topic to file it under, one short name such as search: the note goes to the folder PROJECT/TOPIC, made when needed (left out: the topic of the most similar notes, else the project folder)')
     p=sub('capture')
     capture_flags(p)
     p.add_argument('--from-proposal',metavar='ID',help='Save this staged note edited: give the whole note (title and content) beside it. To save it as staged run proposals accept ID')
@@ -1259,12 +1263,18 @@ def build_parser():
     p.add_argument('--session')
     p=sub('folders')
     p.add_argument('--all-domains',action='store_true',help='Every domain folder, not only --domain')
+    p.add_argument('--unsorted',action='store_true',help='List the active notes that are in no topic folder instead')
     p=sub('folder')
     fs=p.add_subparsers(dest='action',required=True,metavar='ACTION')
     q=fs.add_parser('move',description='Move or rename a note folder with its subfolders and archived notes (journaled, undoable)',help='Move or rename a note folder')
     common(q,True)
     q.add_argument('old',help='The folder, such as auth/tokens')
     q.add_argument('new',help='Its new path; none: the top level')
+    q=fs.add_parser('sort',description='File active notes in PROJECT/TOPIC folders from a plan (journaled, undoable)',help='File notes by topic from a plan, after a preview')
+    common(q,True)
+    q.add_argument('--payload-file',type=Path,help='JSON {"TOPIC": ["REF", ...]}; default: stdin')
+    q.add_argument('--apply',action='store_true',help='Move the notes; without it the command only shows the moves')
+    q.add_argument('--expected-revision',help='With --apply: the revision the preview printed')
     p=sub('merge')
     p.add_argument('--payload-file',type=Path,help='JSON {"target": "DOMAIN:ID@REVISION", "sources": ["DOMAIN:ID@REVISION", ...], "body": "..."}; default: stdin')
     p=sub('history')
@@ -1898,6 +1908,8 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
             data['review_by']=args.review_by
         if args.folder is not None:
             data['folder']=args.folder
+        if args.topic is not None:
+            data['topic']=args.topic
         files,_=_file_args(args,domain,root)
         if files:
             data['files']=files
@@ -1911,7 +1923,7 @@ def _cmd_capture(args,root,domain,cwd,session,subs):
     else:
         beside=[('--title',args.title),('--tag',args.tag),('--tags',args.tags),('--prefix',args.prefix),('--type',args.type),('--context',args.context),
                 ('--idempotency-key',args.idempotency_key),('--allow-similar',args.allow_similar),('--supersedes',args.supersedes),('--drop-links',args.drop_links),
-                ('--review-by',args.review_by),('--folder',args.folder),('--file',args.file),('--files',args.files),('--command',args.shell_command),('--source',args.source),('--pin',args.pin),('--rule',args.rule)]+[('--'+f,getattr(args,f)) for f in CAPTURE_FACETS]
+                ('--review-by',args.review_by),('--folder',args.folder),('--topic',args.topic),('--file',args.file),('--files',args.files),('--command',args.shell_command),('--source',args.source),('--pin',args.pin),('--rule',args.rule)]+[('--'+f,getattr(args,f)) for f in CAPTURE_FACETS]
         ignored=[flag for flag,given in beside if given]
         if ignored:
             raise ValueError('A JSON payload carries its own fields; put these in the payload instead of passing '+', '.join(ignored))
@@ -2863,15 +2875,23 @@ def _cmd_governance_ops(args,root,domain,cwd,session,subs):
         from .notes import rewrite
         return rewrite(_payload(args),domain,root)
     if cmd=='folders':
-        from .note_folders import tree
+        from .note_folders import tree,unsorted
         from .notes import domain_folders
         if not domain and not args.all_domains:
             raise ValueError(UNBOUND)
+        if args.unsorted:
+            if args.all_domains:
+                raise ValueError('--unsorted lists one domain; pass --domain instead of --all-domains')
+            return unsorted(root,domain)
         return tree(root,domain_folders(root) if args.all_domains else [domain])
     if cmd=='folder':
-        from .note_folders import move
+        from .note_folders import move,sort
         if not domain:
             raise ValueError(UNBOUND)
+        if args.action=='sort':
+            if args.expected_revision and not args.apply:
+                raise ValueError('--expected-revision goes with --apply')
+            return sort(root,domain,_payload(args),args.expected_revision,args.apply)
         return move(root,domain,args.old,args.new)
     if cmd=='replace':
         from . import text_replace

@@ -104,6 +104,10 @@ def protocol(root,domain=None,harness='',session='SESSION',room=None):
     cmd=command(root,domain)
     head=f'CMD = {cmd}'+('' if cmd.startswith('alm ') else '   (Bash: CMD as is; PowerShell: & CMD ...)')
     tags=f"\nTags (pick the closest; --platform/--technology optional): {_tag_summary(root)}"
+    if domain:
+        from .note_folders import topics_line
+        line=topics_line(root,domain)
+        if line:tags+='\n'+line
     custom=_custom_types_line(root)
     def build(tags,custom):
         dynamic=head+tags+('\n'+custom if custom else '')
@@ -117,7 +121,7 @@ def protocol(root,domain=None,harness='',session='SESSION',room=None):
         custom='Custom note types: CMD types lists them.'
         text=build(tags,custom)
     if room is not None and len(text)>room:
-        text=build('\nTags: CMD taxonomy lists them; a new note needs registered subject/ and concern/ tags, and omitted ones default from the type.',custom)
+        text=build('\nTags: CMD taxonomy lists them; a new note needs registered subject/ and concern/ tags, and omitted ones default from the type. Note topics (capture --topic NAME): CMD folders lists them.',custom)
     return text
 
 # The same rule as the instruction block. The hook refuses editor tools and the common shell writes (shell_store_rule); a write

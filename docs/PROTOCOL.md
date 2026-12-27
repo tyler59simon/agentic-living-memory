@@ -172,6 +172,7 @@ SessionStart (which re-fires after compaction) pins the domain and injects:
 
 - the command for it,
 - the tag list,
+- the note topics in use, most used first (up to 30), for `capture --topic`,
 - the user brief (up to 600 characters),
 - a *Rules* block,
 - up to three standing guidance notes (policy, preference, decision) with snippets,
@@ -334,6 +335,8 @@ Stop finds a commit made through the shell in the same turn too: the first writi
 `capture --session SESSION --type TYPE [--subject SUBJECT] [--concern CONCERN] --title 'Title' --summary '…' [--section 'Heading' '…'] [--detail '…'] [--link …] [--important …]` saves the note and records the receipt in one call.
 
 With `--session`, the domain is the one pinned for the session, and omitted `--subject`/`--concern` default from the type when the taxonomy has the tag (reported as `inferred_tags`; see [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md)).
+
+`--topic NAME` files the note in the folder `PROJECT/NAME`. Without it, ALM chooses the folder (see [Where a new note goes](SCRIPT_REFERENCE.md#where-a-new-note-goes)).
 
 The flags build the note layout described in [NOTE_TYPES.md](NOTE_TYPES.md#note-layout). `--section` writes a section by heading. Headings name their content; what each type should cover is in [NOTE_TYPES.md](NOTE_TYPES.md#what-each-type-covers), and the standard is in [WRITING.md](WRITING.md#sections). `--action`/`--done` add action items, but only on plan, bug and risk notes. `'Title' 'Body'` still works: a plain body becomes the summary. `--turn` defaults to the session's latest prompt.
 

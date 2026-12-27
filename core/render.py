@@ -77,7 +77,7 @@ def _read(r):
     return lines+['',str(r['body']).rstrip()]+(['','(truncated)'] if r.get('truncated') else [])
 
 def _receipt(r):
-    lines=[f"{r['status']}: {_ref(r)}"]
+    lines=[f"{r['status']}: {_ref(r)}"]+([f"  folder: {r['folder']}"] if r.get('folder') else [])
     for key in ('similar','related','superseded'):
         for item in r.get(key) or []:lines.append(f'  {key}: '+(f"{item.get('ref','')}  {item.get('title','')}".strip() if isinstance(item,dict) else str(item)))
     return lines
@@ -98,6 +98,19 @@ def _folders(r):
         path=f['folder'] or ''
         lines.append('  '*(path.count('/')+1 if path else 0)+(path.rpartition('/')[2]+'/' if path else f['domain'])+f"  {f['notes']} note(s)"+(f", {f['archived']} archived" if f['archived'] else ''))
     return lines or ['No notes.']
+
+def _sorted(r):
+    """`folder sort` without --apply: the notes each folder would get, then the revision that --apply needs (in `next`)."""
+    lines=[f"{r['moves']} note(s) of {r['domain']} to move"]
+    for f in r['sorted']:lines+=['',f"{f['folder'] or 'the top level'}  {len(f['notes'])} note(s)"]+[f"  {n['title']}  {n['ref']}"+(f"  (from {n['from']})" if n['from'] else '') for n in f['notes']]
+    return lines+['',r['next']]
+
+def _unsorted(r):
+    """`folders --unsorted`: the notes in no topic folder, by project."""
+    lines=[f"{len(r['unsorted'])} note(s) of {r['domain']} in no topic folder"]
+    for base in dict.fromkeys(n['project'] for n in r['unsorted']):
+        lines+=['',base or 'no single project']+[f"  {n['title']}  {n['ref']}" for n in r['unsorted'] if n['project']==base]
+    return lines+['',r['next']]
 
 def _rows(r):
     lines=[]
@@ -253,6 +266,8 @@ def render(result):
     elif isinstance(result.get('domains'),list) and 'aliases' in result:lines=_domains(result)
     elif isinstance(result.get('entries'),list) and 'level_setting' in result:lines=_logs(result)
     elif result.get('applied') is False and isinstance(result.get('notes'),list):lines=_replacement(result)
+    elif isinstance(result.get('sorted'),list):lines=_sorted(result)
+    elif isinstance(result.get('unsorted'),list):lines=_unsorted(result)
     elif isinstance(result.get('folders'),list) and all('archived' in f for f in result['folders']):lines=_folders(result)
     elif isinstance(result.get('projects'),list):lines=_named_list(result,'projects')
     elif isinstance(result.get('systems'),list):lines=_named_list(result,'systems')

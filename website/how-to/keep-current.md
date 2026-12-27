@@ -29,7 +29,9 @@ In practice the agent runs these commands; the hooks remind it at Stop when it e
 
 `update` changes only what you name. `--replace 'old text' 'new text'` makes a small edit: the old text must occur exactly once in the note, or nothing is written. `--section 'Heading' '...'` rewrites one section, so the note keeps reading as the current state; `--add 'Heading' '...'` appends a bullet to a section (Open questions or History, for example), `--set-detail '**Label:** ...'` replaces one labelled bullet, and `--add-link` and `--add-action` append. Lines after an `--add-action` text become the item's indented detail: `--add-action '[P2] FIX-9 Title' 'Where it fails' 'How to check'`. `--link` and `--action` replace their whole section.
 
-To file a note in a folder, use `alm update REF --expected-revision R --folder auth/tokens`. `alm folders` lists the folders with their note counts, and `alm folder move auth identity` renames one with everything in it. Neither changes the dates of a note.
+ALM files each new note in a folder, `PROJECT/TOPIC`. The agent names the topic with `--topic`; without one, the most similar notes choose it. `alm config set auto_folders false` turns this off.
+
+To move a note to another folder, use `alm update REF --expected-revision R --folder auth/tokens`. `alm folders` lists the folders with their note counts, and `alm folder move auth identity` renames one with everything in it. Neither changes the dates of a note. To file older notes, ask the agent to sort them: it lists them with `alm folders --unsorted`, and `alm folder sort` shows every move before it makes one.
 
 To change one text in many notes, such as a renamed service, use `replace`. The first run only shows the matches and prints a `revision`:
 

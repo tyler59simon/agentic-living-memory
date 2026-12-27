@@ -9,7 +9,7 @@ from .common import load_bindings,safe_domain
 from .repository import canonical_json,digest,read_json,roll_forward_pending,store_lock,transaction
 
 DEFAULTS={'search_scope':{'global_domains':['_global'],'foreign_domains':[]},'repo_aliases':{},
-          'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'digest_refresh':None,'brand':None,'model_runner':'auto',
+          'suggest_bind':True,'auto_resolve':True,'auto_rebaseline':True,'cross_project':True,'auto_folders':True,'digest_refresh':None,'brand':None,'model_runner':'auto',
           'retrieval_traces':False,'retrieval_tuning':None,'retrieval_learning':None,'learned_aliases':False,'semantic_weighting':False,
           'document_max_mb':50,'ste_dictionary':None}
 HELP={'search_scope':'global_domains and foreign_domains: the domains search adds beyond the active, parent and child ones',
@@ -18,6 +18,7 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'auto_resolve':'false stops SessionStart resolving finished work notes',
       'auto_rebaseline':'false stops the hourly re-baselining of notes a file change did not touch',
       'cross_project':'false stops the sibling-domain lookup when no local note matches strongly',
+      'auto_folders':'false stops filing new notes in PROJECT/TOPIC folders: a note written without --topic or --folder goes to the top level',
       'digest_refresh':'{"daily_budget_usd": "1.00", "model": "haiku"} rewrites stale digests with a headless agent once a day (spends money; off by default)',
       'model_runner':'auto (default), claude, session or none: how maintenance, the digest refresh, retrieval learning and agent wiki and PDF builds get a model. auto uses claude -p and, after claude is refused, hands the work to the session as jobs; none uses no model',
       'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki, dashboard and PDF pages not scoped to one branded project (default: Living Memory); the logo is copied into the store; false shows no brand',
@@ -65,7 +66,7 @@ def validate(key,value):
         from .runner import MODES
         if value not in MODES:raise ValueError('invalid_value: model_runner is auto, claude, session or none')
         return value   # checked and its logo read in set_, which has the store
-    if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project','retrieval_traces','learned_aliases','semantic_weighting'):
+    if key in ('suggest_bind','auto_resolve','auto_rebaseline','cross_project','auto_folders','retrieval_traces','learned_aliases','semantic_weighting'):
         if not isinstance(value,bool):raise ValueError(f'invalid_value: {key} is true or false')
         return value
     if key=='ste_dictionary':

@@ -74,7 +74,7 @@ HOOKLESS_GATE=('Living Memory runs without Claude Code hooks on this machine (se
 # The lines FALLBACK_PROTOCOL and fallback_usage() leave out, verbatim, behind `help TOPIC`: name -> (summary, text).
 TOPICS={
  'capture':('Full capture shape, types, sections, files, receipts',
-  "That includes what an ADR, ticket, doc, wiki page, memo or commit records: condense it into a concise note that points to the source (--link or --file); skip routine detail.\nCapture: CMD capture --session SESSION [--global] --type TYPE [--concern CONCERN] --title 'Title' --summary 'The fact or decision, 1 to 3 sentences' [--section 'Heading named by content' 'Text' ...] [--link '[[Note]], URL or commit' ...] [--important 'Caveat']"
+  "That includes what an ADR, ticket, doc, wiki page, memo or commit records: condense it into a concise note that points to the source (--link or --file); skip routine detail.\nCapture: CMD capture --session SESSION [--global] --type TYPE [--concern CONCERN] [--topic TOPIC] --title 'Title' --summary 'The fact or decision, 1 to 3 sentences' [--section 'Heading named by content' 'Text' ...] [--link '[[Note]], URL or commit' ...] [--important 'Caveat']"
   f"\n  Types: {', '.join(NOTE_TYPES)}. Omitted --subject/--concern default from the type. --action/--done add action items (plan, bug, risk only). End an item with (due: YYYY-MM-DD, owner: NAME, priority: high) to date it; update REF --item TEXT --due D changes one."
   f"\n  {SECTIONS_LINE}"
   "\n  What each type covers, under headings named by content:\n"+_coverage_lines()+
@@ -88,7 +88,7 @@ TOPICS={
   "Every write to an existing note needs the revision you read: read REF prints it (search, open and review rows carry it too); pass --expected-revision REV, and REF@REV for the other notes a command names (--supersedes, --by, promote); each receipt returns the new revisions; on stale, read the note again and redo the change. Change memory only through CMD or alm-write: never create, edit, move or delete files in the memory store any other way, neither with editor tools nor with shell writes (Set-Content, Out-File, >, Move-Item, Remove-Item, cp, mv, rm, or a Python or Node one-liner); direct writes skip the revision check and can overwrite another agent's edit.\nKeep current: CMD update REF --expected-revision REV --session SESSION --section 'Heading' 'whole new text' (rewrites that section), --replace 'exact old text' 'new text' (a small edit; the old text must occur once), --add 'Heading' 'bullet' (appends, e.g. Open questions or History), --drop-section 'Heading', --add-link/--add-action '...' (--link/--action/--body overwrite) [--title '...']; replaced: capture ... --supersedes REF@REV; still true: CMD confirm REF --expected-revision REV; due notes: CMD review (confirm, update, supersede, archive or merge them)."
   "\n"+MCP_PATH+
   "\nDated items: CMD update REF --item TEXT (or --item-index N) with --due YYYY-MM-DD, --owner NAME or --priority highest|high|medium|low|lowest changes one action item's fields in place; none clears one."
-  "\nNote folders: CMD update REF --folder auth/tokens files a note there (none: the top level) and does not move `updated`; CMD folders lists the folders in use; CMD folder move OLD NEW renames or moves a whole folder."
+  "\nNote folders: a new note goes to PROJECT/TOPIC (capture --topic NAME). CMD update REF --folder auth/tokens files a note there (none: the top level) and does not move `updated`; CMD folders lists the folders in use; CMD folder move OLD NEW renames or moves a whole folder. To file older notes: CMD folders --unsorted lists them, CMD folder sort --payload-file PLAN shows the moves of a plan {\"TOPIC\": [\"REF\"]}, and --apply --expected-revision REV makes them."
   "\nOne text in many notes (a rename): CMD replace 'OLD' 'NEW' [--word] shows the matches and a revision; repeat it with --apply --expected-revision REV to write them in one undoable operation."
   "\nRules: CMD update REF --rule (a policy or preference shown in full at every session start) or --no-rule; neither moves `updated`."
   "\nResuming: CMD open first; tick a done item: CMD check REF 'item' --expected-revision REV --session SESSION; finished: CMD resolve REF --expected-revision REV (open lists each item with its note's revision)."),
@@ -145,7 +145,7 @@ def help_topic(name=None):
 def usage(session='SESSION'):
     """Command shapes shared by the static block (SESSION placeholder) and the full fallback injection."""
     return ("Search: CMD search 'query'. Read: CMD read REF (ref or exact title). Ask: CMD ask 'question' (notes, then cited excerpts from the project's docs and code)."
-            f"\nCapture: CMD capture --session {session} [--global] --type TYPE [--concern CONCERN] --title 'Title' --summary 'The fact or decision, 1 to 3 sentences' [--section 'Heading named by content' 'Text' ...] [--link '[[Note]], URL or commit' ...] [--important 'Caveat']"
+            f"\nCapture: CMD capture --session {session} [--global] --type TYPE [--concern CONCERN] [--topic TOPIC] --title 'Title' --summary 'The fact or decision, 1 to 3 sentences' [--section 'Heading named by content' 'Text' ...] [--link '[[Note]], URL or commit' ...] [--important 'Caveat']"
             f"\n  Types: {', '.join(NOTE_TYPES)}. Omitted --subject/--concern default from the type. --action/--done add action items (plan, bug, risk only). End an item with (due: YYYY-MM-DD, owner: NAME, priority: high) to date it; update REF --item TEXT --due D changes one."
             f"\n  {SECTIONS_LINE}"
             f"\n  {RULES_LINE}"
@@ -160,7 +160,7 @@ def usage(session='SESSION'):
 def fallback_usage(session='SESSION'):
     """Command shapes for the hook fallback, which ends with the `help TOPIC` pointer."""
     return ("Search: CMD search 'query'. Read: CMD read REF (ref or exact title). Ask: CMD ask 'question'."
-            f"\nCapture: CMD capture --session {session} [--global] --type TYPE [--concern CONCERN] --title 'Title' --summary 'One or two sentences' [--section 'Heading named by content' 'Text' ...] [--link '[[Note]] or URL' ...] [--file PATH]"
+            f"\nCapture: CMD capture --session {session} [--global] --type TYPE [--concern CONCERN] [--topic TOPIC] --title 'Title' --summary 'One or two sentences' [--section 'Heading named by content' 'Text' ...] [--link '[[Note]] or URL' ...] [--file PATH]"
             f"\n  Types: {', '.join(NOTE_TYPES)}. Concerns such as constraint go in --concern. Headings name their content; CMD help capture lists what each type covers."
             "\n  Use single quotes, literal in Bash and PowerShell (write ' as '' in PowerShell, '\\'' in Bash). Long body: --content-file FILE."
             f"\nUpdate: CMD update REF --expected-revision REV --session {session} --section 'Heading' 'whole new text', --add 'Heading' 'bullet', --add-link/--add-action '...' (--link/--action/--body overwrite)."

@@ -2,7 +2,10 @@
 
 The place of a note's file is the only record of its folder: nothing in the note names it, so nothing can disagree with it. A
 retired note keeps its folder inside archive/, so restore and reopen bring it back to where it was. A folder exists while it
-holds a note: the transaction that empties one removes it (repository.recover)."""
+holds a note: the transaction that empties one removes it (repository.recover).
+
+A new note is filed in PROJECT/TOPIC (`auto`): the project comes from its one project/ tag, the topic from the writer (--topic), else
+from the notes most like it. `sort` files the notes that are already there, from a plan of topics."""
 from __future__ import annotations
 import os,re,unicodedata
 from pathlib import Path
@@ -72,6 +75,153 @@ def prune(root,rel):
     from .paths import remove_empty_dir
     levels=found[2].split('/')
     while levels and remove_empty_dir(Path(root)/found[1]/'/'.join(levels)):levels.pop()
+
+NEAR=5         # the filed notes most like a new one that vote on its topic
+NEAR_VOTES=2   # the votes a topic needs; a tie files the note in the project folder
+TOPICS_SHOWN=30
+
+def topic_of(value):
+    """A topic name: one folder level, '' for none."""
+    topic=clean(value)
+    if '/' in topic:raise ValueError(f'invalid topic {topic!r}: a topic is one name, such as search; --folder takes a whole path')
+    return topic
+
+def project_folder(tags):
+    """The folder of a note's project: the slug of its one project/ tag; '' with none or several, or a slug no folder can have."""
+    slugs={str(t).partition('/')[2] for t in tags or () if str(t).startswith('project/')}
+    try:return topic_of(slugs.pop()) if len(slugs)==1 else ''
+    except ValueError:return ''
+
+def topics(root,domain):
+    """{project folder ('' for notes without one): {topic: its number of active notes}}, read from the folders on disk."""
+    from .paths import name_key
+    from .tag_taxonomy import load_tags
+    projects={name_key(slug):slug for slug in (t.partition('/')[2] for t in load_tags(root) if t.startswith('project/'))}
+    def levels(path):
+        try:return sorted(e.name for e in os.scandir(path) if e.is_dir(follow_symlinks=False))
+        except OSError:return []
+    base=Path(root)/'domains'/domain/'notes'
+    count=lambda path:sum(1 for _ in path.rglob('*.md'))
+    found={}
+    for name in levels(base):
+        if name_key(name) in projects:found[projects[name_key(name)]]={t:count(base/name/t) for t in levels(base/name)}   # keyed by the slug, however the folder is spelled
+        else:found.setdefault('',{})[name]=count(base/name)
+    return {k:v for k,v in found.items() if v}
+
+def _known(topic,names):
+    """The name in `names` that says the same as `topic`, else `topic`: letter case, a plural s and space, - or _ between words do not
+    count (Hook, hooks); word order, digits and dots do (TLS-1.2, TLS-1.3)."""
+    from .paths import name_key
+    words=lambda name:[w[:-1] if len(w)>3 and w.endswith('s') and not w.endswith('ss') else w for w in re.split(r'[\s_-]+',name_key(name))]
+    return topic if topic in names else next((n for n in sorted(names) if words(n)==words(topic)),topic)
+
+def _near_topic(root,domain,base,title,summary):
+    """The topic most of the NEAR filed notes closest in meaning to this one share, or ''. Advisory: never raises."""
+    from collections import Counter
+    try:
+        from .search import relevance_gate,search_domains
+        names=topics(root,domain).get(base) or {}
+        if not names:return ''
+        query=f'{title} {summary}'
+        votes=Counter()
+        for hit in search_domains(query,[domain],4*NEAR,root,filters={'folder':base} if base else None,keep=relevance_gate(query,root)):
+            if project_folder(hit.get('tags'))!=base:continue   # a note of another project, filed here by hand
+            levels=folder_of(hit['path'],root).split('/')
+            topic=(levels[1:2] or [''])[0] if base else levels[0]
+            if topic in names:votes[topic]+=1
+            if votes.total()==NEAR:break
+        best=votes.most_common(2)
+        return best[0][0] if best and best[0][1]>=NEAR_VOTES and (len(best)<2 or best[0][1]>best[1][1]) else ''
+    except Exception as exc:
+        from .logs import swallowed
+        swallowed('note_folders.near_topic',exc,root)
+        return ''
+
+def auto(root,domain,tags,topic=None,near=None):
+    """(folder, how) for a new note written without --folder. how: 'topic' (the writer named it), 'similar' (the notes most like it),
+    'project' (only its project is known), or None (the top level). near: (title, summary) to compare, None to compare nothing.
+    The auto_folders setting turned off leaves a note without a topic at the top level."""
+    from .common import load_bindings
+    base=project_folder(tags)
+    topic=topic_of(topic)
+    if topic:return clean('/'.join(p for p in (base,_known(topic,topics(root,domain).get(base) or {})) if p)),'topic'
+    if load_bindings(root).get('auto_folders',True) is False:return '',None
+    topic=_near_topic(root,domain,base,*near) if near else ''
+    if topic:return clean('/'.join(p for p in (base,topic) if p)),'similar'
+    return base,'project' if base else None
+
+def topics_line(root,domain):
+    """The session start line that names the topics in use, most used first, or '' when it cannot be read."""
+    try:
+        found=topics(root,domain)
+        rows=sorted(((n,base,t) for base,names in found.items() for t,n in names.items()),key=lambda r:(-r[0],r[1],r[2]))[:TOPICS_SHOWN]
+        used='; '.join((f'{base}/' if base else '')+'{'+','.join(t for _,b,t in rows if b==base)+'}' for base in sorted({b for _,b,_ in rows}))
+        return ('Note topics (capture --topic NAME files a note in PROJECT/NAME; reuse one, add a new short name only when none fits): '
+                +(used or 'none yet'))
+    except Exception as exc:
+        from .logs import swallowed
+        swallowed('note_folders.topics_line',exc,root)
+        return ''
+
+def unsorted(root,domain):
+    """Read-only: the active notes that are in no topic folder, for the plan `sort` takes."""
+    from .digests import shown
+    from .notes import short_ref
+    from .paths import name_key
+    from .repository import inventory
+    rows=[]
+    for note in shown(inventory(domain,root),domain,root):
+        base,folder=project_folder(note.get('tags')),folder_of(note['path'],root)
+        if folder and name_key(folder)!=name_key(base):continue
+        rows.append({'ref':short_ref(domain,note['id']),'title':note['title'],'type':note.get('type'),'project':base or None,'folder':folder or None})
+    rows.sort(key=lambda r:(r['project'] or '',r['title'].casefold()))
+    return {'ok':True,'domain':domain,'unsorted':rows,'topics':topics(root,domain),
+            'next':'Write a JSON plan {"TOPIC": ["REF", ...]} (the topic none: the project folder alone), then run: folder sort --payload-file PLAN'}
+
+def sort(root,domain,plan,expected_revision=None,write=False):
+    """File active notes by topic from a plan {topic: [refs]}: each goes to PROJECT/TOPIC. Without `write` it only shows the moves and
+    their `revision`; with it, one journaled write makes them, refused when a note or its place changed since. `updated` stays."""
+    from .digests import shown
+    from .governance import commit
+    from .notes import _move_set,check_revision,short_ref,touched_domains
+    from .repository import canonical_json,digest,inventory,store_lock
+    root=Path(root).resolve()
+    if not isinstance(plan,dict) or not plan or not all(isinstance(refs,list) and all(isinstance(r,str) for r in refs) for refs in plan.values()):
+        raise ValueError('The plan is a JSON object {"TOPIC": ["REF", ...]}')
+    if write and not expected_revision:raise ValueError('revision_required: run folder sort without --apply first, and pass the revision it prints as --expected-revision')
+    with store_lock(root):
+        notes=shown(inventory(domain,root),domain,root)
+        known={base:set(names) for base,names in topics(root,domain).items()}
+        named=set()
+        read=[]
+        moves=[]
+        for given,refs in plan.items():
+            topic=topic_of(given)
+            for ref in refs:
+                where,_,short=ref.strip().rpartition(':')
+                found=[n for n in notes if n['id'].startswith(short.lower())] if len(short)>=8 and where in ('',domain) else []
+                if len(found)!=1:raise ValueError(f'{ref} is not an active note of {domain}; folders --unsorted lists the refs')
+                note=found[0]
+                if note['id'] in named:raise ValueError(f'{ref} is in the plan twice')
+                named.add(note['id'])
+                base=project_folder(note.get('tags'))
+                names=known.setdefault(base,set())
+                level=_known(topic,names) if topic else ''
+                if level:names.add(level)
+                folder=spelled(root,domain,clean('/'.join(p for p in (base,level) if p)))
+                read.append([note['id'],note['revision'],folder_of(note['path'],root),folder])
+                if folder!=folder_of(note['path'],root):moves.append({'note':note,'target':domain,'folder':folder})
+        moves.sort(key=lambda m:(m['folder'].casefold(),m['note']['title'].casefold()))
+        key=digest(canonical_json(sorted(read)).encode())   # every note of the plan, those already in place too
+        if not write:
+            rows={}
+            for m in moves:rows.setdefault(m['folder'],[]).append({'ref':short_ref(domain,m['note']['id']),'title':m['note']['title'],'from':folder_of(m['note']['path'],root) or None})
+            return {'ok':True,'domain':domain,'applied':False,'moves':len(moves),'sorted':[{'folder':f or None,'notes':r} for f,r in rows.items()],'revision':key,
+                    'next':f'Nothing was moved. Move them with the same plan plus: --apply --expected-revision {key[:12]}' if moves else 'Every note of the plan is already in its folder.'}
+        check_revision(key,expected_revision,'the plan or one of its notes')
+        if not moves:raise ValueError('Every note of the plan is already in its folder')
+        changes,expected=_move_set(moves,root)
+        return {**commit(root,changes,'folder_sort',touched_domains(changes),{'domain':domain,'notes':len(moves),'files':len(changes)},guards={'read_set':expected}),'applied':True}
 
 def tree(root,domains):
     """Read-only: every folder with its notes, one row per folder: `notes` and `archived` are in it, `total` counts its subfolders too."""

@@ -51,7 +51,7 @@ def _write_tools():
                                              'Open questions, References, History, Action items. Tables for comparisons and field lists, '
                                              'code blocks for commands, payloads and schemas, a mermaid diagram after a sentence saying what it shows'),
           'files':{'type':'string','enum':['auto'],'description':'auto: add the files changed this turn'},
-          'folder':{'type':'string','description':'Note folder to keep it in, such as auth/tokens (none: the top level). The folders in use: alm folders'},
+          'folder':{'type':'string','description':'Note folder to keep it in, such as auth/tokens (none: the top level). For a new note prefer topic. The folders in use: alm folders'},
           'branch':{'type':'string','enum':['auto','none'],'description':"auto: record the git branch this is written on whatever the note's type; none: record no branch"},
           'file':dict(strings,description='Files this note is about, relative to the project folder')}
     def write(command,description,extra=None,required=('reference','expected_revision'),positional=('reference',)):
@@ -62,6 +62,7 @@ def _write_tools():
                               'type':{'type':'string','description':'Note type: knowledge, decision, preference, context, status, bug, plan, risk, research, policy, map, runbook or brief (default knowledge)'},
                               'concern':{'type':'string','description':'concern/ tag, e.g. decision or bug; omitted, it defaults from the type'},
                               'project':{'type':'string','description':'Project slug, tagged project/SLUG'},
+                              'topic':{'type':'string','description':'Topic folder of the note, one short name such as search: it is kept in PROJECT/TOPIC. Reuse a topic that session start lists; add a new one only when none fits'},
                               'detail':dict(strings,description='Details bullets (the layout before 1.1.0; prefer section)'),
                               'link':dict(strings,description='References bullets: [[Note]], a URL, a REF, a commit or file:line'),
                               'action':dict(strings,description='Open action items (plan, bug and risk notes)'),

@@ -73,7 +73,7 @@ class Commands(Folders):
         self.assertIn('letter case', err['error']['message'])
 
     def test_folders_and_search(self):
-        a, b, c = self.note(folder='auth'), self.note('Cache keys', 'The cache keys are hashed.', folder='auth/tokens'), self.note('Cache top', 'The cache at the top.')
+        a, b, c = self.note(folder='auth'), self.note('Cache keys', 'The cache keys are hashed.', folder='auth/tokens'), self.note('Cache top', 'The cache at the top.', folder='')
         change(b['id'], 'demo', 'archive', self.root)
         self.assertEqual(self.folders(), {None: (1, 0, 3), 'auth': (1, 0, 2), 'auth/tokens': (0, 1, 1)})
         self.assertEqual({r['id'] for r in self.ok('search', 'cache', '--folder', 'AUTH')['results']}, {a['id']})

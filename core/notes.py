@@ -922,9 +922,11 @@ def capture(title,body,tags,domain,root=None,**metadata):
         selected_type=metadata.pop('type','knowledge')
         check_type(selected_type,root)
         derived=prefix_for(selected_type,root=root)
-        from .note_folders import clean as clean_folder,folder_of,place
+        from .note_folders import auto as auto_folder,clean as clean_folder,folder_of,place,topic_of
         folder=metadata.pop('folder',None)
         folder=clean_folder(folder) if folder is not None else None
+        topic=topic_of(metadata.pop('topic',None))
+        if topic and folder is not None:raise ValueError('Pass a topic (PROJECT/TOPIC) or a whole folder path, not both')
         # The rule flag is checked before any duplicate answer, so a refused value never comes back as a match.
         from .repository import RULE_TYPES,rule_type_error
         rule=metadata.pop('rule',False)
@@ -1004,18 +1006,23 @@ def capture(title,body,tags,domain,root=None,**metadata):
         supersedes=resolved
         digesting=bool(metadata.get('sources'))
         if digesting:supersedes+=_redigested(existing,metadata['sources'],set(supersedes))
-        if folder is None:   # a successor takes the folder of the note it replaces
-            folder=next((folder_of(n['path'],root) for i in supersedes for n in existing if n['id']==i),'')
+        if folder is None and not topic:   # a successor takes the folder of the note it replaces
+            folder=next((folder_of(n['path'],root) for i in supersedes for n in existing if n['id']==i),'') or None
+        from .migration import rewrite_type_links
+        top=place(root,domain,True,'','x.md')   # relative links in a submitted body count from notes/ when ALM picks the folder
+        def as_filed(path):
+            """The submitted body as it is stored at `path`: as sent, or with its links rebased to the folder ALM picked."""
+            return {body.strip(),rewrite_type_links(body,path,{},moved_from=top).strip()}
         for note in existing:
             if key and note.get('capture_key')==key and not (key.startswith(DIGEST_KEY) and note.get('status','active')!='active'):
                 # A digest key names a file and its hash: the same file content is already digested, whatever the new wording.
                 # A superseding capture stores the submitted body plus the links it inherited; compare against that.
-                sent={body.strip()}
-                if supersedes and not drop_links:sent.add(_carry_pointers(body,metadata.get('files'),[n for n in existing if n['id'] in supersedes],place(root,domain,True,folder,'x.md'))[0].strip())
+                sent=as_filed(Path(note['path']))
+                if supersedes and not drop_links:sent|={_carry_pointers(b,metadata.get('files'),[n for n in existing if n['id'] in supersedes],Path(note['path']))[0].strip() for b in sent}
                 if (note['body'].strip() not in sent or note['title']!=title.strip()) and not key.startswith(DIGEST_KEY):raise ValueError('Idempotency key has different content')
                 if effective_type(note)!=selected_type:raise ValueError('Existing note has a different type; update that note instead')
                 return matched({'ok':True,'id':note['id'],'status':'existing','path':note['path']},note,domain)
-            if note['title'].casefold()==title.strip().casefold() and note['body'].strip()==body.strip():
+            if note['title'].casefold()==title.strip().casefold() and note['body'].strip() in as_filed(Path(note['path'])):
                 # A digest is about a file at a hash: a note being replaced for that file (its hash moved on) or one already retired is no duplicate, and is never answered with.
                 if digesting and (note['id'] in supersedes or note.get('status','active')!='active'):continue
                 if effective_type(note)!=selected_type:raise ValueError('Existing note has a different type; update that note instead')
@@ -1061,6 +1068,10 @@ def capture(title,body,tags,domain,root=None,**metadata):
         pinned=metadata.pop('pinned',False)
         branch=metadata.pop('branch',None)
         if metadata:raise ValueError('Unsupported capture metadata: '+', '.join(metadata))
+        filed=None
+        if folder is None:   # a map or brief is the project's, not one topic's
+            folder,filed=auto_folder(root,domain,tags,topic,None if selected_type in KEYED_TYPES else (title,summary_text(body) or ''))
+            body=rewrite_type_links(body,place(root,domain,True,folder,'x.md'),{},moved_from=top)
         carried=carried_files=[]
         if supersedes and not drop_links:
             body,files,carried,carried_files=_carry_pointers(body,files,[n for n in existing if n['id'] in supersedes],place(root,domain,True,folder,'x.md'))
@@ -1088,6 +1099,9 @@ def capture(title,body,tags,domain,root=None,**metadata):
         else:
             result=_commit(domain,changes,'capture_supersede' if supersedes else 'capture',root,expected or None)
         result.update(id=note['id'],domain=domain,status='created',path=str(path))
+        if folder_of(path,root):result['folder']=folder_of(path,root)
+        if filed in ('similar','project') and selected_type not in KEYED_TYPES:
+            result['folder_hint']=('No topic was given, so the most similar notes chose it' if filed=='similar' else 'No topic was given, so the note is in its project folder')+f"; to change it: update {short_ref(domain,note['id'])} --expected-revision {digest(text.encode('utf-8'))[:12]} --folder PROJECT/TOPIC (folders lists the topics)"
     # Advisory post-capture hints run outside store_lock so they never block concurrent writers (REL-P2).
     hint=None if domain in global_domains(root) else scope_hint(note)
     if hint:result['scope_hint']={'reason':hint,'next':f'If this holds beyond this project, run `promote {domain}:{note["id"]}`.'}
