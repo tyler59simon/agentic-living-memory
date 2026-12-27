@@ -194,6 +194,20 @@ class SessionIndex(StoreFixture):
         self.assertIn('demo:' + short['id'], shown)
         self.assertNotIn('demo:' + long['id'], shown)
 
+    def test_the_hard_cap_never_drops_a_rule_or_counts_a_cut_one_as_shown(self):
+        import json
+        made = [self.rule(f'{c} rule', ('Every word of this rule matters. ' * 33).strip()) for c in 'AB']
+        for size in range(6000, 8600, 100):   # what a long protocol, a handoff and the pointers can take
+            with self.subTest(size=size), patch.object(runtime, 'protocol', lambda *a, **k: 'x' * size):
+                context = runtime.process('claude', 'session-start', {'cwd': str(self.base / 'project'), 'session_id': f's{size}'}, self.root)['context']
+                self.assertLessEqual(len(context), session_start.HARD_CAP)
+                shown = json.loads(runtime._pointer(self.root, f's{size}').read_text()).get('shown_snippet', {})
+                lines = context.splitlines()
+                for n, c in zip(made, 'AB'):
+                    line = next((l for l in lines if n['id'][:8] in l and f'{c} rule' in l), None)
+                    if line is None:self.assertTrue(any('did not fit the context limit' in l for l in lines), lines[-3:])
+                    self.assertEqual('demo:' + n['id'] in shown, bool(line and line.endswith('matters.')))
+
     def test_codex_rules_fit_the_hook_limit_with_the_fallback_protocol(self):
         import json
         long_text = ('Every word of this rule matters and the summary is long on purpose. ' * 9).strip()

@@ -444,12 +444,12 @@ class Statements(DocFixture):
     def test_the_nudge_offers_a_rule_for_a_preference_or_a_remember_only(self):
         for prompt,offered in [('From now on use Opus to plan and Sonnet to implement.',True),('Remember that every plan gets a critique first.',True),
                                ('We decided to use Sonnet for the parser. I prefer short plans.',True),('We decided to use Sonnet for the parser.',False)]:
-            with self.subTest(prompt=prompt):self.assertEqual('Add --rule' in runtime.signal_nudge(runtime.durable_signal(prompt),'s',[k for k,_ in runtime.signals_of(prompt)]),offered)
+            with self.subTest(prompt=prompt):self.assertEqual('--type preference --rule' in runtime.signal_nudge(runtime.durable_signal(prompt),'s',[k for k,_ in runtime.signals_of(prompt)]),offered)
 
     def test_how_agents_must_work_every_time_is_a_preference(self):
-        for prompt in ('I want Claude to criticize every plan','I want you to always run the linter before a commit','I want my agents to ask me each time they push'):
+        for prompt in ('I want Claude to criticize every plan','I want you to always run the linter before a commit','I want my agents to ask me each time they push','I want you to test every change in this repo'):
             with self.subTest(prompt=prompt):self.assertEqual(runtime.durable_signal(prompt),'preference')
-        for prompt in ('I want you to fix the parser','I want you to fix the parser. Every test fails now.','I want to see every plan'):
+        for prompt in ('I want you to fix the parser','I want you to fix the parser. Every test fails now.','I want to see every plan','I want you to review every file in this diff.','I want you to rename every use of the old flag'):
             with self.subTest(prompt=prompt):self.assertIsNone(runtime.durable_signal(prompt))
 
     def test_the_nudge_names_an_existing_note_the_statement_may_change(self):

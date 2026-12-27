@@ -35,7 +35,7 @@ SECTIONS_LINE=("Sections: headings name their content; fixed ones are Open quest
                "What each type covers: CMD help capture.")
 # When to save a rule note (session_start._rules_block), shared the same way.
 RULES_LINE=("Workflow rules: when the user says how every session must work (which model plans and which implements, a check on every plan), "
-            "capture a preference or policy with --rule (CMD update REF --rule for an existing one), and --global when it holds in every project. "
+            "capture a preference or policy with --rule (CMD update REF --rule --expected-revision REV for an existing one), and --global when it holds in every project. "
             "Put the whole rule in the summary: every session start shows each rule's title and summary. Keep rules few and short.")
 
 # The hook fallback (SessionStart when the instruction file lacks the current block). It carries a shorter text than

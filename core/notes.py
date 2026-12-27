@@ -907,9 +907,9 @@ def _rule_hint(note,domain,root):
             rules=scope_rules(domain,root,load_bindings(root))
             if any(n['id']==note['id'] for n,_ in _rules_block(rules,lambda n:'')[1]) or all(n['id']!=note['id'] for n in rules):return None
             return (f"Session start shows this rule by title only: the rules block holds {RULES_BUDGET} characters. Shorten its summary, "
-                    f"or free room: shorten another rule, or unmark one with update REF --no-rule (search --rule lists them)")
+                    f"or free room: shorten another rule, or unmark one with update REF --no-rule --expected-revision REV (search --rule lists them with their revisions)")
         return (f"{count} rule notes in {' and '.join(domains)} (more than {RULES_WARN}): every session start shows them all, and past {RULES_BUDGET} characters "
-                f"only their titles; unmark one that need not be in front of every session with update REF --no-rule")
+                f"only their titles; unmark one that need not be in front of every session with update REF --no-rule --expected-revision REV")
     except Exception as exc:
         from .logs import swallowed
         swallowed('notes.rule_hint',exc,root)

@@ -120,7 +120,7 @@ class Quality(StoreFixture):
         rule = lambda title, summary, domain='demo': capture(title, summary, TAGS, domain, self.root, type='policy', allow_similar=True, rule=True)
         self.assertNotIn('rule_warning', rule('Amber rule', 'Handle amber ' + 'with care ' * (RULES_BUDGET // 20), '_global'))
         long = rule('Basil rule', 'Handle basil ' + 'with care ' * (RULES_BUDGET // 20))   # the global rule already took half of the block
-        self.assertIn('by title only', long['rule_warning']); self.assertIn(str(RULES_BUDGET), long['rule_warning'])
+        self.assertIn('by title only', long['rule_warning']); self.assertIn(str(RULES_BUDGET), long['rule_warning']); self.assertIn('--no-rule --expected-revision REV', long['rule_warning'])
         self.assertNotIn('rule_warning', rule('Cedar rule', 'Handle cedar this way.'))
         self.assertIn('by title only', change(long['id'], 'demo', 'update', self.root, rule=True)['rule_warning'])
 
@@ -133,7 +133,7 @@ class Quality(StoreFixture):
         self.assertNotIn('rule_warning', rule(RULES_WARN - 1, '_global', rule=True))   # the global domain counts too: 15 so far
         over = rule(RULES_WARN, rule=True)
         self.assertIn(f'{RULES_WARN + 1} rule notes', over['rule_warning'])
-        self.assertIn('--no-rule', over['rule_warning'])
+        self.assertIn('--no-rule --expected-revision REV', over['rule_warning'])
         plain = rule(RULES_WARN + 1)
         self.assertNotIn('rule_warning', plain)   # only a rule hears about the count
         self.assertIn('rule_warning', change(plain['id'], 'demo', 'update', self.root, rule=True))

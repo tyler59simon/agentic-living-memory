@@ -1566,9 +1566,11 @@ def _process(harness,event,payload,root=None,info=None):
         from .briefs import brief_folder
         resolved=[] if _subagent(payload) else auto_resolve(root,domain,bindings,session)
         detail['auto_resolved']=len(resolved)
-        # A harness that cuts the hook's whole context (Codex: additionalContextLimit) gets a Rules block that ends inside that limit.
+        # The Rules block ends inside what the harness keeps of the whole context (Codex: additionalContextLimit) and inside the HARD_CAP cut below,
+        # so no rule is lost or recorded as shown when it was cut. _cap keeps whole lines that end before its last character.
+        room=HARD_CAP-1 if limit is None else min(limit,HARD_CAP-1)
         text,shown,indexed=build_context(cwd,root,max(MIN_BUDGET,BUDGET-(len(prefix)-rules_outside_budget)),session=session,trace=detail,resolved=resolved,
-                                         limit=None if limit is None else max(0,limit-len(prefix)),
+                                         limit=max(0,room-len(prefix)),
                                          currency=lambda hit:note_currency(hit,brief_folder(hit,cwd,bindings),root,bindings,state,session,'fresh_brief'))
         detail.update(shown=list(shown),indexed=indexed)
         if session!='unknown':

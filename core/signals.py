@@ -30,8 +30,8 @@ SIGNALS = (
     ('preference', re.compile(
         r"\b(?:i(?:'d)? prefer|i'?d rather|i (?:hate|don'?t like)|from now on|going forward|in (?:the )?future|please (?:don'?t|do not|never|always)|stop doing|don'?t ever|by default,? use"
         r"|(?:you should|you must|we) (?:always|never)|i (?:always|never) (?:use|want|like|do)"
-        # How agents must work each time: "I want Claude to criticize every plan".
-        r"|i want (?:you|claude|codex|copilot|(?:the |my |all )?agents?) to\b[^.!?\n]{0,80}?\b(?:every|always|each time))\b|^\s*(?:always|never)\s+\w",
+        # How agents must work each time: "I want Claude to criticize every plan", but not one task ("every file in this diff").
+        r"|i want (?:you|claude|codex|copilot|(?:the |my |all )?agents?) to\b(?![^.!?\n]*\b(?:in|on|of|from|for) (?:this|these|that|those|the)\b(?! (?:repo|repository|project|codebase|domain)\b))[^.!?\n]{0,80}?\b(?:every|always|each time))\b|^\s*(?:always|never)\s+\w",
         re.I,
     )),
 )
@@ -227,7 +227,7 @@ def signal_nudge(signal, session, kinds=None, notes=None):
         f"CMD capture --session {session} {hint} --title '...' --summary '...' before you finish; if not, nothing is needed."
     )
     if {'preference', 'remember'} & {signal, *(kinds or ())}:
-        line += ' Add --rule if the user wants it followed in every session.'
+        line += ' If the user wants it followed in every session, save it with --type preference --rule.'
     if notes:
         from .notes import short_ref
         names = ' or '.join(f"{short_ref(h['domain'], h['id'])} {h['title'][:70]}" for h in notes)
