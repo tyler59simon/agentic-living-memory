@@ -227,7 +227,8 @@ CLOSED='WITHHELD: a file this note was made from is now in a hidden document fol
 
 
 def shown(notes,domain,root):
-    """The notes agents may see: without those made from a file that is now in a hidden document folder (CLOSED)."""
+    """The notes agents may see: without those made from a file that is now in a hidden document folder (CLOSED). A store that never had a document folder withholds nothing."""
+    if not (Path(root)/'document-folders.json').is_file():return list(notes)
     from .folder_policy import Policy
     policy=None
     out=[]

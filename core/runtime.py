@@ -449,6 +449,7 @@ def auto_resolve(root,domain,bindings,session=None):
         from .notes import change,short_ref
         from .repository import inventory
         from .usage import record
+        from .digests import shown
         cutoff=clock.now()-timedelta(days=AUTO_RESOLVE_DAYS)
         done=[]
         for note in inventory(domain,root):
@@ -459,7 +460,7 @@ def auto_resolve(root,domain,bindings,session=None):
                 stamp=parse_iso(str(note.get('updated') or note.get('created') or ''))
                 if stamp.tzinfo is None:stamp=stamp.replace(tzinfo=timezone.utc)
             except ValueError:continue
-            if stamp>cutoff:continue
+            if stamp>cutoff or not shown([note],domain,root):continue   # a withheld note is the user's to review
             try:change(note['id'],domain,'resolve',root,expected_revision=note.get('revision'),actor='auto_resolve')
             except (OSError,ValueError,TimeoutError) as exc:   # one stale or locked note must not stop the rest
                 from .logs import swallowed
@@ -1052,9 +1053,10 @@ def _titled(root,refs):
     from .repository import inventory
     from .notes import short_ref
     from .session_start import _title
+    from .digests import shown
     titles={}
     for domain in dict.fromkeys(r.split(':',1)[0] for r in refs if ':' in r):
-        try:titles.update({f"{domain}:{n['id']}":n.get('title','') for n in inventory(domain,root)})
+        try:titles.update({f"{domain}:{n['id']}":n.get('title','') for n in shown(inventory(domain,root),domain,root)})
         except (OSError,ValueError):continue
     return [f"{short_ref(*r.split(':',1))} {_title(titles[r])}" for r in refs if r in titles]
 

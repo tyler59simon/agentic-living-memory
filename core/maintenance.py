@@ -202,13 +202,14 @@ def candidates(root, cfg, state, now=None, limit=10):
     from .repository import inventory
     from .worklist import worklist, currency_of
     from .note_types import verified_at
+    from .digests import shown
     root = Path(root)
     now = ms._aware(now)
     domains = list(cfg['domains'])
     notes = {}
     for d in domains:
         try:
-            for n in inventory(d, root):
+            for n in shown(inventory(d, root), d, root):   # a withheld note is the user's to review: its text never goes to a model
                 notes[f"{d}:{n['id']}"] = dict(n, domain=d)
         except (OSError, ValueError):
             continue

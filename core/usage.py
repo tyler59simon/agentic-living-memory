@@ -199,7 +199,9 @@ def stats(root,domains,days=30,limit=10):
                 key=f'{year}-W{week:02d}'
             except (KeyError,ValueError,TypeError):continue
             weekly[key]=weekly.get(key,0)+1
+    from .digests import withheld_refs
     counts,sessions=_tally(rows,domains)
+    for ref in withheld_refs(root,domains):counts.pop(ref,None)   # before the ranking, so a withheld note takes no place in it
     notes={}
     for domain in domains:
         try:notes.update({f'{domain}:{n["id"]}':n for n in inventory(domain,root,retired=True)})

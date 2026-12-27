@@ -69,6 +69,58 @@ class PrivateReads(StoreFixture):
         change(ref,'demo','restore',self.root)
         self.register(visibility='searchable');self.assertIn('Dana',run('log'))   # shown again with the folder
 
+    def test_a_withheld_note_stays_out_of_reviews_open_work_links_and_model_packets(self):
+        from cli_case import JsonCli
+        from core import maintenance,session_start
+        from core.notes import capture
+        self.register(visibility='searchable')
+        tags=['subject/project','concern/architecture']
+        capture('Dana settlement terms','Agreed with Dana.\n\n## Action items\n- [ ] Pay Dana the settlement',tags,'demo',self.root,files=['diary/a.md'],type='bug')
+        capture('Dana invoice crash','The Dana invoice page crashes.',tags,'demo',self.root,files=['diary/a.md'],type='bug')
+        capture('Parser release','Ship the parser. See [[Dana settlement terms]].',tags,'demo',self.root)
+        ref=json.loads(json.dumps(JsonCli.cli(self,'search','settlement')[1]))['results'][0]['id'];JsonCli.cli(self,'read',ref)
+        (self.diary/'a.md').write_text('changed',encoding='utf-8')
+        titles=('dana settlement terms','dana invoice crash','pay dana')
+        def outputs():
+            for argv in (('review',),('open',),('stats',),('maintenance','preview')):yield argv[0],json.dumps(JsonCli.cli(self,*argv)[1])
+            yield 'links',json.dumps(JsonCli.cli(self,'search','--links')[1])
+            yield 'start',session_start.build_context(str(self.repo),self.root)[0]
+            found=maintenance.candidates(self.root,{'domains':['demo']},{},limit=20)
+            yield 'packet',maintenance.packet(self.root,[c for c in found if c['title']!='Parser release'],'r1')[0]
+        for name,text in outputs():
+            with self.subTest(name=name,visibility='searchable'):self.assertTrue(any(t in text.casefold() for t in titles),text)
+        self.register(visibility='hidden')
+        for name,text in outputs():
+            with self.subTest(name=name,visibility='hidden'):self.assertFalse([t for t in titles if t in text.casefold()],text)
+        self.assertIn('Withheld note',json.dumps(JsonCli.cli(self,'review')[1]))   # the user still sees that a note waits for a review
+        self.assertEqual(JsonCli.cli(self,'stats')[1]['notes'],0)
+        with patch('core.logs.swallowed') as swallowed:JsonCli.cli(self,'review')
+        self.assertEqual(swallowed.call_args_list,[])
+
+    def test_a_withheld_note_stays_out_of_the_handoff_rules_maps_and_auto_resolve(self):
+        from core import session_start,maps,clock
+        from core.common import load_bindings
+        from core.notes import capture,find_note
+        from datetime import timedelta
+        self.register(visibility='searchable')
+        tags=['subject/project','concern/architecture']
+        rule=capture('Dana review rule','Ask Dana first.',tags,'demo',self.root,files=['diary/a.md'],type='policy',rule=True)
+        done=capture('Dana refund bug','Fixed.\n\n## Action items\n- [x] Refund Dana',tags,'demo',self.root,files=['diary/a.md'],type='bug')
+        capture('Dana codebase map','The map.',tags,'demo',self.root,files=['.'],type='map',sources=[{'path':'diary/a.md','sha256':'0'*64}])
+        refs=['demo:'+n['id'] for n in (rule,done)];bindings=load_bindings(self.root)
+        def outputs():
+            yield 'handoff',runtime.handoff(self.root,'demo','s1',{'saved':refs,'surfaced':[]},'claude')
+            yield 'steering',runtime.steering(self.root,{'saved':refs},'demo',bindings)
+            yield 'map',str(maps.find_map(self.repo,self.root,bindings))
+        for name,text in outputs():
+            with self.subTest(name=name,visibility='searchable'):self.assertIn('Dana',text)
+        self.register(visibility='hidden')
+        for name,text in outputs():
+            with self.subTest(name=name,visibility='hidden'):self.assertNotIn('Dana',text)
+        later=clock.now()+timedelta(days=30)
+        with patch('core.clock.now',lambda *a:later):self.assertEqual(runtime.auto_resolve(self.root,'demo',bindings),[])
+        self.assertEqual(find_note(done['id'],'demo',self.root)[1]['status'],'active')
+
     def test_a_link_into_the_private_folder_is_refused(self):
         link=self.base/'shortcut';junction(link,self.diary,self)
         self.denied(self.hook('Read',{'file_path':str(link/'a.md')}))

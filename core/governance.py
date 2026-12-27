@@ -271,8 +271,10 @@ def remap(root,mappings):
         for mapping in mappings:
             before=mapping['before']
             after=mapping['after']
-            a=(before['domain'],before['id'])
-            b=(after['domain'],after['id'])
+            # The ID may be a prefix, so one note can be named two ways: compare the note found, not the text given.
+            note=find_note(before['id'],before['domain'],root)[1]
+            a=(note['domain'],note['id'])
+            b=(after['domain'],note['id'] if after['id']==before['id'] else after['id'])
             if a==b or a in sources or b in targets:raise ValueError('Ambiguous remap or identity collision')
             sources.add(a)
             targets.add(b)
@@ -282,7 +284,7 @@ def remap(root,mappings):
             path,note=find_note(before['id'],before['domain'],root)
             _require_revision(note['revision'],mapping.get('revision'),f"{before['domain']}:{before['id']}")
             if before['id']!=after['id']:raise ValueError('Stable IDs cannot change; remap changes domains only')
-            try:find_note(after['id'],after['domain'],root)
+            try:find_note(note['id'],after['domain'],root)   # the full ID: another note there may share the prefix
             except ValueError:pass
             else:raise ValueError('Remap target already exists')
             from .common import global_domains

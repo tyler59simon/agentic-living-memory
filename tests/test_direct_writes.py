@@ -68,6 +68,18 @@ class EachVerbJournalsAndUndoes(Fixture):
         written=self.ok('remap',stdin=json.dumps([{'before':{'domain':'demo','id':n['id']},'after':{'domain':'other','id':n['id']},'revision':find_note(n['id'],'demo',self.root)[1]['revision']}]))
         self.check(written,'reference_remap');self.assertEqual(find_note(n['id'],'other',self.root)[1]['domain'],'other')
         self.undo(written);self.assertEqual(find_note(n['id'],'demo',self.root)[1]['domain'],'demo')
+    def test_remap_refuses_one_note_named_by_its_id_and_by_a_prefix(self):
+        for d in ('other','third'):init_domain(d,[str(self.base/d)],self.root)
+        n=self.note();rev=find_note(n['id'],'demo',self.root)[1]['revision']
+        to=lambda ref,d:{'before':{'domain':'demo','id':ref},'after':{'domain':d,'id':ref},'revision':rev}
+        with self.assertRaisesRegex(ValueError,'Ambiguous remap'):governance.remap(self.root,[to(n['id'],'other'),to(n['id'][:8],'third')])
+        self.assertEqual([len(inventory(d,self.root)) for d in ('demo','other','third')],[1,0,0])
+        other=self.note(title='Queue limits');path=Path(find_note(other['id'],'demo',self.root)[1]['path']);twin=n['id'][:8]+other['id'][8:]
+        moved=self.root/'domains'/'other'/'notes'/path.name.replace(other['id'][:8],n['id'][:8])
+        moved.write_text(path.read_text(encoding='utf-8').replace(other['id'],twin).replace('domain: demo','domain: other').replace('"demo"','"other"'),encoding='utf-8');path.unlink()
+        self.assertEqual([x['id'] for x in inventory('other',self.root)],[twin])
+        governance.remap(self.root,[to(n['id'][:8],'other')])   # a prefix alone works, also when a note there shares it
+        self.assertEqual(find_note(n['id'],'other',self.root)[1]['domain'],'other')
     def test_promote(self):
         n=self.note();written=self.ok('promote','demo:'+n['id'])
         self.check(written,'promote');self.assertEqual(find_note(n['id'],'_global',self.root)[1]['domain'],'_global')

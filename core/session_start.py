@@ -106,10 +106,11 @@ def rule_notes(notes,domains,root):
 
 def scope_rules(active,root,bindings):
     """The rules SessionStart shows for the active domain (its scope: parent, child and global domains); PreCompact names them too."""
+    from .digests import shown
     domains=_scope(active,root,bindings)
     notes=[]
     for domain in domains:
-        try:notes.extend(dict(n,domain=domain) for n in inventory(domain,root))
+        try:notes.extend(dict(n,domain=domain) for n in shown(inventory(domain,root),domain,root))
         except (OSError,ValueError):continue
     return rule_notes(notes,domains,root)
 
@@ -166,19 +167,20 @@ def _charter(project,root):
     """(charter summary, short ref) from the registry's charter ref, else the newest active context note tagged with the project; ('','') when neither resolves."""
     from .notes import find_note
     from .note_format import sections,plain
+    from .digests import shown
     summary=lambda note:plain(sections(note.get('body') or '').get('summary') or '')[:PROJECT_SUMMARY].strip()
     ref=project.get('charter')
     try:
         domain,note_id=ref.split(':',1)
         found=find_note(note_id,canonical_domain(domain,root),root)[1]
-        if found.get('status','active')=='active':return summary(found),short_ref(canonical_domain(domain,root),found['id'])
+        if found.get('status','active')=='active' and shown([found],canonical_domain(domain,root),root):return summary(found),short_ref(canonical_domain(domain,root),found['id'])
     except (ValueError,AttributeError,OSError):pass
     from . import projects
     tagged=[]
     try:names=sorted(p.name for p in (root/'domains').iterdir() if p.is_dir())
     except OSError:return '',''
     for name in names:
-        try:tagged+=[(name,n) for n in inventory(name,root) if n.get('type')=='context' and projects.tag(project['slug']) in (n.get('tags') or [])]
+        try:tagged+=[(name,n) for n in shown([n for n in inventory(name,root) if n.get('type')=='context' and projects.tag(project['slug']) in (n.get('tags') or [])],name,root)]
         except (OSError,ValueError):continue
     if not tagged:return '',''
     name,note=max(tagged,key=lambda f:_updated(f[1]))
@@ -280,8 +282,9 @@ def _last_session_line(active,root,session,notes):
     try:last=read_json(root/'domains'/active/LAST_SESSION,{}) or {}
     except ValueError:return []
     if not last or (session and last.get('session')==session_hash(session)):return []
-    titles={f"{n['domain']}:{n['id']}":n['title'] for n in notes}
+    from .digests import shown
     saved=[r for r in last.get('notes',[]) if isinstance(r,str)]
+    titles={f"{n['domain']}:{n['id']}":n['title'] for n in notes if f"{n['domain']}:{n['id']}" in saved and shown([n],n['domain'],root)}
     named=[f"{short_ref(*r.split(':',1))} {_title(titles[r])}" if r in titles else short_ref(*r.split(':',1)) for r in saved[:LAST_NOTES] if ':' in r]
     parts=[]
     if named:parts.append('updated '+', '.join(named)+(f' (+{len(saved)-LAST_NOTES} more)' if len(saved)>LAST_NOTES else ''))
@@ -314,7 +317,7 @@ def build_context(cwd: str,root: Path|None=None,budget: int=BUDGET,session: str|
     project,here=_project_context(cwd,active,root,bindings)
     from . import branches
     view=branches.View(cwd,root,bindings)   # one per SessionStart: each branch is judged once
-    tail=_resolved_line(resolved)+_finished_line(notes)+_review_line(active,root,[n for n in notes if n['domain']==active],view=view)+_coverage_line(active,root,session)+_problem_line(active,root,active_problems)+_backup_line(root)+_install_line(root)+_weights_line(root)
+    tail=_resolved_line(resolved)+_finished_line(notes,root)+_review_line(active,root,[n for n in notes if n['domain']==active],view=view)+_coverage_line(active,root,session)+_problem_line(active,root,active_problems)+_backup_line(root)+_install_line(root)+_weights_line(root)
     last=_last_session_line(active,root,session,notes)
     notes=_collapse([n for n in notes if n.get('id') and n.get('title')])
     from . import usage
@@ -540,17 +543,18 @@ def _resolved_line(resolved):
     more=f" and {len(rest)} more (reopen {', '.join(ref for ref,_ in rest[:4])}{', ...' if len(rest)>4 else ''})" if rest else ''
     return [f"Auto-resolved {len(resolved)} finished note(s): {named}{more}"]
 
-def _finished_line(notes,shown=2):
+def _finished_line(notes,root,limit=2):
     """Active plan, bug and risk notes whose action items are all ticked: finished work that keeps taking
     index space until it is resolved. notes carry their domain."""
     from .note_format import action_items,note_takes_actions
+    from .digests import shown
     found=[]
     for note in notes:
         if not note_takes_actions(note) or not note.get('id') or not note.get('title'):continue
         items=action_items(note.get('body',''))
-        if items and all(done for done,_ in items):found.append(note)
+        if items and all(done for done,_ in items) and shown([note],note['domain'],root):found.append(note)
     if not found:return []
-    listed='; '.join(f"{short_ref(n['domain'],n['id'])} {_title(n['title'])}" for n in found[:shown])
+    listed='; '.join(f"{short_ref(n['domain'],n['id'])} {_title(n['title'])}" for n in found[:limit])
     return [f"{len(found)} note(s) have every Action Item done (work finished: CMD resolve REF; more to do: CMD update REF --add-action 'step'): {listed}"]
 
 def _backup_line(root):

@@ -290,6 +290,7 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
     (the explicit `review`) also looks for uncommitted edits to the files a map cites. Writes no note and no usage rows (only the derived quality cache), and runs git only for working_tree."""
     from .repository import inventory
     from .common import load_bindings
+    from .digests import CLOSED,shown
     root=Path(root)
     today=today or clock.today()
     domains=list(dict.fromkeys(domains))
@@ -300,6 +301,7 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
         for d in domains:
             try:notes+=[dict(n,domain=d) for n in inventory(d,root)]
             except (OSError,ValueError):continue
+    def visible(rows):return [n for d in dict.fromkeys(n['domain'] for n in rows) for n in shown([n for n in rows if n['domain']==d],d,root)]
     pool=[n for n in notes if n.get('status','active')=='active' and all(t in (n.get('tags') or []) for t in tags or ())]
     by_ref={_ref(n):n for n in pool}
     found={}
@@ -325,7 +327,7 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
     if 'branch' in wanted:
         for ref,text in _branch(pool,root,view).items():add('branch',ref,text)
     if 'duplicate' in wanted:
-        for ref,row in _duplicates(pool).items():add('duplicate',ref,row['reason'],pair={k:row[k] for k in ('ref','title','score')},_same=row['same'])
+        for ref,row in _duplicates(visible(pool)).items():add('duplicate',ref,row['reason'],pair={k:row[k] for k in ('ref','title','score')},_same=row['same'])
     if 'warned' in wanted:
         for ref,text in _warned(pool,root).items():add('warned',ref,text)
     if 'noisy' in wanted:
@@ -337,6 +339,7 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
     order=sorted(order,key=rank)
     total=len(order)
     items=[]
+    seen={_ref(n) for n in visible([by_ref[ref] for ref in order[:max(1,limit)]])}
     for ref in order[:max(1,limit)]:
         n=by_ref[ref]
         row=found[ref]
@@ -347,6 +350,7 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
         item={'ref':ref,'title':n['title'],'type':n.get('type'),'updated':str(n.get('updated',''))[:10],'review_by':n.get('review_by'),
               'confirmed':last_confirmed(n),'pinned':n.get('pinned') is True,'revision':n['revision'],'domain':n['domain'],'kinds':kinds_,'reason':'; '.join(row['reasons']),
               'action':_action(kinds_,n,dict(pair,same=same) if pair else None),**extra}
+        if ref not in seen:item.update(title='Withheld note',reason=CLOSED)   # listed for the user to review, with no text of its own
         if not cheap:item['maintenance']=_maintenance(n,kinds_,same,pair is not None,root)
         items.append(item)
     counts={k:sum(1 for r in found.values() if k in r['kinds']) for k in wanted}
@@ -354,6 +358,7 @@ def worklist(root,domains,kinds=None,limit=100,tags=None,cheap=False,notes=None,
         bindings=load_bindings(root)
         cache=_cache(root)
         for item in items:
+            if item['ref'] not in seen:continue
             try:info=currency_of(by_ref[item['ref']],root,bindings,cache,working_tree,infos.get(item['ref']))
             except Exception as exc:
                 from .logs import swallowed

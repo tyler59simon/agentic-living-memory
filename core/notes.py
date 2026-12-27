@@ -8,7 +8,7 @@ from .common import memory_root,canonical_domain,ro_uri
 from .repository import inventory,parse,serialize,validate,read_json,transaction,reconcile,store_lock,now,digest,clean_files,clean_commands,clean_sources
 from .note_types import prefix_for,normalize,effective_type,default_review_by,keep_baseline,KEYED_TYPES,takes_actions,check_type
 from .note_format import format_body,without_actions,summary_text,note_takes_actions
-from .digests import stale_note
+from .digests import shown,stale_note
 
 # Fields an agent may change directly (journaled and undoable, no plan) with `update`.
 UPDATABLE=('title','body','tags','type','context','review_by','files','commands','sources','pinned','rule','distinct_from','branch','folder')
@@ -1525,10 +1525,13 @@ def open_work(domains,root=None,tags=()):
     for domain in dict.fromkeys(domains):
         try:notes=inventory(domain,root)
         except (OSError,ValueError):continue
+        rows=[]
         for note in notes:
             if not takes_actions(note.get('type'),root) or any(t not in (note.get('tags') or []) for t in tags):continue
             items=[(i+1,text) for i,(done,text) in enumerate(action_items(note.get('body',''))) if not done and text]
-            if items:found.append((domain,note,items))
+            if items:rows.append((note,items))
+        seen={n['id'] for n in shown([n for n,_ in rows],domain,root)}
+        found+=[(domain,note,items) for note,items in rows if note['id'] in seen]
     return sorted(found,key=lambda f:str(f[1].get('updated') or ''),reverse=True)
 
 CAUSE_LABEL=re.compile(r'(?im)^\s*[-*+]?\s*\*\*(?:root cause|fix):?\*\*:?\s*\S')
@@ -1546,7 +1549,7 @@ def unresolved_bugs(domains,root=None):
     for domain in dict.fromkeys(domains):
         try:notes=inventory(domain,root)
         except (OSError,ValueError):continue
-        found+=[(domain,n) for n in notes if n.get('type')=='bug' and not _explained(n.get('body',''))]
+        found+=[(domain,n) for n in shown([n for n in notes if n.get('type')=='bug' and not _explained(n.get('body',''))],domain,root)]
     return sorted(found,key=lambda f:str(f[1].get('updated') or ''),reverse=True)
 
 CONFIRM_KEEP=8

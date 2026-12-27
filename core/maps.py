@@ -71,6 +71,11 @@ def _json(text):
     return found if isinstance(found,list) else []
 
 def _rows(domain,root,kind='map',verify=True):
+    """_active_rows without the notes withheld for a hidden document folder."""
+    from .digests import shown
+    return shown(_active_rows(domain,root,kind,verify),domain,root)
+
+def _active_rows(domain,root,kind,verify):
     """Active rows of a note type (map or brief, or a tuple of types) from the domain's index (no rebuild: hooks must stay fast), else from the note files."""
     kinds=(kind,) if isinstance(kind,str) else tuple(kind)
     from .search import _unchanged,domain_dir

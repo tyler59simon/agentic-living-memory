@@ -3,10 +3,12 @@ from __future__ import annotations
 import re
 from .common import load_bindings
 from .repository import inventory
+from .digests import withheld_refs
 
 def note_links(root,domains,status):
     """The link graph of these domains: [[Title]] links (resolved like a title REF: the note's own domain, then its
-    parent domains, then the global domains; case-insensitive) and supersedes, with links that match no note."""
+    parent domains, then the global domains; case-insensitive) and supersedes, with links that match no note.
+    A note withheld for a hidden document folder is left out, with the links from and to it."""
     from .notes import _ANY_LINK,link_titles
     from .runtime import parent_domains
     from .common import global_domains
@@ -47,6 +49,7 @@ def note_links(root,domains,status):
             pairs.append((ids.get(str(n.get('superseded_by') or '').split(':')[-1]),n))
             for newer,older in pairs:
                 if newer and older and newer['id']!=older['id']:edges.setdefault((node(d,newer),node(d,older)),'supersedes')
-    return {'ok':True,'domains':domains,'nodes':sorted(nodes.values(),key=lambda r:r['ref']),
-            'edges':[{'from':a,'to':b,'kind':k} for (a,b),k in sorted(edges.items())],
-            'unresolved':[{'from':a,'target':t} for a,t in sorted(unresolved)]}
+    hidden=withheld_refs(root,notes)
+    return {'ok':True,'domains':domains,'nodes':sorted((n for r,n in nodes.items() if r not in hidden),key=lambda r:r['ref']),
+            'edges':[{'from':a,'to':b,'kind':k} for (a,b),k in sorted(edges.items()) if not {a,b}&hidden],
+            'unresolved':[{'from':a,'target':t} for a,t in sorted(unresolved) if a not in hidden]}
