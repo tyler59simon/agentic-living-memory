@@ -175,15 +175,24 @@ class SessionIndex(StoreFixture):
 
     def test_rules_past_the_reserve_show_as_titles_and_are_never_dropped(self):
         long = 'Every rule here has a long summary so that the reserved block fills up after a few of them. ' * 3
-        made = [self.rule(f'Rule {c}', long.strip()) for c in 'ABCDEFG']
+        made = [self.rule(f'Rule {c}', long.strip()) for c in 'ABCDEFGHIJ']
         text, shown, _ = self.build(budget=session_start.MIN_BUDGET)
         block = text.split(session_start.RULES_HEADER + '\n', 1)[1].splitlines()[:len(made)]
-        self.assertEqual([l.split(' ', 2)[2].split(' — ')[0].removesuffix(session_start.RULE_TITLE_ONLY) for l in block], [f'Rule {c}' for c in 'ABCDEFG'])   # by title
+        self.assertEqual([l.split(' ', 2)[2].split(' — ')[0].removesuffix(session_start.RULE_TITLE_ONLY) for l in block], [f'Rule {c}' for c in 'ABCDEFGHIJ'])   # by title
         full = [l for l in block if ' — ' in l]
         self.assertTrue(full and len(full) < len(made), block)
         self.assertTrue(all(l.endswith(session_start.RULE_TITLE_ONLY) for l in block[len(full):]), block)
         self.assertLessEqual(len('\n'.join([session_start.RULES_HEADER] + full)), session_start.RULES_BUDGET)
         self.assertEqual({r for r in shown if r.startswith('demo:')}, {'demo:' + n['id'] for n in made[:len(full)]})
+
+    def test_a_rule_too_long_for_the_block_does_not_hide_the_text_of_the_rules_after_it(self):
+        long = self.rule('A long rule', 'word ' * (session_start.RULES_BUDGET // 5))
+        short = self.rule('B short rule', 'Criticize every plan before you show it.')
+        text, shown, _ = self.build()
+        self.assertIn(f"- demo:{long['id'][:8]} A long rule{session_start.RULE_TITLE_ONLY}", text)
+        self.assertIn(f"- demo:{short['id'][:8]} B short rule — Criticize every plan before you show it.", text)
+        self.assertIn('demo:' + short['id'], shown)
+        self.assertNotIn('demo:' + long['id'], shown)
 
     def test_codex_rules_fit_the_hook_limit_with_the_fallback_protocol(self):
         import json

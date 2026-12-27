@@ -6,6 +6,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ### Features
 
+- **Workflow rules:** tell the agent how every session must work ("I want Claude to criticize every plan"), and it saves a rule note that each session start shows. The instruction block and the prompt hint now name `--rule`. The Rules block holds 2,400 characters instead of 1,200, and one long rule no longer hides the text of the rules after it. `rule_warning` says when a rule shows by title only, and `alm search --rule` lists the rules.
 - **Compose:** `alm compose 'REQUEST'` has a model write one finished document from your notes: a deck, a status page, a report, a one-page site, an infographic. ALM keeps no link to the file and never updates it. A document never shows its sources.
 - **Compose layouts:** eight fixed layouts, and a free design that the model draws and ALM checks. The request picks the layout, or `--layout` does. In a deck, each slide shows its point with a drawing of things and arrows, a comparison of numbers, real code, a table or a diagram. ALM checks the numbers and the code against the notes.
 - **Compose formats:** HTML, PDF and PNG. `compose --check FILE` checks a page after an edit and converts it, with no model call.

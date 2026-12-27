@@ -895,15 +895,19 @@ def _user_brief_hint(note,domain,root):
 RULES_WARN=15
 
 def _rule_hint(note,domain,root):
-    """For a rule note: a warning when the domain and the global domains hold more than RULES_WARN active rules, since every session start shows
-    them all and past its reserved room the rest show as titles only. Advisory: never raises."""
+    """For a rule note: a warning when its domain's session start has no room for its summary and shows the title only, or when the domain and
+    the global domains hold more than RULES_WARN active rules, since every session start shows them all. Advisory: never raises."""
     if note.get('rule') is not True:return None
-    from .common import global_domains
+    from .common import global_domains,load_bindings
     try:
         domains=list(dict.fromkeys([domain,*global_domains(root)]))
         count=sum(1 for d in domains for n in inventory(d,root) if n.get('rule') is True)
-        if count<=RULES_WARN:return None
-        from .session_start import RULES_BUDGET
+        from .session_start import RULES_BUDGET,_rules_block,scope_rules
+        if count<=RULES_WARN:
+            rules=scope_rules(domain,root,load_bindings(root))
+            if any(n['id']==note['id'] for n,_ in _rules_block(rules,lambda n:'')[1]) or all(n['id']!=note['id'] for n in rules):return None
+            return (f"Session start shows this rule by title only: the rules block holds {RULES_BUDGET} characters. Shorten its summary, "
+                    f"or free room: shorten another rule, or unmark one with update REF --no-rule (search --rule lists them)")
         return (f"{count} rule notes in {' and '.join(domains)} (more than {RULES_WARN}): every session start shows them all, and past {RULES_BUDGET} characters "
                 f"only their titles; unmark one that need not be in front of every session with update REF --no-rule")
     except Exception as exc:

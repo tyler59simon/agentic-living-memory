@@ -10,6 +10,12 @@ Each guide does one job from start to finish, with the commands to run and how t
 
     Update, confirm or supersede a note when the facts move on.
 
+-   :lucide-list-checks:{ .lg .middle } [Set workflow rules](workflow-rules.md)
+
+    ---
+
+    Say once how agents must work, and every session starts with that rule.
+
 -   :lucide-wrench:{ .lg .middle } [Run maintenance](maintenance.md)
 
     ---

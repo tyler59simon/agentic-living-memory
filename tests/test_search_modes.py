@@ -70,6 +70,15 @@ class Forms(Fixture):
         self.assertEqual((found['mode'],found['total'],found['offset']),('list',1,0));self.assertEqual(found['notes'][0]['ref'],'demo:'+a['id'])
         self.assertEqual(self.ok('search','--type','decision')['notes'],[]);self.assertEqual(len(self.ok('search','--tag','concern/architecture')['notes']),1)
 
+    def test_rule_lists_the_rules_session_start_shows(self):
+        flags=('--subject','project','--concern','architecture')
+        here=self.ok('capture','--type','policy',*flags,'--title','Criticize every plan','--summary','Name the weakest assumption first.','--rule')
+        everywhere=self.ok('capture','--global','--type','preference',*flags,'--title','Sonnet implements','--summary','Opus plans, a Sonnet subagent implements.','--rule')
+        self.ok('capture','--type','policy',*flags,'--title','Releases on Friday','--summary','Not a rule note.')
+        found=self.ok('search','--rule','--with-summary')
+        self.assertEqual({n['id'] for n in found['notes']},{here['id'],everywhere['id']});self.assertTrue(all(n['rule'] for n in found['notes']))
+        self.assertEqual([n['id'] for n in self.ok('search','--rule','--type','policy')['notes']],[here['id']])
+
 class Limits(Fixture):
     def test_each_form_has_its_own_default(self):
         ids=self.many(7)
@@ -81,7 +90,7 @@ class Limits(Fixture):
 class Refusals(Fixture):
     def test_flags_of_another_form_are_refused_with_the_right_one_named(self):
         self.note()
-        for argv,said in ((('search','cache','--with-summary'),'list'),(('search','cache','--offset','1'),'list'),
+        for argv,said in ((('search','cache','--with-summary'),'list'),(('search','cache','--offset','1'),'list'),(('search','plan','--rule'),'list'),
                           (('search','cache','--pages','--session','s'),'--transcript'),(('search','cache','--all'),'--transcript'),
                           (('search','--scope','all'),'notes search'),(('search','--explain'),'notes search'),(('search','--filter','type=decision'),'notes search'),
                           (('search','cache','--sources','--scope','all'),'search --sources'),(('search','cache','--sources','--file','a.py'),'search --sources'),

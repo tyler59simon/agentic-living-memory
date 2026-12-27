@@ -29,7 +29,9 @@ SIGNALS = (
     ('correction', re.compile(r"^\s*(?:no|nope)\s*[,.!:;—-]|^\s*actually,?\s+(?:it'?s|it is|that'?s|the|we|i|you)\b|\bthat'?s (?:wrong|not right|incorrect|not what i)\b|\byou(?:'re| are| were) wrong\b|\bi meant\b", re.I)),
     ('preference', re.compile(
         r"\b(?:i(?:'d)? prefer|i'?d rather|i (?:hate|don'?t like)|from now on|going forward|in (?:the )?future|please (?:don'?t|do not|never|always)|stop doing|don'?t ever|by default,? use"
-        r"|(?:you should|you must|we) (?:always|never)|i (?:always|never) (?:use|want|like|do))\b|^\s*(?:always|never)\s+\w",
+        r"|(?:you should|you must|we) (?:always|never)|i (?:always|never) (?:use|want|like|do)"
+        # How agents must work each time: "I want Claude to criticize every plan".
+        r"|i want (?:you|claude|codex|copilot|(?:the |my |all )?agents?) to\b[^.!?\n]{0,80}?\b(?:every|always|each time))\b|^\s*(?:always|never)\s+\w",
         re.I,
     )),
 )
@@ -224,6 +226,8 @@ def signal_nudge(signal, session, kinds=None, notes=None):
         f"Living Memory: the user {said} in this prompt. If it should outlast this session, update its note or "
         f"CMD capture --session {session} {hint} --title '...' --summary '...' before you finish; if not, nothing is needed."
     )
+    if {'preference', 'remember'} & {signal, *(kinds or ())}:
+        line += ' Add --rule if the user wants it followed in every session.'
     if notes:
         from .notes import short_ref
         names = ' or '.join(f"{short_ref(h['domain'], h['id'])} {h['title'][:70]}" for h in notes)

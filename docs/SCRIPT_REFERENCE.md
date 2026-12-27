@@ -14,7 +14,7 @@ IDs are unique across the store, so a `domain:id` whose note has since moved (pr
 | --- | --- |
 | Setup/health | setup [--location PATH] [--non-interactive] [--source PATH]; upgrade [--rewire\|--no-rewire] [--pdf\|--no-pdf]; bind, unbind, config get\|set, doctor, migrate --schema\|--note-types\|--baseline, taxonomy, validate, rebuild |
 | Semantic search | semantic status; semantic install [--model NAME] [--from DIR]; semantic remove; semantic rebuild; semantic native on\|off |
-| Retrieval | search QUERY [--limit 5] --scope active|fallback|all [--file PATH] [--explain]; search --file PATH; search QUERY --sources; search QUERY --pages [--all-domains] [--limit 10] (pages of document folders; at most 50); search --links [--all-domains] [--status active\|any]; search [--type T]... [--tag T]... [--status S] [--all-domains] [--with-summary] [--offset N] [--limit 200] (no query: a list of notes; at most 1000); read REF --max-chars N [--section HEADING] (see Read results below); query SQL |
+| Retrieval | search QUERY [--limit 5] --scope active|fallback|all [--file PATH] [--explain]; search --file PATH; search QUERY --sources; search QUERY --pages [--all-domains] [--limit 10] (pages of document folders; at most 50); search --links [--all-domains] [--status active\|any]; search [--type T]... [--tag T]... [--status S] [--all-domains] [--rule] [--with-summary] [--offset N] [--limit 200] (no query: a list of notes; at most 1000); read REF --max-chars N [--section HEADING] (see Read results below); query SQL |
 | New notes | capture TITLE BODY [--global] [--subject SUBJECT] [--concern CONCERN] [--supersedes REF@REVISION [--drop-links]] [--review-by DATE] [--pin] [--rule] [--redact] [--file PATH]... [--files auto]; capture --title TITLE --summary TEXT [--section HEADING TEXT]... [--detail TEXT]... [--link TEXT]... [--action TEXT]... [--done TEXT]... [--important TEXT] (each value needs its own flag: with --title a positional value is refused, since read as TITLE BODY it would replace the title or body); capture --payload-file FILE |
 | Keep current | update REF --expected-revision R [--title] [--body/--body-file] [--summary/--detail/--link/--action/--done/--important] [--replace OLD NEW]... [--section HEADING TEXT]... [--drop-section HEADING]... [--add HEADING TEXT]... [--add-detail TEXT]... [--set-detail `'**Label:** TEXT'`]... [--add-link TEXT]... [--add-action TEXT]... [--replace-actions] [--item TEXT | --item-index N] [--due DATE|none] [--owner NAME|none] [--priority P|none] [--tag] [--type] [--context] [--review-by] [--pin|--unpin] [--rule|--no-rule] [--distinct REF --why TEXT | --not-distinct REF] [--redact] [--file PATH]... [--files auto|none]; supersede REF --expected-revision R --by REF@REVISION [--drop-links] (the successor takes over the replaced note's links and files: `carried_links`, `carried_files`); confirm REF --expected-revision R [--session S]; review [--all-domains] [--tag TAG]... ; open [--all-domains] [--tag TAG]... [--due-by DATE] [--owner NAME] [--sort updated|due] |
 | Subagent proposals | propose (the capture flags plus `--session S`); proposals [list] [--kind note\|page\|all] [--status pending\|accepted\|rejected\|all] [--session S] [--domain D] [--folder-id DF]; proposals show ID; proposals accept ID; proposals reject ID [--reason R]; capture --from-proposal ID (see Subagent proposal commands below) |
@@ -757,7 +757,7 @@ Links in other notes that point at the note are rewritten against their current 
 
 Every SessionStart shows the rules of the active, parent, child and global domains in a Rules block after the last-session line and before the guidance: the global domains' rules first, then the other domains in scope order, each domain's by title. The header is `Rules (follow them in every turn unless the user's current instructions or the source say otherwise):`.
 
-Each line is the short ref, the title and the whole summary as written (code spans and markup kept exact) while the block stays within 1,200 characters; from the first rule that does not fit, the rest show by title with `(title only; read it)`, and none is left out.
+Each line is the short ref, the title and the whole summary as written (code spans and markup kept exact) while the block stays within 2,400 characters. A rule that does not fit shows by title with `(title only; read it)`, shorter rules after it can still show whole, and none is left out.
 
 The block takes none of the three guidance slots and no index line, the degrade loop never cuts it and the SessionStart budget does not count it, so it survives a small budget and a compaction (SessionStart re-fires with source=compact).
 
@@ -765,7 +765,7 @@ For Codex, SessionStart sizes the block to what the protocol and the lines befor
 
 A rule counts as shown for prompt injection, like guidance with its snippet, only when its whole summary is in the delivered context. On Claude, PreCompact asks the summary to keep the rules verbatim and names them by title (`- Keep these rules verbatim: A; B`, at most 600 characters, then `(+N more)`).
 
-`capture` and `update` of a rule return `rule_warning` (text) when the domain and the global domains hold more than 15 rules; it is advisory and never blocks, and a terminal shows it as a `rule_warning:` line.
+`capture` and `update` of a rule return `rule_warning` (text) when a session start in the note's domain shows that rule by title only, or when the domain and the global domains hold more than 15 rules; it is advisory and never blocks, and a terminal shows it as a `rule_warning:` line.
 
 `capture --rule` that matches an existing note (a duplicate or an idempotent retry) does not change it: when that note is not a rule, the result says so in `rule_warning` with the command, `update REF --rule`; when it is archived, the command is `restore REF` (then `update REF --rule` if it is not a rule yet), and when it is superseded, `rule_warning` follows the chain to the note that replaced it last and names that note: `update SUCCESSOR --rule`, `restore SUCCESSOR` when it is archived, or that its type cannot be a rule, since SessionStart shows neither.
 
@@ -773,7 +773,7 @@ Likewise `capture --pin` (or a pinned proposal) that matches an active note that
 
 `propose --rule` and `propose --pin` keep the flag in the draft (a draft's `pinned` must be true or false too), and `proposals accept ID --rule` or `--pin` marks the saved note. A rule change does not move `updated` and never counts as checking the note.
 
-`list --with-summary` rows carry `rule`, the activity log records `ruled` and `unruled` and an Obsidian vault edit may set it like `pinned`. Note maintenance never reviews policy or preference notes, so a rule needs no pin to stay.
+`search --rule` lists the rules, `search --with-summary` rows carry `rule`, the activity log records `ruled` and `unruled` and an Obsidian vault edit may set it like `pinned`. Note maintenance never reviews policy or preference notes, so a rule needs no pin to stay.
 
 ## Open work
 
@@ -948,7 +948,7 @@ Generic batch payload: `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`.
 
 ### Note lists and search forms
 
-- `search` with no query and no mode flag lists one page of notes (`mode: "list"`) for `--domain`, or for every domain folder with `--all-domains`, newest update first. Options: `--status active|resolved|archived|superseded|any` (default active), `--type` (repeatable), `--tag` (repeatable, all must match), `--with-summary`, `--offset`, and `--limit` (default 200, at most 1000).
+- `search` with no query and no mode flag lists one page of notes (`mode: "list"`) for `--domain`, or for every domain folder with `--all-domains`, newest update first. Options: `--status active|resolved|archived|superseded|any` (default active), `--type` (repeatable), `--tag` (repeatable, all must match), `--rule` (only rule notes, of the active, parent, child and global domains; see Rules), `--with-summary`, `--offset`, and `--limit` (default 200, at most 1000).
 - Each list row has `ref`, `id`, `domain`, `title`, `type`, `status`, `tags`, `created`, `updated`, `revision` (pass it to `update --expected-revision`) and `path`, relative to the store.
 
   With `--with-summary` each row also has `summary` (the summary as plain text, at most 300 characters), `files` (the note's files list, or `[]`), `pinned` and `rule` (true or false) and, for plan, bug and risk notes only, `actions: {open, done}` (checkbox counts in Action items).
@@ -1177,7 +1177,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `retag` | `--payload-file` |
 | `review` | `--all-domains`, `--kind`, `--limit`, `--tag` |
 | `rewrite` | `--payload-file` |
-| `search` | `--all`, `--all-domains`, `--explain`, `--file`, `--filter`, `--folder`, `--include-hidden`, `--include-private`, `--limit`, `--links`, `--offset`, `--pages`, `--project`, `--rebuild`, `--scope`, `--session`, `--sources`, `--status`, `--tag`, `--transcript`, `--type`, `--with-summary` |
+| `search` | `--all`, `--all-domains`, `--explain`, `--file`, `--filter`, `--folder`, `--include-hidden`, `--include-private`, `--limit`, `--links`, `--offset`, `--pages`, `--project`, `--rebuild`, `--rule`, `--scope`, `--session`, `--sources`, `--status`, `--tag`, `--transcript`, `--type`, `--with-summary` |
 | `semantic` | none |
 | `semantic install` | `--from`, `--model` |
 | `semantic native` | none |

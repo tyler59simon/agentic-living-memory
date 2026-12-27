@@ -41,6 +41,7 @@ nav = [
   { "How-to" = [
     "how-to/index.md",
     { "Keep notes current" = "how-to/keep-current.md" },
+    { "Set workflow rules" = "how-to/workflow-rules.md" },
     { "Run maintenance" = "how-to/maintenance.md" },
     { "Use document folders" = "how-to/document-folders.md" },
     { "Sync with Obsidian" = "how-to/obsidian.md" },

@@ -476,7 +476,7 @@ def _withheld_row(row,stale):
     return {**{k:row[k] for k in WITHHELD_KEYS if k in row},'title':'Withheld note','withheld':True,'stale':stale,
             'next':'The user can read it with --include-hidden at a terminal (refused to agents).'}
 
-def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False,folder=''):
+def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=False,folder='',rule=False):
     """One page of notes across domains, newest update first, with the revision a later update must expect. Unless reveal,
     a note made from a file now in a hidden document folder is listed as withheld (MCP1-G1)."""
     from .digests import stale_note,CLOSED
@@ -490,6 +490,7 @@ def list_notes(root,domains,status,types,tags,offset,limit,summary=False,reveal=
             if types and n.get('type') not in types:continue
             if any(t not in (n.get('tags') or []) for t in tags):continue
             if folder and not inside(folder_of(n['path'],root),folder):continue
+            if rule and n.get('rule') is not True:continue
             rows.append({'ref':f"{d}:{n['id']}",'id':n['id'],'domain':d,'title':n.get('title'),'type':n.get('type'),'status':n.get('status','active'),**({'folder':folder_of(n['path'],root)} if folder_of(n['path'],root) else {}),
                          'tags':n.get('tags') or [],'created':str(n.get('created') or ''),'updated':str(n.get('updated') or ''),'revision':n['revision'],'path':_relative(root,n['path'])})
             if isinstance(n.get('last_retirement'),dict):rows[-1]['last_retirement']={k:n['last_retirement'].get(k) for k in ('action','at','actor','reason')}
@@ -611,7 +612,7 @@ def _search_scope(root,domain):
 # The forms of `search` and the flags each takes besides the query and --limit. A mode flag (--sources, --pages, --transcript, --links) chooses a form; without one,
 # a query or --file is a notes search and nothing else lists notes. Default --limit: 5, pages 10, list 200.
 SEARCH_FLAGS={'notes':{'--file','--scope','--filter','--rebuild','--explain','--type','--tag','--status','--project','--folder','--all-domains','--session'},'sources':set(),'pages':{'--all-domains'},'transcript':{'--session','--all'},'links':{'--all-domains','--status'},
-              'list':{'--type','--tag','--status','--project','--folder','--all-domains','--with-summary','--offset'}}
+              'list':{'--type','--tag','--status','--project','--folder','--all-domains','--with-summary','--offset','--rule'}}
 SEARCH_LIMIT={'notes':5,'sources':5,'pages':10,'transcript':5,'list':200}
 SEARCH_FORM={'notes':'a notes search (a query)','sources':'search --sources','pages':'search --pages','transcript':'search --transcript','links':'search --links','list':'a list of notes (no query)'}
 SEARCH_ALT={}
@@ -623,7 +624,7 @@ def _search_form(args):
     query=bool(args.query.strip())
     form=modes[0] if modes else 'notes' if query or args.file else 'list'
     given={'--file':args.file,'--scope':args.scope,'--filter':args.filter,'--rebuild':args.rebuild,'--explain':args.explain,'--type':args.type,'--tag':args.tag,'--status':args.status,
-           '--project':args.project,'--folder':args.folder,'--all-domains':args.all_domains,'--with-summary':args.with_summary,'--offset':args.offset,'--session':args.session,'--all':args.all}
+           '--project':args.project,'--folder':args.folder,'--all-domains':args.all_domains,'--with-summary':args.with_summary,'--offset':args.offset,'--rule':args.rule,'--session':args.session,'--all':args.all}
     for flag,value in given.items():
         if (value is None or value is False or value==[]) or flag in SEARCH_FLAGS[form]:continue
         raise ValueError(f"{flag} does not go with {SEARCH_FORM[form]}; it goes with {' or '.join(SEARCH_FORM[f] for f,flags in SEARCH_FLAGS.items() if flag in flags)}"+(f"; a notes search uses {SEARCH_ALT[flag]}" if flag in SEARCH_ALT else ''))
@@ -1103,6 +1104,7 @@ def build_parser():
     p.add_argument('--project',help='Only notes tagged project/SLUG')
     p.add_argument('--folder',help='Only notes in this note folder and its subfolders')
     p.add_argument('--all-domains',action='store_true',help='Search every domain folder, not only --domain')
+    p.add_argument('--rule',action='store_true',help='A list: only the rules that session start shows (of this domain, its parent and child domains and the global ones)')
     p.add_argument('--with-summary',action='store_true',help='A list: add summary, files and actions {open, done} to each row')
     p.add_argument('--offset',type=int,help='A list: skip this many rows')
     p.add_argument('--include-hidden','--include-private',dest='include_private',action='store_true',help='A list: show notes withheld because a file they were made from is now in a hidden document folder (user only; refused to agents)')
@@ -2015,11 +2017,11 @@ def _cmd_search(args,root,domain,cwd,session,subs):
         if args.all_domains:
             domains=[d['name'] for d in list_domains(root)['domains'] if (root/'domains'/d['name']/'notes').is_dir()]
         elif domain:
-            domains=[domain]
+            domains=_search_scope(root,domain)[2] if args.rule else [domain]   # rules: the domains whose rules session start shows
         else:
             raise ValueError(UNBOUND)
         list_tags=list(args.tag)+([args.project if args.project.startswith('project/') else 'project/'+args.project] if args.project else [])
-        return dict(note_links(root,domains,args.status or 'active'),mode='links') if form=='links' else list_notes(root,domains,args.status or 'active',args.type or (),list_tags,max(0,args.offset or 0),max(1,min(1000,args.limit)),args.with_summary,reveal=_sees_withheld(args),folder=clean_folder(args.folder))
+        return dict(note_links(root,domains,args.status or 'active'),mode='links') if form=='links' else list_notes(root,domains,args.status or 'active',args.type or (),list_tags,max(0,args.offset or 0),max(1,min(1000,args.limit)),args.with_summary,reveal=_sees_withheld(args),folder=clean_folder(args.folder),rule=args.rule)
     if form=='pages':
         if args.all_domains:
             names=[d['name'] for d in list_domains(root)['domains']]

@@ -115,6 +115,15 @@ class Quality(StoreFixture):
         self.assertIn('CMD capture-finalize --session q', reminder)
         self.assertNotIn('--turn', reminder); self.assertNotIn('living_memory.py', reminder)  # one short line in the terminal
 
+    def test_a_rule_that_session_start_shows_by_title_only_warns(self):
+        from core.session_start import RULES_BUDGET
+        rule = lambda title, summary, domain='demo': capture(title, summary, TAGS, domain, self.root, type='policy', allow_similar=True, rule=True)
+        self.assertNotIn('rule_warning', rule('Amber rule', 'Handle amber ' + 'with care ' * (RULES_BUDGET // 20), '_global'))
+        long = rule('Basil rule', 'Handle basil ' + 'with care ' * (RULES_BUDGET // 20))   # the global rule already took half of the block
+        self.assertIn('by title only', long['rule_warning']); self.assertIn(str(RULES_BUDGET), long['rule_warning'])
+        self.assertNotIn('rule_warning', rule('Cedar rule', 'Handle cedar this way.'))
+        self.assertIn('by title only', change(long['id'], 'demo', 'update', self.root, rule=True)['rule_warning'])
+
     def test_more_than_fifteen_rules_warns_on_capture_and_update(self):
         from core.notes import RULES_WARN
         words = ['amber', 'basil', 'cedar', 'delta', 'ember', 'fjord', 'garnet', 'harbor', 'indigo', 'juniper', 'kelp', 'lilac', 'maple', 'nectar', 'onyx', 'pepper', 'quartz']

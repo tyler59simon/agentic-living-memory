@@ -186,9 +186,9 @@ A *Last session* line follows the header when the previous session in this domai
 
 The *Rules* block follows the *Last session* line. It holds every active policy or preference note with `rule: true` (set by `capture --rule` or `update REF --rule`) in the active, parent, child and global domains, global ones first, then by domain and title. The header says to follow them unless the user's current instructions or the source say otherwise.
 
-Each line has the title and the whole summary as written while the block fits 1,200 characters; the rest show by title, and none is dropped (under Codex's 9,000-character limit the block fits what the protocol and the lines before it leave, and the titles past it become a count).
+Each line has the title and the whole summary as written while the block fits 2,400 characters; a rule that does not fit shows by title, and none is dropped (under Codex's 9,000-character limit the block fits what the protocol and the lines before it leave, and the titles past it become a count).
 
-Rules take no guidance slot, and the degrade loop never cuts the block, so they reach every session and return after a compaction; in Claude Code, PreCompact also asks the summary to keep them verbatim. Keep rules few: `capture` and `update` return `rule_warning` above 15.
+Rules take no guidance slot, and the degrade loop never cuts the block, so they reach every session and return after a compaction; in Claude Code, PreCompact also asks the summary to keep them verbatim. Keep rules few: `capture` and `update` return `rule_warning` when the rule shows by title only, and above 15 rules. `search --rule` lists them.
 
 ### Context budget and note refs
 

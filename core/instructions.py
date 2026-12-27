@@ -33,6 +33,10 @@ def _coverage_lines():
 # The capture usage line about sections, shared by the block and its help topic.
 SECTIONS_LINE=("Sections: headings name their content; fixed ones are Open questions, Action items (plan, bug, risk), References and History. "
                "What each type covers: CMD help capture.")
+# When to save a rule note (session_start._rules_block), shared the same way.
+RULES_LINE=("Workflow rules: when the user says how every session must work (which model plans and which implements, a check on every plan), "
+            "capture a preference or policy with --rule (CMD update REF --rule for an existing one), and --global when it holds in every project. "
+            "Put the whole rule in the summary: every session start shows each rule's title and summary. Keep rules few and short.")
 
 # The hook fallback (SessionStart when the instruction file lacks the current block). It carries a shorter text than
 # the instruction block; what it leaves out is in TOPICS.
@@ -75,7 +79,7 @@ TOPICS={
   f"\n  {SECTIONS_LINE}"
   "\n  What each type covers, under headings named by content:\n"+_coverage_lines()+
   "\n  Notes about files: --files auto (this turn's edits) or --file PATH."
-  "\n  Rules: --rule marks a policy or preference that every session must see in full (SessionStart shows each rule's title and summary); keep them few."
+  f"\n  {RULES_LINE}"
   "\n  Use single quotes, literal in Bash and PowerShell (write ' as '' in PowerShell, '\\'' in Bash). Long body: --content-file FILE."
   "\n--global: what holds beyond this project (user preferences, tools, machine facts)."
   "\nNo per-turn receipt unless Stop asks (then: CMD capture-finalize --session SESSION)."
@@ -144,6 +148,7 @@ def usage(session='SESSION'):
             f"\nCapture: CMD capture --session {session} [--global] --type TYPE [--concern CONCERN] --title 'Title' --summary 'The fact or decision, 1 to 3 sentences' [--section 'Heading named by content' 'Text' ...] [--link '[[Note]], URL or commit' ...] [--important 'Caveat']"
             f"\n  Types: {', '.join(NOTE_TYPES)}. Omitted --subject/--concern default from the type. --action/--done add action items (plan, bug, risk only). End an item with (due: YYYY-MM-DD, owner: NAME, priority: high) to date it; update REF --item TEXT --due D changes one."
             f"\n  {SECTIONS_LINE}"
+            f"\n  {RULES_LINE}"
             "\n  Notes about files: --files auto (this turn's edits) or --file PATH."
             "\n  Use single quotes, literal in Bash and PowerShell (write ' as '' in PowerShell, '\\'' in Bash). Long body: --content-file FILE."
             f"\nKeep current: CMD update REF --expected-revision REV --session {session} --section 'Heading' 'whole new text' (rewrites that section), --replace 'exact old text' 'new text' (a small edit; the old text must occur once), --add 'Heading' 'bullet' (appends, e.g. Open questions or History), --drop-section 'Heading', --add-link/--add-action '...' (--link/--action/--body overwrite) [--title '...']; replaced: capture ... --supersedes REF@REV; still true: CMD confirm REF --expected-revision REV; due notes: CMD review (confirm, update, supersede, archive or merge them)."

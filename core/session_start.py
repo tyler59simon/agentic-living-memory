@@ -34,9 +34,9 @@ TITLE_MAX=90
 FOOTER_READ="Read: CMD read REF --max-chars 1500"
 FOOTER_SEARCH=" · Search: CMD search 'query'"
 # Rules (policy or preference notes with `rule: true`) come after the last-session line: every one, each with its title and whole summary while the
-# block stays within RULES_BUDGET characters, the rest by title. The block takes no guidance slot, the degrade loop never cuts it, and the budget
+# block stays within RULES_BUDGET characters, one that does not fit by title. The block takes no guidance slot, the degrade loop never cuts it, and the budget
 # does not count it, so a small budget or a compaction (SessionStart re-fires with source=compact) still shows the rules.
-RULES_BUDGET=1200
+RULES_BUDGET=2400   # about 7 rules of 300 characters
 RULES_HEADER="Rules (follow them in every turn unless the user's current instructions or the source say otherwise):"
 RULE_TITLE_ONLY=' (title only; read it)'
 RULES_MORE='- +{} rules did not fit the context limit'
@@ -119,8 +119,8 @@ def _rule_summary(note):
     return ' '.join(str(sections(note.get('body') or '').get('summary') or '').split())
 
 def _rules_block(rules,flag,room=None):
-    """(lines, [(rule, line)] shown in full): RULES_HEADER, then each rule's title and whole summary while the block fits RULES_BUDGET; from the
-    first that does not fit, the rest show by title. With `room` (what a harness limit leaves), the block also fits in room: the titles that do
+    """(lines, [(rule, line)] shown in full): RULES_HEADER, then each rule's title and whole summary while the block fits RULES_BUDGET; one
+    that does not fit shows by title, and shorter ones after it can still fit. With `room` (what a harness limit leaves), the block also fits in room: the titles that do
     not fit become one RULES_MORE line, which stands alone when even the header does not fit. Without it no rule is left out. Room for that line
     is kept only when the whole block does not fit without it."""
     if not rules:return [],[]
@@ -132,13 +132,11 @@ def _rules_block(rules,flag,room=None):
         lines=[RULES_HEADER]
         size=len(RULES_HEADER)
         full=[]
-        cut=False
         for i,n in enumerate(rules):
             head=f"- {short_ref(n['domain'],n['id'])} {flag(n)}{' '.join(str(n['title']).split())}"
             text=_rule_summary(n)
             line=head+(' — '+text if text else '')
-            cut=cut or size+1+len(line)>whole
-            if cut:
+            if size+1+len(line)>whole:
                 line=head+RULE_TITLE_ONLY
                 if room is not None and size+1+len(line)>room-reserve:
                     lines.append(RULES_MORE.format(len(rules)-i))
