@@ -178,7 +178,7 @@ Optional bookkeeping fields appear only when set, in this order:
 4. `file_hashes`: on knowledge, runbook, policy, bug, risk and research notes that list files, the hashes of up to five of them, so the note reads STALE when one changes.
 5. `checked`: the verification baseline (see below).
 6. `pinned`: `true` after `capture --pin`, `update --pin` or a restore. It only blocks automatic retirement, so manual archive, resolve and supersede, factual updates and review reminders still apply.
-7. `rule`: `true` after `capture --rule` or `update --rule`, on policy and preference notes only. Every SessionStart shows the note's title and summary in full; see SCRIPT_REFERENCE.md.
+7. `rule`: `true` after `capture --rule` or `update --rule`, on policy and preference notes only. Every SessionStart shows the note's title and summary, or the title only when the block is full; see SCRIPT_REFERENCE.md.
 8. `distinct_from`: the pairs of same-domain notes judged to be different subjects, at most 20 `{ref, why, by, at}` entries. `update --distinct` or maintenance sets it, and a change to it does not move `updated`.
 9. `last_retirement`: action, actor, time and successor. ALM writes it when a note is archived, resolved or superseded, and it is not editable.
 10. `repo`, on maps and briefs (see below).

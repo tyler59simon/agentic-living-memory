@@ -1,6 +1,6 @@
 # Storage
 
-A store is one folder whose canonical files are Markdown notes, a few JSON registries and the operation journals. Everything else in it (SQLite indexes, `INDEX.md`, caches, rendered views) is derived from those files and can be deleted and rebuilt.
+A store is one folder whose canonical files are Markdown notes, a few JSON registries and the operation journals. Most of the rest (SQLite indexes, `INDEX.md`, caches, rendered pages) is derived from those files and can be rebuilt. The table below names the exceptions.
 
 The diagram shows which files are canonical and what each derived file is built from.
 
@@ -93,7 +93,7 @@ On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries
 - **`sha256`:** the hash of the body only, written by `serialize`.
 - **Revision:** the SHA-256 of the whole file's bytes. It is not stored in the file; `read` prints it and every write checks it.
 - **File name:** `PREFIX - slug-id8.md`. The prefix comes from the type, and `repository.validate` refuses a name that does not match.
-- **Folder:** a note can live in a subfolder, such as `domains/D/notes/auth/tokens/`. The place of the file is the only record of it, and a retired note keeps the same subfolder in `archive/`. ALM files a new note in `PROJECT/TOPIC`.
+- **Folder:** a note can live in a subfolder, such as `domains/D/notes/auth/tokens/`. The place of the file is the only record of it, and a retired note keeps the same subfolder in `archive/`. ALM files a new note in `PROJECT/TOPIC`, or in the project folder when it finds no topic.
 - **Status:** `active`, `resolved`, `archived` or `superseded`. A note that leaves `active` moves to `archive/` in the same write.
 
 ## Canonical and derived
@@ -101,13 +101,15 @@ On 2026-12-01 the team chose exponential backoff (1 s doubling to 5 min, 8 tries
 | Path | Kind | How it comes back |
 | --- | --- | --- |
 | `domains/D/notes/`, `domains/D/archive/` | Canonical notes | Backups (`backups/lm-*.zip`) |
-| `bindings.json`, `tag_taxonomy.json`, `note_types.json`, `projects.json`, `systems.json`, `sources.json`, `views.json`, `document-folders.json`, `schema-version.json`, `domains/D/aliases.json` | Canonical registries | Backups |
+| `bindings.json`, `tag_taxonomy.json`, `note_types.json`, `projects.json`, `systems.json`, `sources.json`, `document-folders.json`, `schema-version.json`, `domains/D/aliases.json` | Canonical registries | Backups |
+| `views.json` | Saved views of ALM 1.x, no longer read | Backups |
 | `maintenance.json`, `maintenance/` | Canonical maintenance configuration and run records | Backups |
 | `ledger/sessions-YYYY.jsonl` | Canonical session ledger, append-only | Backups |
 | `.operations/ID/journal.json` | Durable history of every write | Read by `undo`, `log`, `history` |
 | `search.sqlite3`, `vectors.sqlite3`, `sources.sqlite3`, `docs.sqlite3` | Derived indexes | `alm rebuild`, `source-sync --rebuild` |
 | `INDEX.md`, `ARCHIVE.md`, `.derived-dirty` | Derived lists and marker | The next write's `reconcile` |
-| `.cache/`, `.views/`, `sources-cache/`, `.models/NAME/tokenizer.marshal` | Derived caches and pages | Rebuilt on demand; safe to delete |
+| `.cache/`, `sources-cache/`, `.models/NAME/tokenizer.marshal` | Derived caches, and unfinished `compose` runs in `.cache/compose/` | Rebuilt on demand; an unfinished run is lost |
+| `.views/` | Rendered pages, and text that a model wrote: the agent wiki, restructure previews, and views and agent PDFs of ALM 1.x | Pages are rebuilt; the text is not backed up, and a new build costs model calls |
 | `.turns/` | Transient session state, receipts, proposals, jobs, usage diary | Not backed up |
 | `logs/`, `hooks/` | Operational log, worker locks, `runner.json` | Not backed up |
 

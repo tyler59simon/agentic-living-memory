@@ -63,7 +63,7 @@ class DocLinks(unittest.TestCase):   # REL-R2
         for doc in [ROOT/'README.md',ROOT/'docs'/'INSTALLATION.md',ROOT/'docs'/'INTEGRATION.md',*ROOT.glob('docs/adapters/**/*.md')]:
             with self.subTest(doc=doc.name):self.assertNotIn('py -3.15',doc.read_text(encoding='utf-8'))
 
-class CompatibilityPromise(unittest.TestCase):   # REL-COMPAT: what INSTALLATION.md says 1.x keeps stable matches the code
+class CompatibilityPromise(unittest.TestCase):   # REL-COMPAT: what INSTALLATION.md says 2.x keeps stable matches the code
     def setUp(self):
         text=(ROOT/'docs'/'INSTALLATION.md').read_text(encoding='utf-8')
         self.section=text.split('## Versions and compatibility',1)[1].split('\n## ',1)[0]

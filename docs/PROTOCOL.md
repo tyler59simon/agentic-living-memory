@@ -185,7 +185,7 @@ A *Last session* line follows the header when the previous session in this domai
 
 ### Rules block
 
-The *Rules* block follows the *Last session* line. It holds every active policy or preference note with `rule: true` (set by `capture --rule` or `update REF --rule`) in the active, parent, child and global domains, global ones first, then by domain and title. The header says to follow them unless the user's current instructions or the source say otherwise.
+The *Rules* block follows the *Last session* line. It holds every active policy or preference note with `rule: true` (set by `capture --rule` or `update REF --rule`) in the active, parent, child, included and global domains, global ones first, then by domain and title. The header says to follow them unless the user's current instructions or the source say otherwise.
 
 Each line has the title and the whole summary as written while the block fits 2,400 characters; a rule that does not fit shows by title, and none is dropped (under Codex's 9,000-character limit the block fits what the protocol and the lines before it leave, and the titles past it become a count).
 

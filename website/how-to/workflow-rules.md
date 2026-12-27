@@ -48,7 +48,7 @@ A rule is an instruction, and the agent can fail to follow it. A rule also canno
 
 ## Room for rules
 
-The block shows whole summaries up to 2,400 characters, about 7 rules of 300 characters. Global rules come first. A rule that does not fit shows by title with `(title only; read it)`. `capture` and `update` return a `rule_warning` when that happens to the rule you save, and when more than 15 rules apply. Shorten a summary or unmark a rule to make room.
+The block shows whole summaries up to 2,400 characters, about 7 rules of 300 characters. Global rules come first. A rule that does not fit shows by title with `(title only; read it)`. `capture` and `update` return a `rule_warning` when that happens to the rule you save, and when its domain and the global domains hold more than 15 rules. Shorten a summary or unmark a rule to make room.
 
 ## Next
 

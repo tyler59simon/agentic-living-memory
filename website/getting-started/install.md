@@ -169,7 +169,7 @@ alm upgrade
 
 From 1.1.0 or earlier, run `alm upgrade --rewire`. The older command rewires only with that flag.
 
-Then restart the agent sessions that are open. A store schema change is a separate step, `alm migrate --schema`. Within 1.x, notes, store configuration and the `--json` results stay compatible; see [Versions and compatibility](../reference/installation.md#versions-and-compatibility).
+Then restart the agent sessions that are open. A store schema change is a separate step, `alm migrate --schema`. Within 2.x, notes, store configuration and the `--json` results stay compatible; see [Versions and compatibility](../reference/installation.md#versions-and-compatibility).
 
 !!! note "Python 3.10 installs"
     An install recorded with Python 3.10 cannot upgrade itself. Run the checkout's `install.py` with a supported Python instead (`py install.py` or `python3 install.py`), which also rewires the hooks to it.

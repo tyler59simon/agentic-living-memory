@@ -4,37 +4,40 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
+ALM files new notes in folders by project and topic. A model can write a finished deck, page or report from the notes. You can move a whole store to another machine and import notes from other tools. The number is 2.0.0 because `views` and `pdf agent` are gone: see Removed before you upgrade.
+
+### Removed
+
+- **Views and agent PDFs:** `views` (note views and agent views) and `pdf agent` are gone. `compose` replaces them, and the old commands answer with an error that names it. For the open items of a note, use `alm open`.
+- **Before you upgrade:** export what you still want with 1.2.0: `alm views render NAME --out FILE` for an agent view, `alm views render REF --out FILE` for a note view (REF is its `note` in `alm views list`), `alm pdf agent export NAME --out FILE` for a saved agent PDF. ALM keeps the old pages, `views.json` and the saved text on disk, but no longer reads or updates them.
+- `pdf suggest` offers the `compose` layouts in place of the views, and its result has no `existing` and no `reuse`.
+
 ### Features
 
 - **Workflow rules:** tell the agent how every session must work ("I want Claude to criticize every plan"), and it saves a rule note that each session start shows. The instruction block and the prompt hint now name `--rule`. The Rules block holds 2,400 characters instead of 1,200, and one long rule no longer hides the text of the rules after it. `rule_warning` says when a rule shows by title only, and `alm search --rule` lists the rules.
 - **Compose:** `alm compose 'REQUEST'` has a model write one finished document from your notes: a deck, a status page, a report, a one-page site, an infographic. ALM keeps no link to the file and never updates it. A document never shows its sources.
 - **Compose layouts:** eight fixed layouts, and a free design that the model draws and ALM checks. The request picks the layout, or `--layout` does. In a deck, each slide shows its point with a drawing of things and arrows, a comparison of numbers, real code, a table or a diagram. ALM checks the numbers and the code against the notes.
-- **Compose formats:** HTML, PDF and PNG. `compose --check FILE` checks a page after an edit and converts it, with no model call.
+- **Compose formats:** HTML, PDF and PNG. `compose --check FILE.html` checks a page after an edit, and `--format pdf` or `png` converts it too, with no model call.
 - **Brand colors:** a project brand and the default brand take `colors` (primary, accent, background), which composed documents use.
-- **Small edits:** `alm update REF --replace OLD NEW` replaces one exact text of a note's body. The text must occur exactly once, or nothing is written and the error gives the number of matches. The `alm-write` update tool takes `replace` too.
-- **Replace across notes:** `alm replace OLD NEW` shows every match in a domain's active notes, and `--apply --expected-revision R` writes them in one operation that `undo` reverses. It leaves titles and `[[links]]` alone and lists the titles that hold the old text.
-- **Note folders:** `capture --folder auth/tokens` and `update REF --folder PATH` keep notes in real subfolders of `domains/DOMAIN/notes/`. `folders` lists them, `folder move OLD NEW` moves or renames one with its subfolders and archived notes, and `search --folder` looks in one. Archive, restore, merge and promote keep a note's folder.
-- **Automatic folders:** ALM files each new note in `PROJECT/TOPIC`, such as `living-memory/search`. The project comes from the note's project tag. The agent names the topic with `capture --topic NAME`, and session start lists the topics in use. Without a topic, the most similar notes choose it. `config set auto_folders false` turns this off.
+- **Small edits:** `alm update REF --expected-revision R --replace OLD NEW` replaces one exact text of a note's body. The text must occur exactly once, or nothing is written and the error gives the number of matches. The `alm-write` update tool takes `replace` too.
+- **Replace across notes:** `alm replace OLD NEW` shows every match in a domain's active notes, and `--apply --expected-revision R` writes them in one operation that `undo` reverses. It leaves note titles and the titles in `[[links]]` alone, and lists the titles that hold the old text.
+- **Note folders:** `capture --folder auth/tokens` and `update REF --expected-revision R --folder PATH` keep notes in real subfolders of `domains/DOMAIN/notes/`. `folders` lists them, `folder move OLD NEW` moves or renames one with its subfolders and archived notes, and `search --folder` looks in one. Archive, restore, merge and promote keep a note's folder.
+- **Automatic folders:** ALM files a new note in `PROJECT/TOPIC`, such as `living-memory/search`. The project comes from the note's project tag. The agent names the topic with `capture --topic NAME`, and session start lists the topics in use. Without a topic, the most similar notes choose it, or the note goes in the project folder. A map or brief goes in the project folder, and a note with no project tag can stay at the top level. `config set auto_folders false` turns this off.
 - **File older notes:** `folders --unsorted` lists the notes in no topic folder. `folder sort --payload-file PLAN` shows where a plan of topics puts them, and `--apply --expected-revision R` moves them in one operation that `undo` reverses.
 - **Folders in Obsidian:** the vault shows the same folders. A note moved to another folder in Obsidian moves in the store too, where the sync used to move it back.
-- **Move to another machine:** `export --store` writes every domain with its tags, types, projects, systems and folder bindings to one zip. `import FILE --add-missing` adds all of it to another store in one write, and `--map OLD=NEW` renames folders on the way.
-- **Import preview and conflicts:** `import --dry-run` shows the result first. `--on-conflict theirs` or `both` takes or adds the bundle's version of a note that differs here.
-- **Open formats:** `export --format markdown` writes the note files in their folders, and `--format json` writes one JSON file.
+- **Move to another machine:** `export --store --out FILE.zip` writes every domain with its tags, types, projects, systems and folder bindings to one zip. `import FILE.zip --add-missing` adds all of it to another store in one write, and `--map OLD=NEW` renames folders on the way.
+- **Import preview and conflicts:** `import FILE.zip --dry-run` shows the result first. `--on-conflict theirs` or `both` takes or adds the bundle's version of a note that differs here.
+- **Open formats:** `export --format markdown --out FOLDER` writes the note files in their folders, and `--format json --out FILE.json` writes one JSON file.
 - **Notes from other tools:** `import FOLDER --from markdown` and `import FILE --from list` turn Markdown files, or a list of memories, into notes.
-
-### Removed
-
-- **Views and agent PDFs:** `views` (note views and agent views) and `pdf agent` are gone. `compose` replaces them, and the old commands answer with an error that names it. For the open items of a note, use `alm open`.
-- **Before you upgrade:** export what you still want with 1.2.0: `alm views render NAME --out FILE` for a view, `alm pdf agent export NAME --out FILE` for a saved agent PDF. ALM keeps the old pages, `views.json` and the saved text on disk, but no longer reads or updates them.
-- `pdf suggest` offers the `compose` layouts in place of the views, and its result has no `existing` and no `reuse`.
 
 ### Changes
 
 - `export` leaves out notes that `read` withholds and counts them as `withheld`. `--include-hidden` adds them (the user at a terminal only).
 - `import` lists a note as a conflict when it already exists in another domain of the store, where it used to add a second note with the same ID.
-
-- `import` lists a note this store cannot hold (an invalid tag, or a second codebase map for a repo) as a conflict and imports the rest. `export` lists unreadable note files in `unreadable`.
-- `supersede A --by B` refuses a B that is archived or superseded.
+- `import` lists a note this store cannot hold (such as a second codebase map for a repo) as a conflict and imports the rest. Tags that the store does not have still stop the import, unless `--add-missing` adds them. `export` lists unreadable note files in `unreadable`.
+- `supersede` refuses a `--by` note that is archived or superseded.
 - A file dragged to `Archive/` or to another domain's folder in Obsidian goes back and is listed as a conflict. The sync used to delete the note.
 - `remap` rewrites the relative links in and to the notes it moves.
 - `restore-backup` names the domains it unbinds in `unbound_domains`.
@@ -45,7 +48,7 @@ These are the findings of a full review of the code (2026-12-22).
 
 Notes and links:
 
-- `capture --summary S --content-file F` dropped the text above the first heading of the file. The CLI now keeps both, and refuses input that it used to ignore.
+- `capture` with `--summary` and `--content-file` dropped the text above the first heading of the file. The CLI now keeps both, and refuses input that it used to ignore.
 - An archive, resolve, restore, supersede, promote or folder move rewrote text that only looked like a relative link, such as an indexed call in code, a repo path or a footnote. Only links to files change now. A note with a UNC link can be archived.
 - `[[links]]` to a title that holds `#`, such as "C# naming rules", resolve and follow a rename. A title changed in Obsidian updates `[[links]]` in other notes.
 - `replace` leaves note file names inside links alone.
@@ -53,6 +56,7 @@ Notes and links:
 - A property edited in Obsidian no longer cuts the closing quote of a list item. A note whose text holds a Unicode line separator stays readable.
 - Markdown import keeps "C#" in a title, a first heading that differs from the title, folded `description` text, and the code and tables of auto-memory files.
 - A relative `--file` in a domain with several folders names the right folder.
+- `remap` refuses a request that names one note twice, by its full ID and by a short prefix. It used to copy the note to both targets.
 
 Search and speed:
 
@@ -79,10 +83,11 @@ Wiki and PDF:
 Privacy:
 
 - Notes made from a file in a document folder that is now hidden no longer show in `log`, `history`, `recap`, `timeline`, the wiki or PDFs.
+- Such notes also stay out of `open`, `stats`, `search --links`, session start, the handoff after a compaction and new packets of automatic maintenance. `review` lists them as "Withheld note", and ALM no longer resolves them on its own.
 
 Install and maintenance:
 
-- An update names the agents that it did not wire, and wires them when none is wired yet.
+- An update names the agents that it did not wire. When none is wired yet, `install.py` wires them at a terminal or with `--wire-all`.
 - The daily digest refresh goes on when one domain fails.
 
 ### Compatibility

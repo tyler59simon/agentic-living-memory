@@ -83,7 +83,7 @@ An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs t
 
 ## Versions and compatibility
 
-ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags. Each release also has a branch, `agentic-living-memory-X.Y.Z`. The `latest` branch points at the newest release, and the installers and `alm upgrade` follow it. Both branches hold the tagged commit. Within 1.x these stay compatible:
+ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are the `vX.Y.Z` tags. Each release also has a branch, `agentic-living-memory-X.Y.Z`. The `latest` branch points at the newest release, and the installers and `alm upgrade` follow it. Both branches hold the tagged commit. Within 2.x these stay compatible:
 
 - **Notes:** the Markdown note files, their front matter fields and their body sections. New notes are written with `schema_version: 3`; notes from earlier versions (schema 1 and 2) are still read, and `alm migrate --note-types` rewrites them.
 - **Store configuration:** `bindings.json` (`version` 2), `sources.json` and `~/.config/agentic-living-memory/config.json` (`version` 1) keep their fields. A release that needs to change them does it as a journaled migration you can undo, such as `alm migrate --schema`.
@@ -101,11 +101,11 @@ ALM uses [semantic versioning](https://semver.org/) from 1.0.0, and releases are
 These can change in any release:
 
 - **Hook wiring and the instruction blocks:** `integrations/setup.py` writes them. It also writes the Writing style block, and the `CLAUDE.local.md` block and `hookless/` folder that Claude Code hookless mode adds. `alm upgrade` brings the wiring of each agent you wired before up to date; with `--no-rewire` it lists the `integrations/setup.py HARNESS --hooks` commands instead.
-- **Derived files:** the SQLite indexes and their format version, `.cache/` and the views are rebuilt from the notes.
+- **Derived files:** the SQLite indexes and their format version, the file hashes in `.cache/` and the wiki pages in `.views/` are rebuilt from the notes.
 - **MCP protocol revisions:** the revisions the servers speak follow the MCP specification; new ones are added as it changes.
 - **Python versions:** the supported range (now 3.11 to 3.15) follows the Python release cycle; `CHANGELOG.md` names each change.
 
-A change that breaks something in the first list waits for 2.0.0 and comes with a migration and a `CHANGELOG.md` entry.
+A change that breaks something in the first list waits for 3.0.0. It comes with a migration or export steps, and a `CHANGELOG.md` entry.
 
 ## Starter instruction file
 

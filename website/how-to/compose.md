@@ -30,7 +30,7 @@ flowchart TD
 3. Open the file that `path` names.
 4. Read the text before you share it.
 
-ALM checks that each claim cites a note while the model writes. It cannot check that the note supports the sentence, so step 4 is yours.
+The model must cite a note for each claim. ALM checks that each cited note exists and that each section cites its sources. It cannot check that a note supports the sentence, so step 4 is yours.
 
 ## Say what you want
 
@@ -68,7 +68,7 @@ Add `--format pdf` or `--format png`, or end `--out` in `.pdf` or `.png`. To con
 
 ## Change a finished page
 
-Ask your agent to edit the HTML file, then run `alm compose --check page.html`. It confirms that the page still loads nothing from the network, runs no foreign script and fits a phone.
+Ask your agent to edit the HTML file, then run `alm compose --check page.html`. It confirms that the page still loads nothing from the network, runs no foreign script and fits a phone. ALM needs a browser to measure the width: without one, `warnings` says that the layout was not checked.
 
 ## When a run stops
 

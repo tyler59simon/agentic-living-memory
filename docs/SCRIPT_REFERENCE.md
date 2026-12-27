@@ -351,7 +351,7 @@ The page source holds only what the page shows, so it has no note ref and no hid
 The default is the title as a file name in the working folder, with `-2` added when that name exists. `--out FILE` refuses a file that exists, and no document goes into the store. Only your user can read the file on Linux and macOS. The format is `--format`, else the extension of `--out`, else HTML.
 
 - **html:** one self-contained file. Its content security policy blocks the network and allows only ALM's own scripts, by hash. A free page has no script.
-- **pdf:** a fixed layout prints as a document, with `--cover`, `--contents` and `--paper`. A deck prints one slide on each page. Long text on a slide gets smaller type, so that the slide fits. A title on a slide has 50 characters at most, and the text of a card 180. A free page prints as one page as tall as it is, unless its CSS has an `@page` rule.
+- **pdf:** a fixed layout prints as a document, with `--cover`, `--contents` and `--paper`. A deck prints one slide on each page. Long text on a slide gets smaller type, so that the slide fits. The title of a block on a slide has 50 characters at most, and the text of a card 180. A free page prints as one page as tall as it is, unless its CSS has an `@page` rule.
 - **png:** one image of the whole page, 1280 pixels wide at double density. A page over 8,000 pixels tall gets single density, and one over 16,000 is refused. A deck has no PNG.
 
 PDF and PNG need Edge or Chrome (`pdf browser` shows which). HTML does not, but without a browser the page carries the Mermaid library, and a free page has a warning that its layout was not checked.
@@ -756,7 +756,7 @@ Links in other notes that point at the note are rewritten against their current 
 
 `capture` and `update` refuse the flag on any other type with `rule_type: only policy and preference notes can be rules, and this note is TYPE` (error code `invalid`, with a `next` hint), and refuse retyping a rule to another type; `capture` refuses `--rule` beside a JSON payload as it does `--pin` (a payload carries `"rule": true` itself).
 
-Every SessionStart shows the rules of the active, parent, child and global domains in a Rules block after the last-session line and before the guidance: the global domains' rules first, then the other domains in scope order, each domain's by title. The header is `Rules (follow them in every turn unless the user's current instructions or the source say otherwise):`.
+Every SessionStart shows the rules of the active, parent, child, included and global domains in a Rules block after the last-session line and before the guidance: the global domains' rules first, then the other domains in scope order, each domain's by title. The header is `Rules (follow them in every turn unless the user's current instructions or the source say otherwise):`.
 
 Each line is the short ref, the title and the whole summary as written (code spans and markup kept exact) while the block stays within 2,400 characters. A rule that does not fit shows by title with `(title only; read it)`, shorter rules after it can still show whole, and none is left out.
 
@@ -949,7 +949,7 @@ Generic batch payload: `[{"argv":["search","cache"]},{"argv":["taxonomy"]}]`.
 
 ### Note lists and search forms
 
-- `search` with no query and no mode flag lists one page of notes (`mode: "list"`) for `--domain`, or for every domain folder with `--all-domains`, newest update first. Options: `--status active|resolved|archived|superseded|any` (default active), `--type` (repeatable), `--tag` (repeatable, all must match), `--rule` (only rule notes, of the active, parent, child and global domains; see Rules), `--with-summary`, `--offset`, and `--limit` (default 200, at most 1000).
+- `search` with no query and no mode flag lists one page of notes (`mode: "list"`) for `--domain`, or for every domain folder with `--all-domains`, newest update first. Options: `--status active|resolved|archived|superseded|any` (default active), `--type` (repeatable), `--tag` (repeatable, all must match), `--rule` (only rule notes, of the active, parent, child, included and global domains; see Rules), `--with-summary`, `--offset`, and `--limit` (default 200, at most 1000).
 - Each list row has `ref`, `id`, `domain`, `title`, `type`, `status`, `tags`, `created`, `updated`, `revision` (pass it to `update --expected-revision`) and `path`, relative to the store.
 
   With `--with-summary` each row also has `summary` (the summary as plain text, at most 300 characters), `files` (the note's files list, or `[]`), `pinned` and `rule` (true or false) and, for plan, bug and risk notes only, `actions: {open, done}` (checkbox counts in Action items).
@@ -1093,7 +1093,7 @@ A note folder is a real subfolder of `domains/DOMAIN/notes/`, such as `auth/toke
 ### Folder rules
 
 - **Names:** at most 4 levels and 80 characters, of letters, digits, spaces, `-`, `_` and `.`. A level cannot start with a dot, end with a dot or space, or be a name Windows reserves.
-- **Retired notes keep their folder** inside `archive/`, so `restore` and `reopen` bring a note back to it. A note that supersedes another takes the folder of the note it replaces, unless `--folder` names one.
+- **Retired notes keep their folder** inside `archive/`, so `restore` and `reopen` bring a note back to it. A note that supersedes another takes the folder of the note it replaces, unless `--folder` or `--topic` names one. When that note is at the top level, ALM picks the folder as for any new note.
 - **A move changes nothing else:** `updated` stays, and the relative links to and from the note follow. `undo` reverses it.
 - **ALM 1.2.0 and older** read notes in folders, but put a note back at the top level when they archive or restore it.
 
