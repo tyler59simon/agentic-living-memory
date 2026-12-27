@@ -1,5 +1,5 @@
 """Export and import beyond one flat domain: a whole store to another machine, conflict choices, dry run and open formats."""
-import json, re, unittest, zipfile
+import json, os, re, unittest, zipfile
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import unquote
@@ -18,6 +18,7 @@ from core.tag_taxonomy import load_tags
 from core.type_registry import load as types, type_write
 
 TAGS = ['subject/project', 'concern/decision']
+NOWHERE = 'C:/nowhere/hive' if os.name == 'nt' else '/nowhere/hive'   # an absolute path that no machine has
 
 
 class TwoStores(Cli):
@@ -50,7 +51,7 @@ class TwoStores(Cli):
         init_domain('team', [str(self.repo / 'team')], self.home)
         init_domain('team', [], self.home, include=['demo'])
         type_write(self.home, 'create', {'name': 'recipe', 'description': 'How to cook.', 'concern': 'concern/decision'})
-        project_write(self.home, 'create', {'slug': 'hive', 'name': 'Hive', 'repos': [self.repo.as_posix(), 'C:/nowhere/hive'], 'charter': {'domain': 'demo', 'body': 'The hive project.'}})
+        project_write(self.home, 'create', {'slug': 'hive', 'name': 'Hive', 'repos': [self.repo.as_posix(), NOWHERE], 'charter': {'domain': 'demo', 'body': 'The hive project.'}})
         project_write(self.home, 'update', {'slug': 'hive', 'brand': {'name': 'Hive', 'logo': str(logo)}})
         system_write(self.home, 'create', {'slug': 'billing', 'name': 'Billing', 'project': 'hive', 'passport': {'domain': 'demo', 'body': 'The billing system.'}})
         self.a = capture('Token rule', 'Tokens rotate.', TAGS + ['project/hive'], 'demo', self.home, folder='auth/tokens')
@@ -110,7 +111,7 @@ class Store(TwoStores):
         done = import_bundle(self.new, bundle, add_missing=True, maps=[f"{self.repo.as_posix()}={self.base / 'moved'}"])
         bound = read_json(self.new / 'bindings.json')['domains']
         self.assertEqual(bound['team']['prefixes'], [str(self.base / 'moved' / 'team')])
-        self.assertEqual([u['path'].replace('\\', '/') for u in done['unbound']], ['C:/nowhere/hive'])
+        self.assertEqual([u['path'].replace('\\', '/') for u in done['unbound']], [NOWHERE])
         self.assertEqual(_mapped('c:\\Users\\Me\\src', [('C:/Users/me', '/home/me')]), '/home/me/src')
         self.assertEqual(_mapped('/home/Me/src', [('/home/me', '/x')]), '/home/Me/src')
         self.assertEqual(_mapped('/home/men', [('/home/me', '/x')]), '/home/men')
