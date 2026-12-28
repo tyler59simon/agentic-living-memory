@@ -45,7 +45,8 @@ class Index(test_sources_document_folders.Notebooks):
         path=docs_index.db_path(self.root,'demo');path.unlink()
         db=sqlite3.connect(path);db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)');db.execute("INSERT INTO meta VALUES('version','3')");db.commit();db.close()
         self.assertIsNone(docs_index._readonly(self.root,'demo'))
-        self.assertEqual(len([r for r in self.cli('--json','open')[1]['items'] if r['kind']=='page']),2)   # open rebuilds it
+        with patch('core.docs_index.WALK_SECONDS',60),patch('core.docs_index.INDEX_SECONDS',60):   # a slow CI runner can miss the real budgets
+            self.assertEqual(len([r for r in self.cli('--json','open')[1]['items'] if r['kind']=='page']),2)   # open rebuilds it
         with patch('core.docs_index.os.replace',side_effect=PermissionError('in use')):
             path.write_bytes(b'not a database');result=docs_index.refresh(self.root,'demo')
         self.assertTrue(result['stale']);self.assertIn('in use',result['error'])
