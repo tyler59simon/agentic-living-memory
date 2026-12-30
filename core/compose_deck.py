@@ -308,5 +308,5 @@ def brand_css(colors):
     """What a deck needs beside the palette of compose_layouts.brand_css: the fill of the drawings, the stop colour, the paper and the code window."""
     primary, accent, ground = colors['primary'], colors['accent'], colors['background']
     window = primary if best(primary) == '#ffffff' else mix(primary, '#000000', .82)
-    return (f'.slide{{--mark:{readable(accent, ground, 3)};--stop:{readable("#b5311a", ground, 4.8)};--sheet:{"#ffffff" if best(ground) == "#000000" else mix(ground, "#ffffff", .07)}}}'
+    return (f':root,.paper,.slide{{--mark:{readable(accent, ground, 3)};--stop:{readable("#b5311a", ground, 4.8)};--sheet:{"#ffffff" if best(ground) == "#000000" else mix(ground, "#ffffff", .07)}}}'
             f'.slide .win{{background:{window};color:{readable("#e8eeec", window, 7)}}}.slide .win b{{color:{readable(accent, window, 4.8)}}}')

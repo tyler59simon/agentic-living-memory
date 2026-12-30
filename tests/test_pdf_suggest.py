@@ -21,7 +21,9 @@ class Suggest(Fixture):
         cases={'a status update for my manager':'compose:status','slides for the meeting':'compose:deck','the runbooks':'template:runbooks',
                'why we chose SQLite':'template:decisions','why we chose SQLite, for the reviewers':'compose:decisions',
                'an onboarding guide for a new hire':'compose:onboarding','a brief explaining the store':'compose:report','an infographic':'compose:free',
-               'a one-page note on today\'s fix':'session','export this':'template:project'}
+               'a one-page note on today\'s fix':'session','export this':'template:project','a report on this project':'compose:report',
+               'an overview of the project':'compose:report','a project report for my manager':'compose:report','a PDF for the client':'compose:report',
+               'a printout of the project':'template:project','print the notes of this project':'template:project','print all the notes of this project':'template:wiki'}
         for request,kind in cases.items():
             self.assertEqual(top(self.suggest(request,'--project','hive')),kind,request)
 
@@ -74,6 +76,7 @@ class Suggest(Fixture):
         path=self.root/'bindings.json';data=__import__('json').loads(path.read_text()) if path.exists() else {}
         path.write_text(__import__('json').dumps(dict(data,model_runner='none')))
         r=self.suggest('a status update','--project','hive')
+        self.assertEqual(top(self.suggest('a project report','--project','hive')),'template:project')   # no model: the printout is what is left
         self.assertTrue(all(not c['viable'] for c in r['choices'] if c['paid']));self.assertFalse(r['choices'][0]['paid'])
 
     def test_a_registered_project_with_no_notes_suggests_a_session_document(self):

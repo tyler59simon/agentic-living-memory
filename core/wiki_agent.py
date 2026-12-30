@@ -845,14 +845,15 @@ class _Budget:
         self.total, self.spent, self.reserved, self.cv, self.exhausted = total, 0, 0, threading.Condition(), False
         self.overrun = 0    # microdollars the provider charged above what its calls were granted; once set, no further call is granted
 
-    def reserve(self, cap):
+    def reserve(self, cap, least=MIN_CALL_MICRO):
+        """The microdollars a call may spend: at most cap, and 0 when less than `least` is left once the running calls have settled."""
         with self.cv:
             while True:
                 if self.overrun:
                     self.exhausted = True
                     return 0
                 available = self.total - self.spent - self.reserved
-                if available >= MIN_CALL_MICRO:
+                if available >= least:
                     grant = min(cap, available)
                     self.reserved += grant
                     return grant
@@ -895,6 +896,7 @@ class _Live:
 class Build:
     # What a call uses, per kind of call; a subclass (core/compose.py) swaps in its own.
     POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, STDOUT_MAX, TEMP_PREFIX = POLICIES, SCHEMAS, CALL_TIMEOUT, CALL_CAP_MICRO, PAGE_STDOUT_MAX, 'alm-wiki-'
+    CALL_LEAST_MICRO = {}   # what a kind of call needs to be started at all, where MIN_CALL_MICRO is too little to finish one
 
     def __init__(self, domain, scope, notes_by_id, revisions, edition, path, found, model, budget_micro, progress):
         self.domain, self.scope, self.notes, self.revisions, self.edition, self.path, self.found, self.model = domain, scope, notes_by_id, revisions, edition, path, found, model
@@ -942,7 +944,7 @@ class Build:
             return {'ok': False, 'skipped': True, 'reason': 'cancelled', 'cost': 0}
         if self.session is not None:
             return self.session_call(kind, packet, title)
-        grant = self.budget.reserve(self.CALL_CAP_MICRO[kind])
+        grant = self.budget.reserve(self.CALL_CAP_MICRO[kind], self.CALL_LEAST_MICRO.get(kind, MIN_CALL_MICRO))
         if not grant:
             return {'ok': False, 'skipped': True, 'reason': 'the budget is used up', 'cost': 0}
         if self.cancelled:

@@ -11,6 +11,7 @@ Measurement scripts for Agentic Living Memory (ALM) and the fixtures they score.
 | `eval_dogfood.py` | Excerpts cited for written questions about a repository indexed into a fresh store. |
 | `eval_maintenance.py` | The maintenance reviewer's dry-run decisions on a labelled fixture store or a store copy. |
 | `eval_proposals.py` | Real-agent runs of the subagent proposal inbox. |
+| `eval_compose.py` | Whether a composed document tells one true story: real `compose` runs over a small fictional project whose notes hold traps (two versions, a replaced decision, a blocker in one note). |
 | `measure_memory.py` | Peak memory per entry point on a synthetic store (Windows). |
 | `bank_store.py` | Builds the synthetic banking store (10,000+ files, about 5,000 notes) whose answers are known, from the data in `bank/` (see `bank/README.md`). |
 | `tech_store.py` | Builds the synthetic tech company store (about 4,900 files, about 2,300 notes), built differently from the bank on purpose, as a second store to confirm retrieval changes on (see `tech/README.md`). |

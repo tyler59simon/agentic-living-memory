@@ -303,24 +303,32 @@ Auto-attribution works as for projects (above), by the system's `repos`, for act
 
 | Layout | Form | Sections | Blocks | Default types |
 | --- | --- | --- | --- | --- |
-| `report` | A written document in one reading column | 1-24 | prose, diagram | all |
+| `report` | A written document in one reading column | 1-24 | every kind but facts and items | all |
 | `deck` | One idea per screen; arrow keys, Page Up and Down, Space, Home, End or a swipe move between slides | 3-12 | scene, compare, code, table, diagram, timeline, facts, cards, prose | all |
-| `status` | Where things stand, what changed, what is next, risks | 2-6 | facts, items, cards, prose | all |
-| `onboarding` | A guide for a new contributor, in reading order | 3-12 | prose, cards, diagram | all |
-| `decisions` | A register of decisions by theme, with a search | 1-6 | register, prose | decision, policy |
-| `roadmap` | Done, now, next and later on a dated track | 2-8 | timeline, items, cards, prose | all |
-| `architecture` | Overview diagram, components, data, integrations | 3-10 | diagram, cards, register, prose | map, knowledge, decision, policy, brief |
-| `design` | A design document on a paper sheet | 4-10 | prose, cards, diagram, register, items | decision, plan, research, knowledge, risk, brief |
+| `status` | The verdict, what changed, decisions needed, risks, next dates | 2-6 | every kind | all |
+| `onboarding` | A guide for a new contributor, in the order of need | 3-12 | every kind | all |
+| `decisions` | A register of decisions by theme, with a search | 1-6 | every kind | decision, policy |
+| `roadmap` | Done, now, next and later on a dated track | 2-8 | every kind | all |
+| `architecture` | Overview diagram, components, data, failure, decisions | 3-10 | every kind | map, knowledge, decision, policy, brief |
+| `design` | A design document on a paper sheet | 4-10 | every kind | decision, plan, research, knowledge, risk, brief |
 | `free` | A model designs the page: a site, an infographic, a poster | 1-12 | every kind | all |
 
-A picture in a deck shows what the slide says, with at most one short text beside it. Four kinds of block exist only in a deck, and ALM checks each one against the note that it names:
+These blocks show a point instead of telling it. ALM checks what each one shows against the note that it names:
 
 | Block | What it shows | What ALM refuses |
 | --- | --- | --- |
-| `scene` | Two to five things joined by arrows, with arrows back. The things come from a fixed set of drawings | A drawing outside the set, or a date, a count or a large number that the note does not state |
+| `figures` | Two to four large numbers with their meaning | A number that its note does not state |
+| `chart` | One or two series as columns or a line, with each value printed | A value that the note does not state |
 | `compare` | Counts out of a total as dots, or values as bars | A number, or a count such as 14/15, that the note does not state |
-| `code` | A command, its output or lines of a file | A line that the note does not hold whole and word for word |
+| `matrix` | Options against criteria with the chosen one marked, or risks with effect, response and owner. Its cells cite notes | A figure that no source of the section states |
 | `table` | Options or results side by side | A date, a count or a large number that the note does not state |
+| `scene` | Two to five things joined by arrows, with arrows back. The things come from a fixed set of drawings | A drawing outside the set, or a date, a count or a large number that the note does not state |
+| `diagram` | A Mermaid diagram that a note holds | A diagram that the model writes itself |
+| `steps` | A procedure in order, with commands | A command that the note does not hold word for word |
+| `code` | A command, its output or lines of a file | A line that the note does not hold whole and word for word |
+| `callout` | One decision needed, warning or verdict | A second callout in a section |
+
+On a slide, a table has at most 6 rows and code at most 9 lines, with at most one short text beside it. On a page, a table has at most 13 rows and code at most 30 lines. A count of no risk notes or no bug notes is left out, because it does not mean that there is no risk. An item list with no items is left out too.
 
 Without `--layout`, the words of the request pick a fixed layout ("a pitch deck" picks `deck`). A request that names an infographic, a poster, a web page or a similar form gets `free`, and so does a request that matches no layout. The result has `layout` and `layout_reason`.
 
@@ -335,12 +343,16 @@ At most 60 notes are offered to the model. The result lists the notes used in `n
 
 ### What a run does
 
-1. One outline call plans the sections from note titles, leads and headings.
-2. One call for each section writes a lead and typed blocks from that section's notes, at most four calls at once.
-3. A fixed layout draws the page with no more calls. `free` makes one design call, and one more when the checks refuse the first answer.
-4. ALM fills in the values, removes the citations and writes the file.
+1. The brief: one call reads the notes. It names the reader, their question and the answer, and gives each section one claim to prove. It also fixes the facts that every section must agree on, such as the current version. When notes conflict, it keeps the statement that holds and marks the other as outdated.
+2. The sections: one call for each section writes a headline and blocks from that section's notes, at most four calls at once. Each call gets the claims of all sections, the agreed facts, one name for each thing and today's figures.
+3. The review: one call reads the whole document for contradictions, gaps, repetition, unclear terms and headlines that make no point.
+4. The corrections: only the sections that the review names are written again. The review corrects a wrong section title itself, at no extra cost. A second review follows when that changed the text. What it still finds goes into `warnings`, and the document is written. When the budget ends before the second review, the document is written with a warning.
+5. A fixed layout draws the page with no more calls. `free` makes one design call, and one more when the checks refuse the first answer.
+6. ALM fills in the values, removes the citations and writes the file.
 
-`--dry-run` prints the layout, the number of notes and the calls, and spends nothing. `--budget` is the most to spend (default 3.00 USD). Sonnet writes the text and Opus designs a free page; `--model` sets one model for every call.
+An answer that the checks refuse is asked for once more, with the reason. A review that fails twice does not stop the run: `warnings` says that the document was not reviewed.
+
+`--dry-run` prints the layout, the number of notes and the calls, and spends nothing. `--budget` is the most to spend (default 3.00 USD). Opus writes the brief, the review and the design of a free page, and Sonnet writes the sections; `--model` sets one model for every call.
 
 The model must cite a note for each claim while it writes. ALM refuses a section that cites nothing and a diagram that no note holds. It also refuses a date, a percentage or a number of three or more digits that no source of the section states. It cannot check that a note supports a sentence, so read the text before you share it. A document never shows its sources: ALM removes every marker, and no option brings them back.
 
@@ -358,7 +370,7 @@ PDF and PNG need Edge or Chrome (`pdf browser` shows which). HTML does not, but 
 
 ### Continue a run that stopped
 
-A run that stops on its budget, on an error or on session jobs prints its `run` and keeps the text in `.cache/compose/<run>.json`. `compose --continue RUN` finishes it, and sections already written are not paid for again. A finished run deletes the file. The next compose deletes a file older than 7 days. A run that used a note from a document folder you have hidden since then is deleted and must start again.
+A run that stops on its budget, on an error or on session jobs prints its `run` and keeps the text in `.cache/compose/<run>.json`. `compose --continue RUN` finishes it, and sections already written, or a review already made, are not paid for again. A finished run deletes the file. The next compose deletes a file older than 7 days. A run that used a note from a document folder you have hidden since then is deleted and must start again.
 
 ### Check an edited file
 
@@ -462,7 +474,7 @@ There is one pseudo-project `wiki`, and the agent's sections are keyed `a1`, `a2
 
 ## PDF
 
-`pdf export --template T` prints notes as a PDF with no model calls. The templates are `project` (one project's report, `--project` required), `decisions`, `runbooks`, `notes` (`--ref` in reading order, or `--query`) and `wiki` (the structured wiki as a book, or `--agent` for the saved agent edition). [`compose --format pdf`](#compose) has a model write a document from the notes. `pdf browser` shows which Edge or Chrome prints; `LIVING_MEMORY_BROWSER` (the absolute path of the browser executable) chooses one.
+`pdf export --template T` prints notes as a PDF with no model calls. The templates are `project` (the notes of one project as they are, `--project` required), `decisions`, `runbooks`, `notes` (`--ref` in reading order, or `--query`) and `wiki` (the structured wiki as a book, or `--agent` for the saved agent edition). [`compose --format pdf`](#compose) has a model write a document from the notes. `pdf browser` shows which Edge or Chrome prints; `LIVING_MEMORY_BROWSER` (the absolute path of the browser executable) chooses one.
 
 The output flags of `pdf export`:
 
@@ -471,7 +483,7 @@ The output flags of `pdf export`:
 - `--history` prints each note's History section and `--show-refs` each note's DOMAIN:ID; both are hidden by default. `--no-brand` leaves out the brand row (see Brand).
 - `--format` is `pdf`, `html` (the print page) or `json` (the document model); without it, the `--out` extension decides, else `pdf`. The default path is `<store>/.views/<domain>/pdf/`.
 
-Each note prints once: its summary is the lead, Important and Open questions are callouts, open action items go in a Next steps box, and References are end matter. In the project report, a bug or risk appears only under Known issues. A document of one chapter that repeats the document's title (a composed report or a session document) prints no chapter band.
+Each note prints once: its summary is the lead, Important and Open questions are callouts, open action items go in a Next steps box, and References are end matter. In the project printout, a bug or risk appears only under Known issues. A document of one chapter that repeats the document's title (a composed report or a session document) prints no chapter band.
 
 Mermaid diagrams are drawn before printing. A left-to-right flowchart that would print below 70 percent of its size is redrawn top to bottom, and a diagram still too small goes on a landscape page. A page with diagrams or contents is printed from its drawn page with scripts removed; if the diagrams have not settled after a second, longer try, the export fails with `diagrams_unsettled`.
 
@@ -487,12 +499,12 @@ A PDF export returns `{ok, domain, template, project?, path, format, theme, pape
 | `compose:deck`, `compose:onboarding`, `compose:roadmap`, `compose:decisions`, `compose:architecture`, `compose:design`, `compose:status`, `compose:report`, `compose:free` | A document that a model writes with `compose --layout L --format pdf` (see [Compose](#compose)) | Paid |
 | `session` | Markdown the agent writes, printed with `pdf print` | Free |
 
-Each kind scores 10 points for every signal phrase of `SIGNALS` (`core/pdf_suggest.py`) that starts a word of the request, such as `runbook` for the runbook handbook. A `compose` kind uses the signal words of its layout, such as `status` and `manager` for `compose:status`. `compose:decisions` gets 5 more when the request names a reader (`READERS`), so a plain "why did we choose" request gets the free decision log. The project report scores 2 when `--project` is given, and the selected notes template scores 6 with `--ref` or `--query`.
+Each kind scores 10 points for every signal phrase of `SIGNALS` (`core/pdf_suggest.py`) that starts a word of the request, such as `runbook` for the runbook handbook. A `compose` kind uses the signal words of its layout, such as `status` and `manager` for `compose:status`. `compose:decisions` and `compose:report` get 5 more when the request names a reader (`READERS`), so a plain "why did we choose" request gets the free decision log. A request for a "report" or an "overview" gets `compose:report`. The notes printout of a project wins when the request asks for a printout or a full export, or when no model may run. It scores 2 when `--project` is given, and the selected notes template scores 6 with `--ref` or `--query`.
 
 A kind is not viable, and has no commands, when following it would fail or print the wrong notes:
 
-- `--ref` or `--query` rules out every template that prints the whole project or domain: the project report, decision log, runbook handbook and wiki. `--ref` also rules out every `compose` kind but the report, because `compose --ref` only adds a note that the document must use.
-- The project report needs `--project` and a note it prints (a brief, context, map, decision, policy, status, bug, risk or a plan with open items). The notes template needs `--ref` or `--query`. The runbook handbook needs runbook notes, and the decision log template decision, policy or preference notes.
+- `--ref` or `--query` rules out every template that prints the whole project or domain: the project printout, decision log, runbook handbook and wiki. `--ref` also rules out every `compose` kind but the report, because `compose --ref` only adds a note that the document must use.
+- The project printout needs `--project` and a note it prints (a brief, context, map, decision, policy, status, bug, risk or a plan with open items). The notes template needs `--ref` or `--query`. The runbook handbook needs runbook notes, and the decision log template decision, policy or preference notes.
 - A `compose` kind needs a note of its layout's types (`compose:decisions`: decision or policy).
 - Paid kinds are not viable when `model_runner` is `none`.
 - When nothing is in scope (a registered project with no notes, or a query that finds none), only `session` is viable, and it scores 50.

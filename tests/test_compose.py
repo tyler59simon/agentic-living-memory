@@ -1,14 +1,16 @@
 """`alm compose` (core/compose.py, compose_layouts.py, compose_design.py): layout choice, section validation, a run with a fake `claude`,
 continue, the detached page, brand colors, the free design's checks, --check and the hook guard. No test calls a real model or browser."""
 import json,os,re,sys,unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 import test_wiki as tw
-from core import brand,browser_print,compose as co,compose_deck,compose_design as cd,compose_layouts as cl,maintenance_agent as agent,runtime,wiki_agent as wa
+from core import brand,browser_print,compose as co,compose_charts,compose_deck,compose_design as cd,compose_layouts as cl,maintenance_agent as agent,runtime,wiki_agent as wa
 from core.notes import change,find_note
 
 # A stand-in for `claude -p`. FAKE_BAD: value, date, mermaid, nocite, keyless (a section answer the validator refuses). FAKE_COST: dollars
-# per call. FAKE_DESIGN: a JSON list of design answers, one for each design call in turn.
+# per call. FAKE_DESIGN, FAKE_REVIEW: a JSON list of answers, one for each call of that kind in turn. FAKE_BRIEF: fields put over the brief.
+# FAKE_KINDS: the kinds of block a section uses.
 FAKE='''import json,os,re,sys,time
 args=sys.argv[1:]
 if '--help' in args:
@@ -22,7 +24,13 @@ bad=env('FAKE_BAD','')
 if task=='outline':
     keys=[n['key'] for n in packet['notes']];count=int(env('FAKE_SECTIONS','4'));groups=[keys[i::count] or [keys[i%%len(keys)]] for i in range(count)]
     names=['Where things stand','What changed','What comes next','Risks','Later','More']
-    done({'title':'Hive at a glance','summary':'The hive app, in short.','sections':[{'key':'P%%d'%%(i+1),'title':names[i],'purpose':'Part %%d.'%%(i+1),'sources':g,'words':None} for i,g in enumerate(groups)]})
+    proof=schema['properties']['sections']['items']['properties']['proof']['enum']
+    brief={'title':'Hive at a glance','reader':'A manager.','question':'Is hive ready?','answer':'The hive app, in short.','names':[{'name':'hive','means':'the app'}],
+           'facts':[{'fact':'The hive app works.','notes':keys[:1],'outdated':'The hive app is a sketch.'}],
+           'sections':[{'key':'P%%d'%%(i+1),'title':names[i],'claim':'Claim %%d holds.'%%(i+1),'proof':proof[0],'sources':g,'words':None} for i,g in enumerate(groups)]}
+    brief.update(json.loads(env('FAKE_BRIEF','{}')) if not packet.get('problem') else {});done(brief)
+if task=='review':
+    answers=json.loads(env('FAKE_REVIEW','[[]]'));answer=answers[min(seen,len(answers)-1)];done({'findings':answer} if isinstance(answer,list) else answer)
 if task=='design':
     answers=json.loads(env('FAKE_DESIGN'));done(answers[min(seen,len(answers)-1)])
 src=packet['sources'];keys=[s['key'] for s in src];allowed=schema['properties']['blocks']['items']['properties']['kind']['enum']
@@ -38,13 +46,16 @@ made={'prose':block('prose',text='The hive app reads memory [%%s]. It is plain.'
       'items':block('items',state='open',limit=1),
       'timeline':block('timeline',entries=[entry(when=d,title='Event on '+d) for d in dates[:2]]) if dates else None,
       'diagram':next((block('diagram',note=s['key'],diagram=1,text='The flow.[%%s]'%%s['key']) for s in src if s.get('diagrams')),None)}
-blocks=[made[k] for k in allowed if made.get(k)][:schema['properties']['blocks']['maxItems']]
-if 'scene' in allowed:blocks=[dict(block('scene',note=keys[0],entries=[dict(entry(title=t),picture=p) for t,p in (('A note','page'),('The index','database'))]),returns=[]),made['prose']]
+want=env('FAKE_KINDS','facts,items,register,timeline,diagram,cards').split(',')
+blocks=[made[k] for k in want if k in allowed and made.get(k)][:schema['properties']['blocks']['maxItems']] or [made['prose']]
+if 'steps' not in allowed:blocks=[dict(block('scene',note=keys[0],entries=[dict(entry(title=t),picture=p) for t,p in (('A note','page'),('The index','database'))]),returns=[]),made['prose']]
 if bad=='value':blocks=[block('facts',entries=[entry(metric='open_items',text='12')])]
 if bad=='date':blocks=[block('timeline',entries=[entry(when='1999-01-02',title='Invented')])]
 if bad=='mermaid':blocks=[block('prose',text='```mermaid\\nflowchart LR\\n a-->b\\n```')]
+if bad=='rewrite' and packet.get('findings'):blocks=[block('prose',text='In 1999 [%%s].'%%keys[0])]
+if bad=='once' and not packet.get('problem'):blocks=[block('prose',text='In 1999 [%%s].'%%keys[0])]
 if bad=='nocite':done({'lead':'Nothing cited.','blocks':[block('facts',entries=[entry(metric='open_items')])],'cited':[]})
-done({'lead':'%%s, in short.[%%s]'%%(packet['section']['title'],keys[-1]),'blocks':blocks,'cited':keys})
+done({'lead':'%%s, %%s.[%%s]'%%(packet['section']['title'],'written again' if packet.get('findings') else 'in short',keys[-1]),'blocks':blocks,'cited':keys})
 ''' % (list(agent.REQUIRED_FLAGS),)
 
 MAP='The hive app has a UI and a store.\n\n```mermaid\nflowchart LR\n  UI-->Store\n```\n\nIt shipped on 2026-11-02.'
@@ -61,7 +72,7 @@ class Base(tw.Fixture):
         script=self.base/'fake_claude.py';script.write_text(FAKE,encoding='utf-8');self.exe=[sys.executable,str(script)]
         self.log,self.here=self.base/'fake.log',self.base/'work';self.here.mkdir()
         env=patch.dict(os.environ,{'FAKE_LOG':str(self.log)});env.start();self.addCleanup(env.stop)
-        for name in ('LIVING_MEMORY_MAINTENANCE_CHILD','LIVING_MEMORY_CLAUDE','FAKE_BAD','FAKE_COST','FAKE_DESIGN','FAKE_SECTIONS'):os.environ.pop(name,None)
+        for name in ('LIVING_MEMORY_MAINTENANCE_CHILD','LIVING_MEMORY_CLAUDE','FAKE_BAD','FAKE_COST','FAKE_DESIGN','FAKE_SECTIONS','FAKE_BRIEF','FAKE_REVIEW','FAKE_KINDS'):os.environ.pop(name,None)
         real=agent.provider
         for target,name,new in ((agent,'provider',lambda cfg=None,executable=None:{'ok':True,'argv':agent._argv(executable)} if executable==self.exe else real(cfg,executable)),
                                 (cl,'_draw',lambda sources,vars,browser=None:{s:SVG for s in sources}),
@@ -83,7 +94,7 @@ class Base(tw.Fixture):
             return co.resume(self.root,'demo',run,executable=self.exe,**kw)
     def calls(self):return [json.loads(p.read_text(encoding='utf-8')) for p in sorted(self.log.glob('*.json'))] if self.log.exists() else []
     def kinds(self):
-        c=self.calls();return tuple(sum(1 for x in c if x['task']==k) for k in ('outline','section','design'))
+        c=self.calls();return tuple(sum(1 for x in c if x['task']==k) for k in ('outline','section','review','design'))
     def text(self,out):return Path(out['path']).read_text(encoding='utf-8')
     def model(self,html):return json.loads(re.search(r'id="document-data">(.*?)</script>',html,re.S).group(1))
     def left(self):return [p.name for p in co.folder(self.root).glob('*.json')]
@@ -139,7 +150,7 @@ class Validation(unittest.TestCase):
                 ('table',{'rows':[['a','b'],['c']]},'the same 2 to 4 cells'),('table',{'rows':[['a','b'],['c','13/15']]},'does not state 13/15'),('table',{'rows':[['a','b']]},'2 to 6 rows'),('table',{'rows':[['a','b'],['c',1]]},'a cell')):
             with self.subTest(kind=kind,text=text),self.assertRaisesRegex(wa.WikiError,text):self.shown(kind,**fields)
         with self.assertRaisesRegex(wa.WikiError,'names the source'):self.shown('scene',note=None,entries=two())
-        with self.assertRaisesRegex(wa.WikiError,"no 'scene' blocks"):self.shown('scene','report',entries=two())
+        with self.assertRaisesRegex(wa.WikiError,"no 'matrix' blocks"):self.shown('matrix','deck',rows=[['a','b'],['c','d']])
     def test_a_picture_is_checked_against_the_note_it_names(self):
         two=[{'title':'a','value':14,'of':15}]*2
         for block in ({'kind':'code','text':'$ alm rebuild'},{'kind':'compare','entries':two},{'kind':'table','rows':[['a','b'],['c','14/15']]}):
@@ -165,14 +176,80 @@ class Validation(unittest.TestCase):
         self.assertEqual([b['kind'] for b in self.check([code,prose(200)],'deck',held=self.HELD,each={'N1':self.HELD})['blocks']],['code','prose'])
         for blocks in ([code,code],[code,cards],[code,prose(300)],[prose(9),prose(9)]):
             with self.assertRaisesRegex(wa.WikiError,'a slide shows one thing'):self.check(blocks,'deck',held=self.HELD,each={'N1':self.HELD})
-    def test_only_a_deck_offers_the_pictures(self):
+    def test_every_layout_offers_the_pictures_and_only_pages_the_long_blocks(self):
         block=lambda layout:co.section_schema(layout)['properties']['blocks']['items']
-        self.assertEqual(block('deck')['properties']['entries']['items']['properties']['picture']['enum'],[*compose_deck.PICTURES,None]);self.assertIn('returns',block('deck')['required'])
-        self.assertNotIn('returns',block('status')['properties']);self.assertNotIn('picture',block('status')['properties']['entries']['items']['properties'])
-        for name in compose_deck.PICTURES:self.assertIn(f'{name} (',co.section_policy('deck'))
+        for layout in co.LAYOUTS:
+            self.assertEqual(block(layout)['properties']['entries']['items']['properties']['picture']['enum'],[*compose_deck.PICTURES,None]);self.assertIn('diagram',co.LAYOUTS[layout]['blocks'])
+            for name in compose_deck.PICTURES:self.assertIn(f'{name} (',co.section_policy(layout))
+        self.assertIn('pick',block('status')['required']);self.assertNotIn('pick',block('deck')['properties'])
+        for kind in ('facts','items'):self.assertNotIn(kind,co.LAYOUTS['report']['blocks'])
+    def test_a_page_has_more_room_than_a_slide(self):
+        text='\n'.join(['alm rebuild']*20);self.assertEqual(self.shown('code','report',text=text)['text'],text)
+        with self.assertRaisesRegex(wa.WikiError,'1 to 9 lines'):self.shown('code',text=text)
+    def test_key_figures_name_the_note_that_states_them(self):
+        two=lambda **kw:[{'value':14,'of':15,'title':'Runs passed [N1]','text':'Learned rules hold.','unit':None,'note':'N1'},{'value':31,'title':'Before','unit':'ms','note':'N1',**kw}]
+        out=self.shown('figures','report',note=None,entries=two())
+        self.assertEqual(out['entries'][0],{'value':14,'of':15,'unit':None,'title':'Runs passed','text':'Learned rules hold.'});self.assertNotIn('note',json.dumps(out))
+        for kw,why in (({'note':'N2'},'does not state 31'),({'note':None},'names the note'),({'text':'It took 47.5 ms.'},'no source states 47.5')):
+            with self.assertRaisesRegex(wa.WikiError,why):self.shown('figures','report',note=None,entries=two(**kw))
+        with self.assertRaisesRegex(wa.WikiError,'2 to 4'):self.shown('figures','report',note=None,entries=two()[:1])
+    def test_a_chart_draws_only_stated_numbers(self):
+        rows=[['Version','Learned','Before'],['One','1,250','31'],['Two','14','0']]
+        out=self.shown('chart','report',form='column',unit='ms',rows=rows)
+        self.assertEqual((out['series'],out['entries'][0]),(['Learned','Before'],{'title':'One','values':[1250,31]}))
+        svg=compose_charts.svg(out,cl.BASE);self.assertEqual((svg.count('rx="3"'),svg.count('>1,250<')),(4,1));ET.fromstring(svg)
+        self.assertEqual(ET.fromstring(compose_charts.svg({**out,'form':'line','series':['<a>&','b']},cl.BASE)).tag,'{http://www.w3.org/2000/svg}svg')
+        one=self.shown('chart','report',form='column',unit='ms',rows=[r[:2] for r in rows])   # one series still says what it measures
+        self.assertIn('>Learned<',compose_charts.svg({**one,'title':None},cl.BASE));self.assertTrue(compose_charts.words(one).startswith('Learned. '))
+        for bad,why in ((dict(rows=[*rows[:2],['Two','13','0']]),'does not state 13'),(dict(rows=[*rows[:2],['Two','14 ms','0']]),'not a plain number'),(dict(form='pie'),'form of a chart'),(dict(rows=rows[:2]),'3 to 13 rows')):
+            with self.assertRaisesRegex(wa.WikiError,why):self.shown('chart','report',**{'form':'column','rows':rows,**bad})
+    def test_a_matrix_cites_in_its_cells(self):
+        rows=[['Option','Cost'],['Buy','It costs more.[N2]'],['Build','-']]
+        out=self.check([self.block('matrix',rows=rows,pick=2)],'report')
+        self.assertEqual((out['blocks'][0]['rows'],out['blocks'][0]['pick'],out['sources']),([['Option','Cost'],['Buy','It costs more.'],['Build','-']],2,['a','b']))
+        for kw,why in ((dict(pick=3),'pick is the number'),(dict(rows=[['a','b'],['c']]),'the same 2 to 5 cells'),(dict(rows=[['a','b'],['c','In 1999']]),'no source states 1999')):
+            with self.assertRaisesRegex(wa.WikiError,why):self.check([self.block('matrix',**{'rows':rows,'pick':None,**kw})],'report')
+    def test_steps_and_callouts(self):
+        step=lambda **kw:self.entry(**{'title':'Rebuild it','text':'Do this.[N1]','note':'N1','command':'$ alm rebuild',**kw});each={'each':{'N1':self.HELD,'N2':'x'},'held':self.HELD}
+        out=self.check([self.block('steps',entries=[step(),step(command=None,text=None,note=None)])],'report',**each)['blocks'][0]
+        self.assertEqual(out['entries'],[{'title':'Rebuild it','text':'Do this.','command':'$ alm rebuild'},{'title':'Rebuild it','text':None,'command':None}])
+        for kw,why in ((dict(command='$ alm purge'),'does not hold'),(dict(note='N2'),'does not hold'),(dict(note=None),'names the note')):
+            with self.assertRaisesRegex(wa.WikiError,why):self.check([self.block('steps',entries=[step(**kw)])],'report',**each)
+        call=self.block('callout',tone='decision',text='Choose one.[N1]');self.assertEqual(self.check([call],'report')['blocks'][0],{'kind':'callout','title':None,'tone':'decision','text':'Choose one.'})
+        with self.assertRaisesRegex(wa.WikiError,'at most one callout'):self.check([call,call],'report')
+        with self.assertRaisesRegex(wa.WikiError,'tone of a callout'):self.check([dict(call,tone='loud')],'report')
+    def test_a_line_that_only_lists_sources_goes_with_its_markers(self):
+        for text,left in (('It holds.[^1] Sources for the table: [^1][^2].','It holds.'),('Source: [^1], [^2] and [^3]','') ,('Sources: two teams.[^1]','Sources: two teams.'),('`Sources: [^1]` stays.[^1]','`Sources: [^1]` stays.')):
+            self.assertEqual(co.strip_citations(text),left)
+    def test_a_heading_states_only_what_a_source_states(self):
+        for block in (self.block('matrix',rows=[['Option','On 2025-01-01'],['Buy','Fast.[N1]'],['Build','Slow.[N1]']]),self.block('steps',entries=[self.entry(title='Allocate 4,711 MB',text='Now.[N1]')]),self.block('prose',title='Since 2025-01-01',text='Now.[N1]')):
+            with self.assertRaisesRegex(wa.WikiError,'no source states'):self.check([block],'report')
+    def test_a_free_page_may_print_a_number_with_its_unit(self):
+        blocks=[{'kind':'figures','title':None,'entries':[{'value':95,'of':None,'unit':'%','title':'Held','text':None}]},{'kind':'chart','title':None,'unit':'ms','series':['Time'],'entries':[{'title':'A','values':[1501]}]}]
+        model={'title':'T','summary':'S','project':None,'form':'Page','today':'2026-12-30','sections':[{'title':'Now','lead':'L','blocks':blocks}]}
+        cd.check_facts('95% and 1,501 ms and 1501 ms',[],'',model)
+        with self.assertRaisesRegex(wa.WikiError,'does not'):cd.check_facts('96%',[],'',model)
+    def brief(self,layout='report',notes=None,visual=False,**kw):
+        section={'key':'P1','title':'Now','claim':'It is out.','proof':'prose','sources':['N1'],'words':None};section.update(kw.pop('section',{}))
+        held=notes or {'N1':'Version 2.0.0 is out since 2026-11-02.','N2':'Version 1.2.0 is out.'}
+        value={'title':'Hive','reader':'A manager.','question':'Is it out?','answer':'It is out.','facts':[],'names':[],'sections':[section],**kw}
+        return co.validate_outline(value,{'notes':{k:k.lower() for k in held},'each':held,'held':'\n'.join(held.values()),'required':[],'visual':visual},layout)
+    def test_a_brief_states_only_what_a_note_states(self):
+        fact=lambda **kw:[{'fact':'Version 2.0.0 is out.','notes':['N1'],'outdated':'Version 1.2.0 is out.',**kw}]
+        out=self.brief(facts=fact(),names=[{'name':'hive','means':'the app'}])
+        self.assertEqual((out['facts'],out['summary'],out['sections'][0]['claim'],out['sections'][0]['plan']),([{'fact':'Version 2.0.0 is out.','outdated':'Version 1.2.0 is out.'}],'It is out.','It is out.',['n1']))
+        for kw,why in (({'facts':fact(notes=['N9'])},'not a key of this packet'),({'answer':'It serves 4,711 users.'},'no source states 4,711'),
+                       ({'section':{'claim':'Out since 2025-01-01.'}},'no source states 2025-01-01'),({'section':{'proof':'items'}},'the proof of P1'),({'visual':True},'no section shows its evidence')):
+            with self.subTest(why=why),self.assertRaisesRegex(wa.WikiError,why):self.brief(**kw)
+        self.brief(visual=True,section={'proof':'matrix'})
+        out=self.brief(facts=fact()+fact(fact='It has 4,711 users.'),names=[{'name':'hive','means':'used by 4,711 people'}]);self.assertEqual((len(out['facts']),out['names']),(1,[]))   # left out, not refused
+        both=dict(fact='Version 2.0.0 replaced 1.2.0 on 2026-11-02.');wrong=dict(fact='It is out since 2026-11-02.',notes=['N2'])   # a date that only another note states
+        self.assertEqual([len(self.brief(facts=fact(**kw))['facts']) for kw in (dict(both,notes=['N1','N2']),wrong)],[1,0])
+    def test_what_a_note_can_show(self):
+        for body,yes in ((MAP,True),('| a | b |\n| --- | --- |\n| 1 | 2 |',True),('It passed 14 of 15.',True),('```\nalm rebuild\n```',True),('Plain words.\n\n---\n\nMore.',False)):self.assertEqual(co.shows_something(body),yes,body)
     def test_what_it_refuses(self):
         for blocks,text,layout in (
-                ([self.block('register',entries=[self.entry(note='N1',title='t',text='x')])],"no 'register' blocks",'status'),
+                ([self.block('register',entries=[self.entry(note='N1',title='t',text='x')])],"no 'register' blocks",'deck'),
                 ([self.block('facts',entries=[self.entry(metric='revenue')])],'not a metric','free'),
                 ([self.block('facts',entries=[self.entry(metric='open_items',text='12')])],'no value or text','free'),
                 ([self.block('timeline',entries=[self.entry(when='1999-01-02',title='x')])],'no source states the date','free'),
@@ -197,8 +274,8 @@ class Runs(Base):
         self.notes()
         out=self.run_()
         self.assertEqual((out['ok'],out['stopped'],out['layout'],Path(out['path']).name),(True,None,'status','hive-at-a-glance.html'))
-        self.assertEqual((self.kinds(),self.left()),((1,4,0),[]))
-        self.assertEqual({c['model'] for c in self.calls()},{'sonnet'})
+        self.assertEqual((self.kinds(),self.left()),((1,4,1,0),[]))
+        self.assertEqual({c['task']:c['model'] for c in self.calls()},{'outline':'opus','section':'sonnet','review':'opus'})
         self.assertIn('Hive release plan',out['notes_used']);self.assertNotIn('LM fact',out['notes_used'])
         self.assertTrue(self.run_()['path'].endswith('hive-at-a-glance-2.html'))   # the first file is never overwritten
     def test_the_file_does_not_follow_its_notes(self):
@@ -236,7 +313,7 @@ class Runs(Base):
         self.assertEqual((out['ok'],out['stopped'],self.left()),(True,'budget',[out['run']+'.json']))
         first=self.kinds()[1];self.assertGreater(first,0);self.assertLess(first,4)
         done=self.resume(out['run'])
-        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(1,4,0),[]));self.assertTrue(Path(done['path']).is_file())
+        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(1,4,1,0),[]));self.assertTrue(Path(done['path']).is_file())
         with self.assertRaisesRegex(ValueError,'no unfinished compose run'):self.resume(out['run'])
     def test_a_file_that_cannot_be_written_keeps_the_text(self):
         self.notes()
@@ -245,7 +322,7 @@ class Runs(Base):
         self.assertEqual((out['ok'],self.left()),(False,[out['run']+'.json']));self.assertIn('not written',out['error'])
         with patch.object(browser_print,'screenshot',side_effect=lambda t,p,**k:Path(p).write_bytes(b'png') and {'width':2560,'height':1800}):
             done=self.resume(out['run'])
-        self.assertEqual((done['ok'],done['width'],self.kinds()),(True,2560,(1,4,0)))
+        self.assertEqual((done['ok'],done['width'],self.kinds()),(True,2560,(1,4,1,0)))
     def test_the_session_runner_writes_jobs(self):
         self.notes();from core import jobs
         out=co.compose(self.root,'demo','A status page',project='hive',cwd=self.here,runner='session')
@@ -278,9 +355,76 @@ class Runs(Base):
         path=co.write_new(self.here/'x.html',b'x')
         if os.name!='nt':self.assertEqual(path.stat().st_mode&0o777,0o600)
         self.assertEqual(co.write_new(self.here/'x.html',b'y').name,'x-2.html')
-    def test_only_the_status_page_holds_the_action_totals(self):
-        self.notes()
-        for layout in LAYOUTS:self.assertEqual('open' in self.model(self.text(self.run_(layout=layout))),layout=='status',layout)
+    def test_a_count_of_no_risks_and_an_empty_list_are_left_out(self):
+        self.add('Hive facts','The app works.',['project/hive']);state={'figures':[],'layout':'status','title':'t','summary':'s','scope':{'project':None},'sections':[{'id':'s1','title':'Now','lead':'x','blocks':[
+            {'kind':'facts','title':None,'entries':[{'metric':m,'title':None} for m in ('open_risks','open_items')]},{'kind':'facts','title':None,'entries':[{'metric':'open_bugs','title':None}]},{'kind':'items','title':None,'state':'open','limit':3}]}]}
+        blocks=co.bake(self.root,state,[])['sections'][0]['blocks'];self.assertEqual([[e['metric'] for e in b['entries']] for b in blocks],[['open_items']])
+
+FOUND=lambda key,problem='Two versions.':[{'section':key,'kind':'contradiction','problem':problem,'fix':'Say one.'}]
+
+class Story(Base):
+    def sections(self):return [c['packet'] for c in self.calls() if c['task']=='section']
+    def test_every_section_gets_the_same_story(self):
+        self.notes();self.run_();brief=self.calls()[0]['packet'];packets=self.sections()
+        self.assertTrue(all(n['body'] or n['lead'] for n in brief['notes']));self.assertIn('Ship the hive app',json.dumps(brief))
+        for p in packets:
+            self.assertEqual((p['facts'],p['names'],p['document']['question']),([{'fact':'The hive app works.','outdated':'The hive app is a sketch.'}],[{'name':'hive','means':'the app'}],'Is hive ready?'))
+            self.assertEqual([s['claim'] for s in p['storyline']],[f'Claim {k} holds.' for k in (1,2,3,4)]);self.assertEqual([s['title'] for s in p['storyline'] if s.get('this_section')],[p['section']['title']])
+            self.assertEqual((p['values_today']['open_items'],p['values_today']['overdue_items']),(2,1))
+    def test_only_the_section_at_fault_is_written_again(self):
+        self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P2'),[]]});data=self.model(self.text(out))
+        self.assertEqual((self.kinds(),'warnings' in out),((1,5,2,0),False))
+        self.assertEqual([s['lead'] for s in data['sections']],['Where things stand, in short.','What changed, written again.','What comes next, in short.','Risks, in short.'])
+        last=self.sections()[-1];self.assertEqual((last['findings'],last['previous']['lead']),([{'kind':'contradiction','problem':'Two versions.','fix':'Say one.'}],'What changed, in short.'))
+        review=json.dumps(next(c['packet'] for c in self.calls() if c['task']=='review'));self.assertIn('Ship the UI',review)
+        for ref in ('"note"','"notes"','Hive release plan'):self.assertNotIn(ref,review)
+    def test_what_the_second_review_finds_is_a_warning(self):
+        self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P1')]})
+        self.assertEqual((out['ok'],self.kinds()),(True,(1,5,2,0)));self.assertEqual(out['warnings'],['the review found a problem that stays in "Where things stand": Two versions.'])
+    def test_a_budget_that_ends_before_the_second_review_still_gives_the_document(self):
+        self.notes();out=self.run_(budget='0.55',env={'FAKE_COST':'0.05','FAKE_REVIEW':[FOUND('P1')]})
+        self.assertEqual((out['stopped'],self.kinds()),(None,(1,5,1,0)));self.assertTrue(Path(out['path']).is_file());self.assertIn('before a second review',out['warnings'][0])
+    def test_a_review_corrects_a_title_with_no_rewrite(self):
+        self.notes();new=[dict(FOUND('P1')[0],title='Where it stands today')];out=self.run_(env={'FAKE_REVIEW':[new]})
+        self.assertEqual((out['stopped'],self.kinds()),(None,(1,4,1,0)));self.assertNotIn('warnings',out);self.assertIn('Where it stands today',Path(out['path']).read_text(encoding='utf-8'))
+    def test_a_title_the_text_does_not_support_is_no_correction(self):
+        found=lambda title:co.validate_review({'findings':[dict(FOUND('P1')[0],title=title)]},{'P1':'s1'},['Risks','Costs'],'It has 5 risks and 200 users.')[0]['title']
+        self.assertEqual([found(t) for t in ('What 200 users say','What 900 users say','costs',None)],['What 200 users say',None,None,None])
+    def test_a_new_title_also_changes_the_links_to_it(self):
+        job=co.ComposeBuild.__new__(co.ComposeBuild);job.edition={'sections':[{'id':'s1','title':'Old','lead':'','blocks':[]},{'id':'s2','title':'Other','lead':'See [[Old]].','blocks':[{'text':'[[Old]] Old','entries':[{'text':'[[Old]]'}]}]}]}
+        job.retitle('s1','New');self.assertEqual([s['title'] for s in job.edition['sections']],['New','Other'])
+        self.assertEqual((job.edition['sections'][1]['lead'],job.edition['sections'][1]['blocks']),('See [[New]].',[{'text':'[[New]] Old','entries':[{'text':'[[New]]'}]}]))
+        kept=[{'kind':'diagram','src':'A[[New]]','text':'`[[New]]`'},{'kind':'steps','entries':[{'command':'echo [[New]]'}]},{'kind':'code','text':'x [[New]]'},{'kind':'table','rows':[['[[New]]']]}]
+        job.edition['sections'][1]['blocks']=json.loads(json.dumps(kept));job.retitle('s1','Newer');self.assertEqual(job.edition['sections'][1]['blocks'],kept)
+    def test_a_small_fault_that_stays_is_no_warning(self):
+        self.notes();small=[dict(FOUND('P1')[0],kind='unclear')];self.assertNotIn('warnings',self.run_(env={'FAKE_REVIEW':[small]}));self.assertEqual(self.kinds(),(1,5,2,0))
+    def test_a_refused_rewrite_keeps_the_text_and_says_so(self):
+        self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P1')],'FAKE_BAD':'rewrite'})
+        self.assertEqual((out['ok'],self.kinds()),(True,(1,6,1,0)));self.assertIn('Two versions.',out['warnings'][0]);self.assertEqual(self.model(self.text(out))['sections'][0]['lead'],'Where things stand, in short.')
+    def test_a_review_that_fails_does_not_lose_the_document(self):
+        self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P9')]})
+        self.assertEqual((out['ok'],self.kinds()),(True,(1,4,2,0)));self.assertIn('was not reviewed',out['warnings'][0])
+    def test_a_refused_answer_is_asked_for_again_with_the_reason(self):
+        self.notes();out=self.run_(env={'FAKE_BRIEF':{'answer':'It serves 4,711 users.'},'FAKE_BAD':'once'})
+        self.assertEqual((out['ok'],self.kinds(),out['calls']['outline']),(True,(2,8,1,0),2));self.assertIn('4,711',self.calls()[1]['packet']['problem'])
+        self.assertTrue(all('1999' in p['problem'] for p in self.sections()[4:]))
+    def test_a_stop_in_the_review_continues_there(self):
+        self.notes();out=self.run_(budget='0.49',env={'FAKE_COST':'0.05'})   # the brief and four sections leave less than a review needs
+        self.assertEqual((out['stopped'],self.kinds(),self.left()),('budget',(1,4,0,0),[out['run']+'.json']));self.assertIn('4 of 4',out['kept'])
+        done=self.resume(out['run'],budget='0.26',env={'FAKE_COST':'0.1','FAKE_REVIEW':[FOUND('P3'),[]]})
+        self.assertEqual((done['stopped'],self.kinds()),('budget',(1,4,1,0)))   # the finding waits in the run
+        done=self.resume(out['run'],env={'FAKE_REVIEW':[FOUND('P3'),[]]})
+        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(1,5,2,0),[]));self.assertEqual([len(c['packet'].get('corrected',[])) for c in self.calls() if c['task']=='review'],[0,1]);self.assertIn('What comes next, written again.',json.dumps(self.model(self.text(done))))
+    def test_the_session_runner_reviews_and_rewrites_through_jobs(self):
+        self.notes();from core import jobs
+        import subprocess
+        def answer(row):   # what the fake claude would say to the same packet
+            return json.loads(subprocess.run([*self.exe,'--model','x','--json-schema',row['answer_schema']],input=row['packet'],capture_output=True,text=True,env={**os.environ,'FAKE_REVIEW':json.dumps([FOUND('P2'),[]])}).stdout)['structured_output']
+        out=co.compose(self.root,'demo','A status page',project='hive',cwd=self.here,runner='session');kinds=[]
+        for _ in range(20):
+            if out['stopped']!='waiting':break
+            row=jobs.get(self.root,out['jobs'][0]);kinds.append(row['kind']);jobs.submit(self.root,row['id'],json.dumps(answer(row)));out=co.resume(self.root,'demo',out['run'],runner='session')
+        self.assertEqual((out['stopped'],kinds),(None,['compose-outline']+['compose-section']*4+['compose-review','compose-section','compose-review']));self.assertEqual(jobs.rows(self.root),[])
     def test_scope(self):
         ids=self.notes()
         out=self.run_(layout='report',refs=[ids['other']],env={'FAKE_SECTIONS':'2'})
@@ -307,6 +451,17 @@ class Page(Base):
             self.assertIsNone(re.search(r'(?:src|href)=["\']https?:',html),layout)
             self.assertEqual(cd.check(self.root,out['path']),{'ok':True,'checked':str(Path(out['path']).resolve())},layout)
             self.assertNotIn('warnings',out)
+    def test_the_new_blocks_reach_the_page_and_the_print(self):
+        blocks=[{'kind':'figures','title':None,'entries':[{'value':14,'of':15,'unit':None,'title':'Passed','text':'It holds.'},{'value':31,'of':None,'unit':'ms','title':'Time','text':None}]},
+                {'kind':'chart','title':'Runs','form':'column','unit':'%','series':['Now'],'entries':[{'title':'A','values':[12.5]},{'title':'B','values':[3]}]},
+                {'kind':'matrix','title':None,'rows':[['Option','Cost'],['Buy','a|b']],'pick':1},{'kind':'steps','title':None,'entries':[{'title':'Rebuild','text':'Now.','command':'$ alm ```x'}]},
+                {'kind':'callout','title':None,'tone':'warning','text':'Take care.'},{'kind':'code','title':None,'text':'alm rebuild'},{'kind':'table','title':None,'rows':[['a','b'],['c','d']]},
+                {'kind':'compare','title':None,'unit':None,'entries':[{'title':'x','value':14,'of':15}]},{'kind':'scene','title':None,'entries':[{'picture':'page','title':'P','text':None,'link':'then'},{'picture':'gate','title':'G','text':'t','link':None}],'returns':[{'from':2,'to':1,'label':'undo','stopped':True}]}]
+        text='\n\n'.join(co._block_markdown(b) for b in blocks)
+        for part in ('| Passed | 14 of 15 | It holds. |','| Time | 31 ms |','| A | 12.5% |','| **Buy** (chosen) | a\\|b |','**1. Rebuild**','````\n$ alm ```x\n````','> **Warning.** Take care.','1. **P**','P → G: then','G → P: undo (stopped)'):self.assertIn(part,text)
+        model={'layout':'report','form':'Report','title':'T','summary':'S','project':None,'today':'2026-12-30','sections':[{'id':'s1','title':'A','lead':'L','blocks':blocks}]}
+        self.assertEqual({k for k in co.BLOCK_KINDS if not re.search(r'[{,]'+k+':',cl.JS.split('var DRAW=')[1].split('}')[0]+',')and f'{{{k}:' not in cl.JS},set())
+        html=cl.render_html(model,{'name':'Hive','logo':None,'off':False,'colors':None});self.assertIn('"says":"Now. A: 12.5%; B: 3%"',html.replace('": "','":"'))
     def test_a_diagram_is_an_image_or_the_bundle(self):
         self.notes();html=self.text(self.run_(layout='architecture'))
         self.assertIn('data:image/svg+xml;base64,',json.dumps(self.model(html)));self.assertNotIn('flowchart LR',html)
@@ -368,7 +523,7 @@ class Colors(Base):
         with patch.object(brand,'state',return_value={'default':{'name':'D','colors':COLORS},'projects':{}}):self.run_(layout='architecture')
         self.assertEqual(len(list(folder.iterdir())),2)
 
-MODEL={'layout':'free','form':'Document','title':'Hive','summary':'Hive ships.','project':'Hive','today':'2026-12-22','soon_days':7,'done':1,'open':1234,'sections':[
+MODEL={'layout':'free','form':'Document','title':'Hive','summary':'Hive ships.','project':'Hive','today':'2026-12-22','sections':[
     {'id':'s1','title':'Now','lead':'It shipped on 2026-11-02 and starts in 30 ms.','blocks':[{'kind':'facts','title':None,'entries':[{'metric':'open_items','label':'Open items','value':1234,'tone':None}]},
      {'kind':'prose','title':None,'text':'It serves 480 users at 95% uptime. See https://hive.example/docs and core/api.py.'},{'kind':'diagram','title':None,'src':'flowchart LR','text':'The flow'}]}]}
 
@@ -405,7 +560,7 @@ class Design(Base):
     def test_a_free_run_asks_opus_and_repairs_once(self):
         self.notes()
         out=self.run_('A landing page',env={'FAKE_DESIGN':[design('<p onclick="x">a</p>'),design()]})
-        self.assertEqual((out['stopped'],out['layout'],self.kinds(),self.left()),(None,'free',(1,4,2),[]));html=self.text(out)
+        self.assertEqual((out['stopped'],out['layout'],self.kinds(),self.left()),(None,'free',(1,4,1,2),[]));html=self.text(out)
         self.assertIn('<p>2 open</p>',html);self.assertTrue(cd.check(self.root,out['path'])['ok'])
         calls=[c for c in self.calls() if c['task']=='design'];self.assertEqual([c['model'] for c in calls],['opus','opus'])
         self.assertNotIn('problem',calls[0]['packet']);self.assertIn('onclick',calls[1]['packet']['problem'])
@@ -413,20 +568,20 @@ class Design(Base):
     def test_two_refusals_keep_the_content(self):
         self.notes();bad=design('<p>In 1999</p>')
         out=self.run_('A landing page',env={'FAKE_DESIGN':[bad]})
-        self.assertEqual((out['ok'],out['stopped'],self.kinds()),(False,'error',(1,4,2)));self.assertIn('1999',out['error'])
+        self.assertEqual((out['ok'],out['stopped'],self.kinds()),(False,'error',(1,4,1,2)));self.assertIn('1999',out['error'])
         self.log.rename(self.base/'old.log')
         done=self.resume(out['run'],env={'FAKE_DESIGN':[design()]})
-        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(0,0,1),[]));self.assertIn('1999',self.calls()[0]['packet']['problem'])
+        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(0,0,0,1),[]));self.assertIn('1999',self.calls()[0]['packet']['problem'])
     def test_a_page_that_scrolls_sideways_is_repaired(self):
         self.notes();wide=lambda text,widths,browser=None:[{'width':w,'height':9,'over':50 if 'WIDE' in text and w==390 else 0,'wide':['div "x"']} for w in widths]
         with patch.object(browser_print,'measure',wide):
             out=self.run_('A landing page',env={'FAKE_DESIGN':[design('<p>WIDE</p>'),design()]})
-        self.assertEqual((out['stopped'],self.kinds()[2]),(None,2));self.assertNotIn('warnings',out)
+        self.assertEqual((out['stopped'],self.kinds()[3]),(None,2));self.assertNotIn('warnings',out)
     def test_no_browser_is_a_warning_for_html(self):
         self.notes()
         with patch.object(browser_print,'measure',side_effect=browser_print.PrintError('browser_unavailable','none')):
             out=self.run_('A landing page',env={'FAKE_DESIGN':[design()]})
-        self.assertEqual((out['ok'],self.kinds()[2]),(True,1));self.assertIn('not checked',out['warnings'][0])
+        self.assertEqual((out['ok'],self.kinds()[3]),(True,1));self.assertIn('not checked',out['warnings'][0])
 
 class Check(Base):
     def file(self):
@@ -495,14 +650,14 @@ class DeckInABrowser(unittest.TestCase):
             return {'kind':'scene','title':title,'entries':things,'returns':[{'from':a,'to':z,'label':t(co.BACK_MAX),'stopped':z>1} for a,z in ((2,1),(n,2)) if a>z] if back else []}
         rows=lambda n,**kw:{'kind':'compare','title':title,'unit':None,'entries':[{'title':name[:co.SLIDE['title']],'of':None,**kw}]*n}
         entries=lambda n:[{'when':'2026-12-22','title':name[:co.SLIDE['title']],'text':t(co.SLIDE['text'])}]*n
-        shown=[scene(5),scene(5,False),scene(3),scene(2),rows(5,value=14,of=15),dict(rows(5,value=1234567),unit='milliseconds'),{'kind':'code','title':title,'text':'\n'.join(['$ alm compose '+t(32)]*co.CODE_LINES)},
-               {'kind':'table','title':title,'rows':[[t(co.CELL_MAX)]*4]*6},{'kind':'diagram','title':title,'text':t(180),'img':svg(360,900),'w':360,'tall':True},{'kind':'diagram','title':title,'text':t(180),'img':svg(1100,300),'w':1100,'tall':False},
+        shown=[scene(5),scene(5,False),scene(3),scene(2),rows(5,value=14,of=15),dict(rows(5,value=1234567),unit='milliseconds'),{'kind':'code','title':title,'text':'\n'.join(['$ alm compose '+t(32)]*co.SLIDE_ROOM['lines'])},
+               {'kind':'table','title':title,'rows':[[t(co.SLIDE_ROOM['cell'])]*4]*6},{'kind':'diagram','title':title,'text':t(180),'img':svg(360,900),'w':360,'tall':True},{'kind':'diagram','title':title,'text':t(180),'img':svg(1100,300),'w':1100,'tall':False},
                {'kind':'table','title':title,'rows':[['LIVING_MEMORY_MAINTENANCE_CHILD_PROCESS']*4]*6},{'kind':'table','title':title,'rows':[['Name','A','B','C']]+[['x','1,234,567.89 ms','1,234,567.89 ms','1,234,567.89 ms']]*5},
                {'kind':'timeline','title':title,'entries':entries(5)},{'kind':'facts','title':title,'entries':[{'metric':'open_items','label':t(60),'value':12345}]*4}]
         prose={'kind':'prose','title':title,'text':t(co.BESIDE_MAX)}
         return [[b] for b in shown]+[[b,prose] for b in shown]+[[{'kind':'cards','title':title,'entries':[{k:v for k,v in e.items() if k!='when'} for e in entries(4)]}],[{'kind':'prose','title':title,'text':t(co.SLIDE_PROSE_MAX)}],[]]
     def page(self,slides):
-        model={'layout':'deck','form':'Slide deck','title':'A deck','summary':'What it holds.','project':'Hive','today':'2026-12-22','soon_days':7,
+        model={'layout':'deck','form':'Slide deck','title':'A deck','summary':'What it holds.','project':'Hive','today':'2026-12-22',
                'sections':[{'id':f's{k}','title':'Part','lead':'One headline that has about twelve words in it, and no more words.','blocks':b} for k,b in enumerate(slides)]}
         return cl.render_html(model,{'name':'Hive','logo':None,'off':False,'colors':None})
     def test_a_full_slide_of_every_kind_prints_on_one_page(self):

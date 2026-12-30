@@ -164,8 +164,10 @@ The file is append-only and never pruned; `log` keeps the last row of each sessi
 ```mermaid
 flowchart LR
   R["request"] --> P["pick_layout"]
-  P --> B["ComposeBuild: outline and section calls"]
-  B --> K["bake: facts, items, statuses"]
+  P --> B["ComposeBuild: brief and section calls"]
+  B --> V["review call"]
+  V -->|findings, once| B
+  V --> K["bake: facts, items, statuses"]
   K -->|fixed layout| L["compose_layouts.render_html"]
   K -->|free| D["compose_design: design call and checks"]
   L --> F["HTML, PDF or PNG"]
@@ -173,6 +175,8 @@ flowchart LR
 ```
 
 - `core/compose.py` holds the layouts, the section policy and schema, `validate_section`, the scope and `ComposeBuild`, a subclass of `wiki_agent.Build`. The model cites notes with markers while it writes. `strip_citations` removes them after the checks, so no format can show a source.
+- `ComposeBuild.run` goes from the brief (`outline`) to the sections (`write`), the `review` and the rewrites. The run state keeps the brief's facts and names, the findings of each section (`fix`), the count of reviews and what stays wrong (`left`), so a stop at any step continues there.
+- `check_shown` and `check_code` compare the numbers and the code of a shown block with the one note that it names. `core/compose_charts.py` draws a chart as SVG.
 - `bake` fills in the values as of the export date and copies only what the page shows. The page source therefore holds no note ref and no unlisted action item.
 - `core/compose_layouts.py` draws the fixed layouts, and `core/compose_deck.py` holds the styles, drawings and script of the deck. The content security policy blocks the network and allows only ALM's scripts, by hash. Mermaid sources are drawn before the export in one browser run and cached under `.cache/diagrams/`.
 - `core/compose_design.py` takes a body fragment and CSS from the design call. `Markup` parses it and writes it again from an allow-list, `check_css` refuses anything that loads, and `check_facts` refuses a figure that the checked sections do not hold. `layout_problem` measures the page at 390 and 1280 pixels. A refused design gets one more call.

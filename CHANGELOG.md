@@ -4,6 +4,16 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ## [Unreleased]
 
+### Features
+
+- **Compose, one story:** `compose` now reads the notes before it plans. It settles the reader, the answer and the facts that every section must agree on, and gives each section one claim. A review then reads the whole document, and only the sections with a fault are written again. A fault that stays is named in `warnings`. Opus writes the brief and the review, so a document costs more than before.
+- **Compose, more to show:** every page layout can hold key figures, charts, a comparison of options, numbered steps with commands, callouts, code, tables, flow drawings and Mermaid diagrams. ALM checks each number, command and diagram against the note it comes from.
+
+### Changed
+
+- `pdf suggest` offers the composed report first for "a report" or "an overview", or when the request names a reader. The `project` template is now called a notes printout, and a request for a printout still gets it.
+- A composed status page has no "items done" ring, because ticked items do not measure progress. A count of no risk notes or bug notes, and an empty item list, are left out.
+
 ## [2.0.0] - 2026-12-27
 
 ALM files new notes in folders by project and topic. A model can write a finished deck, page or report from the notes. You can move a whole store to another machine and import notes from other tools. The number is 2.0.0 because `views` and `pdf agent` are gone: see Removed before you upgrade.

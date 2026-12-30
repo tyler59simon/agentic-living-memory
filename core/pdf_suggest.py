@@ -10,11 +10,11 @@ import re
 from .compose import FREE_SIGNALS, LAYOUTS
 
 SIGNAL = 10        # points for each signal phrase in the request
-AUDIENCE = 5       # extra points for the composed decision log when the request names a reader
+AUDIENCE = 5       # extra points for the composed decision log and report when the request names a reader
 THIN = -5          # a kind whose material is thin (a roadmap with no dated notes, an architecture with no map or diagram)
 
 KINDS = {
-    'template:project': 'Project report (structured)',
+    'template:project': 'Notes printout of one project (structured)',
     'template:decisions': 'Decision log (structured)',
     'template:runbooks': 'Runbook handbook (structured)',
     'template:notes': 'Selected notes (structured)',
@@ -23,7 +23,7 @@ KINDS = {
     'session': 'Session document (Markdown the agent writes)',
 }
 SIGNALS = {
-    'template:project': ('report', 'overview', 'full picture', 'project summary'),
+    'template:project': ('printout', 'print the notes', 'print the project', 'export the notes', 'full export', 'full picture'),
     'template:decisions': ('decision', 'decided', 'why we chose', 'why did we', 'adr', 'policy', 'policies', 'rationale', 'trade-off', 'tradeoff'),
     'template:runbooks': ('runbook', 'how to', 'how do i', 'steps', 'procedure', 'playbook', 'checklist'),
     'template:notes': ('these notes', 'notes on', 'notes about', 'the notes for'),
@@ -131,7 +131,7 @@ def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, 
     add('template:project', [['pdf', 'export', '--template', 'project', '--project', project or '', '--cover', '--contents']],
         need=none or whole or (None if project else 'needs --project: the report covers one project') or (
             None if report else 'no brief, context, map, decision, policy, status, bug, risk or open plan in scope: the report would be empty'),
-        base=2 if project else 0, reasons=['covers the whole project: overview, codebase, decisions, open work and known issues'] if project else [])
+        base=2 if project else 0, reasons=['prints the notes of the project as they are, in chapters: overview, codebase, decisions, open work and known issues'] if project else [])
     add('template:decisions', [['pdf', 'export', '--template', 'decisions', *proj, '--cover', '--contents']],
         need=none or whole or (None if has('decision', 'policy', 'preference') else 'no decision, policy or preference notes in scope'))
     add('template:runbooks', [['pdf', 'export', '--template', 'runbooks', *proj, '--cover', '--contents']],
@@ -155,6 +155,8 @@ def suggest(domain, root, request, project=None, refs=(), query=None, limit=30, 
         base, reasons = 0, []
         if layout == 'report':
             base, reasons = 1, ['written to the request from up to 60 notes']
+            if _hits(text, READERS):
+                base, reasons = base + AUDIENCE, [*reasons, 'names a reader, and a printout of notes is not written for one']
         elif layout == 'decisions' and _hits(text, READERS):
             base, reasons = AUDIENCE, ['names a reader, so a log written for them beats the plain one']
         add(f'compose:{layout}', [['compose', request, '--layout', layout, *sources, '--format', 'pdf']], paid=True, budget=DEFAULT_BUDGET,

@@ -26,7 +26,7 @@ flowchart TD
 
 | Kind | What it prints | Cost |
 | --- | --- | --- |
-| `template:project`, `template:decisions`, `template:runbooks`, `template:notes`, `template:wiki` | Notes in a fixed layout, with no model | Free |
+| `template:project`, `template:decisions`, `template:runbooks`, `template:notes`, `template:wiki` | The notes as they are in a fixed layout, with no model | Free |
 | `compose:status`, `compose:report` and the other seven layouts | A document that a model writes to the request | Paid |
 | `session` | Markdown the agent wrote in the session | Free |
 
@@ -51,6 +51,7 @@ choices:
 ```
 
 - **Scope:** `--project SLUG` limits the notes to one project. `--ref REF` and `--query Q` pick notes. Then the templates that print a whole project or domain are not viable. `template:notes` prints exactly the notes picked. A composed document uses only what `--query` finds, but it can add other notes to a `--ref`.
+- **Reports:** "a report" or "an overview" gets the composed document. Ask for "a printout" to get the notes of a project as they are.
 - **Ties:** a free kind wins a tie.
 - **Not viable:** a kind with no notes to print, or one that would fail, has no commands and gives the reason.
 

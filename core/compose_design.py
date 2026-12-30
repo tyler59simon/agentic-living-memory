@@ -206,16 +206,27 @@ def check_css(css, fonts=False):
 _NUMBER = re.compile(r'(?<![\w.,#])\d[\d,.]*\d%?|(?<![\w.,#])\d%?')
 
 
+def _texts(value, tokens=False):
+    """Every text and number in a block. The values of a facts block are left out (tokens): the page names them as tokens."""
+    if isinstance(value, dict):
+        return [t for k, v in value.items() if not (tokens and k == 'value') for t in _texts(v, tokens)]
+    if isinstance(value, list):
+        return [t for v in value for t in _texts(v, tokens)]
+    if value is None or isinstance(value, bool):
+        return []
+    return [str(value), f'{value:,}'] if isinstance(value, (int, float)) else [value]
+
+
 def content_text(model):
     """Every text of the content, as one string: what the page may say."""
     out = [model['title'], model['summary'], model['project'] or '', model['form'], model['today']]
     for s in model['sections']:
         out += [s['title'], s['lead']]
         for b in s['blocks']:
-            out += [b.get('title') or '', b.get('text') or '', b.get('src') or '', str(b.get('total') or '')]
-            for e in b.get('entries') or ():
-                out += [str(v) for k, v in e.items() if k != 'value' and v not in (None, '', []) and not isinstance(v, bool)]
-                out += [t for t in e.get('tags') or ()]
+            out += _texts({k: v for k, v in b.items() if k not in ('kind', 'img', 'metric')}, b['kind'] == 'facts')
+            if b['kind'] in ('figures', 'chart', 'compare'):   # a page prints a number with its unit
+                out += [f'{n}{gap}{unit}' for e in b['entries'] for unit in [e.get('unit') or b.get('unit')] if unit
+                        for v in e.get('values') or [e['value']] for n in (v, f'{v:,}') for gap in ('', ' ')]
     return '\n'.join(out)
 
 

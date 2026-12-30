@@ -17,7 +17,7 @@ from .common import atomic_write, file_lock
 from .repository import canonical_json, now, read_json
 
 PREFIX = 'job-'
-KINDS = ('maintenance', 'wiki-outline', 'wiki-place', 'wiki-page', 'compose-outline', 'compose-section', 'compose-design', 'digest', 'retrieval-labels', 'note-restructure')
+KINDS = ('maintenance', 'wiki-outline', 'wiki-place', 'wiki-page', 'compose-outline', 'compose-section', 'compose-review', 'compose-design', 'digest', 'retrieval-labels', 'note-restructure')
 SHOW_CHARS = 60000   # packet characters per job show; --offset pages through a longer one
 ANSWER_MAX = 512 * 1024
 INSTRUCTIONS = ('This is model work Living Memory would otherwise send to a tool-free `claude -p` call. Follow the policy as your instructions. '

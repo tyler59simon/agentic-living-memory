@@ -105,14 +105,15 @@ TOPICS={
  'history':('Operation history',"History: CMD log [--project P] [--since DATE]."),
  'pdf':('Pick and write the right kind of document: PDF, deck, page or graphic',
   "PDF: when the user asks for a PDF, follow CMD help pdf: it picks the kind (CMD pdf suggest) and prints it."
-  "\nWhen the user asks for a deck, a page, an infographic or another document and names no PDF, run CMD compose '<the user's words>' [--project SLUG] [--format html|pdf|png] [--out PATH]. It is paid, so the harness asks the user first; --dry-run counts the calls. After you edit the file, run CMD compose --check FILE. Read the document before you hand it over: it repeats what the notes say, also when a note is out of date."
+  "\nWhen the user asks for a deck, a page, an infographic or another document and names no PDF, run CMD compose '<the user's words>' [--project SLUG] [--format html|pdf|png] [--out PATH]. It is paid, so the harness asks the user first; --dry-run counts the calls. After you edit the file, run CMD compose --check FILE. Read the document before you hand it over: it repeats what the notes say, also when a note is out of date. Tell the user what warnings says."
+  "\nWhen the user names compose, run CMD compose (with --format pdf for a PDF). Never write the document yourself and print it with CMD pdf print in its place. If compose cannot run, say why and ask."
   "\nWhen the user asks for a PDF of what they are working on (or part of it, or about it), choose the kind yourself and print it without asking; afterwards say which kind you chose and why, the runner-up, what it cost, and where the file is."
   "\n1. Work the notes do not hold yet: if it is durable (a decision, plan, design or fix a later session needs), capture it first, then export the notes. If it is a one-off (a summary of this session, a quick write-up), write it as Markdown and print it as a session document (step 4)."
   "\n2. Run CMD pdf suggest --request '<the user's words>' with the narrowest scope you know: --project SLUG, --ref REF (repeatable) or --query 'words'. It ranks every kind from the request's words and the notes in scope, with reasons, cost and the commands to run (argument lists after CMD)."
   "\n3. Run the commands of the top viable choice in order. Add --out PATH (in the working folder or your scratchpad) to the last command to put the PDF where the user wants it. A choice with paid: true calls a model (budget_usd is its cap); the harness asks the user to approve it."
   "\n4. Session document: write Markdown (a '# Title' line, then '## ' sections; tables, code and ```mermaid diagrams print) to a file in your scratchpad, then CMD pdf print --file PATH [--project SLUG] [--cover] [--out PATH]."
   "\nThe kinds:"
-  "\n  template:project  project report: overview, codebase, decisions, open work and known issues of one project (free)"
+  "\n  template:project  notes printout: the notes of one project as they are, in chapters (free; for a report that somebody reads, take compose:report)"
   "\n  template:decisions  decision log: decisions, policies and preferences, newest first (free)"
   "\n  template:runbooks  runbook handbook: step-by-step procedures (free)"
   "\n  template:notes  selected notes: the notes picked by --ref or --query, as they are (free)"

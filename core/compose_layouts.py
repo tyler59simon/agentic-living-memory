@@ -7,7 +7,7 @@ ever put into markup unescaped, and the page's policy allows only the scripts be
 
 Every layout has its own first screen and section style:
 
-- status: an executive brief. The first screen holds a done-versus-open ring and the first facts block.
+- status: an executive brief. The first screen holds the first figures.
 - decisions: a ledger. One search and status filter drives every register table on the page.
 - roadmap: lanes. A dated track across the first screen shows every timeline entry, coloured by its section.
 - onboarding: a guidebook. A route of numbered stops with reading times.
@@ -32,18 +32,19 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from . import compose_deck, wiki
+from . import compose_charts, compose_deck, wiki
 from .brand import best, contrast, mix, readable
 from .common import atomic_write
 from .web_assets import ALM_LOGO_SVG, MERMAID_RUNTIME_JS, MERMAID_VERSION, asset, font_face, mermaid_script, script_json
 
 FONT = '"Plus Jakarta Sans Variable","Segoe UI",system-ui,-apple-system,sans-serif'
 EMERALD = {'primary': '#002d2a', 'accent': '#7ecf1c', 'background': '#f5f5f5'}   # what a free design gets when no brand colours are set
+TONE_LABELS = {'decision': 'Decision needed', 'warning': 'Warning', 'verdict': 'Verdict'}
 LANES = ['#7ecf1c', '#8fe3bd', '#f0c24b', '#7cc7e8', '#ff8f7a', '#3fc1a6']
 
 CSS = '''
 :root{color-scheme:dark;--bg:#002d2a;--deep:#00211f;--panel:#0c3835;--panel2:#134540;--line:#1f4a46;--line2:#2f605a;--ink:#f2f7f5;--sub:#cfe0dc;--muted:#9fb8b4;
---accent:#7ecf1c;--on-accent:#062a1f;--mint:#8fe3bd;--teal:#3fc1a6;--gold:#f0c24b;--coral:#ff8f7a;--sky:#7cc7e8;--code:#001f1c;--warn-bg:#3b3410;--warn-line:#8a7420;--warn-ink:#f6dc84;
+--accent:#7ecf1c;--on-accent:#062a1f;--mint:#8fe3bd;--teal:#3fc1a6;--gold:#f0c24b;--coral:#ff8f7a;--sky:#7cc7e8;--code:#001f1c;--mark:#7ecf1c;--stop:#ff8f7a;--sheet:#0c3835;--warn-bg:#3b3410;--warn-line:#8a7420;--warn-ink:#f6dc84;
 --font:@@FONT@@;--mono:ui-monospace,"Cascadia Code",Consolas,monospace;--serif:Charter,"Iowan Old Style","Palatino Linotype",Georgia,serif}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%;scroll-padding-top:24px}
@@ -90,6 +91,20 @@ img{max-width:100%}
 .tile .v.date{font-size:clamp(17px,1.6vw,21px);line-height:1.5;padding-top:.3rem;white-space:nowrap}
 .tile .l{color:var(--muted);font-size:.9rem}
 .tile.bad .v{color:var(--coral)}.tile.warn .v{color:var(--gold)}
+.tile .v small{font-size:.5em;font-weight:600}.tile .n{font-weight:650}
+.table-scroll{overflow-x:auto}
+.matrix{border-collapse:collapse;width:100%;min-width:min(100%,34rem)}
+.matrix th{text-align:left;vertical-align:bottom;font-size:.85rem;color:var(--muted);font-weight:600;padding:.6rem .8rem;border-bottom:2px solid var(--line2)}
+.matrix td{text-align:left;vertical-align:top;padding:.7rem .8rem;border-bottom:1px solid var(--line);color:var(--sub);overflow-wrap:break-word;min-width:6.5rem}
+.matrix td:first-child{font-weight:650;color:var(--ink)}.matrix td .chip{margin-left:.5rem}
+.matrix .pick td{background:var(--panel);border-bottom-color:var(--accent)}
+.steps{list-style:none;counter-reset:step;margin:0;padding:0;display:flex;flex-direction:column;gap:1.3rem;max-width:72ch}
+.steps li{counter-increment:step;position:relative;padding-left:3rem;display:flex;flex-direction:column;gap:.4rem}
+.steps li::before{content:counter(step);position:absolute;left:0;top:-.1rem;width:2rem;height:2rem;display:grid;place-items:center;border-radius:.4rem;background:var(--accent);color:var(--on-accent);font-weight:750}
+.steps h4{margin:0;font-size:1.05rem}.steps p{margin:0;color:var(--sub)}.steps .win{padding:.8rem 1rem;font-size:.86rem}
+.callout{background:var(--panel2);border:1px solid var(--accent);border-radius:.6rem;padding:1rem 1.2rem;max-width:72ch}
+.callout strong{display:block;color:var(--accent);margin-bottom:.2rem}.callout p{margin:0}
+.callout.warning{border-color:var(--gold)}.callout.warning strong{color:var(--gold)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:1rem}
 .card{background:var(--panel);border-radius:1rem;padding:1.1rem 1.2rem;display:flex;flex-direction:column;gap:.5rem;overflow-wrap:anywhere}
 .card h4{margin:0;font-size:1.05rem;line-height:1.3}
@@ -119,7 +134,6 @@ img{max-width:100%}
 .register td.date{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted);width:7.5rem}
 .register td.why{color:var(--sub)}
 .tools{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
-.empty{color:var(--muted);margin:0}
 .plate{margin:0;background:var(--panel);border-radius:1rem;padding:clamp(12px,2vw,24px)}
 .plate-scroll{overflow-x:auto}
 .plate-scroll img{display:block;margin:0 auto;height:auto;width:100%}
@@ -155,15 +169,12 @@ details.menu .toc{padding:0 .5rem .7rem}
 /* status: an executive brief */
 html[data-layout=status] .hero{background:var(--deep)}
 .brief{display:grid;grid-template-columns:minmax(0,1fr);gap:2rem;align-items:center}
-.health{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.5rem;align-items:center}
-.ring{width:clamp(130px,16vw,190px);height:auto;display:block}
-.ring .track{stroke:var(--line2)}.ring .done{stroke:var(--accent)}
-.ring text{fill:var(--ink);font:700 22px var(--font)}.ring .rl{fill:var(--muted);font:500 10px var(--font)}
+.health{display:grid;grid-template-columns:minmax(0,1fr);gap:1.5rem;align-items:center}
 .health .tiles{grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr))}
 @media (min-width:1000px){.brief{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 html[data-layout=status] .sec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:3rem}
 html[data-layout=status] .sec-head{position:sticky;top:1.2rem;align-self:start}}
-@media (max-width:600px){.health{grid-template-columns:minmax(0,1fr)}.health .ring{width:120px}.health .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){.health .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* decisions: a ledger */
 .mix{display:flex;height:14px;border-radius:999px;overflow:hidden;gap:2px;background:var(--line);max-width:40rem;margin-top:1.4rem}
@@ -217,7 +228,7 @@ html[data-layout=architecture] .hero-plate{margin-top:2rem}
 
 /* design: a design document on paper */
 html[data-layout=design] body{background:var(--deep)}
-.paper{--bg:#f6faf7;--panel:#e8f1ec;--panel2:#dce9e2;--line:#cfdcd5;--line2:#a9bfb5;--ink:#0b2b28;--sub:#244743;--muted:#4f6b66;--accent:#2f6b12;--deep:#e2ece7;--code:#e4ede8;--gold:#8a5a00;--coral:#a3341f;--warn-bg:#fbf0c8;--warn-line:#d4b24a;--warn-ink:#5a4300;
+.paper{--bg:#f6faf7;--panel:#e8f1ec;--panel2:#dce9e2;--line:#cfdcd5;--line2:#a9bfb5;--ink:#0b2b28;--sub:#244743;--muted:#4f6b66;--accent:#2f6b12;--deep:#e2ece7;--code:#e4ede8;--mark:#539a0c;--stop:#b5311a;--sheet:#fff;--on-accent:#fff;--gold:#8a5a00;--coral:#a3341f;--warn-bg:#fbf0c8;--warn-line:#d4b24a;--warn-ink:#5a4300;
 color-scheme:light;background:var(--bg);color:var(--ink);max-width:54rem;margin:clamp(0px,3vw,40px) auto;border-radius:clamp(0px,1.4vw,14px);padding:clamp(24px,5vw,64px) clamp(18px,5vw,72px);box-shadow:0 24px 60px rgba(0,0,0,.35)}
 .paper .brand{color:var(--ink)}
 .paper h1{font-size:clamp(32px,4.4vw,46px);line-height:1.08;letter-spacing:-.015em;margin:.6rem 0 1rem}
@@ -313,8 +324,7 @@ function itemRow(i){
 function items(b){
   var box=el('div','block-body'),ul=el('ul','items');
   b.entries.forEach(function(i){ul.appendChild(itemRow(i))});
-  if(!b.entries.length)box.appendChild(el('p','empty',{open:'No open items.',overdue:'Nothing is overdue.',due_soon:'Nothing is due in the next '+D.soon_days+' days.',done:'No items are done yet.',all:'No items.'}[b.state]));
-  else box.appendChild(ul);
+  box.appendChild(ul);
   if(b.total>b.entries.length)box.appendChild(el('p','more-count',b.entries.length+' of '+b.total+' shown'));
   return box;
 }
@@ -337,8 +347,27 @@ function diagram(b){
   if(b.text){var c=el('figcaption');inline(c,b.text);f.appendChild(c)}
   return f;
 }
-var DRAW={prose:prose,cards:cards,timeline:timeline,facts:facts,items:items,register:register,diagram:diagram};
-function block(b){var box=el('div','block block-'+b.kind);if(b.title)box.appendChild(el('h3',null,b.title));box.appendChild(DRAW[b.kind](b));return box}
+function numbers(b){
+  var g=el('div','tiles');
+  b.entries.forEach(function(e){var t=el('div','tile'),v=el('span','v',full(e.value)+(e.of?' of '+full(e.of):'')+(/^[%x]$/.test(e.unit||'')?e.unit:''));if(e.unit&&!/^[%x]$/.test(e.unit))v.appendChild(el('small',null,' '+e.unit));
+    t.appendChild(v);t.appendChild(el('span','n',e.title));if(e.text)t.appendChild(el('span','l',e.text));g.appendChild(t)});
+  return g;
+}
+function chart(b){var f=el('figure','plate'),im=el('img');im.src=b.img;im.alt='Chart: '+b.says;var sc=el('div','plate-scroll');sc.appendChild(im);f.appendChild(sc);return f}
+function matrix(b){
+  var box=el('div','table-scroll'),t=el('table','matrix'),h=el('thead'),body=el('tbody');
+  b.rows.forEach(function(r,k){var tr=el('tr',b.pick===k&&k?'pick':null);r.forEach(function(c,j){var d=el(k?'td':'th');inline(d,c);if(k&&!j&&b.pick===k)d.appendChild(el('span','chip ok','Chosen'));tr.appendChild(d)});(k?body:h).appendChild(tr)});
+  t.appendChild(h);t.appendChild(body);box.appendChild(t);return box;
+}
+function steps(b){
+  var ol=el('ol','steps');
+  b.entries.forEach(function(e){var li=el('li');li.appendChild(el('h4',null,e.title));if(e.text){var p=el('p');inline(p,e.text);li.appendChild(p)}if(e.command)li.appendChild(code({text:e.command}));ol.appendChild(li)});
+  return ol;
+}
+function callout(b){var a=el('aside','callout '+b.tone),p=el('p');a.appendChild(el('strong',null,b.title||D.tones[b.tone]));inline(p,b.text);a.appendChild(p);return a}
+function wideTable(b){var box=el('div','table-scroll');box.appendChild(table(b));return box}
+var DRAW={figures:numbers,chart:chart,matrix:matrix,steps:steps,callout:callout,scene:scene,compare:compare,code:code,table:wideTable,prose:prose,cards:cards,timeline:timeline,facts:facts,items:items,register:register,diagram:diagram};
+function block(b){var box=el('div','block block-'+b.kind);if(b.title&&b.kind!=='callout')box.appendChild(el('h3',null,b.title));box.appendChild(DRAW[b.kind](b));return box}
 // A section: its label (title), headline (lead) and blocks. opts.number puts a number before the title and opts.titled the title as the
 // heading, with the lead under it; opts.skip leaves out blocks already shown elsewhere.
 function section(s,opts){
@@ -381,18 +410,10 @@ function shell(){var app=document.getElementById('app');return app}
 function band(parent,cls){var b=el('div','band'+(cls?' '+cls:''));var i=el('div','inner');b.appendChild(i);parent.appendChild(b);return i}
 
 // ---- layouts ----
-function ring(done,total){
-  var f=total?done/total:0,r=52,c=2*Math.PI*r,s=sv('svg',{viewBox:'0 0 128 128','class':'ring',role:'img','aria-label':done+' of '+total+' items done'});
-  s.appendChild(sv('circle',{cx:64,cy:64,r:r,fill:'none','stroke-width':12,'class':'track'}));
-  s.appendChild(sv('circle',{cx:64,cy:64,r:r,fill:'none','stroke-width':12,'class':'done','stroke-linecap':'round','stroke-dasharray':(c*f)+' '+c,transform:'rotate(-90 64 64)'}));
-  var t=sv('text',{x:64,y:66,'text-anchor':'middle'});t.textContent=Math.round(f*100)+'%';s.appendChild(t);
-  var l=sv('text',{x:64,y:84,'text-anchor':'middle','class':'rl'});l.textContent='items done';s.appendChild(l);return s;
-}
 function statusPage(app){
   var hero=band(app,'hero'),grid=el('div','brief'),left=el('div');intro(left);meta(left);grid.appendChild(left);
-  var skip=[],f=firstBlock('facts'),right=el('div','health');
-  if(D.done+D.open)right.appendChild(ring(D.done,D.done+D.open));
-  if(f){skip.push(f.b);right.appendChild(facts(f.b))}
+  var skip=[],f=firstBlock('figures')||firstBlock('facts'),right=el('div','health');
+  if(f){skip.push(f.b);right.appendChild(DRAW[f.b.kind](f.b))}
   grid.appendChild(right);hero.appendChild(grid);
   var main=band(app);var list=el('main','sections');D.sections.forEach(function(s){list.appendChild(section(s,{skip:skip}))});main.appendChild(list);footNote(main);
 }
@@ -574,7 +595,11 @@ def render_html(model, brand):
     live = any(b['kind'] == 'diagram' and not b.get('img') for s in model['sections'] for b in s['blocks'])
     scripts = ([mermaid_script(), MERMAID_RUNTIME_JS] if live else []) + [JS]
     row = '' if brand.get('off') else f'<div class="brand" id="brand-row" hidden><span class="brand-logo" aria-hidden="true"></span><span>{esc(brand["name"])}</span></div>'
-    data = dict(model, lanes=lanes(colors), **({'diagram_vars': diagram_vars(colors)} if live else {}))
+    for b in (b for s in model['sections'] for b in s['blocks'] if b['kind'] == 'chart'):
+        # An image, so the drawing carries its own font. It stands on a plate, as a diagram does.
+        b['img'] = _image(compose_charts.svg(b, scheme(colors['background'], colors['accent']) if colors else BASE, font_face()))[0]
+        b['says'] = compose_charts.words(b)
+    data = dict(model, lanes=lanes(colors), tones=TONE_LABELS, **({'diagram_vars': diagram_vars(colors)} if live else {}))
     css = font_face() + CSS.replace('@@LOGO@@', brand.get('logo') or ALM_LOGO_SVG).replace('@@FONT@@', FONT) + brand_css(colors)
     return (head(model['title'], css, scripts, f' data-layout="{esc(model["layout"])}"')
             + f'<body>{row}<div id="app"></div><noscript><p>This page needs JavaScript.</p></noscript>'
