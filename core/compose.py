@@ -15,6 +15,7 @@ A run that stops early (its budget is used, a call failed, or it waits for sessi
 <store>/.cache/compose/<run>.json until `compose --continue RUN` finishes it; a finished run deletes the file, and a file left for
 KEEP_DAYS is deleted by the next compose."""
 from __future__ import annotations
+import copy
 import json
 import os
 import re
@@ -25,7 +26,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from . import wiki_agent as wa
-from .compose_deck import PICTURES
+from . import compose_research as research
+from .compose_pictures import PICTURES
 from .common import atomic_write, file_lock
 from .maintenance_state import MICRO, parse_usd
 from .repository import read_json
@@ -33,24 +35,31 @@ from .wiki_agent import (FOOTNOTE, LEAD_MAX, NOTE_KEY, PAGE_KEY, PAGE_TITLE_MAX,
                          TRUST, WRITING_RULES, WikiError, _blank_code, _clean, _entry, _items, _json, _keyed, _keys, _schema, _shape, _str,
                          _text, number_citations)
 
-RUN_VERSION = 2
+RUN_VERSION = 3
 KEEP_DAYS = 7
 FORMATS = ('html', 'pdf', 'png')
-AS_DRAWN = ('free', 'deck')   # layouts whose PDF is the page itself; core/pdf.py sets the others as a printed document
+AS_DRAWN = ('free', 'deck')   # layouts that take no cover, contents or paper size
 PDF_PAGE_MAX = 19_000         # CSS pixels: a PDF page ends at 200 inches
 REQUEST_MAX, QUERY_MAX, TITLE_MAX = 2_000, 500, 120
 TAGS_MAX, TYPES_MAX, NOTES_MAX = 12, 12, 60   # NOTES_MAX: notes offered to the outline; the refs are always among them
 SEARCH_LIMIT = 100
 WORDS_MIN, WORDS_MAX = 50, 5_000
-WRITE_MODEL, DESIGN_MODEL, DEFAULT_BUDGET = 'sonnet', 'opus', '3.00'
+WRITE_MODEL, DESIGN_MODEL, DEFAULT_BUDGET = 'sonnet', 'opus', '5.00'
 BLOCKS_MAX, BLOCK_TITLE_MAX, ENTRY_TEXT_MAX, PROSE_MAX, SLIDE_PROSE_MAX = 6, 100, 700, 6_000, 600
 READER_MAX, QUESTION_MAX, CLAIM_MAX, FACT_MAX, NAME_MAX, FACTS_MAX, NAMES_MAX, FINDINGS_MAX, PROBLEM_MAX = 200, 200, 240, 240, 60, 12, 12, 12, 600
-SLIDE = {'blocks': 2, 'cards': 4, 'timeline': 5, 'facts': 4, 'register': 4, 'text': 180, 'title': 50}   # a slide has to fit one screen
-THING_TITLE, THING_TEXT, BACK_MAX, LINK_MAX, BESIDE_MAX, CELL_LABEL = 30, 70, 50, 24, 200, 60
-CHART_LABEL, CELL_TEXT_MAX, MATRIX_ROWS, MATRIX_COLUMNS, COMMAND_LINES = 24, 240, 10, 5, 6
-# How many entries or rows (least, most), columns, characters of a cell, and lines and characters of code a shown block takes.
-SLIDE_ROOM = {'scene': (2, 5), 'compare': (2, 5), 'table': (2, 6), 'columns': 4, 'cell': 40, 'lines': 9, 'code': 420, 'figures': (2, 4), 'chart': (3, 13)}
-PAGE_ROOM = {'scene': (2, 5), 'compare': (2, 8), 'table': (2, 13), 'columns': 5, 'cell': 120, 'lines': 30, 'code': 2_000, 'figures': (2, 4), 'chart': (3, 13)}
+SLIDE = {'blocks': 3, 'cards': 4, 'timeline': 5, 'facts': 4, 'register': 4, 'steps': 4, 'text': 180, 'title': 50}   # a slide has to fit one screen
+THING_TITLE, THING_TEXT, BACK_MAX, LINK_MAX, BESIDE_MAX, CELL_LABEL = 30, 70, 50, 24, 140, 60
+SAY_MAX = 900   # characters of the speaker notes of a slide
+EXPLAINED, EXPLAIN_MAX = 5, 120   # numbered explanations beside a code block, and the characters of each
+CHART_LABEL, MARKERS = 24, 40   # MARKERS: room for the citation markers that a checked text still has
+# How many entries or rows (least, most), columns, characters of a cell, and lines and characters of code a shown block takes; then the
+# rows, columns and characters of a cell of a matrix, and the lines of a command.
+SLIDE_ROOM = {'scene': (2, 5), 'compare': (2, 5), 'table': (2, 9), 'columns': 5, 'cell': 60, 'lines': 14, 'code': 700, 'figures': (2, 4), 'chart': (3, 7),
+              'matrix': (2, 9), 'criteria': 5, 'words': 70, 'command': 2, 'filled': 900}   # filled: the characters of all cells of a table together
+PAGE_ROOM = {'scene': (2, 5), 'compare': (2, 8), 'table': (2, 13), 'columns': 5, 'cell': 120, 'lines': 30, 'code': 2_000, 'figures': (2, 4), 'chart': (3, 13),
+             'matrix': (2, 11), 'criteria': 5, 'words': 240, 'command': 6, 'filled': None}
+PAIRED = ('code', 'table', 'matrix', 'diagram', 'chart', 'compare', 'steps')   # two of these can share a slide
+PAIR_ROOM = {'lines': 12, 'filled': 560, 'explained': 5}   # for two blocks on one slide: lines of each code block, characters of a table, explanations of both
 SHOWN = ('scene', 'compare', 'code', 'table', 'figures', 'chart')   # drawn without citations, so each is checked against the note it names
 ENTRIES_MAX = {'cards': 12, 'timeline': 20, 'facts': 8, 'steps': 12, 'register': SOURCES_MAX, 'items': SOURCES_MAX}
 ITEMS_DEFAULT, ITEMS_MAX, SOON_DAYS = 8, 20, 7
@@ -68,12 +77,14 @@ METRICS = {
     'open_bugs': 'bug notes in scope',
     'last_updated': 'the date the most recently changed note in scope was updated',
 }
+ROW_NAMES = {'decision': 'Decision', 'policy': 'Rule', 'risk': 'Risk', 'bug': 'Problem', 'plan': 'Plan', 'preference': 'Preference'}   # what a row of a register is called
 METRIC_LABELS = {'open_items': 'Open items', 'done_items': 'Done items', 'overdue_items': 'Overdue', 'due_soon_items': f'Due within {SOON_DAYS} days',
                  'decisions': 'Decisions', 'open_risks': 'Open risks', 'open_bugs': 'Open bugs', 'last_updated': 'Last updated'}
 STATES = {'open': 'open items', 'overdue': 'open items past their due date', 'due_soon': f'open items due within {SOON_DAYS} days',
           'done': 'items ticked done', 'all': 'every item'}
 FORMS = {'column': 'amounts side by side', 'line': 'a change over time'}
 TONES = {'decision': 'a decision the reader must take', 'warning': 'something that can go wrong', 'verdict': 'the judgement the section comes to'}
+MARKS = {'avoid': 'a wrong example', 'use': 'the right one'}   # the tone of a code block
 PAGE_BLOCKS = ('figures', 'chart', 'compare', 'matrix', 'table', 'scene', 'diagram', 'steps', 'code', 'timeline', 'register', 'callout', 'cards', 'prose')
 BLOCK_KINDS = (*PAGE_BLOCKS, 'facts', 'items')
 VISUALS = ('figures', 'chart', 'compare', 'matrix', 'table', 'scene', 'diagram', 'steps', 'code', 'timeline')
@@ -87,6 +98,7 @@ def block_help(layout):
     """{kind: what the writer of a section is told about it}, with the limits of the layout."""
     room, pictures = _room(layout), '; '.join(f'{k} ({what})' for k, (what, _) in PICTURES.items())
     counts = lambda kind: f'{room[kind][0]} to {room[kind][1]}'
+    full = f', and all cells together at most {room["filled"]} characters' if room['filled'] else ''
     return {
         'prose': 'text: Markdown (paragraphs, lists, tables, `code`), cited with [N1] markers.',
         'cards': 'two to four parallel points of the same kind, never a way to list everything. entries: each {title, text, note}; text is one to three sentences cited with markers; note (optional) is the N key the card is about.',
@@ -96,13 +108,13 @@ def block_help(layout):
         'items': 'state (open, overdue, due_soon, done or all) and limit (1 to 20); entries (optional): {note} to show only those notes\' items. The page lists the items.',
         'scene': f'a row of things joined by arrows, for how something works or what changes. entries: {counts("scene")}, each {{picture, title, text, link}}; picture names the drawing of the thing; title says what it is, at most {THING_TITLE} characters; text (optional) is at most {THING_TEXT} characters; link (optional) is one to three words on the arrow to the next thing, or the word or when the next thing is an alternative: no arrow is drawn there. returns (optional): at most 2 arrows back, each {{from, to, label, stopped}}, where from and to are the numbers of the things (1 is the first), label is at most {BACK_MAX} characters and stopped is true when the way back is refused. note: the source it comes from. The drawings: {pictures}.',
         'compare': f'numbers side by side. entries: {counts("compare")}, each {{title, value, of}}; of is the total for a count such as 14 of 15, else null; unit (optional) is the unit of every value. Every number must stand in the source, and a count as 14/15 or 14 of 15. note: the source.',
-        'code': f'text: a real command, its output or a few lines of a file, copied word for word from the note, each line whole with every option, at most {room["lines"]} lines and {room["code"]} characters. Put $ and a space before a command. No markers. note: the source.',
-        'table': f'rows: {counts("table")} rows of 2 to {room["columns"]} cells, the first row being the header; a cell is at most {room["cell"]} characters, with no markers. For options or results side by side. note: the source.',
-        'diagram': 'note (an N key) and diagram (1 for that source\'s first ```mermaid block, 2 for its second ...); text (optional) is a caption. The page draws the diagram from the note.',
+        'code': f'text: a real command, its output or a few lines of a file, copied word for word from the note, each line whole with every option, at most {room["lines"]} lines and {room["code"]} characters. Put $ and a space before a command. No markers. tone (optional): avoid for a wrong example, use for the right one. entries (optional): up to {EXPLAINED} explanations, each {{title, text}}: title is a part of one line of the code, copied exactly; text says in at most {EXPLAIN_MAX} characters what the sources say about that line (its limit, its reason, what happens without it) or what the line plainly does. The page numbers the line and puts the text beside the code. note: the source.',
+        'table': f'rows: {counts("table")} rows of 2 to {room["columns"]} cells, the first row being the header; a cell is at most {room["cell"]} characters, with no markers{full}. For options or results side by side. note: the source.',
+        'diagram': 'note (an N key) and diagram (1 for that source\'s first ```mermaid block, 2 for its second ...), or the number of a picture that the packet lists for that source; text (optional) is a caption. The page draws the diagram, or places the picture, itself. You cannot see a picture: say no more about it than its source does.',
         'figures': f'the few numbers that matter most, large. entries: {counts("figures")}, each {{value, of, unit, title, text, note}}; value is a number the entry\'s note states; of is the total for a count such as 14 of 15, else null; unit is %, ms and the like, or null; title names the number; text says in at most {THING_TEXT} characters what it means for the reader, with no markers; note is the N key that states it.',
         'chart': f'one or two series of measured values. form: {" or ".join(f"{k} ({v})" for k, v in FORMS.items())}. rows: the header (what the labels are, then the name of each series), then 2 to {room["chart"][1] - 1} rows of a label (at most {CHART_LABEL} characters) and one plain number for each series, in the order they are drawn. unit (optional) is the unit of every value. title says what the chart shows. Every number must stand in the source. note: the source.',
-        'matrix': f'options against criteria, or risks with their effect, response and owner. rows: the header, then 1 to {MATRIX_ROWS} rows of 2 to {MATRIX_COLUMNS} cells; a cell is a few words or one short sentence, cited with markers, or - when nothing is known. pick (optional) is the number of the row that was chosen (1 is the first below the header).',
-        'steps': f'a procedure in order. entries: 1 to {ENTRIES_MAX["steps"]}, each {{title, text, command, note}}; title starts with the verb; text (optional) is one or two sentences, cited; command (optional) is what to run, copied word for word from the entry\'s note, at most {COMMAND_LINES} lines, with $ and a space before each command.',
+        'matrix': f'options against criteria, or risks with their effect, response and owner. rows: the header, then 1 to {room["matrix"][1] - 1} rows of 2 to {room["criteria"]} cells; a cell is a few words or one short sentence of at most {room["words"]} characters, cited with markers, or - when nothing is known{full}. pick (optional) is the number of the row that was chosen (1 is the first below the header).',
+        'steps': f'a procedure in order. entries: 1 to {_most(layout, "steps")}, each {{title, text, command, note}}; title starts with the verb; text (optional) is one or two sentences, cited; command (optional) is what to run, copied word for word from the entry\'s note, at most {room["command"]} lines, with $ and a space before each command.',
         'callout': f'the one thing not to miss, at most one in a section. tone: {", ".join(f"{k} ({v})" for k, v in TONES.items())}. text: one to three sentences, cited. title (optional).',
     }
 
@@ -111,10 +123,10 @@ def block_help(layout):
 # reader it names (a manager). `signals` pick the layout when --layout is not given; FREE_SIGNALS come first of all.
 LAYOUTS = {
     'deck': {
-        'label': 'Slide deck', 'sections': (3, 12), 'blocks': ('scene', 'compare', 'code', 'table', 'diagram', 'timeline', 'facts', 'cards', 'prose'), 'types': (),
+        'label': 'Slide deck', 'sections': (3, 24), 'blocks': ('scene', 'chart', 'compare', 'figures', 'matrix', 'code', 'table', 'diagram', 'timeline', 'steps', 'callout', 'facts', 'cards', 'prose'), 'types': (),
         'signals': ('slide', 'deck', 'presentation', 'talk', 'pitch', 'keynote'),
-        'request': 'A short slide deck, like a presentation: one idea per slide.',
-        'guidance': f"Each section is one slide, and a slide must fit one screen: its lead is the headline (one short sentence, at most 12 words) and it has one block that shows its point, with at most one short prose block beside it. Show the point instead of listing it. First look for what the sources let you show: a scene for how something works, moves or changes; compare for counts and measurements; code for a real command or its output; a table for options or results side by side; a diagram that a source holds; a timeline for dated steps; facts for the counts of the project. Use cards alone only when the points are parallel and none of these can show them. A picture must mean something: each thing in a scene is a thing the source names, and nothing is there to decorate. Do not use the same kind of block on more than two slides in a row. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. Keep prose under {SLIDE_PROSE_MAX} characters, and under {BESIDE_MAX} beside another block. Leave detail out: the speaker says it. Build an argument: the headlines, read alone in order, must tell the whole story. Begin with the problem or the change that makes the subject matter, then the answer, the evidence and the limits, and end with the decision or the next step."},
+        'request': 'A slide deck to present to its audience: one point on each slide, shown with the real examples, tables and diagrams.',
+        'guidance': f"Each section is one slide: its lead is the headline (one short sentence, at most 12 words), and under it stands the thing itself, not a description of it. Decide first what the deck is for. A deck that teaches or sets a rule (standards, a process, a tool, for engineers) shows on each slide what the audience will write, run, read or look up: the real request, response, contract, configuration or command as code, the full table of rules, codes, stages or gates, the diagram. A deck that asks for a decision shows the evidence, the options and the limits, and ends with the decision. Fill the slide with one thing, or with two that explain each other side by side: a wrong and a right example (two code blocks, tone avoid and tone use), a response and the table of its codes, a diagram of stages and the table of what each stage needs, a configuration and what it checks. Two blocks must make one point together, and share the room: code of at most {PAIR_ROOM['lines']} lines, a table of at most {PAIR_ROOM['filled']} characters, at most {PAIR_ROOM['explained']} explanations, and no prose beside explained code. When a source has an example, a table or a diagram for the point, show that and keep its rows and columns; never replace it with a scene, cards or figures. Go deep where the audience has to act: give each rule with its exact value, its real example, its exception and what happens when it is broken, and give a large subject several slides (the contract, the code that implements it, the errors, the check). Explain code with entries when a line needs it; a block of code that nobody explains is not enough for a rule. A technical deck for engineers with rich sources has 14 to 22 slides; a deck for a decision has 5 to 10. Use a scene only for a flow that no source shows as code or as a diagram, and figures only when the number is the point. Beside the blocks, at most one sentence of at most {BESIDE_MAX} characters, and only when it adds a rule that the blocks do not show; never repeat them in words. Cards and prose alone are a last resort. A slide has at most {SLIDE['cards']} cards or {SLIDE['timeline']} timeline entries, each with one sentence of at most 20 words. Give a subject two slides rather than drop what the audience needs. The headlines, read alone in order, must tell the whole story. Begin with why it matters to this audience, and end with what they do next and by when."},
     'onboarding': {
         'label': 'Onboarding guide', 'sections': (3, 12), 'blocks': BLOCK_KINDS, 'types': (),
         'signals': ('onboard', 'new contributor', 'new hire', 'newcomer', 'getting started', 'get started', 'ramp up', 'handover', 'hand over', 'handoff'),
@@ -144,7 +156,7 @@ LAYOUTS = {
         'label': 'Status', 'sections': (2, 6), 'blocks': BLOCK_KINDS, 'types': (),
         'signals': ('status', 'progress', 'sponsor', 'manager', 'stakeholder', 'leadership', 'executive'),
         'request': 'A one-screen status for a reader who does not know the details: where the project stands, what changed recently, what comes next, and the risks and blockers. Short and plain.',
-        'guidance': 'Lead with the verdict: on track, at risk or blocked, and the one reason. Then what changed since the last status and what it means; the decisions that the reader must take, each with its date (a decision callout); the risks and blockers with their effect, response and owner (a matrix); the next dates (a timeline). A blocker or a failed check that any source states belongs in the verdict: never call the work clear above a list of risks. Keep every section short. Use facts and items blocks only when the counts tell this reader something.'},
+        'guidance': 'The title and the answer give the verdict: on track, at risk or blocked, and the one reason. The sections give what changed since the last status and what it means; the decisions that the reader must take, each with its date (a decision callout); the risks and blockers with their effect, response and owner (a matrix); the next dates (a timeline). A blocker or a failed check that any source states belongs in the verdict: never call the work clear above a list of risks. The document fits one sheet of paper: at most five sections, each with one block, no prose block beside it, and one sentence of at most 25 words as its lead. The title and the answer above the sections carry the verdict and its reason, so no section says them again: the first section starts with the numbers or the change behind the verdict. A table has at most five rows, and a cell at most twelve words. Use facts and items blocks only when the counts tell this reader something.'},
     'report': {
         'label': 'Report', 'sections': (1, 24), 'blocks': PAGE_BLOCKS, 'types': (),
         'signals': ('report', 'overview', 'brief', 'explainer', 'write-up', 'writeup', 'memo', 'essay', 'article', 'white paper', 'handbook'),
@@ -173,9 +185,10 @@ FINDING_KINDS = {
     'emphasis': 'the text claims more than its evidence shows, or plays down a blocker or a risk',
     'unclear': 'a term, a name, an internal identifier or a sentence that this reader cannot understand',
     'headline': 'a lead that makes no point, or that its section does not support',
+    'unsupported': 'a rule, an exception, a cause, a consequence or a promise that no source states, also in speaker notes: the reader would act on something that nobody decided',
 }
 
-SERIOUS = ('contradiction', 'missing', 'emphasis')   # what a user must know when it stays: the result's warnings name it
+SERIOUS = ('contradiction', 'missing', 'emphasis', 'unsupported')   # what a user must know when it stays: the result's warnings name it
 
 
 def outline_policy(layout):
@@ -191,14 +204,18 @@ def outline_policy(layout):
 {READER}
 
 Task. The packet lists the candidate notes, each with its key (N1, N2, ...), title, type, tags, project, the date it was last updated, lead, headings and body (a body marked cut was shortened; do not guess the rest). Read them all, then decide the argument:
-- title: plain, at most {TITLE_MAX} characters.
+- title: what the document concludes, asks or teaches, in plain words, at most {TITLE_MAX} characters. Never only its form, its subject or its date, which the page prints beside it: "Version 2 is out, and one test blocks the launch", never "Status, 30 December".
 - reader: who reads this and what they already know. question: the one question they need answered.
 - answer: the answer in one or two sentences that stand on their own. It is printed under the title. State the conclusion with its main reason or limit, not what the document contains.
 - facts: the facts that several sections could state and must agree on, at most {FACTS_MAX}: the current version, the verdict or state, dates, key numbers, what is decided. Each names in notes the one to {FACT_NOTES} notes that state it; a figure or date that none of them holds makes the fact be left out. Notes conflict and grow old: compare them, keep the statement that holds today, and put the statement it replaces in outdated (null when there is none) so that no section repeats it.
 - names: one name for each person, product, part or term that the notes call by several names or that this reader does not know, at most {NAMES_MAX}, each with what it means in plain words.
-- sections: from {low} to {high} in reading order (P1, P2, ...). A section has a unique plain title (leave out [ ] | and #, and never count things in it: "Risks that need attention", not "Four risks"), a claim (one full sentence that makes the point the section proves; "Search finds exact words and misses reworded questions", never "Search results"), proof (the kind of block that shows the claim best), and the notes it will be written from, at most {SOURCES_MAX}. The claims, read in order, must tell the whole story with no gap and no repetition. Give each fact, example and figure one home. Within the first section, one sentence says what the subject is, for a reader who does not know it.
+- sections: from {low} to {high} in reading order (P1, P2, ...). A section has a unique plain title (leave out [ ] | and #, and never count things in it: "Risks that need attention", not "Four risks"), a claim (one full sentence that makes the point the section proves; "Search finds exact words and misses reworded questions", never "Search results"; at most 14 words, because it becomes the heading), proof (the kind of block that shows the claim best), and the notes it will be written from, at most {SOURCES_MAX}. The claims, read in order, must tell the whole story with no gap and no repetition. Give each fact, example and figure one home. Within the first section, one sentence says what the subject is, for a reader who does not know it.
 
-{p['guidance']}{visual} Say what is not known or not good when the notes say it: a document that hides a blocker is worthless to its reader. Leave words null when the request names no length. Use only the notes that serve the request; leave the others out of every section. Leave out what the notes name but do not explain, what somebody remarked in private or in passing, and how a decision came up, unless the request asks for it. A note marked required was named by the user: put each one in at least one section. {OBSOLETE} Leave obsolete notes out, except as history. Copy note keys exactly; never repeat a key within a list. State no number, date or name that the notes do not hold. {SENTENCE_CASE} When the packet has problem, your last answer was refused for that reason; answer again in full, with it fixed.
+{p['guidance']}{visual} Say what is not known or not good when the notes say it: a document that hides a blocker is worthless to its reader. Leave words null when the request names no length. Use only the notes that serve the request; leave the others out of every section. Leave out what the notes name but do not explain, what somebody remarked in private or in passing, and how a decision came up, unless the request asks for it. A note marked required was named by the user: put each one in at least one section. {OBSOLETE} Leave obsolete notes out, except as history.
+
+{research.FILES}
+
+Keys. Copy note keys exactly; never repeat a key within a list. State no number, date or name that the notes do not hold. {SENTENCE_CASE} When the packet has problem, your last answer was refused for that reason; answer again in full, with it fixed.
 
 {WRITING_RULES}"""
 
@@ -210,11 +227,16 @@ def review_policy(layout):
 
 {REQUEST}
 
-Task. The packet gives the request, the reader, their question, the answer the document must support, the agreed facts, the names, and the whole document as it will be printed. Read it from start to end as that reader. Each finding makes a section be written again, so report only what would make a careful reader doubt the document, misread it or miss its point. An empty list is the right answer for a sound document. Never report taste, wording that is merely plain, a detail that was left out on purpose, or that a section's title makes no point: a title is a label, and the lead under it makes the point. A title that its section contradicts is a fault: give the corrected one in title, which changes the title alone, and null in title for every other finding. When the packet has corrected, you have read this document before: these are the faults you found then, and their sections were written again. Report now only a fault of that list that still stands, or a contradiction that the new text brought in. Each finding names one section by its key, its kind, the problem (quote the words that are wrong, and name the other section by its title when two disagree) and the fix (what the section must say or stop saying). At most {FINDINGS_MAX}, the most serious first. The kinds:
+Task. The packet gives the request, the reader, their question, the answer the document must support, the agreed facts, the names, the sources that the sections were written from, and the whole document as it will be printed. Read it from start to end as that reader. Then compare each rule, exception, cause and consequence in it with the sources: they are what the writers had, and the reader does not see them. A plain rewording of a source, or a conclusion that its words make certain, is supported. A source with cut is shown in part: do not report a statement that its missing part may hold. Each finding makes a section be written again, so report only what would make a careful reader doubt the document, misread it or miss its point. An empty list is the right answer for a sound document. Never report taste, wording that is merely plain, a detail that was left out on purpose, or that a section's title makes no point: a title is a label, and the lead under it makes the point. A title that its section contradicts is a fault: give the corrected one in title, which changes the title alone, and null in title for every other finding. When the packet has corrected, you have read this document before: these are the faults you found then, and their sections were written again. Report now only a fault of that list that still stands, or a contradiction or an unsupported statement that the new text brought in. Each finding names one section by its key, its kind, the problem (quote the words that are wrong, and name the other section by its title when two disagree) and the fix (what the section must say or stop saying). At most {FINDINGS_MAX}, the most serious first. The kinds:
 {chr(10).join(f'- {k}: {v}' for k, v in FINDING_KINDS.items())}
-When two sections disagree, report the one that departs from the agreed facts. Judge only from the packet: never report that a statement is false because you believe something else.
+When two sections disagree, report the one that departs from the agreed facts. Judge only from the packet: never report that a statement is false because you believe something else, and never ask for a fact that no source holds. Say "no source states this" in a finding, and never describe or name a source.
 
 When the packet has problem, your last answer was refused for that reason; answer again in full, with it fixed."""
+
+
+SAY = f"""Speaker notes. say is what the presenter says while this slide is shown, at most {SAY_MAX} characters, cited like the rest: why the rule exists, what goes wrong without it, the example to walk through, and the question that this audience asks with its answer. Write it to be spoken, in short sentences. It holds the detail that would crowd the slide, and never reads the slide aloud. The audience does not see it.
+
+"""
 
 
 def section_policy(layout):
@@ -233,13 +255,15 @@ Task. Write the section described in the packet from its sources only, as part o
 
 Agreement. The packet's facts hold for the whole document. State them as they are given, never state what one marks as outdated, and never write anything that contradicts them, also when a source does: the source is older. An agreed fact needs no marker. Use the names as the packet gives them, and explain a term where the reader first meets it. Leave out internal identifiers, such as ticket or finding numbers, that mean nothing to this reader, an item that the sources name but do not explain, and private or passing remarks of people.
 
+{research.FILES}
+
 Blocks. Every block has the same fields; set the ones its kind uses and null the others. title is an optional short heading. This document allows these kinds:
 {kinds}
 Prose is at most {_prose_max(layout)} characters; a card, register or timeline text at most {_most(layout, 'text')}.
 
 Figures. The page fills in, from the notes, the value of every metric, each item list, the date and status of each register row, and each diagram. So never write a count of items or notes, an item's due date or owner, or a note's status in any text: use a facts or items block, or a register row, and let the page fill them in. The packet gives today's values so that your text does not contradict them. Metrics: {', '.join(f'{k} ({v})' for k, v in METRICS.items())}. Never draw a diagram yourself and never write a ```mermaid block: point a diagram block at a diagram a source already holds (the packet says how many each source has).
 
-Cite every claim: put a marker such as [N3] at the end of the sentence or clause it supports, using the source keys (N1, N2, ...) of the packet; use [N1][N2] for several sources. Never put a marker on a line of its own or after a table, list or code block. Cite every source marked required. The lead may carry markers too. Link another section as [[P4]] with a key from other_sections, only where a reader would want to follow it. Never write [^1] footnotes or a Sources section. Use only facts that are in the sources. Never invent a fact, command, path, name or date. Keep dates in the absolute form the notes use. Describe plans, pending steps and open action items as plans, never as done. When sources disagree and no agreed fact settles it, say so. A source marked cut was shortened to fit; do not guess what it left out. {SENTENCE_CASE} When the packet has problem, your last answer was refused for that reason. When it has findings, a reviewer read the whole document and found these faults in this section: previous is the text it had. Write the section again in full, fix every finding and keep what was right.
+{SAY if layout == 'deck' else ''}Cite every claim: put a marker such as [N3] at the end of the sentence or clause it supports, using the source keys (N1, N2, ...) of the packet; use [N1][N2] for several sources. Never put a marker on a line of its own or after a table, list or code block. Cite every source marked required. The lead may carry markers too. Link another section as [[P4]] with a key from other_sections, only where a reader would want to follow it. Never write [^1] footnotes or a Sources section. Use only facts that are in the sources. Never invent a fact, command, path, name or date. Never add a rule, an exception, a cause or a consequence that no source states, also not one that seems to follow: a reader would obey it. Leave the point out, or write - in the cell of a table. Keep dates in the absolute form the notes use. Describe plans, pending steps and open action items as plans, never as done. When sources disagree and no agreed fact settles it, say so. A source marked cut was shortened to fit; do not guess what it left out. {SENTENCE_CASE} When the packet has problem, your last answer was refused for that reason. When it has findings, a reviewer read the whole document and found these faults in this section: previous is the text it had. Write the section again in full, fix every finding and keep what was right.
 
 {WRITING_RULES}"""
 
@@ -247,6 +271,8 @@ Cite every claim: put a marker such as [N3] at the end of the sentence or clause
 def _most(layout, what):
     """The most blocks, characters of a title or of an entry's text, or entries of a block kind that a section of the layout may have."""
     most = {'blocks': BLOCKS_MAX, 'text': ENTRY_TEXT_MAX, 'title': BLOCK_TITLE_MAX, **ENTRIES_MAX}[what]
+    if layout == 'status' and what == 'blocks':   # a status fits one sheet of paper
+        return 2
     return min(most, SLIDE.get(what, most)) if layout == 'deck' else most
 
 
@@ -280,11 +306,11 @@ def section_schema(layout):
     back = _schema({'from': {'type': 'integer', 'minimum': 2}, 'to': {'type': 'integer', 'minimum': 1}, 'label': _str(BACK_MAX), 'stopped': {'type': 'boolean'}},
                    ['from', 'to', 'label', 'stopped'])
     thing = {'picture': choice(PICTURES), 'link': _str(LINK_MAX, null=True), 'value': number, 'of': number,
-             **({'unit': _str(12, null=True), 'command': _str(PROSE_MAX, null=True)} if 'steps' in kinds else {})}
-    cell = _str(CELL_TEXT_MAX if 'matrix' in kinds else room['cell'])
+             'unit': _str(12, null=True), 'command': _str(PROSE_MAX, null=True)}
+    cell = _str(max(room['words'], room['cell']))
     shown = {'unit': _str(12, null=True), 'returns': {'type': ['array', 'null'], 'maxItems': 2, 'items': back},
-             'rows': {'type': ['array', 'null'], 'maxItems': room['table'][1], 'items': {'type': 'array', 'minItems': 2, 'maxItems': room['columns'], 'items': cell}},
-             **({'form': choice(FORMS), 'tone': choice(TONES), 'pick': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': MATRIX_ROWS}} if 'matrix' in kinds else {})}
+             'rows': {'type': ['array', 'null'], 'maxItems': max(room['table'][1], room['matrix'][1]), 'items': {'type': 'array', 'minItems': 2, 'maxItems': max(room['columns'], room['criteria']), 'items': cell}},
+             'form': choice(FORMS), 'tone': choice((*TONES, *MARKS)), 'pick': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': room['matrix'][1] - 1}}
     entry = _schema({'title': _str(_most(layout, 'title'), null=True), 'text': _str(_most(layout, 'text'), null=True), 'when': _str(10, null=True),
                      'note': _str(8, NOTE_KEY, null=True), 'metric': choice(METRICS), **thing},
                     ['title', 'text', 'when', 'note', 'metric', *thing])
@@ -293,8 +319,9 @@ def section_schema(layout):
                      'entries': {'type': ['array', 'null'], 'maxItems': SOURCES_MAX, 'items': entry},
                      'state': choice(STATES), 'limit': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': ITEMS_MAX}, **shown},
                     ['kind', 'title', 'text', 'note', 'diagram', 'entries', 'state', 'limit', *shown])
+    say = {'say': _str(SAY_MAX)} if layout == 'deck' else {}
     return _schema({'lead': _str(LEAD_MAX), 'blocks': {'type': 'array', 'minItems': 1, 'maxItems': _most(layout, 'blocks'), 'items': block},
-                    'cited': {'type': 'array', 'maxItems': SOURCES_MAX, 'items': _str(8, NOTE_KEY)}}, ['lead', 'blocks', 'cited'])
+                    'cited': {'type': 'array', 'maxItems': SOURCES_MAX, 'items': _str(8, NOTE_KEY)}, **say}, ['lead', 'blocks', 'cited', *say])
 
 
 # ---- diagrams and dates in note bodies
@@ -454,13 +481,17 @@ def strip_citations(text, inline=False):
     return ''.join(out)
 
 
+_PERCENTILE = re.compile(r'(?i)\bp(\d\d(?:\.\d+)?)\b')   # p95 is the time that 95% of the requests stay under
+
+
 def check_figures(text, held):
     """Refuse a date or a number in written text that its sources (held) do not state. Whole numbers of one or two digits pass: a count
     of a short list or a step is the model's own."""
     from .compose_design import _NUMBER
     from .fact_check import _DATE
     value = lambda n: n.rstrip('%.,').replace(',', '')
-    known = {value(n) for n in _NUMBER.findall(held)}
+    share = _PERCENTILE.findall(held)
+    known = {value(n) for n in _NUMBER.findall(held)} | set(share) | ({'100'} if share else set())
     lost = [d for d in dict.fromkeys(_DATE.findall(text)) if d not in held]
     lost += [n for n in dict.fromkeys(m.rstrip('.,') for m in _NUMBER.findall(text)) if not re.fullmatch(r'\d{1,2}', n) and value(n) not in known]
     if lost:
@@ -512,6 +543,13 @@ def code_lines(text):
     return found
 
 
+def _in_prose(line, source):
+    """Whether a sentence of the source shows this path or call as its last words, or before a comma or a stop: `never /a/b/c.` A command
+    that goes on in the source is not whole, so it does not count."""
+    from .fact_check import _FENCE
+    return bool(re.search(r'[/_=({<]', line) and re.search(r'(?m)(?:^|(?<=[\s:("\']))' + re.escape(line) + r'(?=[.,;:)"\']*(?:$|(?<=[.,;:)"\'])\s))', _FENCE.sub('\n', source)))
+
+
 def check_code(body, source, where, lines_max, chars_max):
     """Code or a command that a block shows, each line of it held by the note (source) as it is."""
     lines = [line.rstrip() for line in body.strip('\r\n').replace('\r', '').split('\n')] if isinstance(body, str) else []
@@ -519,7 +557,7 @@ def check_code(body, source, where, lines_max, chars_max):
         raise WikiError(f'{where}: code is 1 to {lines_max} lines of at most {chars_max} characters together')
     known, shifts = code_lines(source), None
     for line in filter(None, (_PROMPT.sub(r'\1', x.expandtabs(4)) for x in lines)):
-        indents = known.get(line.strip())
+        indents = known.get(line.strip()) or ({None} if _in_prose(line.strip(), source) else None)
         if indents is None:
             raise WikiError(f'{where}: its note does not hold the line {line.strip()[:60]!r}; copy each line of code whole and word for word, with every option')
         if None not in indents:
@@ -528,6 +566,18 @@ def check_code(body, source, where, lines_max, chars_max):
     if shifts is not None and not shifts:
         raise WikiError(f'{where}: the lines of code are not indented as in its note')
     return '\n'.join(lines)
+
+
+def _holder(body, note, each):
+    """The key of the source that holds every line of some code: the named one, or else another that does. A contract often stands in a
+    repo and in a wiki page."""
+    for key in (note, *(k for k in each if k != note)):
+        try:
+            check_code(body, each[key], '', 10_000, 1_000_000)
+            return key
+        except WikiError:
+            pass
+    return note
 
 
 def _measured(value, total, source, where):
@@ -543,11 +593,35 @@ def _measured(value, total, source, where):
 
 def check_words(words, source, where):
     """Words drawn without a citation: every figure, date and count in them stands in the note."""
-    counts = stated(source)[1]
+    counts = stated(source)[1] | {(float(n), 100.0) for n in _PERCENTILE.findall(source)}
     for a, z in (pair for w in words for pair in stated(w)[1]):
         if (a, z) not in counts:
             raise WikiError(f'{where}: its note does not state {a:g}/{z:g}')
     check_figures('\n'.join(words), source)
+
+
+def _filled(rows, where, most):
+    size = sum(len(re.sub(r'\s*\[N[0-9]+\]', '', str(c))) for x in rows for c in x)
+    if most and size > most:
+        raise WikiError(f'{where}: the cells of a table on a slide hold at most {most} characters together, and these hold {size}; shorten the cells, or show fewer rows or columns')
+    return rows
+
+
+def _check_pair(raw):
+    """Two shown blocks share one slide, so each has less room than alone. Explanations take the place of the line under them."""
+    pair = [b for b in raw if b['kind'] in PAIRED]
+    if len(pair) < 2:
+        return
+    explained = sum(len(b.get('entries') or []) for b in pair if b['kind'] == 'code')
+    if any(b['kind'] == 'code' and str(b.get('text')).strip().count('\n') >= PAIR_ROOM['lines'] for b in pair):
+        raise WikiError(f'code that shares a slide has at most {PAIR_ROOM["lines"]} lines; show the lines that matter, or show the code alone')
+    if explained > PAIR_ROOM['explained']:
+        raise WikiError(f'two blocks that share a slide have at most {PAIR_ROOM["explained"]} explanations together')
+    if explained and any(b['kind'] in ('prose', 'callout') for b in raw):
+        raise WikiError('explained code that shares a slide has no prose or callout beside it: the explanations say what matters')
+    for b in pair:
+        if b['kind'] in ('table', 'matrix'):
+            _filled(b['rows'], 'the table that shares a slide', PAIR_ROOM['filled'])
 
 
 def _rows(b, where, rows, columns):
@@ -558,9 +632,9 @@ def _rows(b, where, rows, columns):
     return found
 
 
-def check_shown(kind, b, out, source, where, layout):
-    """The checked fields of a scene, compare, code, table or chart block. Its words are drawn without citations, so its figures and code
-    must stand in the note that the block names (source) as they are."""
+def check_shown(kind, b, out, source, where, layout, held=None):
+    """The checked fields of a scene, compare, code, table or chart block. Its words are drawn without citations, so its measured values and
+    its code must stand in the note that the block names (source) as they are, and the figures in its words in any source of the section (held)."""
     room, entries, words = _room(layout), b.get('entries') or [], []
     if kind in ('scene', 'compare') and not room[kind][0] <= len(entries) <= room[kind][1]:
         raise WikiError(f'{where} ({kind}) needs {room[kind][0]} to {room[kind][1]} entries')
@@ -593,6 +667,21 @@ def check_shown(kind, b, out, source, where, layout):
         words = [e['title'] for e in out['entries']]
     elif kind == 'code':
         out['text'] = check_code(b.get('text'), source, where, room['lines'], room['code'])
+        if len(entries) > EXPLAINED:
+            raise WikiError(f'{where}: at most {EXPLAINED} explanations of code')
+        out['entries'], lines = [], out['text'].split('\n')
+        for e in entries:
+            part = str(e.get('title') or '').strip()
+            line = next((i for i, x in enumerate(lines) if part and part in x), None)
+            if line is None:
+                raise WikiError(f'{where}: no line of the code holds {part[:60]!r}; copy the title of an explanation from one line')
+            out['entries'].append({'line': line, 'text': _label(e.get('text'), f'an explanation in {where}', EXPLAIN_MAX)})
+        out['entries'].sort(key=lambda e: e['line'])
+        words = [e['text'] for e in out['entries']]
+        if b.get('tone') not in (None, *MARKS):
+            raise WikiError(f'{where}: the tone of code is one of ' + ', '.join(MARKS) + ', or null')
+        if b.get('tone'):
+            out['tone'] = b['tone']
     elif kind == 'chart':
         if b.get('form') not in tuple(FORMS):
             raise WikiError(f'{where}: the form of a chart is one of ' + ', '.join(FORMS))
@@ -607,9 +696,9 @@ def check_shown(kind, b, out, source, where, layout):
             out['entries'].append({'title': _label(label, f'a label in {where}', CHART_LABEL), 'values': values})
         words = [*out['series'], *(e['title'] for e in out['entries'])]
     else:
-        out['rows'] = [[_label(c, f'a cell in {where}', room['cell']) for c in x] for x in _rows(b, where, room['table'], room['columns'])]
+        out['rows'] = [[_label(c, f'a cell in {where}', room['cell']) for c in x] for x in _filled(_rows(b, where, room['table'], room['columns']), where, room['filled'])]
         words = [c for x in out['rows'] for c in x]
-    check_words(words, source, where)
+    check_words(words, held or source, where)
 
 
 def _chronological(when):
@@ -620,7 +709,8 @@ def _chronological(when):
 def validate_section(report, manifest, titles, layout):
     """{lead, blocks, sources: [note ids]}: the answer of a section call, checked against the layout. [N3] markers must name sources of
     the packet and are then removed; [[P4]] becomes [[Section title]]; block and entry notes become note ids."""
-    _shape(report, ('lead', 'blocks', 'cited'), 'section')
+    say = report.get('say') if isinstance(report, dict) and layout == 'deck' else None
+    _shape({k: v for k, v in report.items() if k != 'say'} if say is not None else report, ('lead', 'blocks', 'cited'), 'section')
     notes, allowed = manifest['notes'], LAYOUTS[layout]['blocks']
     lead = _text(report['lead'], 'lead', LEAD_MAX).replace('\r', '')
     _keys(report['cited'], notes, 'cited', SOURCES_MAX, NOTE_KEY)
@@ -629,6 +719,8 @@ def validate_section(report, manifest, titles, layout):
     if not isinstance(raw, list) or not 1 <= len(raw) <= most:
         raise WikiError(f'blocks must be a list of 1 to {most}')
     texts, blocks, refs = [(lead, True)], [], []    # texts: what gets numbered
+    if say is not None:
+        texts.append((_text(say, 'say', SAY_MAX).replace('\r', ''), True))
 
     class Slot(int):
         """The place of a written text in `texts`, until its markers are numbered."""
@@ -681,17 +773,22 @@ def validate_section(report, manifest, titles, layout):
                 if note is None:
                     raise WikiError(f'{where}: every figure names the note that states it')
                 refs.append(note)
-                value, total = _measured(e.get('value'), e.get('of'), manifest['each'][note], where)
+                try:
+                    value, total = _measured(e.get('value'), e.get('of'), manifest['each'][note], where)
+                except WikiError:
+                    if e.get('of') is None:
+                        raise
+                    value, total = _measured(e.get('value'), None, manifest['each'][note], where)   # the total is the writer's own: the stated number stands alone
                 row = {'value': value, 'of': total, 'unit': None if not e.get('unit') else _label(e['unit'], f'a unit in {where}', 12),
                        'title': _label(e.get('title'), f'the name of a figure in {where}', CELL_LABEL), 'text': None if not e.get('text') else _label(e['text'], f'the text of a figure in {where}', THING_TEXT * 2)}
-                check_words([w for w in (row['title'], row['text']) if w], manifest['each'][note], where)
+                check_words([w for w in (row['title'], row['text']) if w], manifest['held'], where)
                 out['entries'].append(row)
         elif kind == 'matrix':
-            head, *rows = _rows(b, where, (2, MATRIX_ROWS + 1), MATRIX_COLUMNS)
+            head, *rows = _filled(_rows(b, where, _room(layout)['matrix'], _room(layout)['criteria']), where, _room(layout)['filled'])
             pick = b.get('pick')
             if pick is not None and (type(pick) is not int or not 1 <= pick <= len(rows)):
                 raise WikiError(f'{where}: pick is the number of a row below the header, or null')
-            out.update(rows=[[_label(c, f'a heading in {where}', CELL_LABEL) for c in head], *([text(c, f'a cell in {where}', CELL_TEXT_MAX, True) for c in x] for x in rows)], pick=pick)
+            out.update(rows=[[_label(c, f'a heading in {where}', CELL_LABEL) for c in head], *([text(c, f'a cell in {where}', _room(layout)['words'] + MARKERS, True) for c in x] for x in rows)], pick=pick)
         elif kind == 'steps':
             out['entries'] = []
             for e in entries:
@@ -699,23 +796,25 @@ def validate_section(report, manifest, titles, layout):
                 if command is not None and str(command).strip():
                     if note is None:
                         raise WikiError(f'{where}: a step with a command names the note that holds it')
-                    command = check_code(command, manifest['each'][note], where, COMMAND_LINES, PAGE_ROOM['code'])
+                    command = check_code(command, manifest['each'][note], where, _room(layout)['command'], _room(layout)['code'])
                 else:
                     command = None
                 refs.append(note)
-                out['entries'].append({'title': _title(e.get('title'), f'a step in {where}', BLOCK_TITLE_MAX), 'text': optional(e.get('text'), f'the text of a step in {where}', ENTRY_TEXT_MAX), 'command': command})
+                out['entries'].append({'title': _title(e.get('title'), f'a step in {where}', BLOCK_TITLE_MAX), 'text': optional(e.get('text'), f'the text of a step in {where}', _most(layout, 'text')), 'command': command})
         elif kind == 'callout':
             if b.get('tone') not in tuple(TONES):
                 raise WikiError(f'{where}: the tone of a callout is one of ' + ', '.join(TONES))
             if any(x['kind'] == 'callout' for x in blocks):
                 raise WikiError('a section has at most one callout')
-            out.update(tone=b['tone'], text=text(b.get('text'), f'the text of {where}', ENTRY_TEXT_MAX, True))
+            out.update(tone=b['tone'], text=text(b.get('text'), f'the text of {where}', _most(layout, 'text'), True))
         elif kind in SHOWN:
             note = _note_key(b.get('note'), notes, where)
             if note is None:
                 raise WikiError(f'{where} ({kind}) names the source it comes from in note')
+            if kind == 'code':
+                note = _holder(b.get('text'), note, manifest['each'])
             refs.append(note)
-            check_shown(kind, b, out, manifest['each'][note], where, layout)
+            check_shown(kind, b, out, manifest['each'][note], where, layout, manifest['held'])
         elif kind == 'cards':
             out['entries'] = []
             for e in entries:
@@ -774,9 +873,15 @@ def validate_section(report, manifest, titles, layout):
             caption = b.get('text')
             out.update(src=manifest['diagrams'][note][index - 1], text=optional(caption, f'the caption of {where}', ENTRY_TEXT_MAX))
         blocks.append(out)
-    if layout == 'deck' and len(blocks) > 1 and (sorted(b['kind'] == 'prose' for b in blocks) != [False, True] or any(
-            b['kind'] == 'prose' and len(texts[b['text']][0]) > BESIDE_MAX + 40 for b in blocks)):   # 40: its citation markers
-        raise WikiError(f'a slide shows one thing: beside it stands at most one prose block of {BESIDE_MAX} characters')
+    if layout == 'deck':
+        _check_pair(raw)
+        if len(blocks) > 1 and not any(b['kind'] == 'prose' for b in blocks):   # a callout beside a drawing is the line under it
+            blocks = [{'kind': 'prose', 'title': None, 'text': b['text']} if b['kind'] == 'callout' else b for b in blocks]
+        said, drawn = [b for b in blocks if b['kind'] == 'prose'], [b['kind'] for b in blocks if b['kind'] != 'prose']
+        if len(drawn) > 2 or len(drawn) == 2 and not set(drawn) <= set(PAIRED):
+            raise WikiError('a slide shows one block, or two of these side by side: ' + ', '.join(PAIRED))
+        if len(said) > 1 or drawn and any(len(texts[b['text']][0]) > BESIDE_MAX + MARKERS for b in said):
+            raise WikiError(f'beside the blocks of a slide stands at most one prose block of {BESIDE_MAX} characters')
     numbered, order = number_citations(texts, notes, titles)
     plain = [strip_citations(t, inline) for t, (_, inline) in zip(numbered, texts)]
     if any(not t.strip() for t in plain):
@@ -796,7 +901,7 @@ def validate_section(report, manifest, titles, layout):
         for e in b.get('entries') or ():
             if e.get('note'):
                 e['note'] = notes[e['note']]
-    return {'lead': plain[0], 'blocks': blocks, 'sources': [notes[k] for k in keys]}
+    return {'lead': plain[0], 'blocks': blocks, 'sources': [notes[k] for k in keys], **({'say': plain[1]} if say is not None else {})}
 
 
 # ---- the scope
@@ -965,28 +1070,28 @@ class ComposeBuild(wa.Build):
     """The model calls of one run over its state (`edition`), saved after each one. `design` is a function(build) that writes the
     page of a free layout (core/compose_design.py), or None."""
     TEMP_PREFIX, STDOUT_MAX = 'alm-compose-', 1024 * 1024
-    CALL_CAP_MICRO = {'outline': 2_000_000, 'page': 500_000, 'review': 1_500_000, 'design': 2_500_000}
+    CALL_CAP_MICRO = {'research': 500_000, 'outline': 2_000_000, 'page': 500_000, 'review': 1_500_000, 'design': 2_500_000}
     # A call that gets less than it costs is cut off, and its overrun ends the run: a section costs up to about 0.15 dollars.
     CALL_LEAST_MICRO = {'page': 200_000, 'review': 250_000}
-    CALL_TIMEOUT = {'outline': 900, 'page': 600, 'review': 900, 'design': 900}
-    JOB_KINDS = {'outline': 'compose-outline', 'page': 'compose-section', 'review': 'compose-review', 'design': 'compose-design'}
-    JOB_TITLES = {'outline': 'Document outline', 'page': 'Document section', 'review': 'Document review', 'design': 'Document design'}
+    CALL_TIMEOUT = {'research': 600, 'outline': 900, 'page': 600, 'review': 900, 'design': 900}
+    JOB_KINDS = {'research': 'compose-research', 'outline': 'compose-outline', 'page': 'compose-section', 'review': 'compose-review', 'design': 'compose-design'}
+    JOB_TITLES = {'research': 'Document research', 'outline': 'Document outline', 'page': 'Document section', 'review': 'Document review', 'design': 'Document design'}
     baked = values = None   # _drive sets them: the document with today's figures put in, and those figures
 
     def __init__(self, state, notes, bodies, path, found, budget_micro, progress, design=None):
         super().__init__(state['domain'], state['scope']['project'] or 'domain', notes, {}, state, path, found, state['model'] or WRITE_MODEL, budget_micro, progress)
         layout = self.layout = state['layout']
         self.bodies, self.design = bodies, design
-        self.POLICIES = {'outline': outline_policy(layout), 'page': section_policy(layout), 'review': review_policy(layout)}
-        self.SCHEMAS = {'outline': json.dumps(outline_schema(layout)), 'page': json.dumps(section_schema(layout)), 'review': json.dumps(REVIEW_SCHEMA)}
+        self.POLICIES = {'research': research.POLICY, 'outline': outline_policy(layout), 'page': section_policy(layout), 'review': review_policy(layout)}
+        self.SCHEMAS = {'research': json.dumps(research.SCHEMA), 'outline': json.dumps(outline_schema(layout)), 'page': json.dumps(section_schema(layout)), 'review': json.dumps(REVIEW_SCHEMA)}
         if design:
             from . import compose_design as cd
             self.POLICIES['design'], self.SCHEMAS['design'] = cd.POLICY, json.dumps(cd.SCHEMA)
-        self.calls = {'outline': 0, 'pages': 0, 'review': 0, 'design': 0}
+        self.calls = {'research': 0, 'outline': 0, 'pages': 0, 'review': 0, 'design': 0}
         self.problems = {}   # {section id: why its last answer was refused}
 
     def model_for(self, kind):
-        return self.edition['model'] or (WRITE_MODEL if kind == 'page' else DESIGN_MODEL)
+        return self.edition['model'] or (WRITE_MODEL if kind in ('page', 'research') else DESIGN_MODEL)
 
     def entry(self, sid):
         return next(s for s in self.edition['sections'] if s['id'] == sid)
@@ -1008,9 +1113,42 @@ class ComposeBuild(wa.Build):
             out = again if not again[2] else out
         return out
 
+    def look_up(self):
+        """Choose the repo files and wiki pages to read, and search the notes again with the words of the subject. True when the run goes on."""
+        state, scope = self.edition, self.edition['scope']
+        rows = [] if notes_only(scope) else research.catalog(self.root, state['domain'], scope['project'])
+        if rows:
+            hits = research.found(self.root, state['domain'], state['request'], research.FILES_MAX)
+            shown = research.listed(rows, hits)
+            packet = lambda problem: research.packet(state['request'], LAYOUTS[self.layout]['request'], [self.notes[i] for i in state['offered'] if i in self.notes], shown, problem)
+            value, reason, skipped, _ = self.ask_twice('research', packet, lambda r: research.validate(r, shown))
+            if skipped or self.cancelled or (value is None and self.session is not None):
+                return self.finished('research', value, reason, skipped, lambda: None)
+            self.calls['research'] += 1
+            value = value or {'files': [], 'searches': []}   # the request's own hits serve instead
+            allowed = {r['id'] for r in rows}
+            looked = [[i for i in research.found(self.root, state['domain'], q) if i in allowed] for q in value['searches']]
+            state['files'] = research.chosen(value['files'], looked or [[i for i in hits if i in allowed]])
+            state['offered'] = self.wider(value['searches'])
+            docs, refused = research.read(self.root, state['domain'], state['files'])
+            state['files'] = [i for i in state['files'] if i not in refused]
+            self.notes.update(docs)
+            self.tick('research', None, None, True)
+        state['researched'] = True
+        self.save()
+        return True
+
+    def wider(self, searches):
+        """The offered notes with the hits of the searches put in front of the ones that nobody named."""
+        from .search import search_domain
+        state = self.edition
+        inside = set(in_scope(self.root, state['domain'], state['scope'], self.layout))
+        hits = [h['id'] for q in searches for h in search_domain(q, state['domain'], research.NOTE_HITS, self.root, {'id': inside})]
+        return list(dict.fromkeys([*state['scope']['refs'], *hits, *state['offered']]))[:max(NOTES_MAX, len(state['scope']['refs']))]
+
     def outline(self):
         state = self.edition
-        keys, refs = _keyed([self.notes[i] for i in state['offered'] if i in self.notes]), set(state['scope']['refs'])
+        keys, refs = _keyed([self.notes[i] for i in [*state['offered'], *state['files']] if i in self.notes]), set(state['scope']['refs'])
         raw = {k: self.bodies.get(n['id']) or n['body'] for k, n in keys.items()}
         bodies, cut = wa._fit_bodies({k: _clean(n['body']) for k, n in keys.items()})
         each = {k: _held(n, raw[k]) for k, n in keys.items()}
@@ -1043,7 +1181,7 @@ class ComposeBuild(wa.Build):
         bodies, cut = wa._fit_bodies({k: _clean(n['body']) for k, n in keys.items()})
         others = {f'P{i}': s['title'] for i, s in enumerate((s for s in state['sections'] if s['id'] != sid), 1)}
         manifest = {'notes': {k: n['id'] for k, n in keys.items()}, 'diagrams': {}, 'dates': set(), 'required': [], 'each': {},
-                    'held': '\n'.join([state['request'], today(), *(f['fact'] for f in state['facts'])])}
+                    'held': '\n'.join([state['request'], today(), *(f['fact'] for f in state['facts']), *(n['means'] for n in state['names'])])}   # the brief checked them
         manifest['dates'] |= dates_in(manifest['held'])
         refs, entries = set(state['scope']['refs']), []
         for k, n in keys.items():
@@ -1055,10 +1193,13 @@ class ComposeBuild(wa.Build):
             if n['id'] in refs:
                 entry['required'] = True
                 manifest['required'].append(k)
-            drawn = diagrams(raw)
+            drawn, shown = diagrams(raw), n.get('pictures') or [] if self.layout != 'free' else []
             if drawn:
                 entry['diagrams'] = len(drawn)
-                manifest['diagrams'][k] = drawn
+            if shown:
+                entry['pictures'] = [{'number': i, 'shows': p['shows']} for i, p in enumerate(shown, len(drawn) + 1)]
+            if drawn or shown:
+                manifest['diagrams'][k] = [*drawn, *({'file': p['file'], 'path': p['path']} for p in shown)]
             manifest['dates'] |= dates_in(raw)
             manifest['each'][k] = _held(n, raw)
             manifest['held'] += '\n' + manifest['each'][k]
@@ -1080,7 +1221,7 @@ class ComposeBuild(wa.Build):
         return validate_section(report, manifest, titles, self.layout)
 
     def apply_page(self, sid, value, cost):
-        self.entry(sid).update(lead=value['lead'], blocks=value['blocks'], sources=value['sources'], written=True)
+        self.entry(sid).update(lead=value['lead'], blocks=value['blocks'], sources=value['sources'], say=value.get('say'), written=True)
         if self.entry(sid)['fix']:
             self.entry(sid)['fix'], self.edition['changed'] = None, True
 
@@ -1094,8 +1235,11 @@ class ComposeBuild(wa.Build):
             return True
         document = self.baked()
         keys = {f'P{i}': s['id'] for i, s in enumerate(state['sections'], 1)}
-        text = [{'key': k, 'title': s['title'], 'lead': s['lead'], 'blocks': _shareable(s['blocks'])} for k, s in zip(keys, document['sections'])]
-        packet = lambda problem: _json({'task': 'review', 'request': _clean(state['request']), 'today': document['today'], **self.story(), 'sections': text, **({'corrected': state['found']} if state['reviews'] else {}),
+        text = [{'key': k, 'title': s['title'], 'lead': s['lead'], 'blocks': _shareable(s['blocks']), **({'speaker_notes': _clean(s['say'])} if s.get('say') else {})} for k, s in zip(keys, document['sections'])]
+        used = _keyed([self.notes[i] for i in dict.fromkeys(i for s in state['sections'] for i in s['plan']) if i in self.notes])
+        bodies, cut = wa._fit_bodies({k: _clean('\n\n'.join(t for t in (n.get('lead'), n['body']) if t)) for k, n in used.items()})
+        sources = [{'body': bodies[k], **({'cut': True} if k in cut else {})} for k in used]   # no titles: a finding can become a warning, which names no note
+        packet = lambda problem: _json({'task': 'review', 'request': _clean(state['request']), 'today': document['today'], **self.story(), 'sources': sources, 'sections': text, **({'corrected': state['found']} if state['reviews'] else {}),
                                         **({'problem': problem} if problem else {})})
         value, reason, skipped, _ = self.ask_twice('review', packet, lambda r: validate_review(r, keys, [s['title'] for s in state['sections']], _json(text)))
         if skipped and reason != 'waiting' and state['reviews'] and not self.cancelled:   # the document is whole and was reviewed once: hand it over
@@ -1137,13 +1281,13 @@ class ComposeBuild(wa.Build):
                 return [linked(v) for v in value]
             return ''.join(x if x.startswith('`') else x.replace(old, f'[[{title}]]') for x in _CODE.split(value)) if isinstance(value, str) else value
         for sec in self.edition['sections']:
-            sec.update(lead=linked(sec['lead']), blocks=linked(sec['blocks']))
+            sec.update(lead=linked(sec['lead']), blocks=linked(sec['blocks']), say=linked(sec.get('say')))
 
     def write(self):
         """Write every section that has no text yet, or that a review sent back. The stop reason, or None when all are done."""
         self.problems = {}
-        for attempt in range(2):   # a section whose answer was refused is asked for once more, with the reason
-            todo = self.todo()
+        for attempt in range(3):   # a section whose answer was refused is asked for again, with the reason: one bad section must not cost the document
+            todo = [sid for sid in self.todo() if attempt < 2 or not self.entry(sid)['written']]   # a rewrite has text to fall back on, so two tries are enough
             if not todo or self.cancelled:
                 break
             self.failed = []
@@ -1176,7 +1320,7 @@ class ComposeBuild(wa.Build):
     def run(self):
         """The stop reason: None (every call is done), 'budget', 'waiting' or 'error'."""
         self.emit({'event': 'start', 'scope': self.scope, 'calls': None})
-        if not self.edition['sections'] and not self.outline():
+        if not self.edition['sections'] and not ((self.edition['researched'] or self.look_up()) and self.outline()):
             return self.stop
         while True:
             stopped = self.write()
@@ -1201,6 +1345,11 @@ def _shareable(value):
     return [_shareable(v) for v in value] if isinstance(value, list) else _clean(value) if isinstance(value, str) else value
 
 
+def notes_only(scope):
+    """Whether --query, --tag or --type say which notes to use: then no repo file, wiki page or document is read."""
+    return bool(scope['query'] or scope['tags'] or scope['types'])
+
+
 def unfinished(state):
     """Whether a run still needs a model call."""
     return not state['sections'] or not state['settled'] or any(not s['written'] or s['fix'] for s in state['sections']) or (state['layout'] == 'free' and not state['page'])
@@ -1212,7 +1361,7 @@ def _bodies(records):
 
 def compose(root, domain, request, layout=None, project=None, tags=(), types=(), refs=(), query=None, fmt='html', out=None, title=None, cwd=None,
             options=None, model=None, budget=DEFAULT_BUDGET, dry_run=False, progress=None, executable=None, runner=None, limit=None):
-    """Write one document (or, with dry_run, only say what it would take). options: cover, contents and paper of a PDF."""
+    """Write one document (or, with dry_run, only say what it would take). options: cover, contents and paper of a PDF, and theme."""
     request = ' '.join(str(request or '').split()) if '\n' not in str(request or '') else str(request).strip()
     if not request:
         raise ValueError('compose takes a request: what the document should be, in plain words')
@@ -1240,7 +1389,7 @@ def compose(root, domain, request, layout=None, project=None, tags=(), types=(),
     if dry_run:
         low, high = LAYOUTS[chosen]['sections']
         return {'ok': True, 'dry_run': True, 'domain': domain, 'layout': chosen, 'layout_reason': why, 'format': fmt, 'notes': len(offered),
-                'calls': {'outline': 1, 'sections': f'{low} to {high}', 'review': '1 or 2', 'design': 1 if chosen == 'free' else 0}, 'budget_usd': round(budget_micro / MICRO, 6)}
+                'calls': {'research': '0 or 1', 'outline': 1, 'sections': f'{low} to {high}', 'review': '1 or 2', 'design': 1 if chosen == 'free' else 0}, 'budget_usd': round(budget_micro / MICRO, 6)}
     if fmt != 'html':   # before anything is paid for
         from . import browser_print
         browser_print._resolve(None)
@@ -1248,7 +1397,7 @@ def compose(root, domain, request, layout=None, project=None, tags=(), types=(),
     state = {'version': RUN_VERSION, 'run': secrets.token_hex(4), 'domain': domain, 'request': request, 'layout': chosen, 'layout_reason': why, 'scope': scope,
              'offered': offered, 'figures': offered if scope['query'] else sorted(notes), 'format': fmt, 'out': out, 'folder': str(here),
              'given_title': title, 'options': dict(options or {}), 'model': model, 'cost_micro': 0, 'title': None, 'summary': None, 'reader': None, 'question': None,
-             'facts': [], 'names': [], 'sections': [], 'reviews': 0, 'changed': False, 'settled': False, 'found': [], 'left': [],
+             'facts': [], 'names': [], 'files': [], 'researched': False, 'sections': [], 'reviews': 0, 'changed': False, 'settled': False, 'found': [], 'left': [],
              'page': None, 'problem': None}
     return _drive(root, state, budget_micro, progress, executable, runner)
 
@@ -1258,7 +1407,13 @@ def check_format(layout, fmt, options=None):
         raise ValueError('--format is html, pdf or png')
     if fmt == 'png' and layout == 'deck':
         raise ValueError('a deck has no single image: use --format html or pdf')
-    if any((options or {}).values()) and (fmt != 'pdf' or layout in AS_DRAWN):
+    options = dict(options or {})
+    look = options.pop('theme', None)
+    if look not in (None, 'light', 'dark', 'both'):
+        raise ValueError('--theme is light, dark or both')
+    if look and layout == 'free':
+        raise ValueError('--theme is for the fixed layouts: for a free design, say in the request that the page is dark')
+    if any(options.values()) and (fmt != 'pdf' or layout in AS_DRAWN):
         raise ValueError('--cover, --contents and --paper are for --format pdf, and not for a deck or a free design')
 
 
@@ -1288,6 +1443,14 @@ def _drive(root, state, budget_micro, progress, executable, runner):
                 path.unlink(missing_ok=True)   # its text may repeat what the hidden file says
                 raise ValueError('a note of this run is now in a hidden document folder, so the run was deleted: start compose again')
             records = [r for r in records if r.get('id') not in hidden]
+            from . import sources
+            if not state['sections'] and not notes_only(state['scope']) and sources.state(root, domain) is None:
+                sources.sync(root, domain, network=False)   # the first use: no session has indexed the repos yet
+            docs, refused = research.read(root, domain, state['files'])
+            if refused:
+                path.unlink(missing_ok=True)
+                raise ValueError('a file of this run is now in a hidden document folder, or its source excludes it or was removed, so the run was deleted: start compose again')
+            notes.update(docs)
             design = None
             if state['layout'] == 'free':
                 from . import compose_design as cd
@@ -1333,11 +1496,12 @@ def _drive(root, state, budget_micro, progress, executable, runner):
                 if left:
                     result['warnings'] = [f'the review found a problem that stays {x}' if x.startswith('in "') else x for x in left] + result.get('warnings', [])
                 result['notes_used'] = sorted(r['title'] for r in records if r.get('id') in used)
-            elif not state['sections'] and not session:
+                result['files_used'] = sorted(job.notes[i]['title'] for i in state['files'] if i in used and i in job.notes)
+            elif not state['sections'] and not session and not state['files']:
                 result['kept'] = None   # nothing was written, so there is nothing to continue
             else:
-                result.update(run=run, next='job list' if stopped == 'waiting' or not state['sections'] else f'compose --continue {run}',
-                              kept=f'{sum(1 for s in state["sections"] if s["written"])} of {len(state["sections"])} sections, for {KEEP_DAYS} days')
+                result.update(run=run, next='job list' if stopped == 'waiting' or session and not state['sections'] else f'compose --continue {run}',
+                              kept=(f'{sum(1 for s in state["sections"] if s["written"])} of {len(state["sections"])} sections' if state['sections'] else 'the files it chose to read') + f', for {KEEP_DAYS} days')
             job.emit({'event': 'end', 'ok': result['ok'], 'stopped': stopped, 'cost_usd': result['cost_usd']})
     except TimeoutError:
         raise ValueError(f'compose run {run} is already in progress; wait for it to finish') from None
@@ -1392,6 +1556,7 @@ def bake(root, state, records, day=None):
     late = lambda i: not i['done'] and bool(i.get('due')) and i['due'] < day
     soon = lambda i: not i['done'] and bool(i.get('due')) and _soon(i['due'], day)
     pick = {'open': lambda i: not i['done'], 'done': lambda i: i['done'], 'all': lambda i: True, 'overdue': late, 'due_soon': soon}
+    titles = {e['note']: e['title'] for sec in state['sections'] for b in sec['blocks'] if b['kind'] == 'register' for e in b['entries']}
     sections = []
     for sec in state['sections']:
         blocks = []
@@ -1401,7 +1566,8 @@ def bake(root, state, records, day=None):
                 b['entries'] = [{'metric': e['metric'], 'label': e['title'] or METRIC_LABELS[e['metric']], 'value': values[e['metric']], 'tone': _tone(e['metric'], values[e['metric']])}
                                 for e in b['entries'] if values[e['metric']] or e['metric'] not in ('open_risks', 'open_bugs')]
             elif b['kind'] == 'register':
-                b['entries'] = [dict(_standing(by_id.get(e['note']), by_id), title=e['title'], text=e['text']) for e in b['entries']]
+                b['of'] = ROW_NAMES.get(next(iter(kinds)), 'Item') if len(kinds := {(by_id.get(e['note']) or {}).get('type') for e in b['entries']}) == 1 else 'Item'
+                b['entries'] = [dict(_standing(by_id.get(e['note']), by_id, titles), title=e['title'], text=e['text']) for e in b['entries']]
             elif b['kind'] == 'items':
                 rows = sorted((i for i in items if (not only or i['note'] in only) and pick[b['state']](i)), key=lambda i: (i['done'], i.get('due') or '9999', i['note'], i['index']))
                 b['total'] = len(rows)
@@ -1409,7 +1575,7 @@ def bake(root, state, records, day=None):
                                  'tags': i['tags'], 'when': 'late' if late(i) else 'soon' if soon(i) else None} for i in rows[:b['limit']]]
             if b['kind'] not in ('facts', 'items') or b['entries']:
                 blocks.append(b)
-        sections.append({'id': sec['id'], 'title': sec['title'], 'lead': sec['lead'], 'blocks': blocks})
+        sections.append({'id': sec['id'], 'title': sec['title'], 'lead': sec['lead'], 'blocks': blocks, **({'say': sec['say']} if sec.get('say') else {})})
     project = state['scope']['project']
     if project:
         from . import projects
@@ -1418,35 +1584,92 @@ def bake(root, state, records, day=None):
             'today': day, 'sections': sections}
 
 
-def _standing(record, by_id):
-    """A register row's date and status from its note."""
+def _standing(record, by_id, titles):
+    """A register row's date and status from its note. What replaced it goes by the name that the document gives it, when it has one."""
     if record is None:
         return {'date': None, 'status': 'active', 'successor': None}
     successor = by_id.get(str(record.get('superseded_by') or ''))
-    return {'date': str(record.get('updated') or '')[:10] or None, 'status': record.get('status') or 'active', 'successor': successor['title'] if successor else None}
+    return {'date': str(record.get('updated') or '')[:10] or None, 'status': record.get('status') or 'active', 'successor': (titles.get(successor['id']) or successor['title']) if successor else None}
 
 
 # ---- the file
 
 def finish(root, state, model):
-    """Draw the document and write it: {path, bytes, pages?, warnings?}."""
-    from . import compose_layouts as cl
+    """Draw the document and write it: {path, bytes, pages?, dark?, warnings?}. In both themes, a page of HTML holds the two and a button; a
+    PDF or an image gets a second file, NAME-dark."""
+    from . import compose_design as cd
     from .brand import resolve
-    brand, fmt, warnings = resolve(root, state['scope']['project']), state['format'], []
-    if fmt == 'pdf' and state['layout'] not in AS_DRAWN:
-        return _written(root, state, *print_document(root, state['domain'], model, state['scope']['project'], state['options'], brand), warnings)
-    if state['layout'] == 'free':
-        from . import compose_design as cd
-        page = cd.page(root, model, state['page'], brand, warnings)
-    else:
-        warnings += cl.attach_images(root, model, brand)
-        page = cl.render_html(model, brand)
-    extra = {}
-    if fmt == 'html':
-        data = page.encode('utf-8')
-    else:
-        data, extra = convert(page, fmt)
-    return _written(root, state, data, extra, warnings)
+    from .compose_layouts import by_night
+    brand, fmt, warnings, look = resolve(root, state['scope']['project']), state['format'], _placed(root, state['domain'], model), state['options'].get('theme')
+    second = copy.deepcopy(model) if look == 'both' and fmt != 'html' else None
+    ready = lambda page: (page.encode('utf-8'), {}) if fmt == 'html' else convert(page, fmt)
+    page = cd.page(root, model, state['page'], brand, warnings) if state['layout'] == 'free' else _drawn(root, state, model, by_night(brand) if look == 'dark' else brand, warnings)
+    data, extra = ready(page)
+    dark = ready(_drawn(root, state, second, by_night(brand), warnings)) if second else None
+    out = _written(root, state, data, extra, warnings)
+    if dark:
+        path = Path(out['path'])
+        out['dark'] = {'path': str(write_new(path.with_name(f'{path.stem}-dark{path.suffix}'), dark[0])), 'bytes': len(dark[0]), **dark[1]}
+    if fmt == 'pdf' and any(s.get('say') for s in model['sections']):   # the PDF is what the audience gets
+        path = Path(out['path'])
+        out['speaker_notes'] = str(write_new(path.with_name(path.stem + '-speaker-notes.md'), _spoken(model).encode('utf-8')))
+    return out
+
+
+def _drawn(root, state, model, brand, warnings):
+    """The page of a fixed layout: its diagrams are drawn, its blocks have their places, and its layout is checked."""
+    from . import compose_design as cd
+    from . import compose_grid as cg
+    from . import compose_layouts as cl
+    options, layout = dict(state['options']), state['layout']
+    if state['format'] != 'html':
+        options.pop('theme', None)   # a printed page has one theme, that of its brand
+    both = options.get('theme') == 'both'
+    found = cl.attach_images(root, model, brand, night=both)
+    if both and any('src' in b for s in model['sections'] for b in s['blocks']):
+        options.pop('theme')
+        found.append('the page has light mode only, because its diagrams were not drawn ahead')
+    if layout in cg.LAYOUTS:
+        cg.measure(model, brand, options)
+    page = cl.render_html(model, brand, options)
+    if layout == 'deck':
+        page = _fitted(model, page, lambda: cl.render_html(model, brand, options))
+    warnings += [w for w in found + cd.drawn_problems(page, layout == 'deck') if w not in warnings]
+    return page
+
+
+def _spoken(model):
+    """The speaker notes of a deck as Markdown, by the number of the slide."""
+    from .compose_blocks import plain
+    words = lambda s: s['say'].replace('[[', '').replace(']]', '')
+    return f'# Speaker notes: {model["title"]}\n' + ''.join(f'\n## Slide {n}: {plain(s["lead"])}\n\n{words(s)}\n' for n, s in enumerate(model['sections'], 2) if s.get('say'))
+
+
+def _placed(root, domain, model):
+    """Put the pictures of the sources on their blocks. A block whose picture is gone, hidden or too large is left out, with a warning."""
+    warnings = []
+    for sec in model['sections']:
+        for b in [b for b in sec['blocks'] if isinstance(b.get('src'), dict)]:
+            found = research.picture(root, domain, b.pop('src'))
+            if found:
+                b['img'], b['w'], b['h'], b['tall'] = found
+                b['given'] = True
+            else:
+                sec['blocks'].remove(b)
+                warnings.append(f'a picture in "{sec["title"]}" cannot be shown (it is gone, hidden or over {research.PICTURE_MAX >> 20} MB), so the document leaves it out')
+    return warnings
+
+
+def _fitted(model, page, again):
+    """The deck with each drawing as large as its slide has room for. Without a browser the drawings keep their size, and a full slide grows."""
+    from . import browser_print as bp
+    try:
+        sizes = bp.fit(page)
+    except bp.PrintError:   # the layout check says that nothing was measured
+        return page
+    for s in model['sections']:
+        s['zoom'] = sizes.get(s['id'])
+    return again()
 
 
 def _written(root, state, data, extra, warnings):
@@ -1460,103 +1683,21 @@ def check_out_folder(state):
 
 
 def convert(page, fmt):
-    """(bytes, result fields) of a finished page as it looks: one PNG, or a PDF. A deck prints a slide on each page, and a page with no
-    @page rule of its own prints as one page as tall as it is."""
+    """(bytes, result fields) of a finished page: one PNG, or a PDF. A fixed layout has paper styles of its own; a page with no @page rule
+    prints as one page as tall as it is."""
     from . import browser_print as bp
-    if fmt == 'pdf' and 'data-layout="deck"' in page[:300]:
-        page = page.replace('</style></head>', '@page{size:13.333in 7.5in;margin:0}</style></head>', 1)
-    elif fmt == 'pdf' and '@page' not in page:
+    drawn, listed = page.count('<pre class="diagram-src">'), '<span class="pg"></span>' in page
+    if fmt == 'pdf' and '@page' not in page:
         page = bp.fixed_height(page)
         tall = bp.measure(page, [bp.SHOT_WIDTH])[0]['height']
         if tall <= PDF_PAGE_MAX:
             page = page.replace('</style></head>', f'@page{{size:{bp.SHOT_WIDTH}px {tall + 1}px;margin:0}}</style></head>', 1)
+    elif listed and not drawn:   # nothing to wait for before the contents are numbered
+        page = page.replace('<html lang="en"', '<html lang="en" data-alm-ready="1"', 1)
     work = tempfile.mkdtemp(prefix='alm-compose-')
     try:
         target = Path(work) / f'page.{fmt}'
-        done = bp.print_pdf(page, str(target)) if fmt == 'pdf' else bp.screenshot(page, str(target))
+        done = bp.print_pdf(page, str(target), diagrams=drawn, contents=listed) if fmt == 'pdf' else bp.screenshot(page, str(target))
         return target.read_bytes(), {k: done[k] for k in ('pages', 'width', 'height') if k in done}
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
-
-def print_document(root, domain, model, project, options, brand):
-    """(bytes, result fields) of a fixed layout's PDF, set by core/pdf.py as a printed document."""
-    from . import pdf
-    options = options or {}
-    work = tempfile.mkdtemp(prefix='alm-compose-')
-    try:
-        done = pdf.export_document(domain, root, to_document(domain, model, project), name='document', out=Path(work) / 'document.pdf', cover=bool(options.get('cover')),
-                                   contents=bool(options.get('contents')), paper=options.get('paper') or 'letter', colors=brand.get('colors'))
-        return Path(done['path']).read_bytes(), {k: done[k] for k in ('pages', 'diagram_results') if k in done}
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-
-
-def _cell(text):
-    return ' '.join(str('' if text is None else text).split()).replace('|', '\\|')
-
-
-def _unit(unit):
-    return '' if not unit else unit if unit in ('%', 'x') else ' ' + unit
-
-
-def _fenced(text):
-    fence = '`' * max(3, 1 + max((len(m) for m in re.findall('`+', text)), default=0))
-    return f'{fence}\n{text}\n{fence}'
-
-
-def _block_markdown(b):
-    """One baked block as Markdown for core/pdf.py."""
-    from . import compose_layouts as cl
-    out, kind = [f'### {b["title"]}'] if b.get('title') and b['kind'] != 'callout' else [], b['kind']
-    if kind == 'prose':
-        out.append(b['text'])
-    elif kind == 'cards':
-        out += [f'**{e["title"]}**\n\n{e["text"]}' for e in b['entries']]
-    elif kind in ('table', 'matrix', 'compare', 'chart', 'figures'):
-        number = lambda e, v: f'{v:,}' + (f' of {e["of"]:,}' if e.get('of') else '') + (_unit(e.get('unit') or b.get('unit')))
-        rows = b.get('rows') or ([['', *b['series']], *([e['title'], *(number(e, v) for v in e['values'])] for e in b['entries'])] if kind == 'chart' else
-                                 [['Measure', 'Value', *(['What it means'] if kind == 'figures' else [])], *([e['title'], number(e, e['value']), *([e['text']] if kind == 'figures' else [])] for e in b['entries'])])
-        if b.get('pick'):
-            rows = [[f'**{c}** (chosen)' if k == b['pick'] and not j else c for j, c in enumerate(x)] for k, x in enumerate(rows)]
-        out.append('\n'.join('| ' + ' | '.join(_cell(c) for c in x) + ' |' + ('\n|' + ' --- |' * len(x) if not k else '') for k, x in enumerate(rows)))
-    elif kind == 'scene':
-        out.append('\n'.join(f'{k}. **{e["title"]}**' + (f': {e["text"]}' if e['text'] else '') for k, e in enumerate(b['entries'], 1)))
-        things = b['entries']
-        arrows = [f'{a["title"]} → {z["title"]}: {a["link"]}' for a, z in zip(things, things[1:]) if a['link']]
-        arrows += [f'{things[r["from"] - 1]["title"]} → {things[r["to"] - 1]["title"]}: {r["label"] or "back"}' + (' (stopped)' if r['stopped'] else '') for r in b.get('returns') or ()]
-        if arrows:
-            out.append('*' + '; '.join(arrows) + '*')
-    elif kind == 'code':
-        out.append(_fenced(b['text']))
-    elif kind == 'steps':
-        out += [f'**{k}. {e["title"]}**' + (f'\n\n{e["text"]}' if e['text'] else '') + (f'\n\n{_fenced(e["command"])}' if e['command'] else '') for k, e in enumerate(b['entries'], 1)]
-    elif kind == 'callout':
-        out.append('> **' + (b['title'] or cl.TONE_LABELS[b['tone']]) + '.** ' + b['text'].replace('\n', '\n> '))
-    elif kind == 'timeline':
-        out.append('\n'.join(f'- **{e["when"]}**: {e["title"]}.' + (f' {e["text"]}' if e['text'] else '') for e in b['entries']))
-    elif kind == 'facts':
-        out.append('| Measure | Value |\n| --- | --- |\n' + '\n'.join(f'| {_cell(e["label"])} | {_cell("none" if e["value"] is None else e["value"])} |' for e in b['entries']))
-    elif kind == 'register':
-        status = lambda e: e['status'] + (f' (replaced by {e["successor"]})' if e['successor'] else '')
-        out.append('| Decision | What and why | Date | Status |\n| --- | --- | --- | --- |\n'
-                   + '\n'.join(f'| {_cell(e["title"])} | {_cell(e["text"])} | {_cell(e["date"])} | {_cell(status(e))} |' for e in b['entries']))
-    elif kind == 'items':
-        tail = lambda e: ', '.join(p for p in (f'due {e["due"]}' if e['due'] else '', e['owner'] or '') if p)
-        out.append('\n'.join(f'- [{"x" if e["done"] else " "}] {e["id"] + " " if e["id"] else ""}{e["text"]}' + (f' ({tail(e)})' if tail(e) else '') for e in b['entries']) or 'No items.')
-    elif kind == 'diagram':
-        out.append(f'```mermaid\n{b["src"]}\n```')
-        if b['text']:
-            out.append(b['text'])
-    return '\n\n'.join(out)
-
-
-def to_document(domain, model, project):
-    """The baked document as the core/pdf.py model: one chapter with no sources, so it prints no citations."""
-    from . import pdf
-    sections = [{'id': s['id'], 'title': s['title'], 'lead': s['lead'], 'body': '\n\n'.join(_block_markdown(b) for b in s['blocks']), 'type': None, 'ref': None,
-                 'updated': None, 'sources': []} for s in model['sections']]
-    return {'version': 1, 'kind': 'compose', 'template': None, 'name': slug(model['title']), 'title': model['title'], 'subtitle': model['summary'], 'domain': domain,
-            'project': project, 'label': model['form'], 'where': [['Date', model['today']]], 'generated': pdf._now(),
-            'chapters': [{'id': 'document', 'title': model['title'], 'blurb': model['summary'], 'sections': sections}],
-            'notes': [{'id': s['id'], 'ref': s['id'], 'title': s['title'], 'type': 'section'} for s in sections]}

@@ -194,7 +194,7 @@ class Page(Fixture):
             self.assertIn(f'--accent:{pdf.ACCENT[theme]};',root);self.assertIn(f'--band-bg:{pdf.BAND[theme]["bg"]};',root)
             used=set(re.findall(r'var\((--[a-z0-9-]+)',pdf.CSS))-{'--font-sans','--font-mono'}
             self.assertFalse(used-names(root),'CSS uses tokens the page does not define')
-        self.assertIn('#002d2a',pdf.BAND['emerald-light']['bg']);self.assertEqual(pdf.ACCENT['emerald'],'#3b6a12')
+        self.assertIn('#002d2a',pdf.BAND['emerald-light']['bg']);self.assertEqual(pdf.ACCENT['emerald'],'#16794c')
         self.assertNotIn('accent:'+pdf.ACCENT['purple'],wiki.PURPLE)   # the dark theme's own accent is too pale on paper
         letter,a4=self.page(paper='letter',cover=True),self.page(paper='a4',cover=True)
         self.assertIn('size:Letter;margin:.8in .75in .85in',letter);self.assertIn('height:11in',letter)
@@ -334,7 +334,7 @@ class Page(Fixture):
         self.assertEqual([li['k'][0]['text'] for li in notes[0]['k'][0]['k']],['The source.','The reason.'])
 
     def test_page_script_links_agent_document_sections_by_id(self):
-        # The shape compose.to_document gives: one chapter, sections with ref None, and notes entries of type section that
+        # The shape of a document built elsewhere: one chapter, sections with ref None, and notes entries of type section that
         # name their section by id, followed by cited notes no section shows.
         d=doc(chapters=[{'id':'document','title':'A brief','blurb':'Summary.','sections':[
                  {'id':'sc1a2b3c','title':'Alpha','lead':'','body':'See [[Beta]] and [[Cited only]].','type':None,'ref':None,'updated':'2026-11-29','sources':[]},

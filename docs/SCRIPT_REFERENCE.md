@@ -352,7 +352,7 @@ At most 60 notes are offered to the model. The result lists the notes used in `n
 
 An answer that the checks refuse is asked for once more, with the reason. A review that fails twice does not stop the run: `warnings` says that the document was not reviewed.
 
-`--dry-run` prints the layout, the number of notes and the calls, and spends nothing. `--budget` is the most to spend (default 3.00 USD). Opus writes the brief, the review and the design of a free page, and Sonnet writes the sections; `--model` sets one model for every call.
+`--dry-run` prints the layout, the number of notes and the calls, and spends nothing. `--budget` is the most to spend (default 5.00 USD). Opus writes the brief, the review and the design of a free page, and Sonnet writes the sections; `--model` sets one model for every call.
 
 The model must cite a note for each claim while it writes. ALM refuses a section that cites nothing and a diagram that no note holds. It also refuses a date, a percentage or a number of three or more digits that no source of the section states. It cannot check that a note supports a sentence, so read the text before you share it. A document never shows its sources: ALM removes every marker, and no option brings them back.
 
@@ -1127,7 +1127,7 @@ Generated from the argparse parser in `core/cli.py` by `python scripts/gen_scrip
 | `capture` | `--action`, `--allow-similar`, `--body-file`, `--branch`, `--command`, `--concern`, `--content-file`, `--context`, `--detail`, `--done`, `--drop-links`, `--file`, `--files`, `--folder`, `--from-proposal`, `--global`, `--idempotency-key`, `--important`, `--link`, `--payload-file`, `--pin`, `--platform`, `--project`, `--redact`, `--review-by`, `--rule`, `--section`, `--session`, `--source`, `--subject`, `--summary`, `--supersedes`, `--system`, `--tag`, `--technology`, `--title`, `--topic`, `--turn`, `--type` |
 | `capture-finalize` | `--note`, `--session`, `--turn` |
 | `check` | `--expected-revision`, `--index`, `--session`, `--turn`, `--undo` |
-| `compose` | `--budget`, `--check`, `--contents`, `--continue`, `--cover`, `--dry-run`, `--format`, `--layout`, `--limit`, `--model`, `--out`, `--paper`, `--progress`, `--project`, `--query`, `--ref`, `--runner`, `--tag`, `--title`, `--type` |
+| `compose` | `--budget`, `--check`, `--contents`, `--continue`, `--cover`, `--dry-run`, `--format`, `--layout`, `--limit`, `--model`, `--out`, `--paper`, `--progress`, `--project`, `--query`, `--ref`, `--runner`, `--tag`, `--theme`, `--title`, `--type` |
 | `config` | none |
 | `config get` | none |
 | `config set` | none |

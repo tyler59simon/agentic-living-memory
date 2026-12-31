@@ -2,8 +2,8 @@
 
 document() builds the document model from the wiki model (core/wiki.py): one project's report, the decision log, the runbook
 handbook, picked or searched notes, or the whole wiki as a book (the structured wiki, or the saved agent edition with its cited
-sources). The model is chapters of sections, each section a note or an agent-written article in Markdown; core/compose.py
-produces the same shape for its saved documents. render_html() turns it into one self-contained print page: print CSS with
+sources). The model is chapters of sections, each section a note or an agent-written article in Markdown; markdown_document()
+makes the same shape from a Markdown file. The look is the house style of the composed documents (core/compose_layouts.py). render_html() turns it into one self-contained print page: print CSS with
 running header and page numbers, an optional cover and contents page (numbered from the PDF's bookmarks), citations as per-section
 footnotes, and Mermaid diagrams drawn before printing. export() writes the page, the JSON model, or a PDF through core/browser_print.py.
 
@@ -29,12 +29,12 @@ LABELS={'project':'Project report','decisions':'Decision log','runbooks':'Runboo
 # Body pages are always light (white paper, or warm with --tone warm; the light theme's text colours); each theme gives them a print accent that passes
 # WCAG AA (4.5:1) on white. The cover and the chapter title bands are dark in every theme: Emerald Light uses the dark green of
 # the wiki's light-theme sidebar.
-ACCENT={'purple':'#8a3bbf','emerald':'#3b6a12','emerald-light':'#3b6a12'}
+ACCENT={'purple':'#8a3bbf','emerald':'#16794c','emerald-light':'#16794c'}   # the emerald of the composed documents (core/compose_layouts.py)
 BAND={'purple':{'bg':'#1b0626','bg2':'#341848','fg':'#f6f1fa','muted':'#dccbe8','accent':'#c884f4'},
-      'emerald':{'bg':'#002420','bg2':'#0c3835','fg':'#f5f5f5','muted':'#c8d2d2','accent':'#7ecf1c'},
+      'emerald':{'bg':'#002d2a','bg2':'#0c3835','fg':'#f5f5f5','muted':'#c8d2d2','accent':'#7ecf1c'},
       'emerald-light':{'bg':'#002d2a','bg2':'#002d2a','fg':'#f5f5f5','muted':'#c8d2d2','accent':'#7ecf1c'}}
 # Body text and rules: the light theme's greens, or neutral purples for Purple. Each text colour passes AA on white.
-INK={'emerald':{'fg':'#002d2a','fg-soft':'#2b4a47','muted':'#426461','border':'#c8d2d2','border-strong':'#5e7f7c','bg-code':'#e9ecec','pre-bg':'#f3f6f6','th-bg':'#eef2f2'},
+INK={'emerald':{'fg':'#002d2a','fg-soft':'#2b4a47','muted':'#426461','border':'#c8d2d2','border-strong':'#5e7f7c','bg-code':'#e9ecec','pre-bg':'#eef5ee','th-bg':'#e3f2cf'},
      'purple':{'fg':'#21132b','fg-soft':'#3d2c4a','muted':'#5e4d6d','border':'#ddd2e6','border-strong':'#7a6789','bg-code':'#efeaf3','pre-bg':'#f6f3f9','th-bg':'#f1ecf5'}}
 INK['emerald-light']=INK['emerald']
 HEADER_MAX=90   # characters of the title in the running header
@@ -247,35 +247,35 @@ html,body{margin:0;padding:0;background:var(--bg)}
 body{color:var(--fg);font-family:var(--font-sans);font-size:10pt;line-height:1.5;orphans:3;widows:3}
 *{box-sizing:border-box}
 a{color:var(--accent);text-decoration:none}
-h1,h2,h3,h4,h5,h6{line-height:1.25;break-after:avoid;page-break-after:avoid}
+h1,h2,h3,h4,h5,h6{line-height:1.25;break-after:avoid;page-break-after:avoid;break-inside:avoid}
 .logo{display:inline-block;flex:none;width:.42in;height:.42in;background:url("@@LOGO@@") center/contain no-repeat}
 
-.band{background:linear-gradient(160deg,var(--band-bg2),var(--band-bg) 60%);color:var(--band-fg);border-radius:6px;padding:.3in .36in .32in;margin:0 0 .3in;break-inside:avoid}
+.band{background:var(--band-bg);color:var(--band-fg);border-radius:5px;padding:.34in .38in .36in;margin:0 0 .3in;break-inside:avoid}
 .band p{margin:0}
-.eyebrow{text-transform:uppercase;letter-spacing:.09em;font-size:7.5pt;font-weight:700;color:var(--band-accent)}
+.eyebrow{font-size:9pt;font-weight:700;color:var(--band-accent)}
 .brand-row{display:flex;align-items:center;gap:.12in;font-weight:700;font-size:10.5pt;color:var(--band-fg)}
 .title-band .brand-row{margin-bottom:.22in}
 .title-band .logo{width:.34in;height:.34in}
-.doc-title{font-size:25pt;font-weight:750;line-height:1.12;letter-spacing:-.015em;margin-top:.06in!important;overflow-wrap:anywhere;text-wrap:balance}
+.doc-title{font-size:27pt;font-weight:800;line-height:1.08;letter-spacing:-.03em;margin-top:.06in!important;overflow-wrap:anywhere;text-wrap:balance}
 .doc-sub{font-size:11.5pt;color:var(--band-muted);margin-top:.1in!important;max-width:5.6in}
 .doc-meta{display:flex;flex-wrap:wrap;gap:.04in .3in;margin-top:.2in!important;font-size:8.5pt;color:var(--band-muted)}
-.doc-meta b{color:var(--band-accent);font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:7pt;margin-right:.06in}
+.doc-meta b{color:var(--band-fg);font-weight:700;margin-right:.06in}
 
 .cover{page:cover;height:@@HEIGHT@@;overflow:hidden;break-after:page;page-break-after:always;display:flex;flex-direction:column;padding:.85in .85in .8in;
- background:radial-gradient(ellipse at 85% 8%,var(--band-bg2),transparent 55%),var(--band-bg);color:var(--band-fg)}
+ background:var(--band-bg);color:var(--band-fg)}
 .cover .brand-row{font-size:12pt}
 .cover .logo{width:.5in;height:.5in}
 .cover-main{margin:auto 0}
-.cover-rule{width:1.1in;height:4pt;border-radius:2pt;background:var(--band-accent);margin:0 0 .26in}
+.cover-rule{display:none}
 .cover .eyebrow{font-size:9pt}
-.cover-title{font-size:36pt;font-weight:750;line-height:1.08;letter-spacing:-.02em;margin:.12in 0 0;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.cover-title{font-size:38pt;font-weight:800;line-height:1.05;letter-spacing:-.035em;margin:.12in 0 0;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .cover-sub{font-size:14pt;line-height:1.4;color:var(--band-muted);margin:.22in 0 0;max-width:5.8in;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
 .cover-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.2in;margin:0;padding-top:.22in;border-top:1px solid color-mix(in srgb,var(--band-fg) 22%,transparent)}
-.cover-meta dt{text-transform:uppercase;letter-spacing:.09em;font-size:7.5pt;font-weight:700;color:var(--band-accent)}
+.cover-meta dt{font-size:9pt;font-weight:700;color:var(--band-accent)}
 .cover-meta dd{margin:.04in 0 0;font-size:10.5pt;overflow-wrap:anywhere}
 
 .contents{break-after:page;page-break-after:always}
-.contents-title{font-size:20pt;font-weight:750;letter-spacing:-.01em;margin:0 0 .22in;padding-bottom:.1in;border-bottom:2px solid var(--accent)}
+.contents-title{font-size:20pt;font-weight:800;letter-spacing:-.025em;margin:0 0 .22in}
 .contents ol{list-style:none;margin:0;padding:0}
 .contents>ol>li{margin:0 0 .14in;break-inside:avoid}
 .contents>ol>li>a{display:flex;gap:.14in;font-weight:700;font-size:12pt;color:var(--fg)}
@@ -286,27 +286,28 @@ h1,h2,h3,h4,h5,h6{line-height:1.25;break-after:avoid;page-break-after:avoid}
 .contents .pg{margin-left:auto;padding-left:.2in;min-width:.55in;flex:none;text-align:right;font-variant-numeric:tabular-nums;font-weight:500;color:var(--muted)}
 
 .chapter+.chapter{break-before:page;page-break-before:always}
-.chapter-band h1{font-size:22pt;font-weight:750;letter-spacing:-.015em;margin:.06in 0 0;color:var(--band-fg);overflow-wrap:anywhere}
-.chapter-band .blurb{margin-top:.08in;color:var(--band-muted);font-size:10pt}
-.group{font-size:15pt;color:var(--accent);margin:.3in 0 .14in;padding-bottom:.05in;border-bottom:1.5pt solid var(--accent)}
+.chapter-band{background:none;color:var(--fg);border-radius:0;border-top:2pt solid var(--fg);padding:.16in 0 0}.chapter-band .eyebrow{color:var(--accent)}
+.chapter-band h1{font-size:24pt;font-weight:800;letter-spacing:-.03em;margin:.04in 0 0;color:var(--fg);overflow-wrap:anywhere}
+.chapter-band .blurb{margin-top:.08in;color:var(--fg-soft);font-size:10pt}
+.group{font-size:13pt;font-weight:750;color:var(--accent);margin:.3in 0 .14in}
 .chapter-band+.group{margin-top:0}
 .sec{margin:0 0 .26in}
 .sec+.sec{border-top:1px solid var(--border);padding-top:.2in}
-.sec-title{font-size:15pt;font-weight:750;letter-spacing:-.01em;margin:0 0 .05in;overflow-wrap:anywhere}
+.sec-title{font-size:15.5pt;font-weight:800;letter-spacing:-.022em;margin:0 0 .05in;overflow-wrap:anywhere}
 h3.sec-title{font-size:13pt}
 .meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:.03in .16in;font-size:8pt;color:var(--muted);margin:0 0 .1in;break-after:avoid;page-break-after:avoid}
-.badge{text-transform:uppercase;letter-spacing:.05em;font-weight:750}
-.flag{display:inline-block;padding:0 .05in;border-radius:3px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg);font-size:7.5pt;font-weight:650;white-space:nowrap}
+.badge{font-weight:750}.badge::first-letter{text-transform:uppercase}.meta .badge{display:inline-block}
+.flag{display:inline-block;padding:0 .06in;border-radius:3px;background:var(--warn-bg);color:var(--warn-fg);font-size:7.5pt;font-weight:650;white-space:nowrap}
 .mono{font-family:var(--font-mono);font-size:.95em}
 @@TYPES@@
 .lead{font-size:10.75pt;line-height:1.5;margin:0 0 .12in;color:var(--fg-soft)}
-.block-title{margin:0 0 .04in;text-transform:uppercase;letter-spacing:.08em;font-size:7pt;font-weight:750;break-after:avoid;page-break-after:avoid}
+.block-title{margin:0 0 .04in;font-size:9pt;font-weight:750;break-after:avoid;page-break-after:avoid}
 .callout,.next-steps{margin:0 0 .14in;padding:.08in .14in .02in;border-radius:4px;break-inside:avoid}
-.callout.important{border-left:3px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg)}
+.callout.important{background:var(--warn-bg);color:var(--warn-fg)}
 .callout.important .block-title{color:var(--warn-fg)}
-.callout.questions{border-left:3px solid var(--accent);background:var(--pre-bg)}
+.callout.questions{background:var(--pre-bg)}
 .callout.questions .block-title,.next-steps .block-title{color:var(--accent)}
-.next-steps{border:1px solid var(--border-strong)}
+.next-steps{background:var(--th-bg)}
 .callout .markdown p:last-child,.next-steps .markdown ul:last-child{margin-bottom:.06in}
 .end-matter{margin:.1in 0 0;padding-top:.06in;border-top:1px solid var(--border);font-size:8.3pt;line-height:1.4;color:var(--fg-soft)}
 .end-matter .block-title{color:var(--muted)}
@@ -316,7 +317,7 @@ h3.sec-title{font-size:13pt}
 .markdown>:first-child{margin-top:0}
 .markdown h3{font-size:12pt;font-weight:700;margin:.2in 0 .06in}
 .markdown h4{font-size:10.75pt;font-weight:700;margin:.16in 0 .05in}
-.markdown h5,.markdown h6{font-size:9pt;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-soft);margin:.14in 0 .04in}
+.markdown h5,.markdown h6{font-size:10pt;font-weight:750;color:var(--fg-soft);margin:.14in 0 .04in}
 .markdown p{margin:0 0 .1in}
 .markdown ul,.markdown ol{margin:0 0 .1in;padding-left:1.35em}
 .markdown li{margin:.03in 0;break-inside:avoid}
@@ -326,16 +327,16 @@ h3.sec-title{font-size:13pt}
 .markdown li.task input:checked{background:var(--accent);border-color:var(--accent)}
 .markdown li.task.done>span{color:var(--muted);text-decoration:line-through}
 .markdown code{font-family:var(--font-mono);font-size:.84em;background:var(--bg-code);padding:0 .25em;border-radius:3px}
-.markdown pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:var(--pre-bg);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:4px;padding:.09in .12in;margin:0 0 .12in;font-size:8.3pt;line-height:1.45}
+.markdown pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:var(--band-bg);color:var(--band-fg);border-radius:5px;padding:.11in .15in;margin:0 0 .12in;font-size:8.3pt;line-height:1.45}
 .markdown pre code{background:none;padding:0;font-size:inherit}
-.markdown blockquote{margin:0 0 .12in;padding:.07in .14in;border-left:3px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-fg);border-radius:0 4px 4px 0;break-inside:avoid}
+.markdown blockquote{margin:0 0 .12in;padding:.09in .16in;background:var(--warn-bg);color:var(--warn-fg);border-radius:5px;break-inside:avoid}
 .markdown blockquote p{margin:0}
 .markdown .tbl{margin:0 0 .12in;break-inside:avoid}
 .markdown table{border-collapse:collapse;width:100%;font-size:8.8pt;line-height:1.4;overflow-wrap:normal}
 .markdown thead{display:table-header-group}
 .markdown tr{break-inside:avoid}
-.markdown th,.markdown td{overflow-wrap:break-word;border:1px solid var(--border);padding:.035in .06in;text-align:left;vertical-align:top}
-.markdown th{background:var(--th-bg);font-weight:700}
+.markdown th,.markdown td{overflow-wrap:break-word;border-bottom:1px solid var(--border);padding:.05in .09in;text-align:left;vertical-align:top}
+.markdown th{background:var(--band-bg);color:var(--band-fg);font-weight:700}
 .markdown tbody tr:nth-child(even) td{background:var(--pre-bg)}
 .markdown th.al-c,.markdown td.al-c{text-align:center}
 .markdown th.al-r,.markdown td.al-r{text-align:right}
@@ -351,6 +352,7 @@ sup.fnref{font-size:.68em;line-height:0;font-weight:700;color:var(--accent);padd
 .wikilink.external small{display:none}
 figure,img,svg{break-inside:avoid}
 figure.diagram{margin:.06in 0 .14in;text-align:center}
+figure.diagram .diagram-view svg *{filter:none!important}
 figure.diagram .diagram-view svg{display:block;margin:0 auto;max-width:100%;height:auto;max-height:@@FIT_H@@px}
 /* A diagram too wide for the page even top to bottom prints alone on a landscape page (MERMAID_RUNTIME_JS fit). */
 figure.diagram.landscape{page:wide;margin:0}
@@ -362,7 +364,7 @@ sup.cite{font-size:.68em;line-height:0;font-weight:700}
 sup.cite a{color:var(--accent);padding:0 .06em}
 sup.cite.next::before{content:",";color:var(--muted)}
 .sources{margin:.14in 0 0;padding-top:.07in;border-top:1px solid var(--border);font-size:8.3pt;line-height:1.4;color:var(--fg-soft)}
-.sources-title{margin:0 0 .04in;text-transform:uppercase;letter-spacing:.08em;font-size:7pt;font-weight:750;color:var(--muted);break-after:avoid}
+.sources-title{margin:0 0 .04in;font-size:8.5pt;font-weight:750;color:var(--muted);break-after:avoid}
 .sources ol{margin:0;padding-left:1.7em}
 .sources li{margin:.025in 0;break-inside:avoid}
 .sources li::marker{color:var(--accent);font-weight:700}
@@ -542,7 +544,7 @@ def render_html(doc,theme='emerald-light',paper='letter',cover=False,contents=Fa
 def _diagram_options(theme,paper,colors=None):
     """What the page hands almDiagrams: Mermaid's base theme in the print palette, and the space each diagram has (FIT)."""
     accent,_,ink=_palette(theme,colors)
-    vars={'primaryColor':ink['th-bg'],'primaryBorderColor':accent,'primaryTextColor':ink['fg'],'secondaryColor':ink['pre-bg'],
+    vars={'dropShadow':'none','useGradient':False,'primaryColor':ink['th-bg'],'primaryBorderColor':accent,'primaryTextColor':ink['fg'],'secondaryColor':ink['pre-bg'],
           'tertiaryColor':'#ffffff','lineColor':ink['border-strong'],'textColor':ink['fg'],'noteBkgColor':ink['pre-bg'],'noteTextColor':ink['fg'],
           'fontFamily':'"Plus Jakarta Sans Variable","Segoe UI",sans-serif','fontSize':'13px'}
     return {'vars':vars,'fit':dict(FIT[paper],min=FIT_MIN)}
@@ -633,7 +635,7 @@ def markdown_document(domain,text,title=None,project=None):
 
 def export_document(domain,root,doc,name=None,theme='emerald-light',paper='letter',cover=False,contents=False,fmt='pdf',out=None,
                     history=False,show_refs=False,tone='white',no_brand=False,stem=None,colors=None):
-    """Write a document model built elsewhere (compose.to_document, markdown_document): default path
+    """Write a document model built elsewhere (markdown_document): default path
     <store>/.views/<domain>/pdf/<stem>.<ext>, where stem is agent-<name> unless given."""
     if doc.get('domain')!=domain:raise ValueError('the document belongs to another domain')
     if out is None and not name:raise ValueError('export_document needs a name or --out')

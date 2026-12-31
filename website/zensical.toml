@@ -48,6 +48,7 @@ nav = [
     { "Back up and recover" = "how-to/backup-recover.md" },
     { "Turn on semantic search" = "how-to/semantic-search.md" },
     { "Compose a document" = "how-to/compose.md" },
+    { "Choose the look of a document" = "how-to/compose-look.md" },
     { "Print PDFs" = "how-to/pdfs.md" },
     { "Tag notes" = "how-to/tagging.md" },
   ] },

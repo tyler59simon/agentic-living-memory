@@ -293,6 +293,7 @@ def diagram_report(dom):
 
 
 VIEWPORT_H = 800            # CSS pixels: the screen height a page is laid out for when it is measured or captured
+SLIDE = (1280, 720)
 SHOT_WIDTH, SHOT_MAX = 1280, 16000   # a taller page comes out blank below the browser's texture limit
 _VH = re.compile(r'(?<=[\s:(,])(\d*\.?\d+)[dsl]?vh(?=[\s;,)}"\'!])')   # as a CSS value, so never inside the base64 of a font
 MEASURE_JS = r"""
@@ -300,11 +301,18 @@ MEASURE_JS = r"""
 var out=document.getElementById('out'),frames=Array.prototype.slice.call(document.querySelectorAll('iframe')),left=frames.length,rows=[];
 function scrolls(e){for(;e&&e.nodeType===1;e=e.parentElement){var o=e.ownerDocument.defaultView.getComputedStyle(e);if(o.overflowX!=='visible'&&e!==e.ownerDocument.body&&e!==e.ownerDocument.documentElement)return true}return false}
 function read(f,k){
-  var d=f.contentDocument,h=d.documentElement,w=h.clientWidth,wide=[];
+  var d=f.contentDocument,h=d.documentElement,w=h.clientWidth,wide=[],cut=[],small=[],view=f.contentWindow;
+  function name(e){return '"'+((e.closest('.slide')||e.closest('figure,.sec')||e).textContent||'').trim().replace(/\s+/g,' ').slice(0,40)+'"'}
+  function note(list,e){var n=name(e);if(list.length<3&&list.indexOf(n)<0)list.push(n)}
   Array.prototype.forEach.call(d.body.querySelectorAll('*'),function(e){
     var r=e.getBoundingClientRect();
     if(wide.length<3&&r.width&&r.right>w+1&&!scrolls(e.parentElement))wide.push(e.tagName.toLowerCase()+(e.getAttribute('class')?'.'+e.getAttribute('class').split(/\s+/)[0]:'')+' "'+(e.textContent||'').trim().slice(0,40)+'"')});
-  rows[k]={width:f.width|0,height:Math.max(h.scrollHeight,d.body.scrollHeight),over:Math.max(0,Math.max(h.scrollWidth,d.body.scrollWidth)-w),wide:wide};
+  Array.prototype.forEach.call(d.body.querySelectorAll('*'),function(e){
+    var s=view.getComputedStyle(e),zoom=e.currentCSSZoom||1;
+    if((s.overflowY==='hidden'||e.classList.contains('draw'))&&e.clientHeight>20&&e.scrollHeight>e.clientHeight+4||e.classList.contains('slide')&&w>=900&&e.offsetHeight>view.innerHeight+4)note(cut,e);
+    if(e.tagName==='IMG'&&e.naturalWidth&&e.getClientRects().length&&e.closest('.drawing')){if(e.getBoundingClientRect().width/e.naturalWidth*@@DRAWN@@<@@SMALL_DRAWN@@)note(small,e)}
+    else if(!e.closest('svg')&&parseFloat(s.fontSize)*zoom<@@SMALL@@&&e.getClientRects().length&&Array.prototype.some.call(e.childNodes,function(n){return n.nodeType===3&&n.data.trim()}))note(small,e)});
+  rows[k]={cut:cut,small:small,width:f.width|0,height:Math.max(h.scrollHeight,d.body.scrollHeight),over:Math.max(0,Math.max(h.scrollWidth,d.body.scrollWidth)-w),wide:wide};
 }
 function done(f,k){f.contentDocument.fonts.ready.then(function(){read(f,k);if(!--left){out.textContent=JSON.stringify(rows);document.documentElement.setAttribute('data-alm-ready','1')}})}
 frames.forEach(function(f,k){f.addEventListener('load',function(){done(f,k)});f.srcdoc=document.getElementById('page').value});
@@ -312,18 +320,62 @@ frames.forEach(function(f,k){f.addEventListener('load',function(){done(f,k)});f.
 """
 
 
-def measure(page_text, widths, browser=None):
-    """[{width, height, over, wide}] of a page laid out at each width: its full height, by how many pixels it is wider than the
-    screen, and up to three elements that stick out. The page runs in frames of one sheet, under its own policy."""
+SMALL, DRAWN, SMALL_DRAWN = 11, 15, 9
+
+
+def measure(page_text, widths, browser=None, height=VIEWPORT_H):
+    """[{width, height, over, wide, cut, small}] of a page laid out at each width: its full height, by how many pixels it is wider than the
+    screen, and up to three elements that stick out; then the parts whose words are cut off, or smaller than SMALL pixels (in a Mermaid
+    drawing, whose words are DRAWN pixels at full size, SMALL_DRAWN). The page runs in frames of one sheet, under its own policy."""
+    return _framed(page_text, ''.join(f'<iframe width="{w}" height="{height}" style="border:0"></iframe>' for w in widths),
+                   MEASURE_JS.replace('@@DRAWN@@', str(DRAWN)).replace('@@SMALL_DRAWN@@', str(SMALL_DRAWN)).replace('@@SMALL@@', str(SMALL)), browser)
+
+
+FIT_JS = r"""
+(function(){
+var f=document.querySelector('iframe'),out=document.getElementById('out');
+f.addEventListener('load',function(){f.contentDocument.fonts.ready.then(function(){
+  var found={};
+  Array.prototype.forEach.call(f.contentDocument.querySelectorAll('.slide'),function(s){s.style.height=s.style.minHeight=f.contentWindow.innerHeight+'px'});   // on a screen a slide may grow
+  Array.prototype.forEach.call(f.contentDocument.querySelectorAll('.fit'),function(box){
+    var room=box.parentElement,style=f.contentWindow.getComputedStyle(room),high=room.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom),wide=room.clientWidth,k;
+    for(k=@@MOST@@;k>@@LEAST@@;k-=.05){box.style.setProperty('--k',k);if(box.getBoundingClientRect().height<=high+1&&box.scrollWidth<=box.clientWidth+1&&room.scrollWidth<=wide+1)break}
+    found[box.closest('.slide').id]=Math.max(@@LEAST@@,Math.round(k*100)/100)});
+  out.textContent=JSON.stringify(found);document.documentElement.setAttribute('data-alm-ready','1')})});
+f.srcdoc=document.getElementById('page').value;
+})();
+"""
+FIT_MOST, FIT_LEAST = 1.35, .5
+
+
+TILES_JS = r'''
+(function(){var f=document.querySelector('iframe'),out=document.getElementById('out');
+f.addEventListener('load',function(){f.contentDocument.fonts.ready.then(function(){
+  var sizes={};
+  Array.prototype.forEach.call(f.contentDocument.querySelectorAll('[data-m]'),function(e){
+    var t=e.firstElementChild,edge=e.getBoundingClientRect().right+1,wide=0;
+    if(t)Array.prototype.forEach.call(t.querySelectorAll('table,h2,h3,h4,td,p,li'),function(x){if(x.clientWidth&&x.scrollWidth>x.clientWidth+1||x.getBoundingClientRect().right>edge)wide=1});
+    sizes[e.getAttribute('data-m')]=[t?Math.ceil(e.getBoundingClientRect().height):0,wide]});
+  out.textContent=JSON.stringify(sizes);document.documentElement.setAttribute('data-alm-ready','1')})});
+f.srcdoc=document.getElementById('page').value})();
+'''
+
+
+def tiles(page_text, width, browser=None):
+    """{name: [height, whether something in it is too wide]} of the boxes of a page that have a data-m name, in a frame of this width."""
+    return _framed(page_text, f'<iframe width="{width}" height="900" style="border:0"></iframe>', TILES_JS, browser)
+
+
+def _framed(page_text, frames, script, browser):
+    """The JSON that `script` leaves in the sheet around a page. The page is in frames of the sheet, under its own policy."""
     import html
     import json
     prefix, _ = _resolve(browser)
     folder = tempfile.mkdtemp(prefix='alm-measure-')
     try:
         page = Path(folder) / 'sheet.html'
-        frames = ''.join(f'<iframe width="{w}" height="{VIEWPORT_H}" style="border:0"></iframe>' for w in widths)
         _write_page(page, f'<!doctype html><html><head><meta charset="utf-8"></head><body><textarea id="page" hidden>\n{html.escape(page_text)}</textarea>'
-                          f'<pre id="out"></pre>{frames}<script>{MEASURE_JS}</script></body></html>')
+                          f'<pre id="out"></pre>{frames}<script>{script}</script></body></html>')
         dom = dump_dom(prefix, folder, page, 0)
     finally:
         _remove(folder)
@@ -332,6 +384,11 @@ def measure(page_text, widths, browser=None):
         return json.loads(html.unescape(found.group(1)))
     except (AttributeError, ValueError):
         raise PrintError('browser_failed', 'the page could not be measured') from None
+
+
+def fit(page_text, browser=None):
+    """{slide id: zoom} of a deck: the largest size, from FIT_LEAST to FIT_MOST, at which the drawing of each slide stays in its place."""
+    return _framed(page_text, f'<iframe width="{SLIDE[0]}" height="{SLIDE[1]}" style="border:0"></iframe>', FIT_JS.replace('@@MOST@@', str(FIT_MOST)).replace('@@LEAST@@', str(FIT_LEAST)), browser)
 
 
 def fixed_height(page_text):

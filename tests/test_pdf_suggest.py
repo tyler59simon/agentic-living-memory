@@ -31,7 +31,7 @@ class Suggest(Fixture):
         r=self.suggest('a status update on the hive app','--project','hive')
         self.assertEqual(len(r['choices']),15);self.assertEqual(r['scope']['notes'],7)   # hive's six sample notes and the runbook ('both' belongs to lm);self.assertEqual(r['scope']['types']['runbook'],1)
         status=choice(r,'compose:status')
-        self.assertTrue(status['paid']);self.assertEqual(status['budget_usd'],'3.00')
+        self.assertTrue(status['paid']);self.assertEqual(status['budget_usd'],'5.00')
         self.assertEqual(status['commands'],[['compose','a status update on the hive app','--layout','status','--project','hive','--format','pdf']])
         runbooks=choice(r,'template:runbooks');self.assertFalse(runbooks['paid']);self.assertEqual(runbooks['commands'][0][:4],['pdf','export','--template','runbooks'])
 

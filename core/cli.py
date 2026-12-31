@@ -1453,8 +1453,9 @@ def build_parser():
     p.add_argument('--cover',action='store_true',help='pdf: start with a cover page')
     p.add_argument('--contents',action='store_true',help='pdf: add a contents page')
     p.add_argument('--paper',choices=['letter','a4'],help='pdf: paper size (default letter)')
+    p.add_argument('--theme',choices=['light','dark','both'],help='Page colors (default light). both: one HTML page with a dark mode button, which starts in the mode of the reader, or a second PDF or PNG named NAME-dark. Not for a free layout')
     p.add_argument('--model',help='The Claude model alias for every call (default: sonnet writes, opus designs a free layout)')
-    p.add_argument('--budget',help='Most to spend, in USD (default 3.00)')
+    p.add_argument('--budget',help='Most to spend, in USD (default 5.00)')
     p.add_argument('--runner',choices=['claude','session','none'],help='The model runner (default: the model_runner setting; session writes jobs for this session)')
     p.add_argument('--dry-run',action='store_true',help='Print the layout, the notes offered and the calls; spends nothing and writes nothing')
     p.add_argument('--progress',action='store_true',help='One JSON line per finished call on stderr')
@@ -2712,7 +2713,7 @@ def _cmd_compose(args,root,domain,cwd,session,subs):
     if sum(ways)!=1:raise ValueError("bad_arguments: compose takes a request in quotes, --continue RUN or --check FILE")
     allowed={'resume':{'budget','runner','progress'},'check':{'format','out'}}.get('resume' if args.resume else 'check' if args.check else '')
     if allowed is not None:
-        stray=['--'+k.replace('_','-') for k in ('layout','project','tag','type','ref','query','limit','format','out','title','cover','contents','paper','model','budget','runner','dry_run','progress') if getattr(args,k) and k not in allowed]
+        stray=['--'+k.replace('_','-') for k in ('layout','project','tag','type','ref','query','limit','format','out','title','cover','contents','paper','theme','model','budget','runner','dry_run','progress') if getattr(args,k) and k not in allowed]
         if stray:raise ValueError('bad_arguments: '+', '.join(stray)+(' does' if len(stray)==1 else ' do')+' not go with '+('--continue' if args.resume else '--check'))
     ext={'.html':'html','.pdf':'pdf','.png':'png'}.get(args.out.suffix.lower()) if args.out else None
     if args.format and ext and args.format!=ext:raise ValueError(f'--format {args.format} does not match the {args.out.suffix} extension of --out')
@@ -2728,7 +2729,7 @@ def _cmd_compose(args,root,domain,cwd,session,subs):
         if not domain:raise ValueError(UNBOUND)
         budget=compose.DEFAULT_BUDGET if args.budget is None else args.budget
         if args.resume:return compose.resume(root,domain,args.resume,budget,progress,runner=args.runner)
-        options={k:v for k,v in (('cover',args.cover),('contents',args.contents),('paper',args.paper)) if v}
+        options={k:v for k,v in (('cover',args.cover),('contents',args.contents),('paper',args.paper),('theme',args.theme)) if v}
         return compose.compose(root,domain,args.request,args.layout,args.project,args.tag,args.type,args.ref,args.query,fmt or 'html',args.out,args.title,cwd,options,
                                args.model,budget,args.dry_run,progress,runner=args.runner,limit=args.limit)
     except browser_print.PrintError as exc:

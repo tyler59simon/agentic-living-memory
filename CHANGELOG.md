@@ -8,10 +8,17 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 - **Compose, one story:** `compose` now reads the notes before it plans. It settles the reader, the answer and the facts that every section must agree on, and gives each section one claim. A review then reads the whole document, and only the sections with a fault are written again. A fault that stays is named in `warnings`. Opus writes the brief and the review, so a document costs more than before.
 - **Compose, more to show:** every page layout can hold key figures, charts, a comparison of options, numbered steps with commands, callouts, code, tables, flow drawings and Mermaid diagrams. ALM checks each number, command and diagram against the note it comes from.
+- **Compose, dark mode:** `compose --theme light|dark|both`. In both themes, an HTML page has a button and starts in the mode of the reader's system, and a PDF or PNG gets a second file.
+- **Compose, a page grid:** a report, a design document and an architecture document set their blocks beside each other in columns, and no longer in one long column. ALM measures the blocks in a browser and picks the arrangement that fills the pages.
 
 ### Changed
 
 - `pdf suggest` offers the composed report first for "a report" or "an overview", or when the request names a reader. The `project` template is now called a notes printout, and a request for a printout still gets it.
+- `compose` reads the repo files, wiki pages and documents that `alm ask` searches, not only notes. A first call picks the files, and the result lists them in `files_used`. `--query`, `--tag` and `--type` still limit a document to notes.
+- A composed deck can hold two matching blocks on a slide, such as a response and its table of codes. Code can be marked as right or wrong, and numbered explanations belong to its lines.
+- A composed deck has speaker notes. Press N in the HTML deck to see them; for a PDF, they are in a file beside it.
+- `compose` can place a picture that a Markdown file or a wiki page shows and describes.
+- `compose --budget` is 5.00 USD by default instead of 3.00. A report of seven sections costs about 3 USD, because Opus now plans and reviews each document.
 - A composed status page has no "items done" ring, because ticked items do not measure progress. A count of no risk notes or bug notes, and an empty item list, are left out.
 
 ## [2.0.0] - 2026-12-27

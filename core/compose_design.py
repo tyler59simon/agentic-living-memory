@@ -18,7 +18,7 @@ import html
 import re
 from html.parser import HTMLParser
 from pathlib import Path
-from . import compose_layouts as cl
+from . import compose_deck, compose_layouts as cl
 from . import fact_check
 from .repository import redact
 from .web_assets import MERMAID_RUNTIME_JS, font_face, mermaid_script
@@ -130,7 +130,7 @@ class Markup(HTMLParser):
 
     def frame(self, tag, attrs):
         """An element of the document around the body. Only the exact policy, and scripts that this version of ALM writes, pass."""
-        known = {'html': {'lang', 'data-layout', 'class'}, 'meta': {'charset', 'name', 'content', 'http-equiv'}, 'script': {'type', 'id'}}.get(tag, set())
+        known = {'html': {'lang', 'data-layout', 'data-mode', 'class'}, 'meta': {'charset', 'name', 'content', 'http-equiv'}, 'script': {'type', 'id'}}.get(tag, set())
         if set(attrs) - known:
             raise WikiError(f'the attribute {sorted(set(attrs) - known)[0]} is not allowed on <{tag}>')
         if tag == 'meta':
@@ -315,15 +315,34 @@ def page(root, model, answer, brand, warnings):
     return text
 
 
+def drawn_problems(text, slides=False):
+    """What is wrong with a page of a fixed layout: it scrolls sideways, words are cut off, words are too small to read, or a slide is full."""
+    from . import browser_print as bp
+    try:
+        rows = bp.measure(text, WIDTHS, height=bp.SLIDE[1] if slides else bp.VIEWPORT_H)
+    except bp.PrintError as exc:
+        return [f'the layout was not checked ({exc})']
+    found, wide = [_sideways(rows)], rows[-1]
+    if wide['cut']:
+        found.append(('a slide holds more than it can show: ' if slides else 'words are cut off: ') + ', '.join(wide['cut']))
+    if wide['small']:
+        found.append(f'words are smaller than {bp.SMALL} pixels: ' + ', '.join(wide['small']))
+    return [f for f in found if f]
+
+
+def _sideways(rows):
+    wide = [f'at {r["width"]} pixels the page is {r["over"]} pixels too wide' + (' (' + ', '.join(r['wide']) + ')' if r['wide'] else '') for r in rows if r['over'] > OVER_MAX]
+    return 'the page scrolls sideways: ' + '; '.join(wide) if wide else None
+
+
 def layout_problem(text):
-    """What is wrong with the page at phone or desktop width, or that nothing could measure it; None when it fits."""
+    """Whether the page scrolls sideways at phone or desktop width, or that nothing could measure it; None when it fits."""
     from . import browser_print as bp
     try:
         rows = bp.measure(text, WIDTHS)
     except bp.PrintError as exc:
         return f'the layout was not checked ({exc})'
-    wide = [f'at {r["width"]} pixels the page is {r["over"]} pixels too wide' + (' (' + ', '.join(r['wide']) + ')' if r['wide'] else '') for r in rows if r['over'] > OVER_MAX]
-    return 'the page scrolls sideways: ' + '; '.join(wide) if wide else None
+    return _sideways(rows)
 
 
 def packet(job, model, colors, problem):
@@ -384,7 +403,7 @@ def design(job, model):
 # ---- a file that somebody edited
 
 def known_scripts():
-    return [mermaid_script(), MERMAID_RUNTIME_JS, cl.JS]   # in the order a page holds them
+    return [mermaid_script(), MERMAID_RUNTIME_JS, cl.JS, compose_deck.JS, cl.MODE_JS]   # in the order a page holds them
 
 
 def check_file(path):

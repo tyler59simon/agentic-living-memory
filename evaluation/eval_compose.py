@@ -4,7 +4,7 @@ The traps: two versions with a dozen old notes that still name the first, a deci
 numbers, and internal ticket numbers. Each run composes one layout with `claude -p` and scores the text of the page: what it must hold,
 and what it must not say. The store is temporary. This spends money: a run costs up to --budget dollars.
 
-    python evaluation/eval_compose.py [--layout status] [--layout report] [--runs 1] [--budget 3.00] [--repo PATH] [--out FOLDER]
+    python evaluation/eval_compose.py [--layout status] [--layout report] [--runs 1] [--budget 5.00] [--repo PATH] [--out FOLDER]
 
 --repo runs the code of another checkout, so two versions can be compared. --out keeps the pages. `check FILE.html` scores a page
 that exists, at no cost."""
@@ -90,7 +90,7 @@ def store(base):
 def main():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('check',nargs='*',help='check FILE.html: score this page only');p.add_argument('--layout',action='append',choices=tuple(REQUESTS));p.add_argument('--runs',type=int,default=1)
-    p.add_argument('--budget',default='3.00');p.add_argument('--repo',type=Path,default=Path(__file__).resolve().parents[1]);p.add_argument('--out',type=Path)
+    p.add_argument('--budget',default='5.00');p.add_argument('--repo',type=Path,default=Path(__file__).resolve().parents[1]);p.add_argument('--out',type=Path)
     args=p.parse_args();layouts=args.layout or ['status','report']
     if args.check:
         if args.check[0]!='check' or len(args.check)!=2:p.error('check FILE.html')

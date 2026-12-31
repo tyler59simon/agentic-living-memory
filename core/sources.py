@@ -335,6 +335,64 @@ def _eligible(extensions,name,rel,include):
     if dot<=0:return name in BARE_DOCS or (name in BARE_CODE and not extensions.isdisjoint(CODE_EXT))
     return name[dot:] in extensions and not name.endswith(('.min.js','.min.css','.map'))
 
+def _enters(name,folder):
+    """Whether a walk goes into a folder of this name: not a hidden or vendored one. A repo's .github is no hidden one."""
+    return name not in SKIP_DIRS and (not name.startswith('.') or (name=='.github' and not folder))
+
+def _extensions(spec):
+    """The extensions that a source indexes; None for a document folder (_eligible)."""
+    return None if spec.get('document_folder') else DOC_EXT|(HTML_EXT if spec.get('kind','folder') in {'html-export','git-wiki','confluence','notion'} else CODE_EXT)
+
+def _skips(base,spec):
+    """skipped(path, is_dir): whether the .gitignore or the globs of a source leave a path out."""
+    rules=gitignore(base)
+    exclude=_patterns(spec.get('exclude') or [])
+    outer=_outer_rules(base,spec) if spec.get('document_folder') else []
+    # The sources a document folder was split out of: a file is taken when one of them would take it (no include globs, or one
+    # matches), while any one's exclude globs or .gitignore leave it out.
+    scopes=[(prefix,inc) for prefix,_,_,inc in outer if inc is not None]
+    def skipped(path,is_dir):
+        return (ignored(rules,path,is_dir) or _any(exclude,path) or any(ignored(r,prefix+path,is_dir) or _any(x,prefix+path) for prefix,r,x,_ in outer)
+                or (not is_dir and bool(scopes) and all(inc and not _any(inc,prefix+path) for prefix,inc in scopes)))
+    return skipped
+
+def takes(spec):
+    """taken(path, text=True): whether a walk of this source would take the file, judged by its path and the rules as they are now. With
+    text false the file is one that is not indexed itself, such as a picture, so its extension does not count."""
+    from .folder_policy import no_dot_parts
+    base=Path(spec['path'])
+    folder=bool(spec.get('document_folder'))
+    include=_patterns(spec.get('include') or [])
+    extensions=_extensions(spec)
+    skipped=_skips(base,spec)
+    known={'':True}
+    def entered(path):
+        if path not in known:
+            parent,_,name=path.rpartition('/')
+            known[path]=entered(parent) and _enters(name,folder) and not skipped(path,True)
+        return known[path]
+    def taken(path,text=True):
+        parent,_,name=path.rpartition('/')
+        if not entered(parent) or skipped(path,False) or (folder and not no_dot_parts(path)):return False
+        return _eligible(extensions,name,path,include) if text else not include or _any(include,path)
+    return taken
+
+def linked(top,path):
+    """Whether a link or junction stands between the folder of a source and one of its files. A walk follows none."""
+    from .folder_policy import key,real
+    file=os.path.join(real(top),path)
+    return key(real(file))!=key(file)
+
+def current(root,domain):
+    """{name: spec} of the domain's sources as the registry says now, which may differ from the index until the next sync."""
+    return {s['name']:s for s in resolve(root,domain)}
+
+def _registered(specs,name,top):
+    """The spec of an indexed source that is still registered with the same folder, else None."""
+    from .folder_policy import key,real
+    spec=specs.get(name)
+    return spec if spec and key(real(spec['path']))==key(real(top)) else None
+
 def walk(base,spec,deadline=None,ordered=True,policy=None):
     """(is_dir, rel path, size, mtime_ns) for every folder and candidate file of a source, in name order unless ordered is False: no
     links, hidden or vendored folders, nothing the top-level .gitignore or the source's exclude globs name. Stops at the deadline.
@@ -342,18 +400,10 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
     not a document folder's own enters no registered document folder at all; the policy is the registry's alone (Policy.revision
     makes the index stale when it changes)."""
     base=Path(base)
-    rules=gitignore(base)
     include=_patterns(spec.get('include') or [])
-    exclude=_patterns(spec.get('exclude') or [])
     folder=bool(spec.get('document_folder'))
-    outer=_outer_rules(base,spec) if folder else []
-    # The sources a document folder was split out of: a file is taken when one of them would take it (no include globs, or one
-    # matches), while any one's exclude globs or .gitignore leave it out.
-    scopes=[(prefix,inc) for prefix,_,_,inc in outer if inc is not None]
-    def skipped(path,is_dir):
-        return (ignored(rules,path,is_dir) or _any(exclude,path) or any(ignored(r,prefix+path,is_dir) or _any(x,prefix+path) for prefix,r,x,_ in outer)
-                or (not is_dir and bool(scopes) and all(inc and not _any(inc,prefix+path) for prefix,inc in scopes)))
-    extensions=None if folder else DOC_EXT|(HTML_EXT if spec.get('kind','folder') in {'html-export','git-wiki','confluence','notion'} else CODE_EXT)
+    skipped=_skips(base,spec)
+    extensions=_extensions(spec)
     from .folder_policy import no_dot_parts,stricter
     real=policy.real(base) if policy is not None else None   # policy is judged on the folder itself, never on an alias of it
     if policy is not None and not folder and policy.live(real,above=True):return   # all of it is a document folder's, served by that folder's source
@@ -373,7 +423,7 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
             path=f'{rel}/{entry.name}' if rel else entry.name
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name in SKIP_DIRS or (entry.name.startswith('.') and (folder or entry.name!='.github')) or skipped(path,True) or getattr(entry,'is_junction',bool)():continue
+                    if not _enters(entry.name,folder) or skipped(path,True) or getattr(entry,'is_junction',bool)():continue
                     if policy is not None and not folder and policy.live(os.path.join(real,path)):continue   # a document folder's files are its own source's
                     if policy is not None and folder and (policy.live_entry(os.path.join(real,path)) or {}).get('domain',spec.get('domain'))!=spec.get('domain'):continue   # another domain's document folder: its own source
                     stack.append((path,level))  # not the scan's cached time: a folder's is updated lazily
@@ -419,7 +469,7 @@ def _html_parser():
                 self.heading=0
                 self.pre=False
             def _flush(self,prefix=''):
-                text=self.cur.strip()
+                text=self.cur.rstrip() if self.pre else self.cur.strip()   # the indentation of code is part of it
                 self.cur=''
                 if text:self.lines.append((self.at,prefix+text))
             def handle_starttag(self,tag,attrs):
@@ -1236,6 +1286,67 @@ def identifiers(text):
     """The identifier-shaped words of a prompt as written (before split_camel), lowercased."""
     return frozenset(m.lower() for m in IDENTIFIER.findall(text) if len(m)>=4)
 
+def _serves(policy,reals,origins,domain,top,source,path,pages=False,inject=False):
+    """(source folder now, document folder, its title, its level) when a file may be served, else None. pages: whether files inside
+    document folders are wanted (only those) or left out."""
+    from .folder_policy import SERVED,key
+    root_now=policy.real(top)
+    if moved(reals,source,root_now):return None   # the source's folder now resolves elsewhere: its rows were read from another folder
+    level,folder,title=policy.file(os.path.join(root_now,path))
+    if origins.get(source)=='folder':   # a registered document folder's own source: pages only, while this domain still lists it
+        entry=policy.entries.get(key(root_now))
+        if not pages or level is None or entry is None or entry[0] not in SERVED or entry[1].get('domain')!=domain:return None
+    if not pages:ok=level is None
+    else:ok=level in SERVED and not (inject and level!='injectable') and policy.domain_of(os.path.join(root_now,path))==domain   # a nested folder of another domain is that domain's
+    return (root_now,folder,title,level) if ok else None
+
+def served_file(root,domain,source,path,specs=None):
+    """The absolute path of a file beside the indexed ones, such as a picture that a page shows, when the rules of its source let this domain
+    see it, else None. A path that leaves the folder of the source, that the source excludes or that goes over a link is refused.
+    specs: current(root, domain), which a caller with several files reuses."""
+    from .folder_policy import Policy,real
+    db=_readonly(root,domain)
+    if not db:return None
+    policy=Policy(root)
+    try:
+        row=db.execute('SELECT root FROM source WHERE name=?',(source,)).fetchone()
+        spec=_registered(current(root,domain) if specs is None else specs,source,row[0]) if row else None
+        if policy.broken or not spec or not takes(spec)(path,text=False) or linked(row[0],path):return None
+        reals,origins=recorded(db,'real:'),recorded(db,'origin:')
+        served=next((s for page in (False,True) for s in [_serves(policy,reals,origins,domain,row[0],source,path,page)] if s),None)
+    except sqlite3.Error:return None
+    finally:db.close()
+    if not served:return None
+    top,file=real(served[0]),real(os.path.join(served[0],path))
+    return file if file.startswith(os.path.join(top,'')) and os.path.isfile(file) else None
+
+def catalog(root,domain):
+    """Every indexed file that a search of this domain may serve, once: [{source, kind, implicit, root, path, file, url, title, page}]. page
+    says that the file is in a document folder. The registry and the rules of each source are those of now, not of the last sync. A damaged
+    folder registry serves nothing."""
+    from .folder_policy import Policy,key
+    db=_readonly(root,domain)
+    if not db:return []
+    policy=Policy(root)
+    found={}
+    try:
+        if policy.broken:return []
+        reals,origins=recorded(db,'real:'),recorded(db,'origin:')
+        specs,taken=current(root,domain),{}
+        for source,kind,top,implicit,path,url,title in db.execute('SELECT s.name,s.kind,s.root,s.implicit,f.path,f.url,f.title FROM file f JOIN source s ON s.name=f.source WHERE f.skipped IS NULL ORDER BY s.name,f.path'):
+            if source not in taken:
+                spec=_registered(specs,source,top)
+                taken[source]=takes(spec) if spec else lambda path:False
+            if not taken[source](path):continue
+            for page in (False,True):
+                served=_serves(policy,reals,origins,domain,top,source,path,page)
+                if served:
+                    file=os.path.join(served[0],path)
+                    found.setdefault(key(file),{'source':source,'kind':kind,'implicit':bool(implicit),'root':top,'path':path,'file':file,'url':url,'title':title,'page':page})
+    except sqlite3.Error:return []
+    finally:db.close()
+    return list(found.values())
+
 def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,least=2,width=SNIPPET,near=None,dropped=None,pages=False,inject=False,policy=None,names=(),named_near=None,nearest_gate=None,nearest_cache=None):
     """Source excerpts for a query, best first: chunks with every term, then chunks with some, at most two per file and
     none overlapping another. Terms no chunk carries are dropped; informative (the prompt hook) also drops words most
@@ -1251,7 +1362,7 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
     inside any document folder is left out: those are pages, not sources. With pages, only hits inside a searchable or injectable
     document folder are kept (injectable only, with inject), each with its document folder, title and reach. A damaged registry serves nothing.
     policy: a folder_policy.Policy a caller asking several queries reuses."""
-    from .folder_policy import Policy,SERVED
+    from .folder_policy import Policy
     db=_readonly(root,domain)
     if not db:return []
     policy=policy or Policy(root)
@@ -1264,15 +1375,9 @@ def search(root,domain,query,limit=5,vocab=None,informative=False,gate=None,leas
     origins=recorded(db,'origin:')
     first={}
     def keep(top,source,path):
-        root_now=policy.real(top)
-        if moved(reals,source,root_now):return False   # the source's folder now resolves elsewhere: its rows were read from another folder
-        level,folder,title=policy.file(os.path.join(root_now,path))
-        if origins.get(source)=='folder':   # a registered document folder's own source: pages only, while this domain still lists it
-            entry=policy.entries.get(key(root_now))
-            if not pages or level is None or entry is None or entry[0] not in SERVED or entry[1].get('domain')!=domain:return False
-        if not pages:ok=level is None
-        else:ok=level in SERVED and not (inject and level!='injectable') and policy.domain_of(os.path.join(root_now,path))==domain   # a nested folder of another domain is that domain's
-        if not ok:return False
+        served=_serves(policy,reals,origins,domain,top,source,path,pages,inject)
+        if not served:return False
+        root_now,folder,title,level=served
         if first.setdefault(key(os.path.join(root_now,path)),source)!=source:return False   # a file two sources index is served once, before any limit
         if pages:owners[(source,path)]=(folder,title,level)
         return True

@@ -38,7 +38,7 @@ flowchart LR
 | Operational log | core/logs.py | Daily JSONL of hook runs and commands |
 | Activity log and session ledger | core/activity.py; core/cli.py; core/runtime.py; core/backup.py | `log`, derived from journals, and the append-only session ledger |
 | Recap | core/recap.py; core/sync.py | One summary of a time window |
-| Compose | core/compose.py; core/compose_layouts.py; core/compose_deck.py; core/compose_design.py; core/browser_print.py; core/brand.py; core/cli.py | Notes written by a model into one finished HTML, PDF or PNG file |
+| Compose | core/compose.py; core/compose_research.py; core/compose_blocks.py; core/compose_charts.py; core/compose_pictures.py; core/compose_layouts.py; core/compose_grid.py; core/compose_deck.py; core/compose_design.py; core/browser_print.py; core/brand.py; core/cli.py | Notes, repo files and wiki pages written by a model into one finished HTML, PDF or PNG file |
 | Domain wiki | core/wiki.py; core/wiki_agent.py; core/links.py; core/brand.py; core/cli.py; core/runtime.py | A domain as one page, or a model-written edition |
 | PDF export | core/pdf.py; core/pdf_suggest.py; core/browser_print.py; core/web_assets.py; core/cli.py | Notes printed as a PDF by a local browser, from a template, a composed document or a Markdown file |
 | Snapshots | core/backup.py | Verified zip backups of the canonical set |
@@ -164,7 +164,8 @@ The file is append-only and never pruned; `log` keeps the last row of each sessi
 ```mermaid
 flowchart LR
   R["request"] --> P["pick_layout"]
-  P --> B["ComposeBuild: brief and section calls"]
+  P --> S["compose_research: files to read"]
+  S --> B["ComposeBuild: brief and section calls"]
   B --> V["review call"]
   V -->|findings, once| B
   V --> K["bake: facts, items, statuses"]
@@ -175,10 +176,13 @@ flowchart LR
 ```
 
 - `core/compose.py` holds the layouts, the section policy and schema, `validate_section`, the scope and `ComposeBuild`, a subclass of `wiki_agent.Build`. The model cites notes with markers while it writes. `strip_citations` removes them after the checks, so no format can show a source.
-- `ComposeBuild.run` goes from the brief (`outline`) to the sections (`write`), the `review` and the rewrites. The run state keeps the brief's facts and names, the findings of each section (`fix`), the count of reviews and what stays wrong (`left`), so a stop at any step continues there.
-- `check_shown` and `check_code` compare the numbers and the code of a shown block with the one note that it names. `core/compose_charts.py` draws a chart as SVG.
+- `ComposeBuild.run` goes from the brief (`outline`) to the sections (`write`), the `review` and the rewrites. The run state keeps the brief's facts and names, the findings of each section (`fix`), the count of reviews and what stays wrong (`left`), so a stop at any step continues there. The review gets the text of the sources without their titles, so it can report a rule that no source states, and no warning can name a note.
+- `core/compose_research.py` lists the files that `sources.catalog` serves, asks a model which ones to read, and reads them from disk as sources with the id `file:SOURCE:PATH`. A picture is offered only when a page of the same source shows and describes it.
+- Compose judges each file and picture by the rules of now, not of the last sync, also when a run continues. `sources._serves` applies the rules of document folders, and `sources.takes` the `.gitignore` and globs of the source. `sources.linked` refuses a file behind a link or junction.
+- `check_shown` compares the measured numbers of a shown block with the one source that it names. The figures in its words, and its code, may stand in any source of the section. `core/compose_blocks.py` draws the blocks, and `core/compose_charts.py` the charts: bars in HTML, lines in SVG.
 - `bake` fills in the values as of the export date and copies only what the page shows. The page source therefore holds no note ref and no unlisted action item.
-- `core/compose_layouts.py` draws the fixed layouts, and `core/compose_deck.py` holds the styles, drawings and script of the deck. The content security policy blocks the network and allows only ALM's scripts, by hash. Mermaid sources are drawn before the export in one browser run and cached under `.cache/diagrams/`.
+- `core/compose_layouts.py` draws the fixed layouts, and `core/compose_deck.py` holds the styles, drawings and script of the deck. The content security policy blocks the network and allows only ALM's scripts, by hash. Mermaid sources are drawn before the export in one browser run and cached under `.cache/diagrams/`. Dark mode is a second set of the same color names (`by_night`), so a page in both themes holds each diagram twice and the rest once.
+- `core/compose_grid.py` arranges a report, a design document and an architecture document. The browser measures each block at each width that suits it. `paginate` then follows the cheapest arrangements page by page: uneven columns, unused page space and repeated patterns cost points.
 - `core/compose_design.py` takes a body fragment and CSS from the design call. `Markup` parses it and writes it again from an allow-list, `check_css` refuses anything that loads, and `check_facts` refuses a figure that the checked sections do not hold. `layout_problem` measures the page at 390 and 1280 pixels. A refused design gets one more call.
 - Run state lives in `.cache/compose/<run>.json` until the export succeeds, so `--continue` does not pay for a section twice.
 

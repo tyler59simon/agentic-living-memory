@@ -43,7 +43,7 @@ choices:
     score: 20
     viable: true
     paid: true
-    budget_usd: 3.00
+    budget_usd: 5.00
     reasons:
       - the request mentions 'status', 'manager'
     commands:

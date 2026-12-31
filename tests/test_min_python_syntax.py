@@ -33,7 +33,7 @@ def _quote(text):
     return body[:3] if body[:3] in ("'''",'"""') else body[:1]
 
 def reused_quotes(path):
-    """(line, text) of each string inside an f-string replacement field that uses the enclosing f-string's quote."""
+    """(line, text) of each string inside an f-string replacement field that uses the enclosing f-string's quote or holds a backslash."""
     found=[]
     stack=[]
     with open(path,'rb') as f:
@@ -42,7 +42,7 @@ def reused_quotes(path):
                 if stack and _quote(tok.string)==stack[-1]:found.append((tok.start[0],tok.line.strip()[:120]))
                 stack.append(_quote(tok.string))
             elif tok.type==tokenize.FSTRING_END:stack.pop()
-            elif tok.type==tokenize.STRING and stack and _quote(tok.string)==stack[-1]:found.append((tok.start[0],tok.line.strip()[:120]))
+            elif tok.type==tokenize.STRING and stack and (_quote(tok.string)==stack[-1] or '\\' in tok.string):found.append((tok.start[0],tok.line.strip()[:120]))
     return found
 
 @unittest.skipIf(sys.version_info<(3,12),'the tokenizer reports f-string parts from Python 3.12')
@@ -56,6 +56,8 @@ class MinPythonSyntax(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'x.py';path.write_text("d={}\ny=f'{d.get('a')}'\nz=f'{d.get(\"a\")}'\n",encoding='utf-8')
+            self.assertEqual([line for line,_ in reused_quotes(path)],[2])
+            path.write_text("a=f'{1}\\n'\nb=f'{\"\\u2713\" if a else 1}'\n",encoding='utf-8')
             self.assertEqual([line for line,_ in reused_quotes(path)],[2])
 
 

@@ -2,10 +2,11 @@
 continue, the detached page, brand colors, the free design's checks, --check and the hook guard. No test calls a real model or browser."""
 import json,os,re,sys,unittest
 import xml.etree.ElementTree as ET
+from html import unescape
 from pathlib import Path
 from unittest.mock import patch
 import test_wiki as tw
-from core import brand,browser_print,compose as co,compose_charts,compose_deck,compose_design as cd,compose_layouts as cl,maintenance_agent as agent,runtime,wiki_agent as wa
+from core import brand,browser_print,compose as co,compose_blocks as cb,compose_charts,compose_deck,compose_design as cd,compose_grid as cg,compose_layouts as cl,compose_pictures,maintenance_agent as agent,runtime,wiki_agent as wa
 from core.notes import change,find_note
 
 # A stand-in for `claude -p`. FAKE_BAD: value, date, mermaid, nocite, keyless (a section answer the validator refuses). FAKE_COST: dollars
@@ -48,7 +49,7 @@ made={'prose':block('prose',text='The hive app reads memory [%%s]. It is plain.'
       'diagram':next((block('diagram',note=s['key'],diagram=1,text='The flow.[%%s]'%%s['key']) for s in src if s.get('diagrams')),None)}
 want=env('FAKE_KINDS','facts,items,register,timeline,diagram,cards').split(',')
 blocks=[made[k] for k in want if k in allowed and made.get(k)][:schema['properties']['blocks']['maxItems']] or [made['prose']]
-if 'steps' not in allowed:blocks=[dict(block('scene',note=keys[0],entries=[dict(entry(title=t),picture=p) for t,p in (('A note','page'),('The index','database'))]),returns=[]),made['prose']]
+if 'register' not in allowed:blocks=[dict(block('scene',note=keys[0],entries=[dict(entry(title=t),picture=p) for t,p in (('A note','page'),('The index','database'))]),returns=[]),made['prose']]
 if bad=='value':blocks=[block('facts',entries=[entry(metric='open_items',text='12')])]
 if bad=='date':blocks=[block('timeline',entries=[entry(when='1999-01-02',title='Invented')])]
 if bad=='mermaid':blocks=[block('prose',text='```mermaid\\nflowchart LR\\n a-->b\\n```')]
@@ -64,6 +65,13 @@ LAYOUTS=[k for k in co.LAYOUTS if k!='free']
 COLORS={'primary':'#1b2a4a','accent':'#e07a1f','background':'#ffffff'}
 DARK={'primary':'#ffb000','accent':'#40c4ff','background':'#0b0d12'}
 
+HIVE={'name':'Hive','logo':None,'off':False,'colors':None}
+def unmeasured(text,width,browser=None):raise browser_print.PrintError('browser_unavailable','no browser in a unit test')
+MEASURED=lambda text,widths,browser=None,height=800:[{'width':w,'height':900,'over':0,'wide':[],'cut':[],'small':[]} for w in widths]
+def shown(html):
+    """The words of a page that a reader sees with scripts blocked."""
+    body=re.sub(r'<(script|style)\b.*?</\1>',' ',html.split('<body',1)[1],flags=re.S);return re.sub(r'\s+',' ',unescape(re.sub(r'<[^>]+>',' ',body)))
+
 def design(html='<main><h1>Hive at a glance</h1><p>{{fact:open_items}} open</p></main>',css='h1{color:#123456}'):return {'html':html,'css':css}
 
 class Base(tw.Fixture):
@@ -75,9 +83,10 @@ class Base(tw.Fixture):
         for name in ('LIVING_MEMORY_MAINTENANCE_CHILD','LIVING_MEMORY_CLAUDE','FAKE_BAD','FAKE_COST','FAKE_DESIGN','FAKE_SECTIONS','FAKE_BRIEF','FAKE_REVIEW','FAKE_KINDS'):os.environ.pop(name,None)
         real=agent.provider
         for target,name,new in ((agent,'provider',lambda cfg=None,executable=None:{'ok':True,'argv':agent._argv(executable)} if executable==self.exe else real(cfg,executable)),
-                                (cl,'_draw',lambda sources,vars,browser=None:{s:SVG for s in sources}),
-                                (browser_print,'measure',lambda text,widths,browser=None:[{'width':w,'height':900,'over':0,'wide':[]} for w in widths])):
+                                (cl,'_draw',lambda sources,vars,upright=False,browser=None:{s:SVG for s in sources}),(browser_print,'fit',lambda page,browser=None:{}),
+                                (browser_print,'tiles',unmeasured),(browser_print,'measure',MEASURED)):
             p=patch.object(target,name,new);p.start();self.addCleanup(p.stop)
+        render=cl.render_html;p=patch.object(cl,'render_html',lambda model,*a:(self.drawn.append(json.loads(json.dumps(model))),render(model,*a))[1]);self.drawn=[];p.start();self.addCleanup(p.stop)
     def notes(self):
         ids={'map':self.add('Hive architecture map',MAP,['project/hive'],type='knowledge'),
              'sqlite':self.add('Use SQLite for the hive index','Store the index in SQLite, decided on 2026-10-01.',['project/hive'],type='decision'),
@@ -96,7 +105,7 @@ class Base(tw.Fixture):
     def kinds(self):
         c=self.calls();return tuple(sum(1 for x in c if x['task']==k) for k in ('outline','section','review','design'))
     def text(self,out):return Path(out['path']).read_text(encoding='utf-8')
-    def model(self,html):return json.loads(re.search(r'id="document-data">(.*?)</script>',html,re.S).group(1))
+    def model(self,out):return self.drawn[-1]   # the baked document behind the last page
     def left(self):return [p.name for p in co.folder(self.root).glob('*.json')]
 
 class Choice(unittest.TestCase):
@@ -146,17 +155,20 @@ class Validation(unittest.TestCase):
                 ('scene',{'entries':two(text='Since 2026-11-03')},'no source states 2026-11-03'),('scene',{'entries':two(),'returns':back((1,2))},'to an earlier one'),('scene',{'entries':two(),'returns':back((3,1))},'to an earlier one'),
                 ('scene',{'entries':two()*2,'returns':back((3,1),(4,2))},'cross each other'),('scene',{'entries':two(),'returns':[{'from':2}]},'at most 2'),
                 ('compare',{'entries':pair(value=13,of=15)},'does not state 13/15'),('compare',{'entries':pair(value=16,of=15)},'not smaller'),('compare',{'entries':pair(value=None)},'value is a number'),('compare',{'entries':pair(value=True)},'value is a number'),
-                ('compare',{'entries':pair(value=12)},'does not state 12;'),('compare',{'entries':pair(value=4)},'does not state 4;'),('code',{'text':'$ alm purge'},"does not hold the line 'alm purge'"),('code',{'text':'\n'.join(['alm rebuild']*10)},'1 to 9 lines'),('code',{'text':None},'1 to 9 lines'),
-                ('table',{'rows':[['a','b'],['c']]},'the same 2 to 4 cells'),('table',{'rows':[['a','b'],['c','13/15']]},'does not state 13/15'),('table',{'rows':[['a','b']]},'2 to 6 rows'),('table',{'rows':[['a','b'],['c',1]]},'a cell')):
+                ('compare',{'entries':pair(value=12)},'does not state 12;'),('compare',{'entries':pair(value=4)},'does not state 4;'),('code',{'text':'$ alm purge'},"does not hold the line 'alm purge'"),('code',{'text':'\n'.join(['alm rebuild']*15)},'1 to 14 lines'),('code',{'text':None},'1 to 14 lines'),
+                ('table',{'rows':[['a','b'],['c']]},'the same 2 to 5 cells'),('table',{'rows':[['a','b'],['c','13/15']]},'does not state 13/15'),('table',{'rows':[['a','b']]},'2 to 9 rows'),('table',{'rows':[['a','b'],['c',1]]},'a cell')):
             with self.subTest(kind=kind,text=text),self.assertRaisesRegex(wa.WikiError,text):self.shown(kind,**fields)
         with self.assertRaisesRegex(wa.WikiError,'names the source'):self.shown('scene',note=None,entries=two())
-        with self.assertRaisesRegex(wa.WikiError,"no 'matrix' blocks"):self.shown('matrix','deck',rows=[['a','b'],['c','d']])
+        with self.assertRaisesRegex(wa.WikiError,"no 'items' blocks"):self.shown('items','deck',state='open')
     def test_a_picture_is_checked_against_the_note_it_names(self):
         two=[{'title':'a','value':14,'of':15}]*2
         for block in ({'kind':'code','text':'$ alm rebuild'},{'kind':'compare','entries':two},{'kind':'table','rows':[['a','b'],['c','14/15']]}):
             each={'N1':self.HELD,'N2':'Nothing of it.'}   # held has the request and every source
             self.check([dict(block,note='N1')],'deck',held=self.HELD,each=each)
-            with self.assertRaisesRegex(wa.WikiError,'its note does not'):self.check([dict(block,note='N2')],'deck',held=self.HELD,each=each)
+            if block['kind']=='compare':   # measured values belong to the note that measured them
+                with self.assertRaisesRegex(wa.WikiError,'its note does not'):self.check([dict(block,note='N2')],'deck',held=self.HELD,each=each)
+            else:self.check([dict(block,note='N2')],'deck',held=self.HELD,each=each)   # a rule or a contract often stands in several sources
+            with self.assertRaisesRegex(wa.WikiError,'its note does not'):self.check([dict(block,note='N2')],'deck',held='Nothing.',each={'N1':'Nothing.','N2':'Nothing.'})
     def test_code_is_copied_in_whole_lines(self):
         note='Run `alm check REF`.\n\n1. Rebuild:\n   ```\n   $ alm rebuild --dry-run\n   if x:\n       go()\n   stop()\n   ```\n'
         for text in ('$ alm rebuild --dry-run','alm check REF','if x:\n    go()\nstop()','$ alm check REF\n$ alm rebuild --dry-run'):self.assertEqual(self.shown('code',held=note,text=text)['text'],text)
@@ -171,21 +183,31 @@ class Validation(unittest.TestCase):
             with self.subTest(cell=cell),self.assertRaisesRegex(wa.WikiError,'does not state 13/15'):self.shown('table',held='It passed 10 of 15.',rows=[['a','b'],['c',cell]])
     def test_a_label_keeps_its_punctuation(self):
         self.assertEqual(self.shown('table',held='x',rows=[['C#','C'],['`a|b`','list[int] **x** [N1]']])['rows'],[['C#','C'],['a|b','list[int] x']])
-    def test_a_slide_shows_one_thing(self):
+    def test_a_slide_shows_one_thing_or_two_that_belong_together(self):
         code={'kind':'code','note':'N1','text':'alm rebuild'};prose=lambda n:self.block('prose',text='x'*n+' [N1]');cards=self.block('cards',entries=[self.entry(title='t',text='x')])
-        self.assertEqual([b['kind'] for b in self.check([code,prose(200)],'deck',held=self.HELD,each={'N1':self.HELD})['blocks']],['code','prose'])
-        for blocks in ([code,code],[code,cards],[code,prose(300)],[prose(9),prose(9)]):
-            with self.assertRaisesRegex(wa.WikiError,'a slide shows one thing'):self.check(blocks,'deck',held=self.HELD,each={'N1':self.HELD})
-    def test_every_layout_offers_the_pictures_and_only_pages_the_long_blocks(self):
+        check=lambda blocks:[b['kind'] for b in self.check(blocks,'deck',held=self.HELD,each={'N1':self.HELD})['blocks']]
+        self.assertEqual(check([code,prose(140)]),['code','prose']);self.assertEqual(check([code,code,prose(140)]),['code','code','prose'])
+        for blocks,text in (([code]*3,'two of these'),([code,cards],'two of these'),([code,prose(200)],'at most one prose'),([prose(9),prose(9)],'at most one prose')):
+            with self.assertRaisesRegex(wa.WikiError,text):check(blocks)
+    def test_two_blocks_share_the_width_of_a_slide_or_stand_under_each_other(self):
+        code=lambda text:{'kind':'code','text':text};table=lambda n:{'kind':'table','rows':[['a']*n]*2}
+        for blocks,stacked in (([code('GET /v1/a'),code('POST /v1/b')],False),([code('GET  /v1/getShipmentList?cust=42'),code('POST /v1/b')],True),([code('x'*50+'\n'*9),code('x')],False),
+                ([code('x'),table(3)],False),([code('x'),table(5)],True),([{'kind':'diagram','tall':False},table(3)],True),([{'kind':'diagram','tall':True},table(3)],False)):
+            self.assertEqual(bool(compose_deck._stacked(blocks)),stacked,blocks)
+    def test_code_can_be_marked_as_a_wrong_or_a_right_example(self):
+        self.assertEqual(self.shown('code',text='alm rebuild',tone='avoid')['tone'],'avoid');self.assertNotIn('tone',self.shown('code',text='alm rebuild'))
+        with self.assertRaisesRegex(wa.WikiError,'tone of code'):self.shown('code',text='alm rebuild',tone='verdict')
+        self.assertIn('class="mark avoid">\u2715 Avoid</b>a verb',cb.window('x','Avoid: a verb','avoid'));self.assertNotIn('mark',cb.window('x'))
+    def test_every_layout_offers_the_pictures_and_the_blocks_of_a_story(self):
         block=lambda layout:co.section_schema(layout)['properties']['blocks']['items']
         for layout in co.LAYOUTS:
-            self.assertEqual(block(layout)['properties']['entries']['items']['properties']['picture']['enum'],[*compose_deck.PICTURES,None]);self.assertIn('diagram',co.LAYOUTS[layout]['blocks'])
-            for name in compose_deck.PICTURES:self.assertIn(f'{name} (',co.section_policy(layout))
-        self.assertIn('pick',block('status')['required']);self.assertNotIn('pick',block('deck')['properties'])
+            self.assertEqual(block(layout)['properties']['entries']['items']['properties']['picture']['enum'],[*compose_pictures.PICTURES,None]);self.assertIn('diagram',co.LAYOUTS[layout]['blocks'])
+            for name in compose_pictures.PICTURES:self.assertIn(f'{name} (',co.section_policy(layout))
+        for layout in ('status','deck'):self.assertIn('pick',block(layout)['required']);self.assertLessEqual({'figures','chart','matrix','steps','callout'},set(co.LAYOUTS[layout]['blocks']))
         for kind in ('facts','items'):self.assertNotIn(kind,co.LAYOUTS['report']['blocks'])
     def test_a_page_has_more_room_than_a_slide(self):
         text='\n'.join(['alm rebuild']*20);self.assertEqual(self.shown('code','report',text=text)['text'],text)
-        with self.assertRaisesRegex(wa.WikiError,'1 to 9 lines'):self.shown('code',text=text)
+        with self.assertRaisesRegex(wa.WikiError,'1 to 14 lines'):self.shown('code',text=text)
     def test_key_figures_name_the_note_that_states_them(self):
         two=lambda **kw:[{'value':14,'of':15,'title':'Runs passed [N1]','text':'Learned rules hold.','unit':None,'note':'N1'},{'value':31,'title':'Before','unit':'ms','note':'N1',**kw}]
         out=self.shown('figures','report',note=None,entries=two())
@@ -197,10 +219,11 @@ class Validation(unittest.TestCase):
         rows=[['Version','Learned','Before'],['One','1,250','31'],['Two','14','0']]
         out=self.shown('chart','report',form='column',unit='ms',rows=rows)
         self.assertEqual((out['series'],out['entries'][0]),(['Learned','Before'],{'title':'One','values':[1250,31]}))
-        svg=compose_charts.svg(out,cl.BASE);self.assertEqual((svg.count('rx="3"'),svg.count('>1,250<')),(4,1));ET.fromstring(svg)
-        self.assertEqual(ET.fromstring(compose_charts.svg({**out,'form':'line','series':['<a>&','b']},cl.BASE)).tag,'{http://www.w3.org/2000/svg}svg')
+        bars=compose_charts.draw(out);self.assertEqual(bars.count('1,250 ms')+bars.count('1,250'),1);self.assertNotIn('<svg',bars)   # amounts are bars of the page, a change over time is a drawing
+        wide=compose_charts.draw({**out,'form':'line','series':['<a>&','b']});self.assertNotIn('<a>',wide)
+        for svg in re.findall(r'<svg.*?</svg>',wide,re.S):self.assertTrue(ET.fromstring(svg).tag.endswith('svg'))
         one=self.shown('chart','report',form='column',unit='ms',rows=[r[:2] for r in rows])   # one series still says what it measures
-        self.assertIn('>Learned<',compose_charts.svg({**one,'title':None},cl.BASE));self.assertTrue(compose_charts.words(one).startswith('Learned. '))
+        self.assertIn('Learned',compose_charts.draw({**one,'title':None}));self.assertTrue(compose_charts.words(one).startswith('Learned. '))
         for bad,why in ((dict(rows=[*rows[:2],['Two','13','0']]),'does not state 13'),(dict(rows=[*rows[:2],['Two','14 ms','0']]),'not a plain number'),(dict(form='pie'),'form of a chart'),(dict(rows=rows[:2]),'3 to 13 rows')):
             with self.assertRaisesRegex(wa.WikiError,why):self.shown('chart','report',**{'form':'column','rows':rows,**bad})
     def test_a_matrix_cites_in_its_cells(self):
@@ -263,7 +286,7 @@ class Validation(unittest.TestCase):
                 ([self.block('cards',entries=[self.entry(title='t',text='x'*181)])],'at most 180','deck'),
                 ([self.block('cards',entries=[self.entry(title='t'*51,text='x')])],'50','deck'),
                 ([self.block('cards',title='t'*51,entries=[self.entry(title='t',text='x')])],'50','deck'),
-                ([self.block('prose',text='x')]*3,'1 to 2','deck'),
+                ([self.block('prose',text='x')]*4,'1 to 3','deck'),
                 ([self.block('register',entries=[self.entry(title='t',text='x')])],'names its note','free')):
             with self.assertRaisesRegex(wa.WikiError,text):self.check(blocks,layout)
         with self.assertRaisesRegex(wa.WikiError,'cites no source'):self.check([self.block('facts',entries=[self.entry(metric='open_items')])],lead='Bare.',cited=())
@@ -288,18 +311,18 @@ class Runs(Base):
     def test_the_file_holds_only_what_it_shows(self):
         ids=self.notes();self.add('ZEBRA title','ZEBRA body.\n\n## Action items\n- [ ] ZEBRA item (due: 2999-02-02)',['project/hive'],type='plan')
         for layout in LAYOUTS:
-            html=self.text(self.run_(layout=layout));data=json.dumps(self.model(html))
+            data=shown(self.text(self.run_(layout=layout)))
             self.assertNotIn('ZEBRA',data,layout)
             for ref in ids.values():self.assertNotIn(ref[:8],data,layout)
             for title in ('Hive release plan','Crash on start','Hive architecture map'):self.assertNotIn(title,data,layout)
-            self.assertIsNone(re.search(r'\[\^?N?\d+\]|"sources"|"scope"',data),layout)
+            self.assertIsNone(re.search(r'\[\^?N?\d+\]',data),layout)
     def test_figures_items_and_standing_come_from_the_notes(self):
-        self.notes();data=self.model(self.text(self.run_(layout='status')))
+        self.notes();data=self.model((self.run_(layout='status')))
         blocks=[b for s in data['sections'] for b in s['blocks']]
         facts=next(b for b in blocks if b['kind']=='facts');items=next(b for b in blocks if b['kind']=='items')
         self.assertEqual([(e['label'],e['value'],e['tone']) for e in facts['entries']],[('Open items',2,None),('Late items',1,'bad')])
         self.assertEqual((items['total'],[(e['text'],e['due'],e['when']) for e in items['entries']]),(2,[('Ship the UI','2020-01-01','late')]))
-        row=next(b for s in self.model(self.text(self.run_(layout='decisions')))['sections'] for b in s['blocks'] if b['kind']=='register')['entries'][0]
+        row=next(b for s in self.model((self.run_(layout='decisions')))['sections'] for b in s['blocks'] if b['kind']=='register')['entries'][0]
         self.assertEqual(set(row),{'title','text','date','status','successor'})
     def test_refused_answers_stop_the_run(self):
         self.notes()
@@ -372,12 +395,16 @@ class Story(Base):
             self.assertEqual([s['claim'] for s in p['storyline']],[f'Claim {k} holds.' for k in (1,2,3,4)]);self.assertEqual([s['title'] for s in p['storyline'] if s.get('this_section')],[p['section']['title']])
             self.assertEqual((p['values_today']['open_items'],p['values_today']['overdue_items']),(2,1))
     def test_only_the_section_at_fault_is_written_again(self):
-        self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P2'),[]]});data=self.model(self.text(out))
+        self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P2'),[]]});data=self.model((out))
         self.assertEqual((self.kinds(),'warnings' in out),((1,5,2,0),False))
         self.assertEqual([s['lead'] for s in data['sections']],['Where things stand, in short.','What changed, written again.','What comes next, in short.','Risks, in short.'])
         last=self.sections()[-1];self.assertEqual((last['findings'],last['previous']['lead']),([{'kind':'contradiction','problem':'Two versions.','fix':'Say one.'}],'What changed, in short.'))
         review=json.dumps(next(c['packet'] for c in self.calls() if c['task']=='review'));self.assertIn('Ship the UI',review)
         for ref in ('"note"','"notes"','Hive release plan'):self.assertNotIn(ref,review)
+    def test_the_review_can_find_a_rule_that_no_source_states(self):
+        self.notes();fault={**FOUND('P2')[0],'kind':'unsupported','problem':'No source states this exception.'};out=self.run_(env={'FAKE_REVIEW':[[fault],[fault]]})
+        packet=next(c['packet'] for c in self.calls() if c['task']=='review');self.assertTrue(packet['sources']);self.assertTrue(all(set(s)<={'body','cut'} and s['body'] for s in packet['sources']))
+        self.assertEqual(self.sections()[-1]['findings'][0]['kind'],'unsupported');self.assertIn('No source states this exception.',' '.join(out['warnings']))
     def test_what_the_second_review_finds_is_a_warning(self):
         self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P1')]})
         self.assertEqual((out['ok'],self.kinds()),(True,(1,5,2,0)));self.assertEqual(out['warnings'],['the review found a problem that stays in "Where things stand": Two versions.'])
@@ -400,7 +427,7 @@ class Story(Base):
         self.notes();small=[dict(FOUND('P1')[0],kind='unclear')];self.assertNotIn('warnings',self.run_(env={'FAKE_REVIEW':[small]}));self.assertEqual(self.kinds(),(1,5,2,0))
     def test_a_refused_rewrite_keeps_the_text_and_says_so(self):
         self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P1')],'FAKE_BAD':'rewrite'})
-        self.assertEqual((out['ok'],self.kinds()),(True,(1,6,1,0)));self.assertIn('Two versions.',out['warnings'][0]);self.assertEqual(self.model(self.text(out))['sections'][0]['lead'],'Where things stand, in short.')
+        self.assertEqual((out['ok'],self.kinds()),(True,(1,6,1,0)));self.assertIn('Two versions.',out['warnings'][0]);self.assertEqual(self.model((out))['sections'][0]['lead'],'Where things stand, in short.')
     def test_a_review_that_fails_does_not_lose_the_document(self):
         self.notes();out=self.run_(env={'FAKE_REVIEW':[FOUND('P9')]})
         self.assertEqual((out['ok'],self.kinds()),(True,(1,4,2,0)));self.assertIn('was not reviewed',out['warnings'][0])
@@ -414,7 +441,7 @@ class Story(Base):
         done=self.resume(out['run'],budget='0.26',env={'FAKE_COST':'0.1','FAKE_REVIEW':[FOUND('P3'),[]]})
         self.assertEqual((done['stopped'],self.kinds()),('budget',(1,4,1,0)))   # the finding waits in the run
         done=self.resume(out['run'],env={'FAKE_REVIEW':[FOUND('P3'),[]]})
-        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(1,5,2,0),[]));self.assertEqual([len(c['packet'].get('corrected',[])) for c in self.calls() if c['task']=='review'],[0,1]);self.assertIn('What comes next, written again.',json.dumps(self.model(self.text(done))))
+        self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(1,5,2,0),[]));self.assertEqual([len(c['packet'].get('corrected',[])) for c in self.calls() if c['task']=='review'],[0,1]);self.assertIn('What comes next, written again.',json.dumps(self.model((done))))
     def test_the_session_runner_reviews_and_rewrites_through_jobs(self):
         self.notes();from core import jobs
         import subprocess
@@ -451,45 +478,116 @@ class Page(Base):
             self.assertIsNone(re.search(r'(?:src|href)=["\']https?:',html),layout)
             self.assertEqual(cd.check(self.root,out['path']),{'ok':True,'checked':str(Path(out['path']).resolve())},layout)
             self.assertNotIn('warnings',out)
-    def test_the_new_blocks_reach_the_page_and_the_print(self):
-        blocks=[{'kind':'figures','title':None,'entries':[{'value':14,'of':15,'unit':None,'title':'Passed','text':'It holds.'},{'value':31,'of':None,'unit':'ms','title':'Time','text':None}]},
-                {'kind':'chart','title':'Runs','form':'column','unit':'%','series':['Now'],'entries':[{'title':'A','values':[12.5]},{'title':'B','values':[3]}]},
-                {'kind':'matrix','title':None,'rows':[['Option','Cost'],['Buy','a|b']],'pick':1},{'kind':'steps','title':None,'entries':[{'title':'Rebuild','text':'Now.','command':'$ alm ```x'}]},
-                {'kind':'callout','title':None,'tone':'warning','text':'Take care.'},{'kind':'code','title':None,'text':'alm rebuild'},{'kind':'table','title':None,'rows':[['a','b'],['c','d']]},
-                {'kind':'compare','title':None,'unit':None,'entries':[{'title':'x','value':14,'of':15}]},{'kind':'scene','title':None,'entries':[{'picture':'page','title':'P','text':None,'link':'then'},{'picture':'gate','title':'G','text':'t','link':None}],'returns':[{'from':2,'to':1,'label':'undo','stopped':True}]}]
-        text='\n\n'.join(co._block_markdown(b) for b in blocks)
-        for part in ('| Passed | 14 of 15 | It holds. |','| Time | 31 ms |','| A | 12.5% |','| **Buy** (chosen) | a\\|b |','**1. Rebuild**','````\n$ alm ```x\n````','> **Warning.** Take care.','1. **P**','P → G: then','G → P: undo (stopped)'):self.assertIn(part,text)
-        model={'layout':'report','form':'Report','title':'T','summary':'S','project':None,'today':'2026-12-30','sections':[{'id':'s1','title':'A','lead':'L','blocks':blocks}]}
-        self.assertEqual({k for k in co.BLOCK_KINDS if not re.search(r'[{,]'+k+':',cl.JS.split('var DRAW=')[1].split('}')[0]+',')and f'{{{k}:' not in cl.JS},set())
-        html=cl.render_html(model,{'name':'Hive','logo':None,'off':False,'colors':None});self.assertIn('"says":"Now. A: 12.5%; B: 3%"',html.replace('": "','":"'))
+    def test_a_table_prints_days_in_words_and_does_not_take_a_version_for_a_number(self):
+        html=cb.table([['Day','Version','Cost'],['2026-12-27','2.0.0','13.14'],['notes-2026-12-27.md','1.2.0','2']])
+        self.assertIn('27 Dec 2026',html);self.assertIn('notes-2026-12-27.md',html);self.assertIn('>2.0.0<',html)
+        self.assertNotIn('class="num" data-label="Version"',html);self.assertIn('class="num" data-label="Cost"',html)
+    def test_the_line_under_a_slide_takes_a_list_without_its_marks(self):
+        self.assertEqual(compose_deck._line({'title':'What to tell us','text':'- Did it help?\n- Did it mislead?'}),'What to tell us: Did it help? Did it mislead?')
+        self.assertEqual(compose_deck._line({'title':'Left out','text':'Plain - text\nhere.'}),'Plain - text here.')
+        self.assertIn('<code class="flag">--uninstall</code>',cb.inline('Use `--uninstall`.'));self.assertIn('<code>alm undo</code>',cb.inline('Use `alm undo`.'))
+    def test_only_a_share_has_a_bar_with_a_pale_rest_and_a_percentage_is_drawn_to_100(self):
+        draw=lambda unit,*pairs:cb.compare({'unit':unit,'entries':[{'title':'a','value':v,'of':of} for v,of in pairs]},None)
+        html=draw('%',(6.2,None),(22.7,None));self.assertIn('width:22.7%',html);self.assertNotIn('bare',html)
+        html=draw('ms',(50,None),(100,None));self.assertIn('width:50.0%',html);self.assertEqual(html.count('gauge bare'),2)
+        self.assertNotIn('bare',draw(None,(30,40),(10,40)))
+    def test_a_block_title_that_repeats_the_heading_above_it_is_left_out(self):
+        b={'kind':'table','title':'What comes next','rows':[['A','B'],['c','d']]};sheet=cb.Sheet({'layout':'status','sections':[],'today':'2026-12-30'},False)
+        self.assertNotIn('<h3>',cb.block(b,sheet,'What comes next.'));self.assertIn('<h3>What comes next</h3>',cb.block(b,sheet,'Next'))
+    def test_a_page_says_everything_with_scripts_blocked_and_escapes_it(self):
+        bad='<img src=x onerror=alert(1)>&"\'';words=[]
+        def x(name):words.append(f'{name} {bad}');return words[-1]
+        def blocks():
+            return [{'kind':'figures','title':x('t1'),'entries':[{'value':14,'of':15,'unit':None,'title':x('f1'),'text':x('f2')},{'value':31,'of':None,'unit':'<ms>','title':'Time','text':None}]},
+                {'kind':'chart','title':x('c1'),'form':'column','unit':'%','series':[x('c2')],'entries':[{'title':x('c3'),'values':[12.5]},{'title':'B','values':[3]}]},
+                {'kind':'chart','title':x('l1'),'form':'line','unit':'%','series':['L'],'entries':[{'title':f'<b>{k}','values':[k]} for k in (1,2,3)]},
+                {'kind':'matrix','title':x('m1'),'rows':[[x('m2'),'Cost'],[x('m3'),x('m4')]],'pick':1},{'kind':'steps','title':x('s1'),'entries':[{'title':x('s2'),'text':x('s3'),'command':'$ alm '+bad}]},
+                {'kind':'callout','title':x('o1'),'tone':'warning','text':x('o2')},{'kind':'code','title':x('k1'),'text':bad},{'kind':'table','title':x('b1'),'rows':[[x('b2'),'b'],['c',x('b3')]]},
+                {'kind':'compare','title':x('p1'),'unit':None,'entries':[{'title':x('p2'),'value':14,'of':15}]},
+                {'kind':'scene','title':x('n1'),'entries':[{'picture':'page','title':x('n2'),'text':None,'link':x('n3')},{'picture':'gate','title':'G','text':x('n4'),'link':None}],'returns':[{'from':2,'to':1,'label':x('n5'),'stopped':True}]},
+                {'kind':'timeline','title':x('d1'),'entries':[{'when':'2026-11-02','title':x('d2'),'text':x('d3')},{'when':'2027-Q1','title':'Later','text':None}]},
+                {'kind':'register','title':x('r1'),'entries':[{'title':x('r2'),'text':x('r3'),'date':'2026-11-02','status':'superseded','successor':x('r4')}]},
+                {'kind':'items','title':x('i1'),'total':1,'entries':[{'id':None,'text':x('i2'),'done':False,'due':'2026-11-02','when':'late','owner':x('i3'),'priority':'high'}]},
+                {'kind':'facts','title':x('a1'),'entries':[{'metric':'open_items','label':x('a2'),'value':2,'tone':None}]},{'kind':'cards','title':x('e1'),'entries':[{'title':x('e2'),'text':x('e3')}]},
+                {'kind':'diagram','title':x('g1'),'img':'data:image/svg+xml;base64,eA==','w':320,'h':80,'tall':False,'text':x('g2')},{'kind':'prose','title':x('q1'),'text':'## '+bad+'\n\n- '+x('q2')+'\n\n| a | b |\n| --- | --- |\n| '+bad+' | d |'}]
+        for layout in LAYOUTS:
+            words.clear();made=blocks();self.assertEqual({b['kind'] for b in made},set(co.BLOCK_KINDS));sections=[{'id':f's{k}','title':x(f'h{k}'),'lead':x(f'w{k}'),'blocks':[b]} for k,b in enumerate(made)]
+            html=cl.render_html({'layout':layout,'form':'Report','title':x('title'),'summary':x('answer'),'project':x('project'),'today':'2026-12-30','sections':sections},HIVE);seen=shown(html)
+            topic=layout in cl.NUMBERED or layout=='deck'   # these print the claim as the heading, and the topic of the section nowhere
+            self.assertNotIn('<img src=x',html)
+            for word in words:
+                if topic and re.match(r'h\d',word) or word.startswith('t1 ') and layout in ('status','report'):continue   # t1: the figures of the first section stand on the cover
+                self.assertIn(re.sub(r'\s+',' ',word.split(' <')[0]),seen,layout)
+            for part in ('14','31','12.5','2 Nov 2026'):self.assertIn(part,seen,layout)
+            path=self.base/f'{layout}.html';path.write_text(html,encoding='utf-8');self.assertTrue(cd.check(self.root,path)['ok'],layout)
     def test_a_diagram_is_an_image_or_the_bundle(self):
         self.notes();html=self.text(self.run_(layout='architecture'))
-        self.assertIn('data:image/svg+xml;base64,',json.dumps(self.model(html)));self.assertNotIn('flowchart LR',html)
+        self.assertIn('data:image/svg+xml;base64,',html);self.assertNotIn('flowchart LR',html)
         with patch.object(cl,'_draw',side_effect=RuntimeError('no browser')),patch.object(cl,'MERMAID_VERSION','other'):
             out=self.run_(layout='architecture')
         self.assertIn('not drawn ahead',out['warnings'][0]);self.assertIn('flowchart LR',self.text(out))
         self.assertTrue(cd.check(self.root,out['path'])['ok'])
-        with patch.object(cl,'_draw',side_effect=lambda s,v,browser=None:{x:'' for x in s}),patch.object(cl,'MERMAID_VERSION','third'):
+        with patch.object(cl,'_draw',side_effect=lambda s,v,upright=False,browser=None:{x:'' for x in s}),patch.object(cl,'MERMAID_VERSION','third'):
             out=self.run_(layout='architecture')
-        self.assertIn('leaves it out',out['warnings'][0]);self.assertNotIn('"diagram"',json.dumps(self.model(self.text(out))))
-    def test_the_print_document(self):
+        self.assertIn('leaves it out',out['warnings'][0]);self.assertNotIn('"diagram"',json.dumps(self.model((out))))
+    def test_the_pdf_prints_the_page_itself(self):
         self.notes();seen={}
         def printed(page,path,**kw):
             seen.update(page=page,**kw);Path(path).write_bytes(b'%PDF-');return {'pages':3,'browser':'fake'}
         with patch.object(browser_print,'_resolve',lambda b:([],{})),patch.object(browser_print,'print_pdf',printed):
-            out=self.run_(layout='status',fmt='pdf',options={'cover':True})
-            self.assertEqual((out['pages'],Path(out['path']).suffix),(3,'.pdf'))
-            self.assertIn('| Open items | 2 |',seen['page']);self.assertNotIn('Hive release plan',seen['page']);self.assertNotIn('<b>Domain</b>',seen['page'])
-            self.run_(layout='deck',fmt='pdf');self.assertIn('@page{size:13.333in 7.5in',seen['page'])
+            out=self.run_(layout='status',fmt='pdf',options={'cover':True,'paper':'a4'});page=seen['page']
+            self.assertEqual((out['pages'],Path(out['path']).suffix),(3,'.pdf'));self.assertIn('2 Open items',shown(page));self.assertIn('size:A4',page);self.assertRegex(page,r'class="cover[^"]* whole')
+            self.assertNotIn('Hive release plan',page)
+            self.run_(layout='deck',fmt='pdf');self.assertIn('@page{size:13.3333in 7.5in',seen['page'])
+    def test_a_long_numbered_document_lists_its_sections(self):
+        page=lambda n,layout='report',**o:cl.render_html({'layout':layout,'form':'Report','title':'T','summary':'S.','project':None,'today':'2026-12-30','sections':[
+            {'id':f's{k}','title':f'Part {k}','lead':f'Point {k} holds. More of it.','blocks':[{'kind':'prose','title':None,'text':'See [[Part 1]].'}]} for k in range(n)]},HIVE,o)
+        self.assertNotIn('class="toc',page(4));self.assertIn('href="#s4"',page(5));self.assertIn('class="toc',page(2,contents=True));self.assertNotIn('class="toc',page(5,'status'))
+        self.assertIn('section 2',shown(page(3)));self.assertIn('Point 1 holds.',shown(page(3)));self.assertIn('Part 1',shown(page(3,'status')))
+    def test_what_a_drawn_page_gets_wrong_is_a_warning(self):
+        self.notes();rows=lambda text,widths,browser=None,height=800:[{**r,'cut':['"A slide"'],'small':['"A figure"']} for r in MEASURED(text,widths)]
+        with patch.object(browser_print,'measure',rows):
+            for layout,why in (('deck','a slide holds more than it can show: "A slide"'),('report','words are cut off: "A slide"')):self.assertEqual(self.run_(layout=layout)['warnings'],[why,f'words are smaller than {browser_print.SMALL} pixels: "A figure"'])
+        self.assertEqual(self.run_(layout='deck').get('warnings'),None)
+    def test_the_size_that_fits_reaches_the_slide(self):
+        self.notes()
+        with patch.object(browser_print,'fit',lambda page,browser=None:{'s1':.7}):self.assertIn('--k:0.7',self.text(self.run_(layout='deck')))
 
 class Colors(Base):
-    def test_every_scheme_is_readable(self):
-        for colors in (COLORS,DARK,cl.EMERALD,{'primary':'#777777','accent':'#808080','background':'#ffffff'}):
-            for ground,mark in ((colors['background'],colors['accent']),(colors['primary'],colors['accent']),(colors['accent'],colors['primary'])):
-                t=cl.scheme(ground,mark)
-                for name in ('ink','sub','muted','accent','gold','coral'):self.assertGreaterEqual(brand.contrast(t[name],t['bg']),4.5,(ground,name))
-                for name in ('ink','sub'):self.assertGreaterEqual(brand.contrast(t[name],t['panel']),4.0,(ground,name))
-                self.assertGreaterEqual(brand.contrast(t['on-accent'],t['accent']),4.5)
+    def test_every_ground_is_readable_in_any_brand(self):
+        for colors in (None,COLORS,DARK,cl.EMERALD,{'primary':'#1b1f4b','accent':'#ff6b4a','background':'#fff8f0'},{'primary':'#777777','accent':'#808080','background':'#ffffff'},{'primary':'#ffee00','accent':'#ffffff','background':'#000000'}):
+          for made in (cl.theme(colors),cl.theme(cl.by_night({'colors':colors})['colors'])):
+            for ground in ('page','dark','ask'):
+                t=made[ground]
+                for name,on,least in (('ink','bg',4.5 if ground=='ask' else 7),('sub','bg',4.5),('muted','bg',4.5),('strong','bg',4.5),('ink','wash',4.5),('on-accent','accent',4.5),('on-deep','deep',4.5),('on-deep-bright','deep',4.5)):
+                    self.assertGreaterEqual(round(brand.contrast(t[name],t[on]),2),least,(colors,ground,name,on))
+            for name,color in made['code'].items():self.assertGreaterEqual(round(brand.contrast(color,made['page']['deep']),2),4.5,(colors,name))
+    def test_dark_mode_is_dark_in_any_brand(self):
+        light=lambda color:brand.contrast(color,'#000000')
+        for colors in (None,COLORS,DARK,cl.EMERALD,{'primary':'#ffee00','accent':'#ff00ff','background':'#ffffff'}):
+            made=cl.theme(cl.by_night({'colors':colors})['colors'])
+            for ground,name in (('page','bg'),('dark','bg'),('page','wash'),('page','deep')):self.assertLess(light(made[ground][name]),4,(colors,ground,name))
+        self.assertEqual(cl.theme({**DARK,'mode':'dark'}),cl.theme(DARK))   # this brand has a dark page already
+    def test_a_page_in_both_themes_has_a_button_and_two_drawings(self):
+        self.notes();out=self.run_(layout='architecture',options={'theme':'both'});html=self.text(out)
+        self.assertRegex(html,r'<img class="day" src="data:image[^>]+><img class="night" src="data:image');self.assertIn("b.className='mode'",html);self.assertIn('@media screen{html[data-mode=dark]{--bg:',html)
+        self.assertTrue(cd.check(self.root,out['path'])['ok']);self.assertNotIn('warnings',out)
+        plain=self.text(self.run_(layout='architecture'));self.assertNotIn("b.className='mode'",plain);self.assertNotIn('class="night"',plain);self.assertNotIn('data-mode="dark"',plain)
+        out=self.run_(layout='architecture',options={'theme':'dark'});dark=self.text(out);self.assertTrue(cd.check(self.root,out['path'])['ok']);self.assertIn('data-mode="dark"',dark);self.assertNotIn("b.className='mode'",dark);self.assertIn('--bg:'+cl.theme(cl.by_night(HIVE)['colors'])['page']['bg'],dark)
+        with patch.object(cl,'_draw',side_effect=RuntimeError('no browser')),patch.object(cl,'MERMAID_VERSION','other'):
+            out=self.run_(layout='architecture',options={'theme':'both'})
+        self.assertIn('light mode only',' '.join(out['warnings']));self.assertNotIn("b.className='mode'",self.text(out))
+    def test_a_pdf_in_both_themes_is_two_files(self):
+        self.notes();pages=[]
+        def printed(page,path,**kw):
+            pages.append(page);Path(path).write_bytes(b'%PDF-');return {'pages':len(pages),'browser':'fake'}
+        with patch.object(browser_print,'_resolve',lambda b:([],{})),patch.object(browser_print,'print_pdf',printed):
+            for layout in ('report','deck'):
+                pages.clear();out=self.run_(layout=layout,fmt='pdf',out=self.here/f'{layout}.pdf',options={'theme':'both'})
+                self.assertEqual((Path(out['path']).name,Path(out['dark']['path']).name,out['dark']['pages']),(f'{layout}.pdf',f'{layout}-dark.pdf',2));self.assertTrue(Path(out['dark']['path']).is_file())
+                self.assertEqual(['data-mode="dark"' in p for p in pages],[False,True]);self.assertNotIn("className='mode'",pages[0]+pages[1])
+        for kw,why in (({'layout':'free'},'fixed layouts'),({'layout':'report','options':{'theme':'blue'}},'light, dark or both')):
+            with self.assertRaisesRegex(ValueError,why):self.run_(**{'options':{'theme':'dark'},**kw})
     def test_brand_colors_are_stored_checked_and_used(self):
         self.notes();from core import projects
         rev=lambda:next(p for p in projects.load(self.root)['projects'] if p['slug']=='hive')
@@ -505,19 +603,21 @@ class Colors(Base):
                 self.assertEqual(brand.resolve(self.root,None)['colors'],DARK)
         with patch.object(brand,'state',return_value={'default':None,'projects':{'hive':('Hive',{'colors':{'primary':'x'}})}}):
             self.assertIsNone(brand.resolve(self.root,'hive')['colors'])
-    def test_a_tall_drawing_is_marked_and_stands_beside_the_words_in_print_too(self):
+    def test_a_large_drawing_gets_a_page_of_its_own(self):
         size=lambda w,h:cl._image(f'<svg width="{w}" height="{h}"></svg>')[1:]
-        self.assertEqual((size(360,500),size(1109,200),cl._image('<svg></svg>')[1:]),((360,True),(1109,False),(None,False)))
-        rules=cl.CSS.split('@media (min-width:900px),print{')[1].split('\n}\n')[0]
-        self.assertIn('.s-side{display:grid',rules)
-    def test_the_pictures_of_a_deck_are_readable_in_brand_colors(self):
-        self.assertNotIn('@@',compose_deck.JS);self.assertTrue(compose_deck.JS.isascii())
-        for colors in (DARK,{'primary':'#1b1f4b','accent':'#ff6b4a','background':'#fff8f0'}):
-            css=compose_deck.brand_css(colors);names=dict(re.findall(r'--(mark|stop):(#[0-9a-f]{6})',css))
-            self.assertGreaterEqual(brand.contrast(names['mark'],colors['background']),3);self.assertGreaterEqual(brand.contrast(names['stop'],colors['background']),4.5)
-            ground,ink=re.search(r'\.win\{background:(#\w+);color:(#\w+)',css).groups();self.assertGreaterEqual(brand.contrast(ink,ground),7)
-    def test_a_report_of_one_section_uses_the_whole_column(self):
-        self.assertIn("D.sections.length>1?'with-rail':null",cl.JS)
+        self.assertEqual((size(360,500),size(1109,200),cl._image('<svg></svg>')[1:]),((360,500,True),(1109,200,False),(None,None,False)))
+        place=lambda w,h:cl._place({'img':'x','w':w,'h':h},570)
+        self.assertEqual((place(500,300),place(700,1300),place(1700,900),cl._place({'src':'x'},570)),(None,'full','broad',None))
+    def test_a_diagram_takes_the_colors_of_the_document(self):
+        source="%%{init: {'theme':'dark'}}%%\nflowchart LR\n  A:::hot-->B[(Store)]\n  classDef hot fill:#663399,stroke:#fff\n  classDef db fill:#123456\n  classDef out stroke-dasharray:3\n  class B db\n  style A fill:#abcdef\n"
+        for colors in (None,COLORS,DARK):
+            made=cl.house_diagram(source,colors);t=cl.theme(colors)['page']
+            for old in ('#663399','#123456','#abcdef',"'dark'"):self.assertNotIn(old,made)
+            self.assertIn(f'classDef hot fill:{t["deep"]}',made);self.assertIn(f'classDef db fill:{t["accent"]}',made);self.assertIn('A:::hot-->B[(Store)]',made)
+        self.assertIn('title: Flow',cl.house_diagram('---\ntitle: Flow\nconfig:\n  theme: dark\n---\nflowchart LR\n A-->B\n'))
+    def test_only_a_brand_that_the_user_set_is_named(self):
+        page=lambda **kw:shown(cl.render_html({'layout':'report','form':'Report','title':'T','summary':'S.','project':None,'today':'2026-12-30','sections':[]},{**HIVE,**kw}))
+        self.assertIn('Acme',page(name='Acme'));self.assertNotIn(brand.DEFAULT_NAME,page(name=brand.DEFAULT_NAME))
     def test_a_drawing_is_keyed_by_its_colors(self):
         self.notes();self.run_(layout='architecture');folder=self.root/'.cache'/'diagrams';self.assertEqual(len(list(folder.iterdir())),1)
         with patch.object(brand,'state',return_value={'default':{'name':'D','colors':COLORS},'projects':{}}):self.run_(layout='architecture')
@@ -573,7 +673,7 @@ class Design(Base):
         done=self.resume(out['run'],env={'FAKE_DESIGN':[design()]})
         self.assertEqual((done['stopped'],self.kinds(),self.left()),(None,(0,0,0,1),[]));self.assertIn('1999',self.calls()[0]['packet']['problem'])
     def test_a_page_that_scrolls_sideways_is_repaired(self):
-        self.notes();wide=lambda text,widths,browser=None:[{'width':w,'height':9,'over':50 if 'WIDE' in text and w==390 else 0,'wide':['div "x"']} for w in widths]
+        self.notes();wide=lambda text,widths,browser=None,height=800:[{'width':w,'height':9,'over':50 if 'WIDE' in text and w==390 else 0,'wide':['div "x"']} for w in widths]
         with patch.object(browser_print,'measure',wide):
             out=self.run_('A landing page',env={'FAKE_DESIGN':[design('<p>WIDE</p>'),design()]})
         self.assertEqual((out['stopped'],self.kinds()[3]),(None,2));self.assertNotIn('warnings',out)
@@ -632,6 +732,47 @@ class Command(Base):
         payload={'cwd':str(self.base/'project'),'session_id':'h','tool_name':'Bash','tool_input':{'command':base+' --check '+(self.base/'elsewhere'/'x.html').as_posix()}}
         self.assertNotIn('allow',runtime.process('claude','pre-tool-use',payload,self.root))
 
+class Grid(unittest.TestCase):
+    """The places of the blocks, from sizes that the test gives in place of a browser."""
+    PAGE=900
+    def plan(self,sections,first=300):
+        """sections: a list of [(kind, area in pixels at one column)] ; a tile is as tall as its area over its width."""
+        blocks={(i,j):kind for i,s in enumerate(sections) for j,(kind,_) in enumerate(s)};high={}
+        for i,s in enumerate(sections):
+            for j,(kind,area) in enumerate(s):
+                for c in cg.WIDTHS:high[((i,j),c)]=round(area/c)
+        return cg.paginate([tuple((i,j) for j in range(len(s))) for i,s in enumerate(sections)],high,blocks,self.PAGE,first),high,blocks
+    def used(self,plan):return [t for _,bands,_ in plan for _,stacks,_ in bands for s in stacks for t in s]
+    def test_every_block_has_one_place_and_the_heading_leads(self):
+        sections=[[('head',900)]+[(kind,1500+400*k) for k,kind in enumerate(kinds)] for kinds in (['prose','callout'],['table','prose','prose'],['figures','matrix','prose','callout','code','steps','cards'],[],['diagram','scene','timeline'])]
+        plan,_,_=self.plan(sections);used=self.used(plan)
+        self.assertEqual(sorted(used),[(i,j) for i,s in enumerate(sections) for j in range(len(s))]);self.assertEqual(sorted(k for of,_,_ in plan for k in of),list(range(len(sections))))
+        for of,bands,_ in plan:
+            if len(of)==1:self.assertEqual(bands[0][1][0][0],(of[0],0))
+        self.assertEqual([t for t in used if t[0]==4 and t[1]],[(4,1),(4,2),(4,3)])   # numbered figures keep their order
+        self.assertTrue(any(split for _,bands,_ in plan for split,_,_ in bands))
+    def test_a_band_stays_on_its_page_and_a_heading_with_its_block(self):
+        plan,_,_=self.plan([[('head',1300),('table',5200),('prose',2600)] for _ in range(7)],first=700);y=700
+        for of,bands,starts in plan:
+            for k,(split,_,h) in enumerate(bands):
+                y=h+(cg.RULE if k==0 else 0) if k in starts else y+(cg.APART if k==0 else cg.BETWEEN)+h
+                self.assertLessEqual(y,self.PAGE)
+                if k==0 and split is None and len(bands)>1:self.assertNotIn(1,starts)
+        more=cg.spread(plan,self.PAGE,700);self.assertTrue(more);self.assertTrue(all(0<=v<=30 for v in more.values()))
+    def test_a_later_figure_never_stands_in_an_earlier_stack(self):
+        tiles=tuple((0,j) for j in range(3));kinds={(0,0):'head',(0,1):'diagram',(0,2):'chart'};high={(t,c):{0:100,1:700,2:560}[t[1]] for t in tiles for c in cg.WIDTHS}
+        ways=[[t for s in stacks for t in s if t[1]] for _,(_,stacks,_) in cg._bands(tiles,high,kinds)];self.assertTrue(ways);self.assertTrue(all(w==[(0,1),(0,2)] for w in ways),ways)
+    def test_a_long_table_goes_on_over_the_page(self):
+        plan,_,_=self.plan([[('head',900),('table',30000)],[('head',900),('prose',1200)]]);self.assertEqual(len(self.used(plan)),4)
+    def test_a_block_that_does_not_fit_beside_another_stands_alone(self):
+        sections=[tuple((0,j) for j in range(3))];high={((0,j),12):200 for j in range(3)}
+        (_,bands,_),=cg.paginate(sections,high,{(0,0):'head',(0,1):'table',(0,2):'table'},self.PAGE,0);self.assertEqual([b[0] for b in bands],[None]*3)
+    def test_the_widths_of_a_block_follow_what_it_holds(self):
+        table=lambda cells,words:{'kind':'table','rows':[['x'*words]*cells]*3};code=lambda width:{'kind':'code','text':'x'*width}
+        self.assertIn(6,cg.widths(table(2,20)));self.assertEqual(cg.widths(table(6,20)),(12,));self.assertIn(5,cg.widths(code(30)));self.assertEqual(cg.widths(code(120)),(12,))
+        self.assertEqual(cg.widths({'kind':'prose','text':'| a | b |\n| --- | --- |'}),(12,));self.assertEqual(cg.widths({'kind':'diagram','w':900,'h':300}),(12,));self.assertIn(5,cg.widths({'kind':'diagram','w':300,'h':300}))
+        for kind in co.BLOCK_KINDS:self.assertTrue(cg.widths({'kind':kind,'text':'x','rows':[['a']],'entries':[{}]}),kind)
+
 class Browser(unittest.TestCase):
     def test_viewport_heights_become_pixels(self):
         self.assertEqual(browser_print.fixed_height('<style>a{min-height:100vh;top:calc(50svh - 1px);height:.5vh}</style><p style="height: 50vh">'),
@@ -639,8 +780,8 @@ class Browser(unittest.TestCase):
         for text in ('<p>Set height:100vh; on the root.</p>','<script type="application/json">{"text":"a height:100vh; rule"}</script>'):self.assertEqual(browser_print.fixed_height(text),text)
         self.assertEqual(browser_print.fixed_height('<style>url(data:font/woff2;base64,A/5vh/b+5vh=)</style>'),'<style>url(data:font/woff2;base64,A/5vh/b+5vh=)</style>')
 
-@unittest.skipUnless(os.environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw the deck in the installed browser')
-class DeckInABrowser(unittest.TestCase):
+@unittest.skipUnless(os.environ.get('ALM_TEST_BROWSER')=='1','set ALM_TEST_BROWSER=1 to draw pages in the installed browser')
+class DrawnInABrowser(unittest.TestCase):
     WORDS='A step that the reader can follow, in the words that a real note would use for it. '*9
     def slides(self):
         t,name=lambda n:self.WORDS[:n].strip(),'LIVING_MEMORY_MAINTENANCE_CHILD and what it does for us';title=t(co.SLIDE['title'])
@@ -651,28 +792,59 @@ class DeckInABrowser(unittest.TestCase):
         rows=lambda n,**kw:{'kind':'compare','title':title,'unit':None,'entries':[{'title':name[:co.SLIDE['title']],'of':None,**kw}]*n}
         entries=lambda n:[{'when':'2026-12-22','title':name[:co.SLIDE['title']],'text':t(co.SLIDE['text'])}]*n
         shown=[scene(5),scene(5,False),scene(3),scene(2),rows(5,value=14,of=15),dict(rows(5,value=1234567),unit='milliseconds'),{'kind':'code','title':title,'text':'\n'.join(['$ alm compose '+t(32)]*co.SLIDE_ROOM['lines'])},
-               {'kind':'table','title':title,'rows':[[t(co.SLIDE_ROOM['cell'])]*4]*6},{'kind':'diagram','title':title,'text':t(180),'img':svg(360,900),'w':360,'tall':True},{'kind':'diagram','title':title,'text':t(180),'img':svg(1100,300),'w':1100,'tall':False},
+               {'kind':'table','title':title,'rows':[[t(co.SLIDE_ROOM['cell'])]*3]*5},{'kind':'table','title':title,'rows':[[t(20)]*co.SLIDE_ROOM['columns']]*co.SLIDE_ROOM['table'][1]},{'kind':'diagram','title':title,'text':t(180),'img':svg(360,900),'w':360,'h':900,'tall':True},{'kind':'diagram','title':title,'text':t(180),'img':svg(1100,300),'w':1100,'h':300,'tall':False},
                {'kind':'table','title':title,'rows':[['LIVING_MEMORY_MAINTENANCE_CHILD_PROCESS']*4]*6},{'kind':'table','title':title,'rows':[['Name','A','B','C']]+[['x','1,234,567.89 ms','1,234,567.89 ms','1,234,567.89 ms']]*5},
+               {'kind':'chart','title':title,'form':'column','unit':'ms','series':[t(20),t(24)],'entries':[{'title':t(co.CHART_LABEL),'values':[1234,567]}]*(co.SLIDE_ROOM['chart'][1]-1)},
+               {'kind':'chart','title':title,'form':'line','unit':'ms','series':[t(20),t(24)],'entries':[{'title':t(co.CHART_LABEL),'values':[k*100,k*90]} for k in range(co.SLIDE_ROOM['chart'][1]-1)]},
+               {'kind':'figures','title':title,'entries':[{'value':1234567,'of':None,'unit':'ms','title':t(co.CELL_LABEL),'text':t(140)}]*4},{'kind':'matrix','title':title,'rows':[[t(50)]*3]+[[t(co.SLIDE_ROOM['words'])]*3]*3,'pick':2},
+               {'kind':'steps','title':title,'entries':[{'title':t(co.BLOCK_TITLE_MAX//2),'text':t(100),'command':'$ alm rebuild'}]*4},{'kind':'callout','title':title,'tone':'decision','text':t(co.SLIDE['text'])},
                {'kind':'timeline','title':title,'entries':entries(5)},{'kind':'facts','title':title,'entries':[{'metric':'open_items','label':t(60),'value':12345}]*4}]
         prose={'kind':'prose','title':title,'text':t(co.BESIDE_MAX)}
-        return [[b] for b in shown]+[[b,prose] for b in shown]+[[{'kind':'cards','title':title,'entries':[{k:v for k,v in e.items() if k!='when'} for e in entries(4)]}],[{'kind':'prose','title':title,'text':t(co.SLIDE_PROSE_MAX)}],[]]
-    def page(self,slides):
-        model={'layout':'deck','form':'Slide deck','title':'A deck','summary':'What it holds.','project':'Hive','today':'2026-12-22',
+        code=lambda lines,width:{'kind':'code','title':title,'tone':'use','text':'\n'.join(['x'*width]*lines),'entries':[{'line':0,'text':t(co.EXPLAIN_MAX)}]*co.EXPLAINED}
+        most,plain=co.PAIR_ROOM,lambda b:{k:v for k,v in b.items() if k!='entries'};some=lambda b,n:dict(b,entries=b['entries'][:n])
+        table={'kind':'table','title':title,'rows':[[t(20)]*4]*(most['filled']//80)};long={'kind':'table','title':title,'rows':[[t(56)]*2]*(most['filled']//112)}
+        pairs=[[code(most['lines'],48),table],[code(9,76),long],[plain(code(most['lines'],48)),table,prose],[some(code(7,60),3),some(code(7,60),2)],[some(code(most['lines'],52),3),some(code(most['lines'],52),2)],
+               [code(4,28),plain(code(4,28))],[plain(code(7,60)),plain(code(7,60)),prose],[shown[9],table],[shown[9],table,prose]]
+        return pairs+[[b] for b in shown]+[[b,prose] for b in shown]+[[{'kind':'cards','title':title,'entries':[{k:v for k,v in e.items() if k!='when'} for e in entries(4)]}],[{'kind':'prose','title':title,'text':t(co.SLIDE_PROSE_MAX)}],[]]
+    def page(self,slides,layout='deck',**options):
+        model={'layout':layout,'form':'Document','title':'A title that says what the reader learns','summary':'What it holds. And one more sentence.','project':'Hive','today':'2026-12-22',
                'sections':[{'id':f's{k}','title':'Part','lead':'One headline that has about twelve words in it, and no more words.','blocks':b} for k,b in enumerate(slides)]}
-        return cl.render_html(model,{'name':'Hive','logo':None,'off':False,'colors':None})
-    def test_a_full_slide_of_every_kind_prints_on_one_page(self):
-        slides=self.slides();self.assertEqual(co.convert(self.page(slides),'pdf')[1]['pages'],1+len(slides))
-    def test_no_slide_is_wider_than_its_screen(self):
-        # measure() skips what stands in a scrolling box, and the deck and each slide are such boxes. On a large screen and on paper a table may not scroll either.
-        for width,opened in ((390,'.deck-track,.slide'),(1280,'.deck-track,.slide,.block-table')):
-            page=self.page(self.slides()).replace('</style></head>','html.deck body,'+opened+'{height:auto!important;overflow:visible!important}</style></head>',1)
-            self.assertEqual(browser_print.measure(page,[width])[0]['wide'],[],width)
+        if layout in cg.LAYOUTS:cg.measure(model,HIVE,options)
+        self.plan=model.get('grid');page=cl.render_html(model,HIVE,options);return co._fitted(model,page,lambda:cl.render_html(model,HIVE,options)) if layout=='deck' else page
+    def test_a_full_slide_of_every_kind_fits_and_prints_on_one_page(self):
+        slides=self.slides();page=self.page(slides);self.assertEqual(co.convert(page,'pdf')[1]['pages'],1+len(slides))
+        for width,row in zip((390,1280),browser_print.measure(page,[390,1280],height=browser_print.SLIDE[1])):self.assertEqual((row['over'],row['wide'],row['cut'] if width==1280 else []),(0,[],[]),width)
+    def test_every_layout_holds_a_full_and_a_nearly_empty_document(self):
+        thin=[[{'kind':'prose','title':None,'text':'One sentence.'}]]
+        for layout in LAYOUTS:
+            if layout=='deck':continue
+            for content in (self.slides(),thin,[[]]):
+                for row in browser_print.measure(self.page(content,layout),[390,1280]):self.assertEqual((row['over'],row['wide'],row['cut'],row['small'] if row['width']==1280 else []),(0,[],[],[]),(layout,row['width'],len(content)))
+    def test_the_contents_name_the_page_of_each_section(self):
+        import tempfile
+        page=self.page([[{'kind':'prose','title':None,'text':'\n\n'.join([self.WORDS]*9)}] for _ in range(6)],'report')
+        with tempfile.TemporaryDirectory() as folder:
+            seen={};real=browser_print.fill_contents
+            def spy(*a,**k):seen['html']=real(*a,**k);return seen['html']
+            with patch.object(browser_print,'fill_contents',spy):pages=co.convert(page,'pdf')[1]['pages']
+        said=[int(n) for n in re.findall(r'class="pg">(\d+)<',str(seen['html']))];self.assertEqual((len(said),said,said[0]<said[-1]<=pages),(6,sorted(said),True))
+    def test_the_pages_of_a_grid_are_those_that_were_planned(self):
+        prose=lambda n:{'kind':'prose','title':'What it means','text':(self.WORDS*2)[:n]}
+        table=lambda n:{'kind':'table','title':'What each part does','rows':[['Part','What it does','Owner']]+[['A part','It checks the request and answers','A team']]*n}
+        parts=[[prose(600),table(5)],[table(9),prose(300)],[{'kind':'steps','title':'Do this','entries':[{'title':'One step','text':self.WORDS[:90]}]*6},prose(400)],
+               [{'kind':'callout','title':'Take care','tone':'warning','text':self.WORDS[:200]},prose(900)],[{'kind':'code','title':'The call','text':'\n'.join(['const key = req.header("Idempotency-Key");']*12)},prose(500)]]*2
+        for options in ({},{'paper':'a4'},{'cover':True}):
+            page=self.page(parts,'report',**options);plan=self.plan[0]
+            self.assertTrue(any(split for _,bands,_ in plan for split,_,_ in bands))
+            self.assertEqual(co.convert(page,'pdf')[1]['pages'],1+bool(options.get('cover'))+sum(len(starts) for _,_,starts in plan),options)
+    def test_a_cover_takes_one_page(self):
+        for layout in ('status','report'):self.assertEqual(co.convert(self.page([[{'kind':'prose','title':None,'text':'One sentence.'}]],layout,cover=True),'pdf')[1]['pages'],2,layout)
     def test_a_comparison_shows_every_digit_and_whole_dots(self):
         import tempfile
         rows=lambda *pairs:[{'kind':'compare','title':None,'unit':None,'entries':[{'title':'a','value':v,'of':of} for v,of in pairs]}]
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'deck.html';path.write_text(self.page([rows((0.0001,None),(0.0002,None),(1234.5,None)),rows((4,5.5),(5,5.5)),rows((1,3),(2,3))]).replace('<html','<html data-alm-ready="1"',1),encoding='utf-8')
             dom=browser_print.dump_dom(browser_print._resolve(None)[0],folder,path,0)
-        self.assertEqual(re.findall(r'class="val">([^<]*)',dom),['0.0001','0.0002','1,234.5','4/5.5','5/5.5','1/3','2/3']);self.assertEqual((dom.count('class="of bar"'),len(re.findall(r'<i(?: class="on")?>',dom))),(5,6))
+        self.assertEqual([re.sub('<[^>]+>','',v) for v in re.findall(r'class="val">(.*?)</span>',dom)],['0.0001','0.0002','1,234.5','4/5.5','5/5.5','1/3','2/3']);self.assertEqual((dom.count('class="of gauge'),len(re.findall(r'<i(?: class="on")?>',dom))),(5,6))
 
 if __name__=='__main__':unittest.main()
