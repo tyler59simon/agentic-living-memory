@@ -219,7 +219,7 @@ The maintainer chose to keep the long block in the instruction files (2026-11-17
 
 ### Per-prompt context
 
-Each prompt adds only a one-line `Living Memory session=... turn=...` identity plus relevant hits, formatted `- [TYPE DATE] domain:id Title — snippet` (a pointer) or, when one section answers the prompt, `- [TYPE DATE] domain:id Title — summary opening § Heading (lines A-B): section text` (evidence; a rejected-options section says so in brackets).
+Each prompt adds only a one-line `Living Memory session=... turn=...` identity plus relevant hits, formatted `- [TYPE DATE] domain:id Title — snippet` (a pointer) or, when one section answers the prompt, `- [TYPE DATE] domain:id Title — summary opening § Heading (lines A-B): section text` (evidence: the lines of a long section that share the most words with the prompt; a rejected-options section says so in brackets).
 
 The prompt hook's whole context stays within 9,000 characters; see ARCHITECTURE.md, injection controller.
 
@@ -434,6 +434,17 @@ A pull or checkout is not the agent's work: when HEAD moved by more than 3 commi
 `confirm` always records the turn's receipt, even when the note was already confirmed today.
 
 In a session that edits files, Stop also asks for a digest of the files that have none (`digest_pending`, the last item of the reminder). It names up to three files that the turn edited, or read twice or more, once per file per session. It leaves out files under 6,000 bytes, tests, files outside the knowledge base and files that `ingest-skip` recorded.
+
+### Read hints
+
+Before an agent reads a file that has a digest, the hook shows what the digest says (core/read_hints.py). It covers Read, Grep on one file, and read-only shell commands that name a file, such as `sed -n 1,80p core/x.py`. The read always goes ahead.
+
+- **Match:** the hook hashes the file. When the hash matches, it shows the facts and says that they describe this exact version. When it does not, it names the digest and what changed.
+- **Size:** at most 1,500 characters for each digest and 12,000 for each agent in a session. Facts that cite the lines about to be read, or hold the words searched for, come first.
+- **Once:** each agent, subagents included, sees each revision of a digest once. After a compaction it counts as new.
+- **Left out:** files under 6,000 bytes, files in hidden document folders, and a digest that the same agent wrote in this session.
+
+`.cache/digest-paths.json` lists the digested files, so `core/hookfast.py` still answers every other read without the runtime. It is derived, and the hook rebuilds it when a note index changes.
 
 ## Command hints
 

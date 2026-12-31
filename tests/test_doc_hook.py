@@ -3,7 +3,8 @@
 import json,os,sys,unittest
 from unittest.mock import patch
 from test_core import StoreFixture
-from core import runtime,hookfast
+from core import runtime,hookfast,read_hints
+from core.common import load_bindings
 from core.cli import DOC_WRITES
 
 FLAG='--include'+'-private'   # the hook of the session that runs the tests would refuse this text in a shell command
@@ -77,6 +78,7 @@ class Hook(StoreFixture):
         state=self.root/'.turns';state.mkdir(exist_ok=True)
         import hashlib
         (state/(hashlib.sha256(b's1').hexdigest()+'.current.json')).write_text(json.dumps({'repos':{}}))
+        read_hints.build(self.root,load_bindings(self.root))   # the full hook writes this list on its first call
         payload=lambda tool,args,cwd:{'tool_name':tool,'session_id':'s1','cwd':str(cwd),'tool_input':args}
         with patch.dict(os.environ,{'LIVING_MEMORY_ROOT':str(self.root)}):
             self.assertIsNone(hookfast.quick(payload('Read',{'file_path':str(self.root/'domains'/'demo'/'notes'/'x.md')},self.base/'elsewhere')))

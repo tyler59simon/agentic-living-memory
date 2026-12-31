@@ -1124,7 +1124,7 @@ def _release_handoff(root,session,at,previous):
 
 def _forget_delivered(s):
     """A new or compacted context has seen no note or map hint delivered before it; exploration counts and reminders stand."""
-    for key in ('shown','shown_snippet','overview_shown','delivered','topic'):s.pop(key,None)
+    for key in ('shown','shown_snippet','overview_shown','delivered','topic','read_seen','read_chars'):s.pop(key,None)
     for rec in _repos(s).values():
         if isinstance(rec,dict) and rec.get('map'):rec.pop('done',None)
 
@@ -1857,6 +1857,12 @@ def _process(harness,event,payload,root=None,info=None):
             except Exception as exc:
                 from .logs import swallowed
                 swallowed('runtime.explore',exc,root)
+        # What a digest says about the file about to be read: its facts and line numbers, so that the read can be shorter.
+        if session!='unknown' and domain and not detail.get('unconfined') and (skip=='read_tool' and name in EXPLORE_TOOLS or skip=='readonly_shell'):
+            from .read_hints import hint as read_hint
+            detail['read_hints']=[]
+            hint=read_hint(name,args,text if skip=='readonly_shell' else '',cwd,root,domain,bindings,state,session,_agent_key(payload),harness in FILE_HINT_HARNESSES,detail['read_hints'])
+            if hint:result['context']='\n'.join(filter(None,[result.get('context'),hint]))
         # What the agent is about to run is looked up even when the command only reads: a note may warn that a build exits 0 and builds nothing.
         if name in SHELL_TOOLS and text and not subcommand and session!='unknown' and domain and harness in FILE_HINT_HARNESSES and bindings.get('command_hints',True) is not False:
             detail['command_hints']=[]
@@ -2094,7 +2100,6 @@ STOP_KINDS=frozenset(BLOCKING_SIGNALS|{'doc','follow','stale','fix','proposals',
 STOP_TEXT_CAP=700
 STOP_DOCS=2
 DIGEST_ASK=3   # files without a digest one Stop reminder names
-READ_HINT_BYTES=6000   # a smaller file is read as fast as its digest
 STOP_NOTES=2
 STOP_FOLLOW=5   # notes about edited files one Stop reminder names, in a single sentence
 STOP_PROPOSALS=3   # subagent proposals one Stop reminder names
@@ -2186,6 +2191,7 @@ def digest_pending(root,bindings,state,domain,cwd,tools=()):
     from collections import Counter
     from .common import display_path,domain_prefixes
     from .digests import undigested
+    from .read_hints import MIN_BYTES
     prefixes=domain_prefixes(domain,bindings)
     reads=Counter()
     for tool in tools:
@@ -2195,7 +2201,7 @@ def digest_pending(root,bindings,state,domain,cwd,tools=()):
             reads[display_path((path if path.is_absolute() else Path(cwd or '.')/path).resolve(),prefixes)]+=1
     asked=set(state.get('digest_asked') or [])
     wanted=[p for p in dict.fromkeys(list(state.get('touched') or [])+[p for p,n in reads.items() if n>1]) if p and p not in asked]
-    found=undigested(root,domain,wanted[:MAX_TOUCHED],bindings,READ_HINT_BYTES)[:DIGEST_ASK]
+    found=undigested(root,domain,wanted[:MAX_TOUCHED],bindings,MIN_BYTES)[:DIGEST_ASK]
     return [('undigested',found)] if found else []
 
 EDIT_TOOLS={'edit','write','multiedit','notebookedit','apply_patch'}

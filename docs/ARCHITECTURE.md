@@ -97,6 +97,7 @@ Hooks around maps:
 - Read/Glob/Grep get a one-time pointer or count toward an exploration reminder.
 - An Agent spawn records the repo so SubagentStart can hand over its map.
 - The standard-library fast path answers repeat reads from session state.
+- core/read_hints.py shows a digest's facts before a read of its file, once per agent and revision. `.cache/digest-paths.json` tells the fast path which reads need it.
 
 ### Project knowledge base
 
@@ -465,7 +466,7 @@ Native and Python rank identically on the same embeddings (top 20 agree, scores 
 
 ### Injection controller
 
-The injection controller (core/injection.py) decides, per relevant note, how much to deliver: a pointer (the line format before units), evidence (the summary's opening, then one section's heading, file lines and up to 300 characters, cut at a sentence end), or expanded (the section up to 1,200 characters, when the prompt asks for the steps, all alternatives or the details).
+The injection controller (core/injection.py) decides, per relevant note, how much to deliver: a pointer (the line format before units), evidence (the summary's opening, then one section's heading, file lines and up to EVIDENCE characters: the lines of a long section that share the most words with the prompt, else its opening, cut at a sentence end), or expanded (the section up to 1,200 characters, when the prompt asks for the steps, all alternatives or the details).
 
 A section is chosen by a role cue in the prompt ("why", "turned down", "fixed", "how do I"), else by meaning (similarity at or above the model threshold, plus 0.05 per shared prompt word, beating the overview), else by at least two shared words. A rejected-options section is always labelled as such.
 

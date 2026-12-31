@@ -33,7 +33,7 @@ sequenceDiagram
 | SessionStart | `session-start` | Protocol rules, a session marker, map pointer, knowledge-base line, maintenance and job lines, background workers, a stale-index refresh, then briefs, guidance notes and a title index within `session_start.BUDGET` (3,500 characters; `HARD_CAP` 9,000 for the whole context). |
 | UserPromptSubmit | `user-prompt` | Records the turn and any durable-statement signal (as salted hashes, never prompt text), then injects the brief, maps and note hits. |
 | SubagentStart | `subagent-start` | Tells the subagent it may only read plus `propose`, and names up to three codebase maps. |
-| PreToolUse | `pre-tool-use` | Guards, auto-allow of memory commands, file and command hints, edit tracking. |
+| PreToolUse | `pre-tool-use` | Guards, auto-allow of memory commands, read, file and command hints, edit tracking. |
 | Stop | `stop` | Session ledger row, then a capture reminder when something is owed. |
 | PreCompact | `pre-compact` | Records the compaction; Claude Code also gets summarizer instructions. |
 | SessionEnd | `session-end` | Starts the housekeeping worker; Claude Code also syncs managed Obsidian vaults. |
@@ -47,7 +47,7 @@ An adapter catches every exception. SessionStart and the prompt hook then show `
 [`core/injection.py`](https://github.com/tyler59simon/agentic-living-memory/blob/main/core/injection.py) decides how much of each relevant note to deliver:
 
 - **`pointer`:** one line with the title and reference.
-- **`evidence`:** the summary's opening (`SUMMARY`, 140 characters), then one section's heading and up to `EVIDENCE` (300) characters, cut at a sentence end.
+- **`evidence`:** the summary's opening (`SUMMARY`, 140 characters), then one section's heading and up to `EVIDENCE` (300) characters. In a long section these are the lines that share the most words with the prompt.
 - **`expanded`:** the section up to `EXPANDED` (1,200) characters, when the prompt asks for steps, all alternatives or the details.
 
 A section is picked by a role cue in the prompt ("why", "how do I"), else by meaning, else by shared words. Acknowledgments such as "thanks" retrieve nothing, and a short follow-up such as "why?" answers from the up to `TOPIC_REFS` (3) notes the previous prompt found. Dedupe is per unit and level, so a note already shown at evidence level can still deliver another section.
@@ -71,7 +71,7 @@ A prompt of three or more list items is searched item by item, up to `LIST_QUERI
 4. **Subagents:** any write command is denied with the hint to use `propose`, and so is a remote `source-sync`.
 5. **Page settles:** a main agent's `alm proposals accept|reject` of a page edit asks the user in Claude Code, with up to `SETTLE_DIFF_LINES` (40) lines of diff in the prompt; other agents get `deny`.
 
-A memory command that passes is auto-allowed when `shell_guard.auto_allowed` finds it confined to this store and project. Read, Glob and Grep calls take a fast path through `core/hookfast.py` when they only need a map pointer from the session state.
+A memory command that passes is auto-allowed when `shell_guard.auto_allowed` finds it confined to this store and project. Read, Glob and Grep calls take a fast path through `core/hookfast.py` when they only need a map pointer from the session state. A read of a file whose digest the agent has not seen goes to the full hook, which adds the digest's facts.
 
 ## The Stop capture reminder
 

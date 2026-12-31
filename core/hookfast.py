@@ -1,5 +1,6 @@
 """PreToolUse fast path for Read, Glob and Grep: answer without loading the runtime when the session state says
-every repo the call reads needs nothing more (its map hint was given, or it already counts as explored).
+every repo the call reads needs nothing more (its map hint was given, or it already counts as explored)
+and no file it names has a digest that this agent was not shown (core/read_hints.py).
 
 Read calls are the most frequent hook, so this imports only the standard library, core/paths.py and (for the document folder
 registry) core/private_reach.py and core/folder_policy.py, and never writes or logs.
@@ -11,6 +12,7 @@ from .paths import is_within
 
 FAST_TOOLS={'read','glob','grep'}
 PATH_KEYS=('file_path','path','notebook_path','filepath')
+LISTING='digest-paths.json'   # .cache/: the digested files (read_hints.build)
 REGISTRY='document-folders.json'   # folder_policy.REGISTRY, without importing it when there is no registry
 
 def _root():
@@ -22,6 +24,24 @@ def _root():
 def _git_root(path):
     here=Path(path).resolve()
     return next((p for p in (here,*here.parents) if (p/'.git').exists()),None)
+
+def path_id(path):return os.path.normcase(str(path))
+
+def signature(root):
+    """{file: [mtime_ns, size]} of what the list of digested files is made from: the bindings, the sources and each domain's note index."""
+    out={}
+    for name in ('bindings.json','sources.json',*(f'domains/{d.name}/search.sqlite3' for d in os.scandir(Path(root)/'domains'))):
+        try:st=os.stat(Path(root)/name)
+        except OSError:continue
+        out[name]=[st.st_mtime_ns,st.st_size]
+    return out
+
+def listing(root):
+    """{file: {r, v, n, p}} of the digested files, or None when the list is missing or older than an index."""
+    try:
+        found=json.loads((Path(root)/'.cache'/LISTING).read_text(encoding='utf-8'))
+        return found['paths'] if found['sig']==signature(root) else None
+    except (OSError,ValueError,KeyError,TypeError):return None
 
 def quick(payload):
     """{} when the full hook would add nothing for this read call, else None."""
@@ -41,6 +61,7 @@ def quick(payload):
             except ValueError:return None
         args=args if isinstance(args,dict) else {}
         found=[]
+        files=[]
         for key in PATH_KEYS:
             value=args.get(key)
             if isinstance(value,str) and value.strip():
@@ -55,6 +76,7 @@ def quick(payload):
             path=Path(os.path.expandvars(value.strip())).expanduser()
             path=(path if path.is_absolute() else Path(cwd)/path).resolve()
             if is_within(path,root) or (name!='read' and is_within(root,path)):return None
+            if key!='pattern':files.append(path_id(path))
         here=Path(cwd).resolve()
         if name!='read' and not any(args.get(k) for k in PATH_KEYS) and (is_within(here,root) or is_within(root,here)):return None
         agent=str(payload.get('agent_id') or payload.get('agentId') or '')
@@ -62,6 +84,11 @@ def quick(payload):
         for repo in dict.fromkeys(r for r in found if r):
             done=(repos.get(repo.as_posix()) or {}).get('done') or []
             if '*' not in done and agent not in done:return None
+        if files and name!='glob':
+            digests=listing(root)
+            if digests is None:return None
+            seen=(state.get('read_seen') or {}).get(agent) or []
+            if any(f in digests and digests[f]['v'] not in seen for f in files):return None
         # A call that reaches into a hidden document folder, and any call while the registry is damaged, goes to the full hook.
         if not os.path.exists(root/REGISTRY):return {}
         from .private_reach import folders,tool_reach

@@ -5,7 +5,7 @@ are relevant; this module decides how much of each to inject, and whether this s
 
   abstain   nothing passed the gate, or the prompt is an acknowledgment ("thanks", "go ahead")
   pointer   the note is relevant as a whole: title, reference and a one-line snippet (the line format before units)
-  evidence  one section answers the prompt: its heading, file lines and the opening of its text, at most EVIDENCE chars
+  evidence  one section answers the prompt: its heading, file lines and the facts in it that share the most words with the prompt, at most EVIDENCE chars
   expanded  the prompt asks for detail ("all the alternatives", "the full steps"): the section's text, at most EXPANDED
 
 Deterministic: regular expressions over the prompt, the gate's own signals and each unit's similarity and word overlap.
@@ -13,6 +13,7 @@ No model is called and no prompt text is stored; session state keeps note refs, 
 """
 from __future__ import annotations
 import re
+from pathlib import Path
 
 EVIDENCE=300
 SUMMARY=140   # the summary opening that leads an evidence line
@@ -161,14 +162,58 @@ def _cut(text,width,indent=0,ref=None):
         kept+=block;used+=size
     return '\n'.join(kept)
 
+def _rows(hit,unit):
+    """The bullets, table rows and paragraphs of a unit's section, read from the note file (the index keeps a section as one line and
+    only its first part). [] when the file changed since it was indexed, or the section holds a code fence."""
+    from .note_format import plain
+    from .repository import digest
+    lines=unit.get('lines')
+    if not lines or not lines[0] or not hit.get('path'):return []
+    try:data=Path(hit['path']).read_bytes()
+    except OSError:return []
+    if digest(data)!=hit.get('revision'):return []
+    rows=[]
+    for row in data.decode('utf-8-sig',errors='replace').splitlines()[lines[0]-1:lines[1]]:
+        if FENCE.match(row):return []
+        if not row.strip() or re.match(r'#{1,6} ',row) or re.fullmatch(r'[\s|:-]+',row):continue
+        if rows and re.match(r'\s+\S',row) and not re.match(r'\s*(?:[-*+]|\d+\.|\|)\s',row):rows[-1]+=' '+row.strip()
+        else:rows.append(row)
+    return [' '.join(plain(r).split()) for r in rows]
+
+def _best(parts,wanted,width):
+    """The parts of a section that share the most words with the prompt, in the section's order and at most width characters. None when
+    the section fits whole or no part shares more words than another: its opening says as much then."""
+    from .search import stems
+    if not wanted or len(' '.join(parts))<=width:return None
+    if len(parts)<3:parts=re.split(r'(?<=[.;!?]) (?=\S)',' '.join(parts))
+    scores=[len(wanted&stems(p)) for p in parts]
+    if len(set(scores))<2:return None
+    kept=set()
+    used=0
+    for index in sorted(range(len(parts)),key=lambda i:(-scores[i],i)):
+        if not scores[index]:break
+        size=len(parts[index])+3
+        if used+size>width:
+            if not kept:return '… '*(index>0)+_cut(parts[index],width)
+            continue
+        kept.add(index)
+        used+=size
+    out=''
+    last=-1
+    for index in sorted(kept):
+        out+=(' … ' if index!=last+1 else ' ' if out else '')+parts[index]
+        last=index
+    return (out+(' …' if last<len(parts)-1 else '')).strip()
+
 BLOCK_INDENT=4
 
 def _block(text):
     """Continuation lines of a multi-line excerpt, indented under their hit line."""
     return text.replace('\n','\n'+' '*BLOCK_INDENT)
 
-def line(hit,unit,level,width):
-    """One hit as an injected line. A pointer is the line format the hook used before units (runtime.hit_line)."""
+def line(hit,unit,level,width,wanted=()):
+    """One hit as an injected line. A pointer is the line format the hook used before units (runtime.hit_line).
+    wanted: the prompt's word stems, which pick the facts of an evidence line."""
     from .runtime import hit_line
     if level=='pointer' or (unit is None and level!='expanded'):return hit_line(hit,width)
     from .notes import short_ref
@@ -187,7 +232,11 @@ def line(hit,unit,level,width):
     # The summary's opening leads: it is what the note decided or states, which a section's reasons or options qualify.
     summary=_cut(' '.join(((next((u for u in hit.get('units') or [] if u.get('role')=='overview'),{}) or {}).get('excerpt','')).split()),SUMMARY)
     prefix=f"{head} — {stale}{summary+' ' if summary else ''}§ {unit.get('heading') or 'Summary'}{' ['+label+']' if label else ''}{where}: "
-    return excerpt(unit.get('excerpt',''),EXPANDED if level=='expanded' else EVIDENCE,prefix)
+    from .search import stems
+    said=unit.get('excerpt','')
+    # Words of the title or heading are left out: they say nothing about which line of the section answers.
+    best=None if level=='expanded' else _best(_rows(hit,unit),set(wanted)-stems(f"{hit['title']} {unit.get('heading') or ''}"),EVIDENCE)
+    return excerpt(best or said,EXPANDED if level=='expanded' else EVIDENCE+4 if best else EVIDENCE,prefix)   # 4: the marks for what is left out
 
 def _bounded(text):
     """Last guard for LINE_MAX (a prefix that alone is too long, such as a very long title): cut at a word."""

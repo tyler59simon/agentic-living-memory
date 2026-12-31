@@ -65,6 +65,10 @@ Payments service: webhook backoff capped at 10 minutes
 The partner asked for longer gaps during its maintenance windows.
 ```
 
+## Facts at a file read
+
+When an agent is about to read a file that has a [digest](notes.md#digests-notes-about-one-file), the hook adds the digest's facts: at most 1,500 characters, with line numbers. The hook compares the file with the hash in the digest first, and says that the facts describe this exact version. If the file changed, the agent gets only a `STALE` pointer. The read goes ahead either way.
+
 ## Ask
 
 `ask` answers a broad question about the project from two places: notes first, then cited excerpts from the domain's sources.

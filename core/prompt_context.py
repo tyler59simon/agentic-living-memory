@@ -353,7 +353,7 @@ def _deliver(prompt, root, topic_hits, found, shown, delivered, trace, session_d
         digests.mark([h for h, _, _, _ in picked], root, load_bindings(root))
         from . import branches
         branches.mark([h for h, _, _, _ in picked], view)
-    lines = [injection.line(h, None if h.get('withheld') else u, 'pointer' if h.get('withheld') else level, width) for h, u, level, _ in picked]
+    lines = [injection.line(h, None if h.get('withheld') else u, 'pointer' if h.get('withheld') else level, width, query) for h, u, level, _ in picked]
     room = injection.PROMPT_CAP if room is None else room
     keep = injection.within(lines, injection.HEADING, min(list_budget, room) if listy else room)
     if keep < len(lines):

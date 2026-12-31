@@ -16,6 +16,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 - **Compose, a page grid:** a report, a design document and an architecture document set their blocks beside each other in columns, and no longer in one long column. ALM measures the blocks in a browser and picks the arrangement that fills the pages.
 
 - **Specific digests:** a digest (a note about one file) keeps exact names, values, limits and line numbers. It may hold 1,200, 3,000 or 6,000 characters, by the size of the file. `capture` and `update` warn when a cited line does not hold what the text says.
+- **Facts before a read:** when an agent is about to read a file whose digest still matches it, the hook shows the digest's facts and line numbers, once per agent. It works for Read, Grep and read-only shell commands in Claude Code, Codex and Copilot CLI.
 - **More files with a digest:** at the end of a turn that edits files, ALM asks for a digest of up to three larger files that have none. `digest_refresh` takes `new_files`, the sources whose files get a first digest in the daily run. `scripts/ingest_run.py --deepen` adds facts to digests that are short for their file.
 - **`evaluation/eval_specificity.py`:** measures digest coverage, whether cited lines hold, and whether exact facts reach the agent.
 - **Hookless mode, recall and reminders:** `alm start 'REQUEST'` gives the notes that match the request, and says what the request before it changed and did not save. The agent runs it once for each request. `--files auto` now works in hookless mode, and `--session` is optional there.
@@ -23,6 +24,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ### Changed
 
+- A prompt that one long section answers gets the lines of that section that share the most words with it, not its first 300 characters.
 - Hookless mode is faster: a save no longer waits while ALM renders the context file of each linked folder, and `alm start` builds the briefing once and prints it once.
 - `search` and `ask` are faster in a store without document folders, for every agent.
 - In a Claude Code shell in hookless mode, `alm` refuses `--include-hidden` and another store's `--root`, and refuses a `--content-file`, `--body-file` or `--payload-file` outside the project and the temp folder.

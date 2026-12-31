@@ -44,6 +44,8 @@ Only when none of these works does setup fall back to `powershell.exe -EncodedCo
 
 SessionStart can start detached background jobs (source sync, re-baselining, scheduled maintenance); set `LIVING_MEMORY_NO_BACKGROUND=1` in the environment that starts Codex to stop that.
 
+Read hints: before an agent reads a file that has a digest, PreToolUse adds the digest's facts as `additionalContext`, once per agent (see [PROTOCOL.md](PROTOCOL.md#read-hints)).
+
 File hints: before a write tool changes a file, PreToolUse may add up to two notes about it as `additionalContext`. These are notes whose `files` property lists the file, or whose body names its path. Each file gets this once per session, and a missing index gives no hint. A hint never denies or delays a tool call. Map hints on a repo's first reads and command hints use the same channel, so they reach the same agents.
 
 Session of `read` and `search`: Claude Code sets `CLAUDE_CODE_SESSION_ID` for every shell command, so `alm read` and `alm search` know their session. Codex, Copilot, Factory and Antigravity CLI set no such variable and their hooks cannot add `--session` to a command, so each session start, prompt and tool call naming `alm` records the session and its folder in `.turns/active-sessions.json` (`core/active_sessions.py`). A `read` or a notes `search` with neither `--session` nor the variable takes the one session that was active in its folder, or a folder holding it, in the last 10 minutes; with two sessions active there it takes none. Automatic retrieval learning and learned aliases use that session. Writes never use a guessed session, and `--session` on `read` and `search` overrides the guess.
@@ -59,7 +61,7 @@ What each adapter does, checked against the hosts' hook references on 2026-12-02
 | PreToolUse deny | yes | yes | yes | yes, for tools in the matcher | yes, for tools in `TOOLS` |
 | PreToolUse allow for exact `alm` commands | yes | no, the adapter sends none | yes | yes | `auto_approve` |
 | PreToolUse ask (page edits) | yes | sent as deny | sent as deny | sent as deny | sent as deny |
-| File, map and command hints | yes | yes | yes (1) | no, host limit (2) | no, host limit (3) |
+| Read, file, map and command hints | yes | yes | yes (1) | no, host limit (2) | no, host limit (3) |
 | PreCompact steering | yes | no, host limit (4) | no, host limit (5) | no, host limit (2) | no, host limit (6) |
 | Compaction handoff | SessionStart(compact) | SessionStart(compact) | first prompt after preCompact (5) | SessionStart(compact), without the transcript search line (7) | no, host limit (6) |
 | Stop reminders read from the transcript (verified fix, approved plan) | yes | yes | no (7) | no (7) | no (7) |

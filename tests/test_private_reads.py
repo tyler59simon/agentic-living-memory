@@ -6,7 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 from test_core import StoreFixture
 from docfixture import junction
-from core import runtime,hookfast
+from core import runtime,hookfast,read_hints
+from core.common import load_bindings
 from hooks import antigravity_hooks as agy
 
 SECRET='the diary text agents never see'
@@ -208,6 +209,7 @@ class PrivateReads(StoreFixture):
         self.assertIn('hidden document folder',deny);self.assertIn('Tell the user',deny)
 
     def fast_payload(self,path,tool='Read'):
+        read_hints.build(self.root,load_bindings(self.root))   # the full hook writes this list on its first call
         state=self.root/'.turns';state.mkdir(exist_ok=True)
         (state/(hashlib.sha256(b's1').hexdigest()+'.current.json')).write_text(json.dumps({'repos':{self.repo.resolve().as_posix():{'done':['*']}}}))
         return {'tool_name':tool,'session_id':'s1','cwd':str(self.repo),'tool_input':{'file_path':path} if tool=='Read' else {'pattern':'x'}}

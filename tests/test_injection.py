@@ -3,6 +3,7 @@ and the one budget, through the real hook path. Lexical only unless a test insta
 from unittest.mock import patch
 from core import injection,runtime,semantic
 from core.notes import capture
+from core.repository import digest
 from test_core import StoreFixture
 from pathlib import Path
 from core.notes import change
@@ -36,6 +37,23 @@ class Base(StoreFixture):
         return runtime.process('claude','user-prompt',payload,self.root)['context']
     def start(self,session='s',source='startup'):
         runtime.process('claude','session-start',{'cwd':str(self.base/'project'),'session_id':session,'source':source},self.root)
+
+class BestFacts(Base):
+    LIMITS='## Limits\n'+'\n'.join(f'- **{n}:** {t}' for n,t in (('Backups','the store keeps seven snapshots before it prunes the oldest one of them'),('Bundles','an import holds fifty thousand entries and one hundred megabytes'),
+        ('Retries','a connector retries a failed request three times with a growing pause'),('Pages','a sync stops after five thousand pages of one remote space'),('Tokens','an access token lives for ninety minutes and is never written to disk')))
+    def test_evidence_shows_the_bullets_that_answer_and_not_the_opening(self):
+        capture('Store limits','Limits of the store.\n\n'+self.LIMITS,TAGS,'demo',self.root,type='decision')
+        text=self.prompt('how long does an access token live in minutes')
+        self.assertIn('ninety minutes',text);self.assertNotIn('seven snapshots',text)
+    def test_the_choice_keeps_the_order_and_the_width(self):
+        best=injection._best(self.LIMITS.split('\n')[1:],{'token','minute','snapshot'},300)
+        self.assertLess(best.index('seven snapshots'),best.index('ninety minutes'));self.assertIn('…',best);self.assertLessEqual(len(best),304)
+    def test_a_short_section_a_fence_and_no_shared_word_keep_the_opening(self):
+        self.assertIsNone(injection._best(['one token','two'],{'token'},300))
+        self.assertIsNone(injection._best(self.LIMITS.split('\n'),{'zebra'},300))
+        note=self.base/'n.md';note.write_bytes(b'## A\n- one\n  more\n\n```\ntoken\n```\n- two\n');hit={'path':str(note),'revision':digest(note.read_bytes())}
+        self.assertEqual(injection._rows(hit,{'lines':[1,3]}),['one more']);self.assertEqual(injection._rows(hit,{'lines':[1,8]}),[])
+        self.assertEqual(injection._rows({**hit,'revision':'0'},{'lines':[1,3]}),[])
 
 class Delivery(Base):
     def test_a_section_question_gets_that_section_as_evidence(self):
