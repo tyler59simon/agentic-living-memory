@@ -153,6 +153,20 @@ The same store and questions, with read hints and the new choice of evidence lin
 - **Retrieval guards:** hit@3, recall and false injection did not change on `eval_hard.json`, on the maintainer's own fixture, or on either half of the bank store.
 - **Read hook:** p50 for a file with no digest is 65 ms, against 66 ms before.
 
+### Specific facts after a full digest run (2026-12-31)
+
+Haiku wrote or updated the digests of 177 code files in two repos for $2.25, after a pilot of 10 files. ALM had 37 current module digests before the pilot, and the other repo had none.
+
+| Metric | Dev, read hints only | Dev, full run | Holdout, read hints only | Holdout, full run |
+| --- | --- | --- | --- | --- |
+| Facts captured | 0.567 | 0.867 | 0.667 | 1.000 |
+| Facts shown for the prompt | 0.233 | 0.300 | 0.300 | 0.500 |
+| Facts shown for a file read | 0.200 | 0.500 | 0.333 | 0.700 |
+
+- **Citations:** 0.993 and 0.992 of the citations that the check could judge hold in the two repos.
+- **Retrieval guard:** hit@3 and false injection did not change on the maintainer's own fixture.
+- **Hint size:** `read_hints.TEXT` at 1,500, 2,500 and 3,500 gave the same dev scores after the pilot, so it stays at 1,500.
+
 These figures show what reaches the agent. They do not show that agents finish tasks better.
 
 ## Synthetic banking store
