@@ -317,6 +317,33 @@ def clear_skips(root,domain,paths,cwd=None,bindings=None):
     if count and folder.is_dir():atomic_write(folder/SKIPS,canonical_json(found))
     return count
 
+def undigested(root,domain,paths,bindings=None,floor=0):
+    """Those of these files (as notes name them) that ingest-scan would offer as new: indexed, at least floor bytes, no test, not
+    skipped at their present hash, and listed in the `sources` of no active note."""
+    from . import sources as library
+    from .folder_policy import Policy
+    from .search import files_notes
+    bindings=bindings if bindings is not None else load_bindings(root)
+    db=library._readonly(root,domain) if paths else None
+    if db is None:return []
+    try:
+        specs=_specs(root,domain,bindings)
+        policy=Policy(root)
+        skipped=skips(root,domain)
+        out=[]
+        for path in dict.fromkeys(paths):
+            found,_=locate(root,domain,path,bindings,specs)
+            if found is None or found.stat().st_size<floor or policy.file(found)[0] is not None:continue
+            for name,spec in specs.items():
+                rel=_inside(found,spec['path'])
+                if rel is None or classify(rel,spec['kind'])[1]=='test':continue
+                if not db.execute('SELECT 1 FROM file WHERE source=? AND path=? AND skipped IS NULL AND chunks>0',(name,rel)).fetchone():continue
+                if (skipped.get(path) or {}).get('sha256')!=file_sha256(found):out.append(path)
+                break
+    finally:db.close()
+    held=files_notes(out,[domain],root,50) if out else {}
+    return [p for p in out if not any(s['path']==p for h in held[p] for s in h.get('sources') or [])]
+
 # ---- ingest-scan: a ranked worklist ----------------------------------------------------------------------------------
 ADR=re.compile(r'(?:^|/)(?:adrs?|decisions?|decision-records?)/|(?:^|/)adr[-_ ]?\d',re.I)
 ENTRY=frozenset('main app cli server index __main__ manage wsgi asgi program startup application bootstrap'.split())

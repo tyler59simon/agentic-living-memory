@@ -105,7 +105,7 @@ class Quality(StoreFixture):
             self.assertIn('Count what you found yourself, not only what the user said', text)
             self.assertIn('a turn that produced none saves nothing', text)
             self.assertIn('Skip progress snapshots, test counts', text)
-            self.assertIn('concise note that points to the source', text)
+            self.assertIn('source (--link or --file) and keep the exact facts', text)
             self.assertIn('--link', text)
             self.assertIn('mark an unconfirmed cause as a hypothesis', text)
         payload = {'cwd': str(self.base / 'project'), 'session_id': 'q', 'prompt': 'remember that we edit in place'}

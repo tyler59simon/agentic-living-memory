@@ -431,11 +431,20 @@ def quality_checks(note):
             if not done:found+=[f'action item {task[:60]!r}: {problem}' for problem in problems]
     return found
 
-def quality_warnings(note,root=None):
+def quality_warnings(note,root=None,domain=None):
     # Writing habits and type shape (WRITING.md) and the STE checks; advisory like the checks above. root: the store whose
-    # ste_dictionary setting names the STE word list.
+    # ste_dictionary setting names the STE word list. domain: the note's own, so that the lines a digest cites are checked too.
     from .style import style_warnings
-    return quality_checks(note)+style_warnings(note,root=root)
+    found=quality_checks(note)+style_warnings(note,root=root)
+    if domain and root and note.get('sources'):
+        try:
+            from .citations import warning
+            cited=warning(dict(note,domain=domain),root)
+            if cited:found.append(cited)
+        except Exception as exc:   # advisory: the note is already saved
+            from .logs import swallowed
+            swallowed('notes.citations',exc,root)
+    return found
 
 # Below this many active notes, document frequencies say little; the overlap rule above is used instead.
 IDF_MIN_NOTES=8
@@ -1114,7 +1123,7 @@ def capture(title,body,tags,domain,root=None,**metadata):
         result['related']=related_list
         mine=(result.get('revisions') or {}).get(f"{domain}:{note['id']}") or 'REV'
         result['related_hint']=f"if this replaces one of them: supersede REF --expected-revision ITS_REV --by {domain}:{note['id']}@{mine}; a different subject: nothing to do"
-    warnings=quality_warnings(note,root)
+    warnings=quality_warnings(note,root,domain)
     if warnings:result['quality_warnings']=warnings
     if supersedes:
         result['superseded']=[f'{domain}:{old}' for old in supersedes]
@@ -1420,7 +1429,7 @@ def change(note_id,domain,action,root=None,expected_revision=None,rehash=True,ac
         if action=='delete':result.update(path=None,undo='undo '+result['operation_id'])
         if action=='update' and ('body' in values or 'title' in values):
             from .repository import parse
-            warnings=quality_warnings(parse(target) or {},root)
+            warnings=quality_warnings(parse(target) or {},root,domain)
             if warnings:result['quality_warnings']=warnings
         if action=='update':
             from .repository import parse

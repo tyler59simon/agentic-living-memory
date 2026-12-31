@@ -195,7 +195,7 @@ Each item's `status` is:
 
 ### Ingest run script
 
-`scripts/ingest_run.py [--root R] [--domain D] [--cwd DIR] [--source NAME] [--batch 8] [--max-batches N] [--budget-usd X] [--parallel 1] [--all] [--kinds KIND,...|all] [--model sonnet] [--command-json '[...]'] [--allowed-tools ...] [--timeout 1800] [--log FILE] [--dry-run]` drives headless agents over the `ingest-scan` list, one batch of files per agent run (the agent writes its digests through this CLI; ALM itself calls no model). A file of 25,000 bytes or more gets a batch of its own, and the prompt tells the agent to read every file to its end, in offset/limit chunks when Read refuses a large file, and to report a file it could not read in full as failed rather than digest part of it.
+`scripts/ingest_run.py [--root R] [--domain D] [--cwd DIR] [--source NAME] [--batch 8] [--max-batches N] [--budget-usd X] [--parallel 1] [--all] [--kinds KIND,...|all] [--model sonnet] [--command-json '[...]'] [--allowed-tools ...] [--timeout 1800] [--log FILE] [--dry-run] [--stale-only [--new-from SOURCE ...]] [--deepen]` drives headless agents over the `ingest-scan` list, one batch of files per agent run (the agent writes its digests through this CLI; ALM itself calls no model). A file of 25,000 bytes or more gets a batch of its own, and the prompt tells the agent to read every file to its end, in offset/limit chunks when Read refuses a large file, and to report a file it could not read in full as failed rather than digest part of it.
 
 The agent argv template takes `{prompt}` and `{model}`. The default is `claude -p {prompt} --model MODEL --output-format json --permission-mode acceptEdits --allowedTools Read Glob Grep`, plus a rule for this CLI as the prompt tells the agent to type it with the Bash tool (`Bash("<python>" "<CLI>" *)`). Claude Code PowerShell rules did not match a quoted path, so a PowerShell call relies on the ALM hook's auto-allow. Without `{prompt}`, or for a Windows `.cmd` shim, the prompt goes to stdin. No shell runs the command.
 
@@ -206,6 +206,10 @@ The script's options:
 - `--kinds KIND,...` limits the kinds sent to those of `ingest-scan` (`adr`, `readme`, `doc`, `wiki`, `entry`, `build`, `module`, `other`, `test`; `all` for every kind). The default is every kind except `test`.
 - `--budget-usd` stops starting batches once the agents' reported costs (`total_cost_usd` or `cost_usd`, their own claim) add up to it.
 - `--parallel N` runs N batches at a time.
+- `--stale-only` sends only stale files. With `--new-from SOURCE` (repeatable) it also sends the files of that source that have no digest, after the stale ones.
+- `--deepen` sends only current digests that are short for their file: under 40 percent of the limit for a file of 5,000 bytes or more. The agent adds the facts that the digest leaves out, with `update --section`. A new capture cannot do this, because ALM digests the same file content once.
+
+The prompt gives each file the most characters its digest may have: 1,200 under 5,000 bytes, 3,000 under 25,000 bytes, and 6,000 from there.
 
 Each agent ends with `{"digested": [paths], "confirmed": [paths], "skipped": [{"path", "reason"}], "failed": [{"path", "reason"}]}`.
 
@@ -686,10 +690,10 @@ The settings:
 
 ### digest_refresh
 
-`{"daily_budget_usd": "1.00", "model": "haiku"}` turns on the daily digest refresh. The budget is above 0 and at most 50.
+`{"daily_budget_usd": "1.00", "model": "haiku"}` turns on the daily digest refresh. The budget is above 0 and at most 50. `"new_files": ["SOURCE", ...]` is optional and names the sources (as `sources` lists them) whose files without a digest get one too.
 
 - SessionStart starts `scripts/ingest_run.py --every-domain --stale-only` detached at most once a day (marker `hooks/last-digest-refresh.json`). It does not start it from a subagent, a headless or plan-mode run, a compaction or with `LIVING_MEMORY_NO_BACKGROUND=1`.
-- The refresh covers only digests whose files changed, confirming, updating or replacing each as described under Ingest run script. It never digests files that have no digest.
+- The refresh covers only digests whose files changed, confirming, updating or replacing each as described under Ingest run script. Files that have no digest are sent only for the sources in `new_files`, after the stale ones and in the order of `ingest-scan`. Without `new_files` they are never sent.
 - It stops starting batches once the agents' reported cost reaches the budget, so a day can go over by one batch.
 
 ### retrieval_learning

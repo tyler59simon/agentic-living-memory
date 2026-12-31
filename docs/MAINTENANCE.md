@@ -3,7 +3,7 @@
 By default Agentic Living Memory (ALM) runs no background engines and sends nothing anywhere. Its usage records are a local diary and an operational log (see below). Two features are exceptions, both off by default:
 
 - Automatic note maintenance is off until the user runs `maintenance enable` (see `NOTE_MAINTENANCE.md`). Then at most one detached run a day sends redacted notes to the configured model.
-- The digest refresh is off until the user sets a daily budget with `alm config set digest_refresh '{"daily_budget_usd": "1.00", "model": "haiku"}'`. Then at most once a day SessionStart starts `scripts/ingest_run.py --every-domain --stale-only`, whose headless agents read the changed source files and refresh their digests. `alm config set digest_refresh null` turns it off.
+- The digest refresh is off until the user sets a daily budget with `alm config set digest_refresh '{"daily_budget_usd": "1.00", "model": "haiku"}'`. Then at most once a day SessionStart starts `scripts/ingest_run.py --every-domain --stale-only`, whose headless agents read the changed source files and refresh their digests. Add `"new_files": ["SOURCE"]` to also write digests for the files of a source that have none, inside the same budget. `alm config set digest_refresh null` turns it off.
 
 Otherwise maintenance is the notes themselves plus a few explicit commands:
 

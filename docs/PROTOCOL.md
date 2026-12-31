@@ -13,7 +13,7 @@ Save what a future session must not get wrong:
 - gotchas and non-obvious fixes, with the exact command or error;
 - where important things live.
 
-That includes what an ADR, ticket, doc, wiki page, memo or commit records: condense it into a concise note that points to the source (`--link` or `--file`), and skip routine detail.
+That includes what an ADR, ticket, doc, wiki page, memo or commit records: point to the source (`--link` or `--file`) and keep the exact facts a later session would otherwise search for: names, signatures, values, defaults, limits, error texts and `path:line`. Leave out progress narration and copied code.
 
 Skip progress snapshots, test counts, pending or awaiting states, temporary and scratchpad paths, commit hashes, and duplicate or sensitive content.
 
@@ -33,7 +33,17 @@ SessionStart starts a background `source-sync` when a source changed and says ho
 
 To build a project's knowledge base, work through the list that `CMD ingest-scan` prints. It orders the files as ADRs, READMEs and docs, wiki pages, entry points, then the most referenced modules. Each file is `new`, `stale`, `current` or `skipped` against its digest. When you skip a trivial file, say so, so that `ingest-scan` does not offer it again until it changes.
 
-In a session, read a few files per turn and write one digest per file with `CMD capture --type knowledge|decision|runbook --title '<path>: <what it is>' --summary '...' --detail '**Label:** load-bearing fact (path:line)' ... --source '<path>' --file '<path>'`. A digest holds 300-1,200 characters of rules, decisions, constraints, gotchas and connections, with no copied code.
+In a session, read a few files per turn and write one digest per file with `CMD capture --type knowledge|decision|runbook --title '<path>: <what it is>' --summary '...' --detail '**Label:** load-bearing fact (path:line)' ... --source '<path>' --file '<path>'`. A digest holds the facts that a later session would otherwise open the file for: exact names, signatures, values, defaults, limits and error texts, then rules, decisions, constraints, gotchas and connections. Each fact cites its line as `path:line`. It has no copied code.
+
+The size of the file sets how long its digest may get:
+
+| File size | Digest, at most |
+| --- | --- |
+| Under 5 KB | 1,200 characters |
+| 5 to 25 KB | 3,000 characters |
+| Over 25 KB | 6,000 characters |
+
+Over 1,200 characters, group the bullets in `--section 'Heading' '...'` sections of at most 1,200 characters each, so that search finds each section on its own. `capture` and `update` warn when a cited line does not hold what the text says.
 
 `--source` stores the file's path and sha256 on the note (any note may carry `sources`). Once the file changes, the note is a stale digest: injected lines, file hints and `ask` results say `STALE: <path> changed since this digest`, and `review` lists it. `update REF` or `confirm REF` (after re-reading the file) records the new hash.
 
@@ -284,7 +294,7 @@ Two more items come from the turn's tool calls, read from the Claude Code or Cod
 
   The reminder names the command redacted and cut to 80 characters (`runtime.fix_label`). Two-word keys alone had paired unrelated commands; replayed over 30 days of transcripts, the full match for generic commands cut the reminder from 97 to 23, mostly real test and build retries.
 
-Neither is raised in plan mode. Preferences and corrections never hold the turn open. Turns that only changed other files end quietly (the agent's own end-of-turn decision covers them); their files are still tracked for `--files auto`.
+Neither is raised in plan mode. Preferences and corrections never hold the turn open. Turns that only changed other files end quietly (the agent's own end-of-turn decision covers them), unless a larger file has no digest yet (see Provenance and file hints); their files are still tracked for `--files auto`.
 
 The reminder is built from `stop_pending` (what is owed) and `stop_text` (at most about 700 characters: at most two documents and two notes named, plus up to five digests of edited files in one sentence, short refs, the exact commands and a closing `Nothing durable: CMD capture-finalize --session S`).
 
@@ -422,6 +432,8 @@ Stop also looks up, in one batch, the touched files past the three-per-call hint
 A pull or checkout is not the agent's work: when HEAD moved by more than 3 commits or more than 30 files changed, the shell and git files are not asked about (the agent's own edit-tool files still are; decision-document reminders skip the existing documents the pulled commits edited, and still cover a document the pull added or the agent wrote).
 
 `confirm` always records the turn's receipt, even when the note was already confirmed today.
+
+In a session that edits files, Stop also asks for a digest of the files that have none (`digest_pending`, the last item of the reminder). It names up to three files that the turn edited, or read twice or more, once per file per session. It leaves out files under 6,000 bytes, tests, files outside the knowledge base and files that `ingest-skip` recorded.
 
 ## Command hints
 

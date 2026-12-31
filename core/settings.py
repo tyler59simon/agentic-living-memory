@@ -19,7 +19,7 @@ HELP={'search_scope':'global_domains and foreign_domains: the domains search add
       'auto_rebaseline':'false stops the hourly re-baselining of notes a file change did not touch',
       'cross_project':'false stops the sibling-domain lookup when no local note matches strongly',
       'auto_folders':'false stops filing new notes in PROJECT/TOPIC folders: a note written without --topic or --folder goes to the top level',
-      'digest_refresh':'{"daily_budget_usd": "1.00", "model": "haiku"} rewrites stale digests with a headless agent once a day (spends money; off by default)',
+      'digest_refresh':'{"daily_budget_usd": "1.00", "model": "haiku"} rewrites stale digests with a headless agent once a day (spends money; off by default); "new_files": ["SOURCE", ...] also writes digests for the files of those sources that have none, inside the same budget',
       'model_runner':'auto (default), claude, session or none: how maintenance, the digest refresh, retrieval learning and agent wiki and PDF builds get a model. auto uses claude -p and, after claude is refused, hands the work to the session as jobs; none uses no model',
       'brand':'{"name": "Acme Docs", "logo": "C:/path/logo.svg"}: the name and logo of wiki, dashboard and PDF pages not scoped to one branded project (default: Living Memory); the logo is copied into the store; false shows no brand',
       'retrieval_tuning':'{"STRONG_COVERAGE": 0.8, ...}: per-store values for retrieval constants (core/tuning.py lists the keys and ranges); evaluation/tune_retrieval.py proposes them from labeled prompts; null goes back to the code defaults',
@@ -98,14 +98,16 @@ def validate(key,value):
         if not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',model):raise ValueError('invalid_value: retrieval_learning.model is a model alias such as haiku or sonnet')
         return {'mode':value['mode'],'daily_budget_usd':f'{budget:.2f}','model':model}
     if key=='digest_refresh':
-        if not isinstance(value,dict) or set(value)-{'daily_budget_usd','model'} or 'daily_budget_usd' not in value:
-            raise ValueError('invalid_value: digest_refresh takes daily_budget_usd and an optional model, for example {"daily_budget_usd": "1.00", "model": "haiku"}')
+        if not isinstance(value,dict) or set(value)-{'daily_budget_usd','model','new_files'} or 'daily_budget_usd' not in value:
+            raise ValueError('invalid_value: digest_refresh takes daily_budget_usd, an optional model and optional new_files, for example {"daily_budget_usd": "1.00", "model": "haiku"}')
         try:budget=float(str(value['daily_budget_usd']))
         except ValueError:budget=-1.0
         if isinstance(value['daily_budget_usd'],bool) or not 0<budget<=50:raise ValueError('invalid_value: digest_refresh.daily_budget_usd is a dollar amount above 0 and at most 50')
         model=value.get('model','haiku')
         if not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',model):raise ValueError('invalid_value: digest_refresh.model is a model alias such as haiku or sonnet')
-        return {'daily_budget_usd':f'{budget:.2f}','model':model}
+        new=value.get('new_files',[])
+        if not isinstance(new,list) or not all(isinstance(n,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*',n) for n in new):raise ValueError('invalid_value: digest_refresh.new_files is a list of source names, as sources lists them')
+        return {'daily_budget_usd':f'{budget:.2f}','model':model,**({'new_files':list(dict.fromkeys(new))} if new else {})}
     if not isinstance(value,dict) or not all(isinstance(k,str) and k.strip() for k in value):raise ValueError('invalid_value: repo_aliases maps repo folder names to lists of aliases')
     for repo,aliases in value.items():
         if not isinstance(aliases,list) or not all(isinstance(a,str) and a.strip() for a in aliases):raise ValueError(f'invalid_value: repo_aliases.{repo} must be a list of aliases')

@@ -15,6 +15,9 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 - **Compose, dark mode:** `compose --theme light|dark|both`. In both themes, an HTML page has a button and starts in the mode of the reader's system, and a PDF or PNG gets a second file.
 - **Compose, a page grid:** a report, a design document and an architecture document set their blocks beside each other in columns, and no longer in one long column. ALM measures the blocks in a browser and picks the arrangement that fills the pages.
 
+- **Specific digests:** a digest (a note about one file) keeps exact names, values, limits and line numbers. It may hold 1,200, 3,000 or 6,000 characters, by the size of the file. `capture` and `update` warn when a cited line does not hold what the text says.
+- **More files with a digest:** at the end of a turn that edits files, ALM asks for a digest of up to three larger files that have none. `digest_refresh` takes `new_files`, the sources whose files get a first digest in the daily run. `scripts/ingest_run.py --deepen` adds facts to digests that are short for their file.
+- **`evaluation/eval_specificity.py`:** measures digest coverage, whether cited lines hold, and whether exact facts reach the agent.
 - **Hookless mode, recall and reminders:** `alm start 'REQUEST'` gives the notes that match the request, and says what the request before it changed and did not save. The agent runs it once for each request. `--files auto` now works in hookless mode, and `--session` is optional there.
 - **Hookless mode, fewer prompts:** setup adds Claude Code allow rules for reads and everyday saves (`alm --json search`, `capture` and others). `delete`, `merge` and the paid commands get no rule. `alm upgrade` adds the rules to an existing hookless install.
 

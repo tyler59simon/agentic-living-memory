@@ -93,6 +93,14 @@ Five headings are fixed, because tools look them up by name: `Summary`, `Open qu
 
 `capture` and `update` return `style:` and `shape:` warnings when a note drifts from these rules, such as a generic heading or a decision that never says why; the note is saved either way. [Writing notes](../reference/writing.md) has the full rules.
 
+## Digests: notes about one file
+
+A digest is a note that `capture --source PATH` ties to one file. It holds the exact facts a later session would open the file for: names, values, defaults, limits and error texts, each with its `path:line`. The store keeps the hash of the file, so the digest reads `STALE` once the file changes.
+
+- **Length:** up to 1,200 characters for a file under 5 KB, 3,000 up to 25 KB, and 6,000 above that.
+- **Who writes it:** the agent that worked in the file, when the Stop hook asks. The optional [digest refresh](../how-to/maintenance.md) can also write digests for a source's other files.
+- **Check:** `capture` and `update` warn when a cited line does not hold what the text says.
+
 ## Tags
 
 Every new note needs one registered `subject/` tag and one registered `concern/` tag. When a capture names none, `capture` picks them from the type if the taxonomy has them, and reports them as `inferred_tags`. Tags describe what a note is about; the type describes what kind of note it is. [Tag notes](../how-to/tagging.md) covers the taxonomy.

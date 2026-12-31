@@ -15,6 +15,14 @@ class Setting(unittest.TestCase):
         for value in ({},{'daily_budget_usd':0},{'daily_budget_usd':'51'},{'daily_budget_usd':True},{'daily_budget_usd':'x'},
                       {'daily_budget_usd':1,'model':'a b'},{'daily_budget_usd':1,'extra':1},'1.00'):
             with self.subTest(value=value),self.assertRaisesRegex(ValueError,'invalid_value'):settings.validate('digest_refresh',value)
+    def test_the_sources_whose_new_files_are_digested_too(self):
+        on={'daily_budget_usd':'1.00','model':'haiku','new_files':['app','docs.site']}
+        self.assertEqual(settings.validate('digest_refresh',{**on,'new_files':['app','docs.site','app']}),on)
+        self.assertEqual(settings.validate('digest_refresh',{**on,'new_files':[]}),{'daily_budget_usd':'1.00','model':'haiku'})
+        for bad in ('app',[1],['a b'],['--all']):
+            with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'new_files'):settings.validate('digest_refresh',{**on,'new_files':bad})
+        config=digest_refresh.setting({'digest_refresh':on});self.assertEqual(config['new_files'],['app','docs.site'])
+        argv=digest_refresh.argv('store',config);self.assertEqual(argv[argv.index('--stale-only')+1:][:4],['--new-from','app','--new-from','docs.site'])
     def test_it_is_off_unless_set(self):
         self.assertIsNone(digest_refresh.setting({}));self.assertIsNone(digest_refresh.setting({'digest_refresh':{'daily_budget_usd':'0'}}))
         self.assertEqual(digest_refresh.setting(ON),{'daily_budget_usd':1.0,'model':'haiku'})

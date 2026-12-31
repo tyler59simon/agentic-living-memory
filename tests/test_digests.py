@@ -42,6 +42,54 @@ class Digests(StoreFixture):
     def hook(self,event,session='s1',**extra):
         return runtime.process('claude',event,{'cwd':str(self.project),'session_id':session,'prompt':'go','scratchpad_dir':str(self.scratch),**extra},self.root)
 
+class CitedLines(Digests):
+    """capture and update of a digest warn about a cited line that does not hold what the text says."""
+    def warned(self,out):return [w for w in out.get('quality_warnings') or [] if w.startswith('cited lines')]
+    def test_a_wrong_line_is_named_and_the_note_is_still_saved(self):
+        code,made=self.digest('kb/src/ledger.py',detail='**Entry:** `reconcile_ledger` reads the balance (src/ledger.py:3). **End:** `reconcile_ledger` ends (ledger.py:400).')
+        self.assertEqual((code,made['status']),(0,'created'));[warning]=self.warned(made)
+        self.assertIn('ledger.py:400',warning);self.assertNotIn('ledger.py:3;',warning);self.assertNotIn('ledger.py:3,',warning)
+        ref='demo:'+made['id'];rev=self.note_of(made)['revision']
+        code,out=self.cli('update',ref,'--expected-revision',rev,'--section','Details','- **Entry:** `reconcile_ledger` (ledger.py:3)')
+        self.assertEqual((code,self.warned(out)),(0,[]))
+    def test_a_right_citation_and_a_note_without_sources_do_not_warn(self):
+        self.assertEqual(self.warned(self.digest('kb/README.md')[1]),[])
+        code,made=self.cli('capture','--title','Ledger rule','--summary','A rule.','--detail','`reconcile_ledger` ends at kb/src/ledger.py:50.','--subject','project','--concern','architecture')
+        self.assertEqual((code,self.warned(made)),(0,[]))
+
+BIG='"""Invoices."""\n\nLATE_FEE=15\n\ndef late(invoice):\n    return invoice.days>30\n'+'# padding line\n'*500
+
+class AskForDigests(Digests):
+    """A Stop in a session that edits asks for a digest of the larger files the turn edited or read twice."""
+    def setUp(self):
+        super().setUp()
+        for name in ('invoices.py','fees.py'):put(self.repo/'src'/name,BIG)
+        put(self.repo/'tests'/'test_big.py',BIG);sources.sync(self.root,'demo')
+        self.transcript=self.base/'transcript.jsonl'
+    def turn(self,*edits,reads=(),session='s1'):
+        use=lambda n,path:[{'type':'assistant','message':{'content':[{'type':'tool_use','id':f'r{n}','name':'Read','input':{'file_path':str(self.repo/path)}}]}},
+                           {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':f'r{n}','content':'text'}]}}]
+        rows=[{'type':'user','message':{'content':'go'}}]+[r for n,path in enumerate(reads) for r in use(n,path)]
+        self.transcript.write_text('\n'.join(map(json.dumps,rows)),encoding='utf-8');extra={'session':session,'transcript_path':str(self.transcript)}
+        self.hook('user-prompt',**extra)
+        for path in edits:self.hook('pre-tool-use',tool_name='Edit',tool_input={'file_path':str(self.repo/path)},**extra)
+        return self.hook('stop',**extra).get('continue_reason','')
+    def test_an_edited_file_without_a_digest_is_asked_about_once_a_session(self):
+        text=self.turn('src/invoices.py');self.assertIn('No digest holds the facts of kb/src/invoices.py.',text)
+        self.assertIn("--source 'kb/src/invoices.py' --file 'kb/src/invoices.py'",text);self.assertLessEqual(len(text),runtime.STOP_TEXT_CAP)
+        self.assertEqual(self.turn('src/invoices.py'),'');self.assertIn('kb/src/invoices.py',self.turn('src/invoices.py',session='s2'))
+    def test_a_file_read_twice_counts_in_a_session_that_edits(self):
+        self.assertEqual(self.turn(reads=['src/fees.py']*2),'')                      # nothing edited
+        text=self.turn('src/util.py',reads=['src/fees.py','src/invoices.py','src/fees.py'])
+        self.assertIn('kb/src/fees.py',text);self.assertNotIn('invoices',text)
+    def test_small_files_tests_skipped_files_and_digested_files_are_not_asked_about(self):
+        digests.record_skips(self.root,'demo',[{'path':'kb/src/fees.py','reason':'generated'}])
+        self.assertEqual(digests.undigested(self.root,'demo',['kb/src/invoices.py','kb/src/fees.py','kb/src/util.py','kb/tests/test_big.py','kb/none.py'],floor=6000),['kb/src/invoices.py'])
+        self.assertEqual(self.digest('kb/src/invoices.py',detail='`LATE_FEE` is 15 (invoices.py:3)')[0],0)
+        self.assertEqual(digests.undigested(self.root,'demo',['kb/src/invoices.py']),[])
+    def test_a_domain_without_a_source_index_is_not_asked(self):
+        with patch('core.sources._readonly',return_value=None):self.assertEqual(self.turn('src/invoices.py'),'')
+
 class Provenance(Digests):
     def test_capture_stores_the_path_relative_to_the_bound_folder_and_the_current_hash(self):
         code,made=self.digest('kb/README.md');self.assertEqual(code,0,made)

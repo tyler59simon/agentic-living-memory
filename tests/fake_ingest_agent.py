@@ -18,7 +18,7 @@ def run(argv,prompt,call):
     for line in prompt.splitlines():
         old=re.match(r'^   old digest: (\S+) ',line)
         if old and items:items[-1][-1]=old[1];continue
-        found=re.match(r'^\d+\. ("(?:[^"\\]|\\.)*") \((\w+), (\d+) bytes, (\w+)(, no --file)?\) read: (.+)$',line)
+        found=re.match(r'^\d+\. ("(?:[^"\\]|\\.)*") \((\w+), (\d+) bytes, ([\w, ]+?), up to [\d,]+ characters(, no --file)?\) read: (.+)$',line)
         if found:items.append([found,None])
     class Failed(Exception):pass
     def lm(*args):

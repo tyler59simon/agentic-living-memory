@@ -68,7 +68,7 @@ class Batches(IngestRun):
         out=self.run_script('--batch','3','--dry-run')
         self.assertTrue(out['dry_run']);self.assertEqual(out['files'],self.total());self.assertEqual(len(out['batches']),-(-self.total()//3))
         first=out['batches'][0];self.assertEqual(first['paths'],['kb/docs/adr/0003-use-event-sourcing.md','kb/README.md','kb/docs/guide.md'])
-        for text in ('capture --type TYPE','--source','--file','300-1,200 characters','decision for decision records','project brief','codebase map','"digested"','"confirmed"','smallest change that makes the digest true again','read: ','starts with the quoted interpreter path: no shell functions, variables','Read every file to its last line','Never write a digest from part of a file'):self.assertIn(text,first['prompt'])
+        for text in ('capture --type TYPE','--source','--file','up to 1,200 characters)','otherwise open the file for','decision for decision records','project brief','codebase map','"digested"','"confirmed"','smallest change that makes the digest true again','read: ','starts with the quoted interpreter path: no shell functions, variables','Read every file to its last line','Never write a digest from part of a file'):self.assertIn(text,first['prompt'])
         self.assertFalse(self.calls.exists());self.assertEqual(self.active(),[])
 
     def test_files_go_to_the_agent_in_ranked_batches_and_get_digests(self):
@@ -92,6 +92,24 @@ class Batches(IngestRun):
         out=self.run_script('--batch','3','--dry-run');batches=[b['paths'] for b in out['batches']]
         self.assertIn(['kb/src/big.py'],batches);self.assertEqual(sum(p.count('kb/src/big.py') for p in batches),1)
         self.assertTrue(all(len(p)<=3 for p in batches));self.assertEqual(out['files'],self.total())
+    def test_a_larger_file_may_have_a_longer_digest(self):
+        module=Agent.script(self);self.assertEqual([module.depth(n) for n in (0,4_999,5_000,24_999,25_000,10**6)],[1_200,1_200,3_000,3_000,6_000,6_000])
+        put(self.repo/'src'/'mid.py','x = 1\n'*1000);sources.sync(self.root,'demo')
+        prompt=next(b['prompt'] for b in self.run_script('--dry-run')['batches'] if 'kb/src/mid.py' in b['paths'])
+        self.assertRegex(prompt,r'"kb/src/mid\.py" \(module, 6000 bytes, new, up to 3,000 characters\)')
+    def test_new_from_sends_the_new_files_of_one_source_after_the_stale_ones(self):
+        self.run_script('--max-batches','1','--batch','2')   # digests the ADR and the README
+        put(self.repo/'README.md','# Changed\n\nOther text.\n');sources.sync(self.root,'demo')
+        source=self.cli('ingest-scan','--limit','1')[1]['items'][0]['source']
+        paths=lambda *a:[p for b in self.run_script('--stale-only',*a,'--dry-run')['batches'] for p in b['paths']]
+        self.assertEqual(paths(),['kb/README.md']);self.assertEqual(paths('--new-from','other'),['kb/README.md'])
+        found=paths('--new-from',source);self.assertEqual(found[0],'kb/README.md');self.assertEqual(len(found),self.total()-1)
+        self.run_script('--new-from',source,'--dry-run',expect=2)
+    def test_deepen_sends_only_current_digests_that_are_short_for_their_file(self):
+        put(self.repo/'src'/'mid.py','x = 1\n'*1000);sources.sync(self.root,'demo');self.run_script()
+        out=self.run_script('--deepen','--dry-run');[batch]=out['batches'];self.assertEqual(batch['paths'],['kb/src/mid.py'])   # the small files need no more
+        self.assertIn('current, short digest, up to 3,000 characters',batch['prompt']);self.assertRegex(batch['prompt'],r'old digest: demo:[\w-]+ ')
+        self.run_script('--deepen','--all','--dry-run',expect=2)
     def test_make_batches_keeps_the_order_and_puts_each_large_file_alone(self):
         module=Agent.script(self);big=module.LARGE_FILE_BYTES
         items=[{'path':p,'size':s} for p,s in (('a',10),('b',big),('c',20),('d',30),('e',big-1),('f',big*4))]
@@ -265,6 +283,14 @@ class SessionRefresh(IngestRun):
         self.assertEqual([f['path'] for d in packet['domains'] for f in d['files']],['kb/README.md'])   # stale only: the new ops.md is not listed
         self.assertTrue(packet['domains'][0]['files'][0]['old_digest'].startswith('demo:'))
         self.assertEqual(self.scheduled('session')['job'],out['job'])                                 # the same list is the same job
+    def test_the_job_lists_new_files_of_the_chosen_sources_after_the_stale_ones(self):
+        from core import settings
+        source=next(i['source'] for i in self.cli('ingest-scan','--limit','100')[1]['items'] if i['path']=='kb/docs/ops.md')
+        settings.set_(self.root,'digest_refresh',json.dumps({'daily_budget_usd':'1.00','new_files':[source]}))
+        row=jobs.get(self.root,self.scheduled('session')['job'])
+        self.assertEqual([(f['path'],bool(f['old_digest'])) for d in json.loads(row['packet'])['domains'] for f in d['files']],[('kb/README.md',True),('kb/docs/ops.md',False)])
+        with unittest.mock.patch.object(digest_refresh,'NEW_PER_JOB',0):self.assertEqual([len(d['files']) for d in digest_refresh.stale(self.root)],[1])
+        still=jobs.resume(self.root,jobs.submit(self.root,row['id'],'{"done": true}'));self.assertEqual(still['still_stale'],1)   # only the stale one keeps the job open
     def test_a_submit_closes_the_job_once_nothing_is_stale(self):
         row=jobs.get(self.root,self.scheduled('session')['job'])
         still=jobs.resume(self.root,jobs.submit(self.root,row['id'],'{"done": true}'))

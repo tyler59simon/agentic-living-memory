@@ -104,7 +104,7 @@ From then on, SessionStart starts a detached run when one is due, at most every 
 `alm maintenance disable` stops it and keeps the domains, settings and today's accounting, so turning it off and on again never grants a new allowance.
 
 !!! note "Another feature that calls a model"
-    The digest refresh is also off by default. `alm config set digest_refresh '{"daily_budget_usd": "1.00", "model": "haiku"}'` turns it on: at most once a day, headless agents re-read changed source files and refresh their digest notes. `alm config set digest_refresh null` turns it off.
+    The digest refresh is also off by default. `alm config set digest_refresh '{"daily_budget_usd": "1.00", "model": "haiku"}'` turns it on: at most once a day, headless agents re-read changed source files and refresh their digest notes. Add `"new_files": ["SOURCE"]` to write digests for the files of a source that have none, after the changed ones and inside the same budget. `alm config set digest_refresh null` turns it off.
 
 ## Next
 

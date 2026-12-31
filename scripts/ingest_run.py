@@ -11,8 +11,10 @@ was already digested is left alone. For a changed file the agent reads the old d
     py -3.15 scripts/ingest_run.py --domain demo --batch 8 --max-batches 5 --budget-usd 3 [--all] [--kinds KIND,...|all] [--dry-run]
     ... --command-json '["claude","-p","{prompt}","--model","{model}","--output-format","json","--allowedTools","Read","Bash"]'
     py -3.15 scripts/ingest_run.py --every-domain --stale-only --model haiku --budget-usd 1   # the daily digest refresh (core/digest_refresh.py)
+    ... --stale-only --new-from SOURCE   # stale digests first, then the files of SOURCE that have none
+    ... --deepen                         # current digests that are short for the size of their file: the agent adds the facts they leave out
 
---stale-only sends only files whose digest is out of date, never new ones. --every-domain runs each bound domain in turn, in its first
+--stale-only sends only files whose digest is out of date, never new ones, except those of a --new-from source. --every-domain runs each bound domain in turn, in its first
 bound folder, with one budget for all of them, under a try-once lock (hooks/digest-refresh.lock): a second run started meanwhile does nothing.
 
 The agent argv template takes {prompt} and {model}; without {prompt} the prompt goes to the agent's stdin. No shell is used.
@@ -42,6 +44,9 @@ DEFAULT_COMMAND = ['claude', '-p', '{prompt}', '--model', '{model}', '--output-f
                    '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands']
 KINDS = ('adr', 'readme', 'doc', 'wiki', 'entry', 'build', 'module', 'other', 'test')   # ingest-scan's kinds, see core/digests.py classify
 LARGE_FILE_BYTES = 25_000   # Haiku agents digested only the first 250 lines of files this size or larger when they shared a batch (2026-11-27)
+# How long a digest may get, by the size of its file: (files smaller than this many bytes, characters). A long file holds more facts that a later session would search for.
+DEPTHS = ((5_000, 1_200), (25_000, 3_000), (None, 6_000))
+SHORT = 0.4   # --deepen sends a current digest whose text is under this share of the depth of its file
 TYPES = 'decision for decision records (ADRs), runbook for operational docs (deploy, on-call, setup), knowledge for everything else'
 
 PROMPT = """You are writing digest notes for a project knowledge base kept in Living Memory (LM). Use only the LM CLI for notes, run with the Bash tool: {cmd} SUBCOMMAND ...
@@ -50,7 +55,10 @@ Read each of these {count} files (the location after "read:"), then write ONE di
 {cmd} capture --type TYPE --title '<path>: <what it is>' --summary '<1-2 sentences>' --detail '**Label:** load-bearing fact (path:line)' ... --source '<path>' --file '<path>'
 - TYPE: {types}. Subject and concern tags are inferred.
 - Read every file to its last line before you write its digest. If Read refuses a file as too large or returns only part of it, read the rest with offset and limit, chunk after chunk, until the end. Never write a digest from part of a file: a file you could not read in full goes under "failed" with the reason.
-- 300-1,200 characters of load-bearing facts in all: what the file is, its key rules, decisions, constraints and gotchas, and how it connects to the rest. Cite lines as path:line. Do not copy code or long passages; never put a secret in a note.
+- Write the facts that a later session would otherwise open the file for: what the file is, the exact names and signatures of what other files use, values, defaults, limits, formats and error texts, then its rules, decisions, constraints and gotchas, and how it connects to the rest. Write "retries 3 times (RETRIES)", not "retries a few times". Leave out what any reader would guess from the name.
+- Each file line gives the most characters its digest may have ("up to"). Stay well below it when the file holds fewer facts. Over 1,200 characters, group the bullets in sections of at most 1,200 characters, with --section '<heading that names the content>' '- **Label:** fact (path:line)
+- **Label:** fact (path:line)' in place of --detail. Put all the bullets of a section in its one --section: a heading given twice keeps only the last text. Use each bold label once in a note.
+- Cite the line of each fact as path:line, one line or a short range, and take the number from what Read printed. Do not copy code or long passages; never put a secret in a note.
 - Give --source the path exactly as listed; add --file '<path>' unless the file is marked (no --file).
 - Give each bullet its own flag (--detail '...' --detail '...'); a second value after one --detail is refused. Leave the dollar sign out of note text (write COPILOT_HOME, not $env:COPILOT_HOME): a command containing $ needs approval and is blocked.
 - Skip a trivial file (empty, boilerplate, generated, a few lines): capture nothing, give a one-line reason. "skipped" is only for trivial files.
@@ -60,6 +68,7 @@ Read each of these {count} files (the location after "read:"), then write ONE di
   - Some facts or line numbers are wrong: {cmd} update REF --expected-revision REV --set-detail '**Label:** corrected fact (path:line)' for each wrong bullet (same bold label replaces it), plus --summary or --title if those are wrong. Leave the other bullets alone: some were added by people and cannot be re-derived from the file.
   - Most of the digest is wrong (the file was largely rewritten): capture a new digest as for a new file, adding --supersedes REF@REV (the revision you read) so it replaces the old one. Carry over every fact from the old digest that the file does not contradict.
   - If a write is refused as stale, read the note again and redo the change. If a capture is refused as a possible duplicate, read the note it names and update it instead.
+- A file marked "current, short digest" has a true digest that leaves out facts. Read the digest first, then the file, and add the missing facts with {cmd} update REF --expected-revision REV --section '<new heading>' '<bullets>' (repeatable). Leave what it says, except a fact or line number that is wrong. If nothing is missing: {cmd} confirm REF --expected-revision REV, and report the file under "confirmed".
 - Run each LM command as its own Bash call that starts with the quoted interpreter path: no shell functions, variables, `&&` chains or multi-line scripts (the permission rule only matches that form).
 Files:
 {files}
@@ -82,12 +91,25 @@ def command_line(args):
     return f'"{sys.executable}" "{args.cli}" --root "{args.root}"' + (f' --domain {args.domain}' if args.domain else '') + f' --cwd "{args.cwd}"'
 
 
+def depth(size):
+    """The most characters a digest of a file of this size may have."""
+    return next(chars for limit, chars in DEPTHS if limit is None or size < limit)
+
+
+def short_digests(args, items):
+    """The current items whose digest is short for its file (SHORT), as items the prompt marks for more facts."""
+    from core.repository import inventory
+    notes = {n['id']: len(n.get('body') or '') for n in inventory(args.domain, args.root)}
+    return [dict(i, status='current, short digest') for i in items
+            if i['status'] == 'current' and i.get('digest') and notes.get(i['digest'].rpartition(':')[2], 0) < SHORT * depth(i['size']) and depth(i['size']) > DEPTHS[0][1]]
+
+
 def prompt_for(args, items):
     lines = []
     for number, item in enumerate(items, 1):
-        notes = f"{item['kind']}, {item['size']} bytes, {item['status']}" + ('' if item.get('file') else ', no --file')
+        notes = f"{item['kind']}, {item['size']} bytes, {item['status']}, up to {depth(item['size']):,} characters" + ('' if item.get('file') else ', no --file')
         lines.append(f"{number}. {json.dumps(item['path'])} ({notes}) read: {item['abs']}")
-        if item['status'] == 'stale' and item.get('digest'):
+        if item['status'] != 'new' and item.get('digest'):
             lines.append(f"   old digest: {item['digest']} (read it first)")
     return PROMPT.format(cmd=command_line(args), count=len(items), types=TYPES, files='\n'.join(lines))
 
@@ -205,6 +227,8 @@ def main(argv=None):
     parser.add_argument('--cli', type=Path, default=CLI, help='living_memory.py to use (default: this repository\'s)')
     parser.add_argument('--dry-run', action='store_true', help='Print the batches and their prompts; run no agent')
     parser.add_argument('--stale-only', action='store_true', help='Only files whose digest is out of date, never new ones')
+    parser.add_argument('--new-from', action='append', default=[], metavar='SOURCE', help='With --stale-only: also the files of this source that have no digest, after the stale ones (repeatable)')
+    parser.add_argument('--deepen', action='store_true', help='Only current digests that are short for the size of their file: the agent adds the facts they leave out')
     parser.add_argument('--every-domain', action='store_true', help='Each bound domain in turn, in its bound folder, sharing --budget-usd (ignores --domain and --cwd)')
     args = parser.parse_args(argv)
     if args.command_json:
@@ -220,6 +244,10 @@ def main(argv=None):
         parser.error(f"--kinds takes {', '.join(KINDS)} or all, not {args.kinds!r}")
     if args.stale_only and args.all:
         parser.error('--stale-only and --all cannot be combined')
+    if args.new_from and not args.stale_only:
+        parser.error('--new-from needs --stale-only')
+    if args.deepen and (args.all or args.stale_only or args.every_domain):
+        parser.error('--deepen runs on its own domain, without --all, --stale-only or --every-domain')
     args.kinds = kinds
     if str(REPO) not in sys.path:
         sys.path.insert(0, str(REPO))
@@ -374,9 +402,14 @@ def run(args):
         # Checked live on 2026-11-13 with hooks off: this Bash rule allows the command; PowerShell rules for a quoted path (with or without `&`,
         # `*` or `:*`) did not, so the prompt asks for the Bash tool and a PowerShell call is left to the Living Memory hook's auto-allow.
         args.allowed_tools = ['Read', 'Glob', 'Grep', f'Bash("{sys.executable}" "{args.cli}" *)']
-    scan = lm(args, 'ingest-scan', '--limit', '1000000', *(['--source', args.source] if args.source else []), *([] if args.all else ['--changed']))
+    scan = lm(args, 'ingest-scan', '--limit', '1000000', *(['--source', args.source] if args.source else []), *([] if args.all or args.deepen else ['--changed']))
     wanted = ('stale',) if args.stale_only else ('new', 'stale')
-    items = [i for i in scan['items'] if i['kind'] in kinds and (args.all or i['status'] in wanted)]
+    items = [i for i in scan['items'] if i['kind'] in kinds and (args.all or i['status'] in wanted or (i['status'] == 'new' and i['source'] in args.new_from))]
+    if args.new_from:   # a digest that is out of date misleads, a missing one does not: the budget goes to the stale ones first
+        items.sort(key=lambda i: i['status'] == 'new')
+    if args.deepen:
+        args.domain = args.domain or scan['domain']
+        items = short_digests(args, [i for i in scan['items'] if i['kind'] in kinds])
     batches = make_batches(items, args.batch)[:args.max_batches]
     if args.dry_run:
         summary = {'ok': True, 'dry_run': True, 'domain': scan['domain'], 'files': sum(map(len, batches)), 'counts': scan['counts'],

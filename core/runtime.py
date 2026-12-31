@@ -1991,6 +1991,7 @@ def _process(harness,event,payload,root=None,info=None):
             s['docs_left']=[p for p in left if p not in asked]
             s['briefed']=list(dict.fromkeys(list(s.get('briefed',[]))+[k for k,d in used if k in BRIEF_KINDS]))
             s['followed']=list(dict.fromkeys(list(s.get('followed',[]))+[d['ref'] for k,d in used if k=='follow']+[n['ref'] for k,d in used if k=='doc' for n in d['notes']]))[-MAX_HINTED:]
+            s['digest_asked']=list(dict.fromkeys(list(s.get('digest_asked') or [])+[p for k,d in used if k=='undigested' for p in d]))[-MAX_TOUCHED_SESSION:]
             s['stale_told']=list(dict.fromkeys(list(s.get('stale_told',[]))+[d[1]['ref'] for k,d in used if k=='stale']))[-MAX_HINTED:]
             s['proposals_told']=list(dict.fromkeys(list(s.get('proposals_told',[]))+[r['id'] for k,d in used if k=='proposals' for r in d]))[-MAX_HINTED:]
         _update(root,session,reminded)
@@ -2089,9 +2090,11 @@ TURN_STATE=('open_turns','mutating','signal','signal_hash','signal_hashes','sign
 MAP_KINDS=('unmapped','grown','stale')
 BRIEF_KINDS=('unbriefed','brief')
 # Kinds that name their own reminder in the usage diary; the map kinds report as 'explored' or 'grown'.
-STOP_KINDS=frozenset(BLOCKING_SIGNALS|{'doc','follow','stale','fix','proposals'}|set(BRIEF_KINDS))
+STOP_KINDS=frozenset(BLOCKING_SIGNALS|{'doc','follow','stale','fix','proposals','undigested'}|set(BRIEF_KINDS))
 STOP_TEXT_CAP=700
 STOP_DOCS=2
+DIGEST_ASK=3   # files without a digest one Stop reminder names
+READ_HINT_BYTES=6000   # a smaller file is read as fast as its digest
 STOP_NOTES=2
 STOP_FOLLOW=5   # notes about edited files one Stop reminder names, in a single sentence
 STOP_PROPOSALS=3   # subagent proposals one Stop reminder names
@@ -2114,6 +2117,7 @@ def stop_pending(root,bindings,state,session,turns,domain=None,cwd=None,planning
     # (older state, or nothing but stopwords) is settled by any receipt.
     receipts=[r for r in (capture_status(session,t,root) for t in turns) if r]
     receipted=bool(receipts)
+    tools=[]
     dismissed=any(r.get('outcome')=='nothing_durable' or r.get('dismissed') for r in receipts)
     saved=[ref for r in receipts for ref in r.get('notes',[])]
     if signal in BLOCKING_SIGNALS and not (dismissed or (covers_signal(root,saved,state) if state.get('signal_words') else receipted)):pending.append((signal,{'files':bool(state.get('mutating'))}))
@@ -2167,8 +2171,32 @@ def stop_pending(root,bindings,state,session,turns,domain=None,cwd=None,planning
             from .logs import swallowed
             swallowed('runtime.brief_pending',exc,root)
     # Housekeeping (maps, a brief) is for sessions that change something: a read-only Q&A session is not asked.
-    if not planning and not receipted and state.get('edited'):pending+=[(kind,(key,data)) for key,kind,data in explore_pending(root,bindings,state,domain,cwd)]
+    if not planning and not receipted and state.get('edited'):
+        pending+=[(kind,(key,data)) for key,kind,data in explore_pending(root,bindings,state,domain,cwd)]
+        if domain:
+            try:pending+=digest_pending(root,bindings,state,domain,cwd,tools)
+            except Exception as exc:
+                from .logs import swallowed
+                swallowed('runtime.digest_pending',exc,root)
     return pending
+
+def digest_pending(root,bindings,state,domain,cwd,tools=()):
+    """[('undigested', [path, ...])]: files this turn edited, or read twice or more, that have no digest: the agent knows their facts now, and
+    a later session would read them again. At most DIGEST_ASK of them, each once per session, and only files large enough for a read hint."""
+    from collections import Counter
+    from .common import display_path,domain_prefixes
+    from .digests import undigested
+    prefixes=domain_prefixes(domain,bindings)
+    reads=Counter()
+    for tool in tools:
+        raw=(tool.get('input') or {}).get('file_path')
+        if str(tool.get('name','')).lower()=='read' and tool.get('ok') is not False and isinstance(raw,str) and raw.strip():
+            path=Path(raw)
+            reads[display_path((path if path.is_absolute() else Path(cwd or '.')/path).resolve(),prefixes)]+=1
+    asked=set(state.get('digest_asked') or [])
+    wanted=[p for p in dict.fromkeys(list(state.get('touched') or [])+[p for p,n in reads.items() if n>1]) if p and p not in asked]
+    found=undigested(root,domain,wanted[:MAX_TOUCHED],bindings,READ_HINT_BYTES)[:DIGEST_ASK]
+    return [('undigested',found)] if found else []
 
 EDIT_TOOLS={'edit','write','multiedit','notebookedit','apply_patch'}
 MEMORY_COMMANDS={'alm','living_memory.py'}
@@ -2495,6 +2523,9 @@ def _stop_part(kind,data,session):
         named='; '.join(f"{r['id']} \"{' '.join(str((r.get('note') or {}).get('title') or '').split())[:80]}\"" for r in data)
         return (f"A subagent staged draft notes for you (titles are its words): {named}. Check each against what you know, then save it with "
                 f"CMD proposals accept ID --session {session} (to edit one, pass a whole note to CMD capture --from-proposal ID) or drop it with CMD proposals reject ID --reason '...'.")
+    if kind=='undigested':
+        return (f"No digest holds the facts of {', '.join(data)}. While you know {'it' if len(data)==1 else 'them'}, save the exact names, values, limits and rules, one note per file: "
+                f"CMD capture --session {session} --type knowledge --title '{data[0]}: what it is' --summary '...' --section 'Heading' '- **Label:** fact (path:line)' --source '{data[0]}' --file '{data[0]}'.")
     if kind=='unbriefed':
         return (f"{data['name']} has no project brief: "
                 f"CMD capture --session {session} --type brief --file '{data['dir']}' --title '{data['name']} project brief' --summary '...' "
@@ -2536,7 +2567,7 @@ def stop_text(pending,session,used=None):
         if kind in ('follow','follows') and notes>=STOP_NOTES:continue
         fits=lambda text:not parts or len('Living Memory: '+' '.join(parts+[text]))+len(closing)+len(tail)<=STOP_TEXT_CAP
         part=_stop_part(kind,data,session)
-        if kind in MAP_KINDS+BRIEF_KINDS and parts:part='Also: '+part
+        if kind in MAP_KINDS+BRIEF_KINDS+('undigested',) and parts:part='Also: '+part
         # A document that does not fit with its notes is still asked about, with fewer of them.
         while not fits(part) and kind=='doc' and data['notes']:
             data={**data,'notes':data['notes'][:-1]}
@@ -2545,6 +2576,9 @@ def stop_text(pending,session,used=None):
         while kind=='follows' and len(data)>1 and len('Living Memory: '+' '.join(parts+[part]))+len(closing)+len(tail)>STOP_TEXT_CAP:
             data=data[:-1]
             part=_stop_part(kind,data,session)
+        while kind=='undigested' and len(data)>1 and not fits(part):
+            data=data[:-1]
+            part='Also: '+_stop_part(kind,data,session)
         if not fits(part):continue
         parts.append(part)
         if kind=='doc':
