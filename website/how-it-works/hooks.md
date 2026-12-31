@@ -71,7 +71,7 @@ A prompt of three or more list items is searched item by item, up to `LIST_QUERI
 4. **Subagents:** any write command is denied with the hint to use `propose`, and so is a remote `source-sync`.
 5. **Page settles:** a main agent's `alm proposals accept|reject` of a page edit asks the user in Claude Code, with up to `SETTLE_DIFF_LINES` (40) lines of diff in the prompt; other agents get `deny`.
 
-A memory command that passes is auto-allowed when `shell_guard.auto_allowed` finds it confined to this store and project. Read, Glob and Grep calls take a fast path through `core/hookfast.py` when they only need a map pointer from the session state. A read of a file whose digest the agent has not seen goes to the full hook, which adds the digest's facts.
+A memory command that passes is auto-allowed when `shell_guard.auto_allowed` finds it confined to this store and project. Read, Glob and Grep calls take a fast path through `core/hookfast.py` when they only need a map pointer from the session state. The full hook handles a file whose digest the agent has not seen, and adds its facts.
 
 ## The Stop capture reminder
 

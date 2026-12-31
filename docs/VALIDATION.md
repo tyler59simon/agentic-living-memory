@@ -139,6 +139,22 @@ The maintainer's store, before digests got longer and before a file read showed 
 
 More than half of the facts were in a note, and about one in nine reached the agent.
 
+### Specific facts after read hints (2026-12-31)
+
+The same store and questions, with read hints and the new choice of evidence lines. No digest was written or changed, so the share of facts in a note is the same.
+
+| Metric | Dev, before | Dev, after | Holdout, before | Holdout, after |
+| --- | --- | --- | --- | --- |
+| Facts captured | 0.567 | 0.567 | 0.667 | 0.667 |
+| Facts shown for the prompt | 0.100 | 0.233 | 0.133 | 0.300 |
+| Facts shown for a file read | 0 | 0.200 | 0 | 0.333 |
+
+- **Evidence width:** `EVIDENCE` at 300, 450 and 600 gave the same dev scores, so it stays at 300.
+- **Retrieval guards:** hit@3, recall and false injection did not change on `eval_hard.json`, on the maintainer's own fixture, or on either half of the bank store.
+- **Read hook:** p50 for a file with no digest is 65 ms, against 66 ms before.
+
+These figures show what reaches the agent. They do not show that agents finish tasks better.
+
 ## Synthetic banking store
 
 `python evaluation/bank_store.py build --out ~/LivingMemory-bench/bank --model-from ~/LivingMemory` builds a measurement store for a fictional bank whose answers are known by construction (see `evaluation/bank/README.md`): 10,815 code and doc files in 30 repos (29,897 chunks, every one with a vector) and 4,988 notes (447 resolved, 39 superseded). The build takes about 3 to 6 minutes, depending on the machine (sync 126 s and notes 55 s in a 3-minute run; about 6 minutes on a 16 GB Windows laptop on 2026-12-05). It refuses an `--out` that overlaps an ALM store or this repository.

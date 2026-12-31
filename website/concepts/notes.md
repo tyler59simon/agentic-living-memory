@@ -95,10 +95,10 @@ Five headings are fixed, because tools look them up by name: `Summary`, `Open qu
 
 ## Digests: notes about one file
 
-A digest is a note that `capture --source PATH` ties to one file. It holds the exact facts a later session would open the file for: names, values, defaults, limits and error texts, each with its `path:line`. The store keeps the hash of the file, so the digest reads `STALE` once the file changes.
+A digest is a note that `capture --source PATH` ties to one file. It holds the exact facts of the file, such as names, defaults and limits, each with its `path:line`. The store keeps the file's hash, so the digest reads `STALE` once the file changes.
 
 - **Length:** up to 1,200 characters for a file under 5 KB, 3,000 up to 25 KB, and 6,000 above that.
-- **Who writes it:** the agent that worked in the file, when the Stop hook asks. The optional [digest refresh](../how-to/maintenance.md) can also write digests for a source's other files.
+- **Who writes it:** the agent that worked in the file, when the Stop hook asks. The optional [digest refresh](../how-to/maintenance.md) can add the rest.
 - **Check:** `capture` and `update` warn when a cited line does not hold what the text says.
 
 ## Tags
