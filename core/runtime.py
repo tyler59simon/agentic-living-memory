@@ -2145,11 +2145,11 @@ def stop_pending(root,bindings,state,session,turns,domain=None,cwd=None,planning
         except Exception as exc:
             from .logs import swallowed
             swallowed('runtime.turn_tools',exc,root)
+    memo=[]
+    def changed():   # the shell-changed files, asked of git once for all the reminders
+        if not memo:memo.append(turn_changed(root,bindings,state,domain,cwd,session))
+        return memo[0]
     if (state.get('mutating') or state.get('docs_left')) and domain and not dismissed:
-        memo=[]
-        def changed():   # the shell-changed files, asked of git once for both reminders
-            if not memo:memo.append(turn_changed(root,bindings,state,domain,cwd,session))
-            return memo[0]
         for name,find in (('doc',lambda:doc_pending(root,bindings,state,domain,cwd,changed)),('follow',lambda:follow_pending(root,state,bindings,domain,changed) if state.get('mutating') else [])):
             try:found=[(kind,data) for kind,data in find() if not (kind=='doc' and saved and covered_by(root,saved,data['path']))]
             except Exception as exc:
@@ -2179,15 +2179,16 @@ def stop_pending(root,bindings,state,session,turns,domain=None,cwd=None,planning
     if not planning and not receipted and state.get('edited'):
         pending+=[(kind,(key,data)) for key,kind,data in explore_pending(root,bindings,state,domain,cwd)]
         if domain:
-            try:pending+=digest_pending(root,bindings,state,domain,cwd,tools)
+            try:pending+=digest_pending(root,bindings,state,domain,cwd,tools,changed if state.get('mutating') else None)
             except Exception as exc:
                 from .logs import swallowed
                 swallowed('runtime.digest_pending',exc,root)
     return pending
 
-def digest_pending(root,bindings,state,domain,cwd,tools=()):
+def digest_pending(root,bindings,state,domain,cwd,tools=(),changed=None):
     """[('undigested', [path, ...])]: files this turn edited, or read twice or more, that have no digest: the agent knows their facts now, and
-    a later session would read them again. At most DIGEST_ASK of them, each once per session, and only files large enough for a read hint."""
+    a later session would read them again. At most DIGEST_ASK of them, each once per session, and only files large enough for a read hint.
+    changed: the memoized turn_changed, for files a shell command edited (nothing when that was a pull)."""
     from collections import Counter
     from .common import display_path,domain_prefixes
     from .digests import undigested
@@ -2200,7 +2201,8 @@ def digest_pending(root,bindings,state,domain,cwd,tools=()):
             path=Path(raw)
             reads[display_path((path if path.is_absolute() else Path(cwd or '.')/path).resolve(),prefixes)]+=1
     asked=set(state.get('digest_asked') or [])
-    wanted=[p for p in dict.fromkeys(list(state.get('touched') or [])+[p for p,n in reads.items() if n>1]) if p and p not in asked]
+    files,pulled,_=changed() if changed else ({},False,None)
+    wanted=[p for p in dict.fromkeys(list(state.get('touched') or [])+([] if pulled else list(files))+[p for p,n in reads.items() if n>1]) if p and p not in asked]
     found=undigested(root,domain,wanted[:MAX_TOUCHED],bindings,MIN_BYTES)[:DIGEST_ASK]
     return [('undigested',found)] if found else []
 
@@ -2582,9 +2584,9 @@ def stop_text(pending,session,used=None):
         while kind=='follows' and len(data)>1 and len('Living Memory: '+' '.join(parts+[part]))+len(closing)+len(tail)>STOP_TEXT_CAP:
             data=data[:-1]
             part=_stop_part(kind,data,session)
-        while kind=='undigested' and len(data)>1 and not fits(part):
+        while kind=='undigested' and len(data)>1 and len('Living Memory: '+' '.join(parts+[part]))+len(closing)+len(tail)>STOP_TEXT_CAP:
             data=data[:-1]
-            part='Also: '+_stop_part(kind,data,session)
+            part=('Also: ' if parts else '')+_stop_part(kind,data,session)
         if not fits(part):continue
         parts.append(part)
         if kind=='doc':

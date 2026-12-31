@@ -96,18 +96,26 @@ def depth(size):
     return next(chars for limit, chars in DEPTHS if limit is None or size < limit)
 
 
+def disk_size(item):
+    """The size of the file the agent will read: it may have changed since the index recorded item['size']."""
+    try:
+        return os.path.getsize(item['abs'])
+    except (KeyError, OSError):
+        return item['size']
+
+
 def short_digests(args, items):
     """The current items whose digest is short for its file (SHORT), as items the prompt marks for more facts."""
     from core.repository import inventory
     notes = {n['id']: len(n.get('body') or '') for n in inventory(args.domain, args.root)}
     return [dict(i, status='current, short digest') for i in items
-            if i['status'] == 'current' and i.get('digest') and notes.get(i['digest'].rpartition(':')[2], 0) < SHORT * depth(i['size']) and depth(i['size']) > DEPTHS[0][1]]
+            if i['status'] == 'current' and i.get('digest') and notes.get(i['digest'].rpartition(':')[2], 0) < SHORT * depth(disk_size(i)) and depth(disk_size(i)) > DEPTHS[0][1]]
 
 
 def prompt_for(args, items):
     lines = []
     for number, item in enumerate(items, 1):
-        notes = f"{item['kind']}, {item['size']} bytes, {item['status']}, up to {depth(item['size']):,} characters" + ('' if item.get('file') else ', no --file')
+        notes = f"{item['kind']}, {disk_size(item)} bytes, {item['status']}, up to {depth(disk_size(item)):,} characters" + ('' if item.get('file') else ', no --file')
         lines.append(f"{number}. {json.dumps(item['path'])} ({notes}) read: {item['abs']}")
         if item['status'] != 'new' and item.get('digest'):
             lines.append(f"   old digest: {item['digest']} (read it first)")
@@ -339,7 +347,8 @@ def log_path(args):
 
 
 def every_domain(args):
-    """run() for each bound domain, in its first bound folder that exists, while the shared budget lasts; a summary per domain."""
+    """run() for each bound domain, in its first bound folder that exists, while the shared budget lasts; a summary per domain.
+    With --new-from the stale digests of every domain go first; then each domain gets a second turn for its files that have no digest."""
     from contextlib import ExitStack
     from core.common import file_lock, load_bindings, _entries, domain_prefixes
     with ExitStack() as stack:
@@ -349,23 +358,35 @@ def every_domain(args):
             print(json.dumps({'ok': True, 'skipped': 'already_running'}))
             return 0
         bindings, budget, out, failed = load_bindings(args.root), args.budget_usd, [], 0
-        for name in dict.fromkeys(name for name, _, _ in _entries(bindings)):
+        names = list(dict.fromkeys(name for name, _, _ in _entries(bindings)))
+        turns = [(name, False) for name in names] + [(name, True) for name in names if args.new_from]
+        broken, planned = set(), {}
+        for name, new in turns:
+            if name in broken:
+                continue
             folders = [p for p in reversed(domain_prefixes(name, bindings)) if p.is_dir()]   # shortest first: the repo root over a subfolder
             if not folders:
+                continue
+            left = None if args.max_batches is None else args.max_batches - planned.get(name, 0)
+            if new and left == 0:
                 continue
             if budget is not None and budget <= 0:
                 out.append({'domain': name, 'skipped': 'budget_reached'})
                 continue
-            one = argparse.Namespace(**{**vars(args), 'domain': name, 'cwd': str(folders[0]), 'budget_usd': budget})
+            one = argparse.Namespace(**{**vars(args), 'domain': name, 'cwd': str(folders[0]), 'budget_usd': budget, 'max_batches': left,
+                                        'new_from': args.new_from if new else [], 'new_only': new})
             try:
                 summary = run(one)
             except SystemExit as exc:   # one domain that cannot run does not stop the others
                 out.append({'domain': name, 'error': str(exc)})
+                broken.add(name)
                 failed += 1
                 if budget is not None:
                     budget -= getattr(one, 'spent', 0.0)
                 continue
-            out.append(summary)
+            planned[name] = summary.get('batches_planned', 0)
+            if not new or summary.get('batches_planned') or summary.get('files'):
+                out.append(summary)
             failed += bool(summary.get('batches_failed'))
             if budget is not None:
                 budget -= summary.get('cost_usd', 0.0)
@@ -377,11 +398,7 @@ def make_batches(items, size):
     """Items in their ranked order, `size` to a batch; a file of LARGE_FILE_BYTES or more (its size on disk now) gets a batch of its own, so reading it in chunks has one agent's whole context."""
     batches, small = [], []
     for item in items:
-        try:
-            on_disk = os.path.getsize(item['abs'])   # the file the agent will read: it may have grown since the index recorded item['size']
-        except (KeyError, OSError):
-            on_disk = item['size']
-        if on_disk >= LARGE_FILE_BYTES:
+        if disk_size(item) >= LARGE_FILE_BYTES:
             if small:   # the smaller files ranked above it go first, so --max-batches and the budget cut from the bottom
                 batches.append(small)
                 small = []
@@ -403,7 +420,7 @@ def run(args):
         # `*` or `:*`) did not, so the prompt asks for the Bash tool and a PowerShell call is left to the Living Memory hook's auto-allow.
         args.allowed_tools = ['Read', 'Glob', 'Grep', f'Bash("{sys.executable}" "{args.cli}" *)']
     scan = lm(args, 'ingest-scan', '--limit', '1000000', *(['--source', args.source] if args.source else []), *([] if args.all or args.deepen else ['--changed']))
-    wanted = ('stale',) if args.stale_only else ('new', 'stale')
+    wanted = () if getattr(args, 'new_only', False) else ('stale',) if args.stale_only else ('new', 'stale')
     items = [i for i in scan['items'] if i['kind'] in kinds and (args.all or i['status'] in wanted or (i['status'] == 'new' and i['source'] in args.new_from))]
     if args.new_from:   # a digest that is out of date misleads, a missing one does not: the budget goes to the stale ones first
         items.sort(key=lambda i: i['status'] == 'new')

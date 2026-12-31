@@ -110,6 +110,10 @@ class Batches(IngestRun):
         out=self.run_script('--deepen','--dry-run');[batch]=out['batches'];self.assertEqual(batch['paths'],['kb/src/mid.py'])   # the small files need no more
         self.assertIn('current, short digest, up to 3,000 characters',batch['prompt']);self.assertRegex(batch['prompt'],r'old digest: demo:[\w-]+ ')
         self.run_script('--deepen','--all','--dry-run',expect=2)
+    def test_the_depth_follows_the_file_on_disk_and_not_the_index(self):
+        module=Agent.script(self);grown=self.base/'grown.py';put(grown,'x\n'*module.LARGE_FILE_BYTES)
+        args=module.argparse.Namespace(cli='c',root='r',domain='demo',cwd='.')
+        self.assertIn('up to 6,000 characters',module.prompt_for(args,[{'path':'g','kind':'module','size':10,'status':'new','abs':str(grown)}]))
     def test_make_batches_keeps_the_order_and_puts_each_large_file_alone(self):
         module=Agent.script(self);big=module.LARGE_FILE_BYTES
         items=[{'path':p,'size':s} for p,s in (('a',10),('b',big),('c',20),('d',30),('e',big-1),('f',big*4))]
@@ -239,6 +243,15 @@ class Refresh(IngestRun):
         from core.common import file_lock
         with file_lock(self.root/'hooks'/'digest-refresh.lock',timeout=0):out=self.every(real=True)   # another process, as in production
         self.assertEqual(out,{'ok':True,'skipped':'already_running'});self.assertFalse(self.calls.exists())
+    def test_new_files_wait_for_the_stale_digests_of_every_domain(self):
+        module=Agent.script(self);turns=[]
+        def run(args):
+            turns.append((args.domain,args.new_only,args.new_from))
+            return {'domain':args.domain,'batches_planned':1,'batches_failed':0,'cost_usd':0.4}
+        with unittest.mock.patch.object(module,'run',run),unittest.mock.patch('core.common._entries',return_value=[('a',None,None),('b',None,None)]),\
+             unittest.mock.patch('core.common.domain_prefixes',return_value=[self.repo]),contextlib.redirect_stdout(io.StringIO()):
+            module.main(['--root',str(self.root),'--every-domain','--stale-only','--new-from','app','--command-json','["x"]','--budget-usd','1.0'])
+        self.assertEqual(turns,[('a',False,[]),('b',False,[]),('a',True,['app'])])   # the budget ends before b's new files
     def test_every_domain_shares_one_budget(self):
         module=Agent.script(self);budgets=[]
         def fake(args):budgets.append(args.budget_usd);return {'domain':args.domain,'cost_usd':0.75,'batches_failed':0}

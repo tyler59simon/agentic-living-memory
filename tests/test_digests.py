@@ -52,6 +52,19 @@ class CitedLines(Digests):
         ref='demo:'+made['id'];rev=self.note_of(made)['revision']
         code,out=self.cli('update',ref,'--expected-revision',rev,'--section','Details','- **Entry:** `reconcile_ledger` (ledger.py:3)')
         self.assertEqual((code,self.warned(out)),(0,[]))
+    def test_a_file_in_a_hidden_folder_is_not_read_and_source_names_count(self):
+        from core import citations
+        code,made=self.digest('kb/src/ledger.py',detail='`reconcile_ledger` ends (ledger.py:400).');note=dict(self.note_of(made),domain='demo')
+        self.assertEqual([r['state'] for r in citations.note_check(note,self.root)],['wrong'])
+        put(self.root/'document-folders.json',json.dumps({'version':3,'folders':[{'path':str((self.repo/'src').resolve()),'domain':'demo','visibility':'hidden'}]}))
+        self.assertEqual([r['state'] for r in citations.note_check(note,self.root)],['unchecked'])
+        read=citations.reader({'wiki:Retry-Policy.md':self.repo/'src'/'ledger.py'})
+        for cite,state in (('wiki:Retry-Policy.md:900','wrong'),('Retry-Policy.md:900','wrong'),('other:Retry-Policy.md:900','unchecked')):
+            with self.subTest(cite=cite):self.assertEqual([r['state'] for r in citations.check(f'- `reconcile_ledger` ({cite})',read)],[state])
+    def test_both_ends_of_a_range_must_be_in_the_file(self):
+        from core import citations
+        for cite,state in (('a.py:1-2','ok'),('a.py:1-900','wrong'),('a.py:2-1','wrong')):
+            with self.subTest(cite=cite):self.assertEqual([r['state'] for r in citations.check(f'- `LATE_FEE` ({cite})',lambda p:['LATE_FEE=1','x'])],[state])
     def test_a_right_citation_and_a_note_without_sources_do_not_warn(self):
         self.assertEqual(self.warned(self.digest('kb/README.md')[1]),[])
         code,made=self.cli('capture','--title','Ledger rule','--summary','A rule.','--detail','`reconcile_ledger` ends at kb/src/ledger.py:50.','--subject','project','--concern','architecture')
@@ -87,6 +100,17 @@ class AskForDigests(Digests):
         self.assertEqual(digests.undigested(self.root,'demo',['kb/src/invoices.py','kb/src/fees.py','kb/src/util.py','kb/tests/test_big.py','kb/none.py'],floor=6000),['kb/src/invoices.py'])
         self.assertEqual(self.digest('kb/src/invoices.py',detail='`LATE_FEE` is 15 (invoices.py:3)')[0],0)
         self.assertEqual(digests.undigested(self.root,'demo',['kb/src/invoices.py']),[])
+    def test_a_file_only_a_shell_command_edited_is_asked_about_unless_it_was_a_pull(self):
+        found={'kb/src/invoices.py':self.repo/'src'/'invoices.py'}
+        for session,pulled in (('s1',False),('s2',True)):
+            with self.subTest(pulled=pulled),patch.object(runtime,'turn_changed',return_value=(found,pulled,set())):
+                self.hook('user-prompt',session=session)
+                self.hook('pre-tool-use',session=session,tool_name='Bash',tool_input={'command':"sed -i 's/15/16/' kb/src/invoices.py"})
+                (self.assertNotIn if pulled else self.assertIn)('kb/src/invoices.py',self.hook('stop',session=session).get('continue_reason',''))
+    def test_the_first_reminder_is_trimmed_to_the_cap_too(self):
+        paths=[f"kb/{'deep/'*10}file{n}.py" for n in range(3)];used=[]
+        text=runtime.stop_text([('undigested',paths)],'s1',used)
+        self.assertLessEqual(len(text),runtime.STOP_TEXT_CAP);self.assertNotIn('Also:',text);self.assertLess(len(used[0][1]),3)
     def test_a_domain_without_a_source_index_is_not_asked(self):
         with patch('core.sources._readonly',return_value=None):self.assertEqual(self.turn('src/invoices.py'),'')
 

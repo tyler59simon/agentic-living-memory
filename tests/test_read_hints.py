@@ -57,6 +57,21 @@ class ReadHints(Digests):
         self.assertNotIn('LATE_FEE',self.call());self.assertIn('LATE_FEE',self.call(session='s2',file_path=str(self.file)))
     def test_a_file_now_in_a_hidden_folder_shows_nothing(self):
         with patch('core.digests.stale_note',return_value=read_hints_closed()):self.assertNotIn('late',self.call().casefold().replace('related',''))
+    def test_no_facts_without_proof_that_the_file_matches(self):
+        for state in ('unavailable','unchecked','missing'):
+            with self.subTest(state=state),patch('core.digests.stale_note',return_value=''),patch('core.digests.states',return_value={self.path:state}):
+                self.assertNotIn('LATE_FEE',self.call(session=state,file_path=str(self.file)))
+    def test_the_note_file_decides_and_not_the_index(self):
+        import sqlite3
+        from core.search import domain_dir
+        outside=self.base/'copied.md';outside.write_bytes(open(self.note_of(self.made)['path'],'rb').read())
+        db=sqlite3.connect(domain_dir('demo',self.root)/'search.sqlite3')
+        with db:db.execute('UPDATE notes SET path=? WHERE id=?',(str(outside),self.made['id']))   # as in a store copied from elsewhere
+        db.close();self.assertNotIn('LATE_FEE',self.call())
+    def test_a_shell_command_with_its_own_folder_reads_there(self):
+        for number,folder in enumerate((str(self.repo),'kb')):
+            with self.subTest(folder=folder):self.assertIn('LATE_FEE',self.call('Bash',harness='codex',session=f'w{number}',command='cat src/invoices.py',workdir=folder))
+        self.assertNotIn('LATE_FEE',self.call('Bash',harness='codex',session='w9',command='cat kb/src/invoices.py',workdir=str(self.repo)))
     def test_a_failure_adds_nothing_and_does_not_stop_the_read(self):
         with patch('core.read_hints.targets',side_effect=OSError('x')):
             self.assertNotIn('LATE_FEE',self.call())

@@ -22,7 +22,7 @@ SED=re.compile(r'(\d+)(?:,(\d+))?p')
 WORD=re.compile(r'[A-Za-z_]\w{3,}')
 
 def build(root,bindings):
-    """Write the list: {signature, paths: {file: {r: ref, v: ref and revision, n: note file, p: stored path}}}; its paths."""
+    """Write the list: {signature, paths: {file: {r: ref, v: ref and revision, p: stored path}}}; its paths."""
     from .common import atomic_write
     from .digests import _specs,locate
     from .search import ro_uri
@@ -33,17 +33,17 @@ def build(root,bindings):
         domain=folder.name
         try:
             db=sqlite3.connect(ro_uri(folder/'search.sqlite3'),uri=True)
-            try:rows=db.execute("SELECT id,revision,updated,path,sources FROM notes WHERE status='active' AND sources IS NOT NULL AND sources NOT IN ('','[]')").fetchall()
+            try:rows=db.execute("SELECT id,revision,updated,sources FROM notes WHERE status='active' AND sources IS NOT NULL AND sources NOT IN ('','[]')").fetchall()
             finally:db.close()
             specs=_specs(root,domain,bindings) if rows else {}
         except (sqlite3.Error,ValueError,OSError):continue
-        for note_id,revision,updated,note,sources in rows:
+        for note_id,revision,updated,sources in rows:
             for source in json.loads(sources):
                 file,_=locate(root,domain,source['path'],bindings,specs)
                 if file is None:continue
                 key=path_id(file.resolve())
                 if key in found and found[key][0]>=str(updated or ''):continue
-                found[key]=(str(updated or ''),{'r':f'{domain}:{note_id}','v':f'{note_id[:8]}@{str(revision)[:12]}','n':note,'p':source['path']})
+                found[key]=(str(updated or ''),{'r':f'{domain}:{note_id}','v':f'{note_id[:8]}@{str(revision)[:12]}','p':source['path']})
     paths={k:e for k,(_,e) in found.items()}
     (root/'.cache').mkdir(exist_ok=True)
     atomic_write(root/'.cache'/LISTING,json.dumps({'sig':sig,'paths':paths},separators=(',',':')))
@@ -63,7 +63,8 @@ def targets(name,args,text,cwd):
         try:span=(int(args['offset']),int(args['offset'])+int(args.get('limit') or 2000)-1) if args.get('offset') else _span(1,args.get('limit')) if args.get('limit') else None
         except (TypeError,ValueError):span=None
         return [(path_id(path),span,set(WORD.findall(str(args.get('pattern') or ''))))]
-    base=str(cwd)
+    given=args.get('workdir') or args.get('cwd')   # Codex names the folder of one shell command
+    base=os.path.join(str(cwd),given) if isinstance(given,str) else str(cwd)
     out=[]
     span=None
     words=set()
@@ -111,12 +112,13 @@ def facts(note,path,room,span=None,words=()):
     blocks=_blocks(note.get('body') or '')
     lead=[' '.join(t.split()) for h,t in blocks if h.casefold() in ('','summary')]
     rest=[(h,t) for h,t in blocks if h.casefold() not in ('','summary','history','references')]
-    name=path.rpartition('/')[2].casefold()
+    base=lambda p:re.split('[/:]',p.casefold())[-1]
+    name=base(path)
     def score(text):
         near=0
         if span:
             for cite in CITE.finditer(text):
-                if cite[1].casefold().rpartition('/')[2]!=name:continue
+                if base(cite[1])!=name:continue
                 for part in cite[2].split(','):
                     first,_,last=part.strip().lstrip(':').partition('-')
                     near=near or int(first)<=span[1] and int(last or first)>=span[0]
@@ -142,9 +144,8 @@ def hint(name,args,text,cwd,root,domain,bindings,state,session,agent='',show=Tru
     """The context for a read call, or None. show=False (a harness that gives the agent no context here) only settles the files."""
     try:
         from .prompt_context import child_domains,parent_domains
-        from .digests import CLOSED,stale_note
-        from .notes import short_ref
-        from .repository import parse
+        from .digests import CLOSED,stale_note,states
+        from .notes import _find_note_index,short_ref
         wanted=targets(name,args if isinstance(args,dict) else {},text,cwd)
         if not wanted:return None
         paths=listing(root)
@@ -162,10 +163,11 @@ def hint(name,args,text,cwd,root,domain,bindings,state,session,agent='',show=Tru
             settled.append(entry['v'])
             home,_,note_id=entry['r'].partition(':')
             if not show or home not in scope or room<=SUMMARY or os.path.getsize(key)<MIN_BYTES or (not agent and entry['r'] in (state.get('saved') or [])):continue
-            note=parse(Path(root)/entry['n'] if not Path(entry['n']).is_absolute() else Path(entry['n']))
-            if not note:continue
+            found=_find_note_index(note_id,home,root)   # the note file itself, inside this store: the list may be older than it
+            note=found[1] if found else {}
+            if note.get('status','active')!='active' or not any(s['path']==entry['p'] for s in note.get('sources') or []):continue
             stale=stale_note(dict(note,domain=home),root,bindings)
-            if stale==CLOSED:continue
+            if stale==CLOSED or (not stale and set(states(note['sources'],home,root,bindings).values())!={'current'}):continue   # no proof of a match: say nothing
             ref=short_ref(home,note_id)
             if stale:part=f"{ref} {note['title']} — {stale}"
             else:

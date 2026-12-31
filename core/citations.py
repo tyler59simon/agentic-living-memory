@@ -9,7 +9,8 @@ import re
 
 SLACK=3
 SHOWN=3
-CITE=re.compile(r'(?<![\w/.:-])((?:[\w.-]+/)*[\w-][\w.-]*\.[A-Za-z]\w{0,9}):(\d+(?:-\d+)?(?:,\s*:?\d+(?:-\d+)?)*)(?![\w-])')
+# The first group may start with the name of a registered source (`wiki:Retry-Policy.md:42`).
+CITE=re.compile(r'(?<![\w/.:-])((?:[a-z0-9][a-z0-9._-]+:)?(?:[\w.-]+/)*[\w-][\w.-]*\.[A-Za-z]\w{0,9}):(\d+(?:-\d+)?(?:,\s*:?\d+(?:-\d+)?)*)(?![\w-])')
 _NAME=re.compile(r'[A-Za-z_][\w]*(?:[.-][A-Za-z_]\w*)*')
 _NUMBER=re.compile(r'(?<![\w.])\d[\d,_]*(?:\.\d+)?(?![\w])')
 _CODE=re.compile(r'`([^`\n]+)`')
@@ -62,7 +63,7 @@ def check(body,read):
                 first,last=int(first),int(last or first)
                 row={'path':cite[1],'line':first}
                 if lines is None:state='unchecked'
-                elif first<1 or first>len(lines):state='wrong'
+                elif not 1<=first<=last<=len(lines):state='wrong'
                 elif not near:state='unchecked'
                 else:
                     opened=next((l for l in reversed(lines[:first]) if _OPENS.match(l)),'')
@@ -77,7 +78,7 @@ def reader(files):
     cache={}
     def read(path):
         want=path.casefold()
-        hits=[p for stored,p in files.items() if stored.casefold()==want or stored.casefold().endswith('/'+want)]
+        hits=[p for stored,p in files.items() if stored.casefold()==want or stored.casefold().endswith(('/'+want,':'+want))]
         if len(hits)!=1:return None
         if hits[0] not in cache:
             try:cache[hits[0]]=hits[0].read_text(encoding='utf-8-sig',errors='replace').splitlines()
@@ -86,14 +87,17 @@ def reader(files):
     return read
 
 def note_check(note,root,bindings=None):
-    """check() for a digest against the files it was written from; [] for a note without `sources`."""
+    """check() for a digest against the files it was written from; [] for a note without `sources`. A file in a hidden document folder is
+    not read: its citations are `unchecked`."""
     listed=note.get('sources') or []
     if not listed:return []
-    from .digests import locate
+    from .digests import _closed,locate
+    from .folder_policy import Policy
+    policy=Policy(root)
     files={}
     for s in listed:
         found,_=locate(root,note['domain'],s['path'],bindings)
-        if found:files[s['path'].rpartition(':')[2]]=found
+        if found and not _closed(root,found,policy):files[s['path']]=found
     return check(note.get('body'),reader(files))
 
 def warning(note,root):

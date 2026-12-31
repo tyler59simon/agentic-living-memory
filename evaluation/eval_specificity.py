@@ -40,7 +40,8 @@ def coverage(root,domain):
     report={}
     for source,kinds in out.items():
         total=sum((c for k,c in kinds.items() if k!='test'),Counter())
-        report[source]={'files':sum(total.values()),'current':total['current'],'share':ratio(total['current'],sum(total.values())-total['skipped']),
+        files=sum(total.values())-total['skipped']   # a skipped file needs no digest
+        report[source]={'files':files,'skipped':total['skipped'],'current':total['current'],'share':ratio(total['current'],files),
                         'kinds':{k:dict(c) for k,c in sorted(kinds.items())}}
     return report
 
@@ -143,7 +144,7 @@ def evaluate(store,spec,split=None):
     from unittest.mock import patch
     from eval_retrieval import COPY_SKIP
     from core import semantic
-    from core.search import refresh_stale
+    from core.search import rebuild_index,refresh_stale
     folder=Path(tempfile.mkdtemp(prefix='alm-specificity-'))
     try:
         root=folder/'store'
@@ -151,6 +152,7 @@ def evaluate(store,spec,split=None):
         root=root.resolve()
         with patch.dict('os.environ',{'LIVING_MEMORY_ROOT':str(root),'LIVING_MEMORY_NO_BACKGROUND':'1'}):
             for domain in sorted(d.name for d in (root/'domains').iterdir()):refresh_stale(domain,root)
+            rebuild_index(spec['domain'],root)   # the copied index names the original note files, which the read hint refuses
             try:return {'coverage':coverage(root,spec['domain']),'citations':citations(root,spec['domain']),'facts':facts(root,spec,split)}
             finally:semantic._unload()   # Windows cannot delete a mapped model file
     finally:shutil.rmtree(folder,ignore_errors=True)
