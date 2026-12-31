@@ -43,7 +43,7 @@ def run(argv,prompt,call):
             digested.append(path)
     except Failed as exc:return 4,'',str(exc)
     report={'digested':digested,**({'confirmed':confirmed} if confirmed else {}),'skipped':skipped,**({'failed':failed} if '--no-failed-key' not in options else {})}
-    denials=[{'tool_name':'PowerShell','tool_input':{'command':'Remove-Item '+'x'*300}}] if '--denials' in options else []
+    denials=[{'tool_name':'PowerShell','tool_input':{'command':'Remove-Item '+'x'*1200}}] if '--denials' in options else []
     if '--wrap' in options:return 0,json.dumps({'type':'result','is_error':False,'total_cost_usd':cost,'permission_denials':denials,'result':'Done.\n'+json.dumps(report)}),''
     return 0,json.dumps({**report,'cost_usd':cost}),''
 

@@ -24,6 +24,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ### Changed
 
+- `capture` and `update` keep every text when one command gives the same `--section` heading more than once. Before, only the last text was kept, with no warning.
 - A prompt that one long section answers gets the lines of that section that share the most words with it, not its first 300 characters.
 - Hookless mode is faster: a save no longer waits while ALM renders the context file of each linked folder, and `alm start` builds the briefing once and prints it once.
 - `search` and `ask` are faster in a store without document folders, for every agent.

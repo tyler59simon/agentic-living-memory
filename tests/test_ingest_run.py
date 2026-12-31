@@ -114,6 +114,10 @@ class Batches(IngestRun):
         module=Agent.script(self);grown=self.base/'grown.py';put(grown,'x\n'*module.LARGE_FILE_BYTES)
         args=module.argparse.Namespace(cli='c',root='r',domain='demo',cwd='.')
         self.assertIn('up to 6,000 characters',module.prompt_for(args,[{'path':'g','kind':'module','size':10,'status':'new','abs':str(grown)}]))
+    def test_the_prompt_shows_no_command_with_a_line_break(self):
+        module=Agent.script(self)   # Claude Code refuses an allowed command that holds one: 5 of 8 files got no digest (2026-12-31)
+        for line in module.PROMPT.split('\n'):self.assertEqual(line.count("'")%2,0,line[:80])
+        self.assertIn('Never put a line break inside a command',module.PROMPT)
     def test_make_batches_keeps_the_order_and_puts_each_large_file_alone(self):
         module=Agent.script(self);big=module.LARGE_FILE_BYTES
         items=[{'path':p,'size':s} for p,s in (('a',10),('b',big),('c',20),('d',30),('e',big-1),('f',big*4))]
@@ -418,10 +422,10 @@ class Agent(IngestRun):
             module.main(['--root',str(self.root),'--domain','demo','--cwd',str(self.project),'--log',str(self.log),'--max-batches','1'])
         py,cli=sys.executable,str(CLI)
         self.assertEqual(seen,[['Read','Glob','Grep',f'Bash("{py}" "{cli}" *)']])
-    def test_a_denied_call_is_named_in_the_log_row_with_its_command_cut_to_200_characters(self):
+    def test_a_denied_call_is_named_in_the_log_row_with_its_command_cut_to_1000_characters(self):
         self.run_script('--batch','100',agent=('--wrap','--denials'))
         row=json.loads(self.log.read_text(encoding='utf-8').splitlines()[0])
-        self.assertEqual(row['permission_denials'],1);self.assertEqual(row['denied'],[{'tool':'PowerShell','input':'Remove-Item '+'x'*188}])
+        self.assertEqual(row['permission_denials'],1);self.assertEqual(row['denied'],[{'tool':'PowerShell','input':'Remove-Item '+'x'*988}])
     def test_a_denial_without_a_command_records_its_input_as_json(self):
         reply=json.dumps({'total_cost_usd':0.1,'result':'{}','permission_denials':[{'tool_name':'Read','tool_input':{'file_path':'a.py'}},{'tool_name':'Bash'}]})
         cost,digested,confirmed,skipped,failed,count,denied=self.script().read_report(reply)

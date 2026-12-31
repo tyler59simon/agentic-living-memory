@@ -296,8 +296,13 @@ def render(summary='', details=(), links=(), actions=(), done=(), important='', 
     if important:
         replace['important'] = str(important).strip()
     out = _with_sections(replace, body)
+    given = []
     for heading, text in named:
-        out = set_section(out, heading, text, note_type, root)
+        if _key(heading) != 'summary' and any(_same_heading(heading, h) for h in given):   # a heading given again adds to its section
+            out = _join(_append([list(part) for part in parts(out)], heading, text, note_type, root))
+        else:
+            out = set_section(out, heading, text, note_type, root)
+        given.append(heading)
     return out
 
 

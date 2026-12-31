@@ -56,8 +56,8 @@ Read each of these {count} files (the location after "read:"), then write ONE di
 - TYPE: {types}. Subject and concern tags are inferred.
 - Read every file to its last line before you write its digest. If Read refuses a file as too large or returns only part of it, read the rest with offset and limit, chunk after chunk, until the end. Never write a digest from part of a file: a file you could not read in full goes under "failed" with the reason.
 - Write the facts that a later session would otherwise open the file for: what the file is, the exact names and signatures of what other files use, values, defaults, limits, formats and error texts, then its rules, decisions, constraints and gotchas, and how it connects to the rest. Write "retries 3 times (RETRIES)", not "retries a few times". Leave out what any reader would guess from the name.
-- Each file line gives the most characters its digest may have ("up to"). Stay well below it when the file holds fewer facts. Over 1,200 characters, group the bullets in sections of at most 1,200 characters, with --section '<heading that names the content>' '- **Label:** fact (path:line)
-- **Label:** fact (path:line)' in place of --detail. Put all the bullets of a section in its one --section: a heading given twice keeps only the last text. Use each bold label once in a note.
+- Each file line gives the most characters its digest may have ("up to"). Stay well below it when the file holds fewer facts. Over 1,200 characters, group the bullets in sections of at most 1,200 characters, with --section '<heading that names the content>' '- **Label:** fact (path:line)' in place of --detail. Give each bullet its own --section flag and repeat the heading: bullets with the same heading go into one section. Use each bold label once in a note.
+- Write every command on one line. Never put a line break inside a command or a quoted value: such a command needs approval and is blocked.
 - Cite the line of each fact as path:line, one line or a short range, and take the number from what Read printed. Do not copy code or long passages; never put a secret in a note.
 - Give --source the path exactly as listed; add --file '<path>' unless the file is marked (no --file).
 - Give each bullet its own flag (--detail '...' --detail '...'); a second value after one --detail is refused. Leave the dollar sign out of note text (write COPILOT_HOME, not $env:COPILOT_HOME): a command containing $ needs approval and is blocked.
@@ -68,7 +68,7 @@ Read each of these {count} files (the location after "read:"), then write ONE di
   - Some facts or line numbers are wrong: {cmd} update REF --expected-revision REV --set-detail '**Label:** corrected fact (path:line)' for each wrong bullet (same bold label replaces it), plus --summary or --title if those are wrong. Leave the other bullets alone: some were added by people and cannot be re-derived from the file.
   - Most of the digest is wrong (the file was largely rewritten): capture a new digest as for a new file, adding --supersedes REF@REV (the revision you read) so it replaces the old one. Carry over every fact from the old digest that the file does not contradict.
   - If a write is refused as stale, read the note again and redo the change. If a capture is refused as a possible duplicate, read the note it names and update it instead.
-- A file marked "current, short digest" has a true digest that leaves out facts. Read the digest first, then the file, and add the missing facts with {cmd} update REF --expected-revision REV --section '<new heading>' '<bullets>' (repeatable). Leave what it says, except a fact or line number that is wrong. If nothing is missing: {cmd} confirm REF --expected-revision REV, and report the file under "confirmed".
+- A file marked "current, short digest" has a true digest that leaves out facts. Read the digest first, then the file, and add the missing facts with {cmd} update REF --expected-revision REV --section '<new heading>' '- **Label:** fact (path:line)' (one flag for each bullet, the same heading repeated; a heading the digest already has would be replaced). Leave what it says, except a fact or line number that is wrong. If nothing is missing: {cmd} confirm REF --expected-revision REV, and report the file under "confirmed".
 - Run each LM command as its own Bash call that starts with the quoted interpreter path: no shell functions, variables, `&&` chains or multi-line scripts (the permission rule only matches that form).
 Files:
 {files}
@@ -178,7 +178,7 @@ def read_report(stdout):
     for d in denials:   # which calls were blocked: the tool and the start of its command (or input), credentials redacted first
         tool_input = d.get('tool_input') if isinstance(d, dict) else None
         text = tool_input.get('command') if isinstance(tool_input, dict) and tool_input.get('command') else json.dumps(tool_input)
-        denied.append({'tool': d.get('tool_name') if isinstance(d, dict) else None, 'input': redact(str(text))[0][:200]})
+        denied.append({'tool': d.get('tool_name') if isinstance(d, dict) else None, 'input': redact(str(text))[0][:1000]})
     return float(cost), digested, confirmed, skipped, failed, len(denials), denied
 
 

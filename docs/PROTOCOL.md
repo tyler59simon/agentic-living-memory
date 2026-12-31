@@ -43,7 +43,7 @@ The size of the file sets how long its digest may get:
 | 5 to 25 KB | 3,000 characters |
 | Over 25 KB | 6,000 characters |
 
-Over 1,200 characters, group the bullets in `--section 'Heading' '...'` sections of at most 1,200 characters each, so that search finds each section on its own. `capture` and `update` warn when a cited line does not hold what the text says.
+Over 1,200 characters, group the bullets in `--section 'Heading' '...'` sections of at most 1,200 characters each, so that search finds each section on its own. A `--section` flag with a heading that the same command already gave adds to that section, so each bullet can have its own one-line flag. `capture` and `update` warn when a cited line does not hold what the text says.
 
 `--source` stores the file's path and sha256 on the note (any note may carry `sources`). Once the file changes, the note is a stale digest: injected lines, file hints and `ask` results say `STALE: <path> changed since this digest`, and `review` lists it. `update REF` or `confirm REF` (after re-reading the file) records the new hash.
 

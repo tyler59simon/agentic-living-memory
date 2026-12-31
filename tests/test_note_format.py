@@ -137,6 +137,20 @@ class Layout(unittest.TestCase):
         self.assertEqual(nf.plain(LEGACY), 'Edit the source repo. Workflow: run the tests, then install. [[Codebase map]] Deploy Auto mode blocks setup.py.')
 
 
+class RepeatedHeadings(unittest.TestCase):
+    def test_a_heading_given_twice_keeps_both_texts_in_one_section(self):
+        body = nf.render('One.', named=[('Limits', '- **A:** 1'), ('Paths', '- **B:** 2'), ('limits', '- **C:** 3')], note_type='knowledge')
+        self.assertIn('## Limits\n- **A:** 1\n- **C:** 3', body)
+        self.assertEqual(body.casefold().count('## limits'), 1)
+        self.assertIn('- **B:** 2', body)
+
+    def test_the_first_text_still_replaces_the_section_the_note_had(self):
+        body = nf.render('One.', named=[('Limits', '- old')], note_type='knowledge')
+        changed = nf.render(body=body, named=[('Limits', '- **A:** 1'), ('Limits', '- **B:** 2')], note_type='knowledge')
+        self.assertIn('## Limits\n- **A:** 1\n- **B:** 2', changed)
+        self.assertNotIn('old', changed)
+
+
 class CodexFindings(unittest.TestCase):
     """The 2026-12-11 Codex review: updates that dropped a caveat, edited a code example, or cut a fence in a digest."""
     def test_adding_to_important_keeps_the_callout(self):
