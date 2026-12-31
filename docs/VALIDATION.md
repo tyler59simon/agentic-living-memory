@@ -110,6 +110,35 @@ The report gives these per kind and overall, with every miss:
 
 Each answered case also gets `shared`, the share of its question's words found in the indexed chunk that holds the anchor line. The cases that share none are scored again as a row of their own, `KIND (no shared word)`: the word index cannot find those questions and the meaning channel rarely does.
 
+## Specific facts
+
+`python evaluation/eval_specificity.py [--root STORE] [--split dev|holdout] [--transcripts DIR [--days 30]] [--json]` measures how specific the notes are. It calls no model and works on a temporary copy of the store. It reports:
+
+- **Coverage:** the share of the indexed files with a current digest, per source. Test files are left out.
+- **Citations:** the share of `path:line` citations in current digests that hold. A citation holds when a name, a number or a longer word from its text stands within 3 lines of the cited line, or in the line that opens the function around it (`core/citations.py`). The check is lenient: it finds lines that moved, and it does not prove a sentence true.
+- **Facts:** 60 questions with one exact answer each, such as a limit or a default (`evaluation/fixtures/specific_questions.json`). They were written from the source code before any digest changed. `captured` means that a note about the file holds the answer, `prompt` that the prompt hook shows it, and `read` that the hook shows it when an agent reads the file. A regular expression finds each answer, so a few matches can be chance.
+- **Lookups:** with `--transcripts`, file reads and searches per Claude Code session. Tasks differ between sessions, so this shows a trend and proves nothing.
+
+Settings are chosen on the `dev` half. The `holdout` half is only reported.
+
+### Specific facts baseline (2026-12-31)
+
+The maintainer's store, before digests got longer and before a file read showed facts:
+
+| Metric | Value |
+| --- | --- |
+| Digest coverage, this repository | 43 of 239 files (0.181) |
+| Digest coverage, a repository never digested | 0 of 119 files |
+| Citations that hold | 884 of 909 checked (0.972); 420 not checked |
+| Digest length, median | 1,182 characters |
+| Facts captured, dev and holdout | 0.567 and 0.667 |
+| Facts shown for the prompt, dev and holdout | 0.100 and 0.133 |
+| Facts shown for a file read, dev and holdout | 0 and 0 |
+| Lookups per session, median of 75 sessions in 30 days | 102, against 25 memory calls |
+| Reads of a file that an earlier session read | 0.315 of 2,311 |
+
+More than half of the facts were in a note, and about one in nine reached the agent.
+
 ## Synthetic banking store
 
 `python evaluation/bank_store.py build --out ~/LivingMemory-bench/bank --model-from ~/LivingMemory` builds a measurement store for a fictional bank whose answers are known by construction (see `evaluation/bank/README.md`): 10,815 code and doc files in 30 repos (29,897 chunks, every one with a vector) and 4,988 notes (447 resolved, 39 superseded). The build takes about 3 to 6 minutes, depending on the machine (sync 126 s and notes 55 s in a 3-minute run; about 6 minutes on a 16 GB Windows laptop on 2026-12-05). It refuses an `--out` that overlaps an ALM store or this repository.
