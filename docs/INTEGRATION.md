@@ -169,7 +169,7 @@ In such a session, `capture` and `update` need no `--session`, and `--files auto
 
 The allow rules cover `start`, `search`, `read`, `ask`, `open`, `log`, `help`, `capture`, `update`, `confirm`, `check`, `resolve` and `capture-finalize`. Every other command follows your normal permissions, so Claude Code can still ask before `delete`, `merge`, `retag`, `replace`, `import` and the paid commands. Setup records its rules and removes only those. A rule that you take out of `settings.json` stays out. When `alm` is not the first `alm` on PATH, setup adds no allow rules and says so.
 
-A command that no prompt covers must check itself. In a Claude Code shell in hookless mode, `alm` refuses `--include-hidden`, and it refuses `--content-file`, `--body-file` and `--payload-file` for a file outside the project and the temp folder.
+A command that no prompt covers must check itself. In a Claude Code shell in hookless mode, `alm` refuses `--include-hidden` and a `--root` that names another store. It also refuses `--content-file`, `--body-file` and `--payload-file` for a file outside the project and the temp folder. The project is the bound folder that holds the shell's working folder; `--cwd` does not change it.
 
 The first time a project imports a file from outside it, Claude Code asks once. A headless `claude -p` run never asks, so it never loads the import, and neither does a session after you decline. The line in the block still names the domain and `CMD`, so the agent runs `CMD start` and gets the full context from it (checked with Claude Code 2.1.337 on 2026-12-08). Claude Code also refuses to load a `CLAUDE.md` or `CLAUDE.local.md` inside a session's scratchpad folder, so a bound folder there gets nothing.
 

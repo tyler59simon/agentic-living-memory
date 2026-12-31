@@ -266,7 +266,7 @@ def needs_rewire(harness,setup,package_root):
         # An allow rule the user took out stays recorded, so only a rule setup never offered counts as missing.
         perms=config.get('permissions')
         offered=[*(claude_record(setup,home).get('allow') or []),*((perms.get('allow') if isinstance(perms,dict) else None) or [])]
-        return bool(handlers) or setup.instruction_block(harness,False,package_root,mode='hookless') not in text or any(r not in offered for r in setup._store_rules(None,setup.allow_rules))
+        return bool(handlers) or setup.instruction_block(harness,False,package_root,mode='hookless') not in text or any(r not in offered for r in setup._store_rules(None,lambda store:setup.allow_rules(store,package_root)))
     hooked=bool(handlers) or harness!='factory'   # Factory without handlers of ours runs in instructions-only mode
     if setup.instruction_block(harness,hooked,package_root) not in text:return True
     return hooked and not _current(harness,config,setup,package_root)

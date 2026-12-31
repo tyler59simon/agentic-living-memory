@@ -73,11 +73,14 @@ def _write_context(root,prefix,bindings):
     """Render one folder's context file; (path, changed), or (None, False) when the folder has no domain."""
     domain=resolve_domain(prefix,bindings)
     if not domain:return None,False
+    from .common import file_lock
     target=context_file(root,prefix,domain)
-    text=render(root,prefix,bindings)
-    try:same=target.read_text(encoding='utf-8')==text
-    except OSError:same=False
-    if not same:atomic_write(target,text)
+    # Workers of two domains can render one file (a global write concerns every project): the later one must read the store after the earlier one wrote.
+    with file_lock(Path(root)/'hooks'/f'hookless-{target.stem}.render.lock',timeout=REFRESH_WAIT):
+        text=render(root,prefix,bindings)
+        try:same=target.read_text(encoding='utf-8')==text
+        except OSError:same=False
+        if not same:atomic_write(target,text)
     return target,not same
 
 def refresh(domain,root):
@@ -194,33 +197,43 @@ def close_request(root,session,cwd,state):
     if files:_update(root,session,touched)
     saved=any(status(session,t,root) for t in turns)
     text=process('claude','stop',{'session_id':session,'cwd':str(cwd),'hook_event_name':'Stop'},root).get('continue_reason') or ''
+    _update(root,session,lambda s:s.pop('touched',None))   # --files auto means the new request's files
     if text:   # it asks at once here, so there is no turn to release with a receipt
         return 'Before this request: '+text.removeprefix('Living Memory: ').replace(f' Nothing durable: CMD capture-finalize --session {session}.',' Skip what is not durable.')
     if saved or not files:return ''
-    _update(root,session,lambda s:s.update(touched=files))   # for a capture that answers the line below
     more=f' and {len(files)-3} more' if len(files)>3 else ''
     return (f"Before this request: {len(files)} file{'s' if len(files)>1 else ''} changed ({', '.join(files[:3])}{more}) and no note was saved. "
-            'If that work holds a decision, a cause, a fix or a constraint that a later session needs, save it now.')
+            'If that work holds a decision, a cause, a fix or a constraint that a later session needs, save it now and name its files with --file.')
 
+# The commands setup allows without a prompt in hookless mode (the user's choice of 2026-12-31): reads, everyday saves and the receipt
+# that says nothing was durable. Delete, merge, retag, replace, import and paid commands keep their prompt.
+ALLOWED=('start','search','read','ask','open','log','help','capture','update','confirm','check','resolve','capture-finalize')
 FILE_ARGS=('content_file','body_file','payload_file')
 
-def guard(root,args,cwd,domain):
-    """What the PreToolUse hook checks in an agent's alm command, for a Claude Code shell in hookless mode, where setup's allow rules
-    let reads and saves run without a prompt: no --include-hidden, and text only from a file in the project or the temp folder
-    (shell_guard.auto_allowed asks the user there; a command cannot ask, so it refuses)."""
+def guard(root,args):
+    """What the PreToolUse hook checks before it allows an agent's alm command (shell_guard.auto_allowed), for a Claude Code shell in
+    hookless mode, where setup's allow rules match only the start of a command: no --include-hidden, no other store, and text only from
+    a file in the project or the temp folder. The hook leaves such a command to the user's prompt; a command cannot ask, so it refuses."""
+    if not enabled(root):
+        # --root can name a store without hookless mode; the rules belong to the one this shell uses.
+        if args.root is None or args.command not in ALLOWED:return
+        from .paths import same_path
+        from .storage import resolve_root
+        try:home=resolve_root()[0]
+        except (OSError,ValueError):return
+        if same_path(home,root) or not enabled(home):return
+        raise ValueError(f'other_store: in hookless mode an agent uses the store {home}; the user can pass --root in a terminal outside Claude Code.')
     if getattr(args,'include_private',False):
         raise ValueError('--include-hidden is not available to agents; the user can run it in a terminal outside Claude Code.')
     import tempfile
-    from .common import domain_prefixes
     from .paths import is_within
-    bases=[Path(cwd).resolve(),Path(tempfile.gettempdir()).resolve()]+([Path('/tmp').resolve()] if os.name!='nt' else [])
-    bases+=domain_prefixes(domain,load_bindings(root)) if domain else []
+    # The folder the shell is in, never --cwd: the caller chooses that one, and the commands read these files from the shell's folder.
+    here=Path.cwd().resolve()
+    bases=[here,Path(tempfile.gettempdir()).resolve()]+([Path('/tmp').resolve()] if os.name!='nt' else [])
+    bases+=[p for p in bound_prefixes(load_bindings(root)) if is_within(here,p)]
     for name in FILE_ARGS:
         value=getattr(args,name,None)
-        if value is None or str(value)=='-':continue
-        path=Path(os.path.expandvars(str(value))).expanduser()
-        path=(path if path.is_absolute() else Path(cwd)/path).resolve()
-        if not any(is_within(path,base) for base in bases):
+        if value is not None and not any(is_within(Path(value).resolve(),base) for base in bases):
             raise ValueError(f"file_outside_project: --{name.replace('_','-')} takes a file in the project or the temp folder: {value}")
 
 def _read_local(prefix):

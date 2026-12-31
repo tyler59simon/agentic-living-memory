@@ -1,5 +1,5 @@
 """Hookless mode (core/hookless.py): Living Memory in Claude Code when settings switch its hooks off."""
-import fnmatch,json,os,shutil,subprocess,tempfile,time,unittest
+import contextlib,fnmatch,json,os,shutil,subprocess,tempfile,time,unittest
 from pathlib import Path
 from unittest.mock import patch
 from cli_case import JsonCli
@@ -156,6 +156,9 @@ class Hookless(JsonCli):
         time.sleep(0.05);(self.project/'new.txt').write_text('new',encoding='utf-8')
         told=self.start('next task please')
         self.assertIn('1 file changed (new.txt) and no note was saved',told)
+        time.sleep(0.05);(self.project/'mine.txt').write_text('mine',encoding='utf-8')
+        saved=self.ok('--cwd',str(self.project),'capture','--type','knowledge','--concern','architecture','--title','Only mine','--summary','One file.','--files','auto',env=self.ENV)
+        self.assertEqual(self.ok('read',saved['id'])['files'],['mine.txt'])   # not the file of the request before
         self.assertNotIn('no note was saved',self.start('and another task'))
 
     @unittest.skipUnless(shutil.which('git'),'git is not installed')
@@ -169,14 +172,16 @@ class Hookless(JsonCli):
 
     def test_an_agent_shell_reads_text_only_from_the_project_or_the_temp_folder(self):
         hookless.sync(self.root);self.start('save something')
-        capture=('--cwd',str(self.project),'capture','--type','knowledge','--concern','architecture','--title','From a file','--content-file')
+        capture=('capture','--type','knowledge','--concern','architecture','--title','From a file','--content-file')
         inside=self.project/'note.md';inside.write_text('## Summary\nInside.\n',encoding='utf-8')
-        with patch.object(tempfile,'gettempdir',return_value=str(self.base/'temp')):   # the test store itself is in the temp folder
+        with patch.object(tempfile,'gettempdir',return_value=str(self.base/'temp')),contextlib.chdir(self.project):   # the test store itself is in the temp folder
             outside=self.base/'secret.md';outside.write_text('## Summary\nOutside.\n',encoding='utf-8')
             if os.name!='nt' and outside.resolve().is_relative_to(Path('/tmp').resolve()):self.skipTest('the store is under /tmp')
             code,data=self.cli(*capture,str(outside),env=self.ENV)
             self.assertNotEqual(code,0);self.assertIn('file_outside_project',json.dumps(data))
-            self.ok(*capture,str(inside),env=self.ENV)
+            code,data=self.cli(*capture,str(outside),'--cwd',str(self.base),env=self.ENV)   # the caller chooses --cwd, so it is no boundary
+            self.assertNotEqual(code,0);self.assertIn('file_outside_project',json.dumps(data))
+            self.ok(*capture,'note.md',env=self.ENV)
             code,data=self.cli(*capture,str(outside));self.assertNotIn('file_outside_project',json.dumps(data))   # a terminal outside Claude Code
 
     def test_an_agent_shell_never_shows_hidden_folders(self):
@@ -185,6 +190,31 @@ class Hookless(JsonCli):
             code,data=self.cli('search','anything',flag,env=self.ENV)
             self.assertNotEqual(code,0);self.assertIn('not available to agents',json.dumps(data))
         self.ok('search','anything','--include-hidden')
+
+    def test_an_agent_shell_cannot_reach_another_store_that_has_no_hookless_mode(self):
+        from core.storage import resolve_root
+        other=self.base/'other-store';shutil.copytree(self.root,other)
+        hookless.sync(self.root);env=dict(self.ENV,LIVING_MEMORY_ROOT=str(self.root))
+        with patch.dict(os.environ,env):self.assertEqual(resolve_root()[0],self.root.resolve())
+        for argv in (('search','anything'),('search','anything','--include-hidden')):
+            code,data=self.cli(*argv,'--root',str(other),env=env)
+            self.assertNotEqual(code,0);self.assertIn('other_store',json.dumps(data))
+        self.ok('search','anything','--root',str(other),env={'LIVING_MEMORY_ROOT':str(self.root)})   # a terminal outside Claude Code
+
+    def test_the_text_of_a_piped_start_is_in_context(self):
+        import io
+        from core.cli import main
+        out=io.StringIO()
+        with patch.dict(os.environ,self.ENV),contextlib.redirect_stdout(out):main(['--root',str(self.root),'--cwd',str(self.project),'start'])
+        self.assertIn('CMD = ',json.loads(out.getvalue())['context'])
+
+    def test_two_renders_of_one_context_file_do_not_overlap(self):
+        from core.common import file_lock
+        hookless.sync(self.root);target=self.context();before=target.read_text(encoding='utf-8')
+        with file_lock(self.root/'hooks'/f'hookless-{target.stem}.render.lock'),patch.object(hookless,'REFRESH_WAIT',0.1),patch.object(hookless,'render',return_value='late\n') as render:
+            self.assertEqual(hookless.refresh('demo',self.root),[])
+            render.assert_not_called()   # it waits before it reads the store
+        self.assertEqual(target.read_text(encoding='utf-8'),before)
 
     def test_cmd_names_the_domain_only_where_hooks_run(self):
         self.assertIn('--domain demo',runtime.protocol(self.root,'demo','claude'))
@@ -220,8 +250,19 @@ class Hookless(JsonCli):
         self.launcher();self.managed({'managed-settings.json':LOCK});self.setup()
         config=self.settings();gone=config['permissions']['allow'].pop();(self.home/'settings.json').write_text(json.dumps(config),encoding='utf-8')
         self.setup();self.assertNotIn(gone,self.allowed());self.assertIn(gone,self.record()['allow'])
-        self.setup();self.assertNotIn(gone,self.allowed())
+        with patch('core.runtime.active',return_value=False):self.setup()
+        self.assertEqual(self.allowed(),[])
+        self.setup();self.assertNotIn(gone,self.allowed());self.assertTrue(self.allowed())   # a run without the launcher does not forget it
+        self.managed({});self.setup();self.managed({'managed-settings.json':LOCK})
+        self.setup();self.assertNotIn(gone,self.allowed());self.assertTrue(self.allowed())   # nor does a time with hooks
         self.setup(uninstall=True);self.assertNotIn('permissions',self.settings())
+
+    def test_the_rewire_check_asks_for_the_launcher_of_the_package_it_checks(self):
+        from integrations import setup as harness_setup
+        installed_copy=self.base/'installed'
+        with patch('core.runtime.active',side_effect=lambda script:Path(script).parent==installed_copy):
+            self.assertEqual(harness_setup.allow_rules(self.root),[])
+            self.assertTrue(harness_setup.allow_rules(self.root,installed_copy))
 
     def test_setup_says_when_it_cannot_write_the_allow_rules(self):
         self.managed({'managed-settings.json':LOCK})

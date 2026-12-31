@@ -1735,7 +1735,7 @@ def main(argv=None):
                 raise ValueError('memory_off: Living Memory is off for this session; run alm on to use it again')
         if os.environ.get(SESSION_ENV):
             from . import hookless
-            if hookless.enabled(root):hookless.guard(root,args,cwd,domain)
+            hookless.guard(root,args)
         # `alm start` opened this session (core/hookless.py), so a write needs no --session.
         if cmd in RECEIPT_COMMANDS|{'capture'} and not args.session and _session_state(root,session).get('hookless'):args.session=session
         if cmd in SWITCH:
@@ -1839,8 +1839,8 @@ def _cmd_start(args,root,domain,cwd,session,subs):
         if not request:parts.append(f'Living Memory session={session}')
         parts.append('Before you finish this request, save each durable fact it produced (CMD capture or CMD update); save nothing when there is none.')
     context='\n'.join(p.strip('\n') for p in parts if p)
-    # The text goes out once: `markdown` is what a terminal shows, `context` what an agent reads from the JSON.
-    return {'ok':True,'session':session,'turn':turn,'domain':bound,'context' if args.json else 'markdown':context or 'This folder is not bound to a Living Memory domain.'}
+    # The text goes out once: `markdown` is what a terminal shows, `context` what an agent reads from the JSON (_emit).
+    return {'ok':True,'session':session,'turn':turn,'domain':bound,'context' if args.json or not sys.stdout.isatty() else 'markdown':context or 'This folder is not bound to a Living Memory domain.'}
 
 def _cmd_config(args,root,domain,cwd,session,subs):
     from . import settings

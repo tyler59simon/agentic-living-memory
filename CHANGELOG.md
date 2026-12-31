@@ -22,7 +22,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 - Hookless mode is faster: a save no longer waits while ALM renders the context file of each linked folder, and `alm start` builds the briefing once and prints it once.
 - `search` and `ask` are faster in a store without document folders, for every agent.
-- In a Claude Code shell in hookless mode, `alm` refuses `--include-hidden`, and refuses a `--content-file`, `--body-file` or `--payload-file` outside the project and the temp folder.
+- In a Claude Code shell in hookless mode, `alm` refuses `--include-hidden` and another store's `--root`, and refuses a `--content-file`, `--body-file` or `--payload-file` outside the project and the temp folder.
 - A hookless session starts the daily backup and cleanup, which only a hook started before.
 - `pdf suggest` offers the composed report first for "a report" or "an overview", or when the request names a reader. The `project` template is now called a notes printout, and a request for a printout still gets it.
 - `compose` reads the repo files, wiki pages and documents that `alm ask` searches, not only notes. A first call picks the files, and the result lists them in `files_used`. `--query`, `--tag` and `--type` still limit a document to notes.

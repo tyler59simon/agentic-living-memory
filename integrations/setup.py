@@ -83,22 +83,21 @@ def store_rules(store):
         text='//'+drive[1].lower()+drive[2] if drive else '/'+posix
     return [f'Edit({text}/**)']
 
-# The commands hookless mode allows without a prompt (the user's choice of 2026-12-31): reads, everyday saves and the receipt that
-# says nothing was durable. Delete, merge, retag, replace, import and paid commands keep their prompt. core/hookless.py guard checks the arguments.
-ALLOW_VERBS=('start','search','read','ask','open','log','help','capture','update','confirm','check','resolve','capture-finalize')
-
-def allow_rules(store):
-    """Claude Code permission rules that let ALLOW_VERBS run without a prompt, or [] when CMD is not the bare `alm` launcher."""
-    from core.runtime import command
-    cmd=command(store)
+def allow_rules(store,package=None):
+    """Claude Code permission rules that let hookless.ALLOWED run without a prompt (hookless.guard checks their arguments), or [] when
+    the bare `alm` does not run the package (default: this one)."""
+    from core.hookless import ALLOWED
+    from core.runtime import SCRIPT,command
+    cmd=command(store,script=Path(package)/SCRIPT.name if package else SCRIPT)
     if not cmd.startswith('alm '):return []
-    return [f'{shell}({cmd} {verb}{rest})' for shell in ('Bash','PowerShell') for verb in ALLOW_VERBS for rest in ('',' *')]
+    return [f'{shell}({cmd} {verb}{rest})' for shell in ('Bash','PowerShell') for verb in ALLOWED for rest in ('',' *')]
 
 def _claude_allow(config,previous,wanted):
-    """_claude_permissions for the allow rules. A rule the user took out of settings.json stays out, and stays recorded."""
+    """_claude_permissions for the allow rules. A rule the user took out of settings.json stays out, and stays recorded, also through a
+    run that wants no rules (no launcher on PATH, or hooks again)."""
     perms=config.get('permissions')
     now=(perms.get('allow') if isinstance(perms,dict) else None) or []
-    refused=[r for r in wanted if r in previous and r not in now]
+    refused=[r for r in previous if r not in now]
     config,added=_claude_permissions(config,previous,[r for r in wanted if r not in refused],'allow')
     return config,added+refused
 
@@ -439,7 +438,8 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
     if config_name in changes and not uninstall:handler_state[config_name]=digest(canonical_json(managed_handlers(updated,harness)).encode())
     record={'schema':2,'files':owned,'handlers':handler_state,'instruction_hash':digest(block.encode())}
     if writing:record['writing_hash']=digest(WRITING_STYLE.encode())
-    if mode=='hookless':record.update(mode='hookless',forced=forced,permissions=rules,allow=allowed)
+    if mode=='hookless':record.update(mode='hookless',forced=forced,permissions=rules)
+    if harness=='claude' and allowed:record['allow']=allowed
     changes[OWNERSHIP]=None if uninstall else canonical_json(record)
     summary={'harness':harness,'hooks':(harness!='factory' or enable_hooks) and mode=='hooks','package':str(ROOT),'interpreter':sys.executable,'sandbox':'unchanged','trust':'native user review required'}
     if adopted:summary['adopt']={name:_diff(name,*texts) for name,texts in adopted.items()}
@@ -453,7 +453,7 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
         if mode=='hookless':
             summary['warning']=('; '.join(reasons)+', so setup installed hookless mode and no hooks. A bound project imports its '
                                 'Living Memory context through CLAUDE.local.md, and the agent runs `alm start` for each request, which recalls notes and reports unsaved work. '
-                                +('' if allowed else 'The `alm` launcher is not first on PATH here, so setup added no allow rules and Claude Code can ask before each command; open a new terminal and run setup again. ')+
+                                +('' if _store_rules(store,allow_rules) else 'The `alm` launcher is not first on PATH here, so setup added no allow rules and Claude Code can ask before each command; open a new terminal and run setup again. ')+
                                 'docs/INTEGRATION.md, Managed Claude Code, has the details.')
     if writing_warning:summary['warning']=' '.join(w for w in (summary.get('warning'),writing_warning+'.') if w)
     receipt=_write(home,harness,changes,uninstall,summary,read_set)

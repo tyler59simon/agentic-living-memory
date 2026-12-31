@@ -53,9 +53,9 @@ def _configured_root():
         return Path(json.loads(config_path().read_text(encoding='utf-8-sig'))['data_root']).resolve()
     except (OSError,ValueError,KeyError,TypeError):return None
 
-def command(root,domain=None):
+def command(root,domain=None,script=SCRIPT):
     """The script invocation agents should run: bare `alm` when the launcher is active (launcher.active), else the quoted interpreter and script. Always --json. --root only when the hook is not using the shared store."""
-    text='alm --json' if active(SCRIPT) else f'"{sys.executable}" "{SCRIPT}" --json'
+    text='alm --json' if active(script) else f'"{sys.executable}" "{script}" --json'
     if Path(root).resolve()!=_configured_root():text+=f' --root "{root}"'
     return text+(f' --domain {domain}' if domain else '')
 
