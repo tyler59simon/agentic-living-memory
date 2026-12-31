@@ -17,7 +17,9 @@ from .common import _common_dir,atomic_write,canonical_domain,domain_prefixes,fi
 from .repository import canonical_json,find_secrets,now,read_json,store_lock
 from .projects import SLUG,_repos,_text
 
-from .connectors import REMOTE,FIELDS as REMOTE_FIELDS
+# The remote kinds and their fields (core/connectors.py). They live here so that a search does not load that module: it imports urllib.request.
+REMOTE=('confluence','notion')
+REMOTE_FIELDS={'base_url','token_env','space','root_page','page_ids','database_ids','api_path'}
 KINDS=('folder','html-export','git-wiki')+REMOTE
 FIELDS={'add':{'name','domain','kind','path','include','exclude'}|REMOTE_FIELDS,'remove':{'name'},'implicit':{'domain','enabled'}}
 VERSION=2   # chunker and schema: a different one in the database means a full rebuild
@@ -176,8 +178,9 @@ def implicit_sources(domain,bindings,deadline=None):
 
 def _located(root,entry):
     """A registry entry as a source spec: a remote source's folder is its cache, sources-cache/<name>/ in the store."""
+    if entry.get('kind') not in REMOTE:return dict(entry,implicit=False)
     from .connectors import cache_dir
-    return dict(entry,implicit=False,**({'path':cache_dir(root,entry['name']).as_posix(),'include':[],'exclude':[]} if entry.get('kind') in REMOTE else {}))
+    return dict(entry,implicit=False,path=cache_dir(root,entry['name']).as_posix(),include=[],exclude=[])
 
 def resolve(root,domain,bindings=None,deadline=None):
     """The domain's sources: registered ones, then implicit repos unless the registry turned them off. A broken registry

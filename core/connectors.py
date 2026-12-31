@@ -18,8 +18,6 @@ from pathlib import Path
 from .common import atomic_write,file_lock
 from .repository import now,read_json,canonical_json
 
-REMOTE=('confluence','notion')
-FIELDS={'base_url','token_env','space','root_page','page_ids','database_ids','api_path'}
 ALLOWED={'confluence':{'base_url','token_env','space','root_page','page_ids','api_path'},'notion':{'base_url','token_env','page_ids','database_ids'}}
 TIMEOUT=20
 RETRIES=3

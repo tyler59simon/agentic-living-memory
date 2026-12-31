@@ -115,7 +115,7 @@ def _hookless(home,path,record,setup,root):
     if not blocked and not result['forced']:
         result['problems'].append(f'no setting switches the Claude Code hooks off any more; run integrations/setup.py claude from {ROOT} to wire the hooks again')
     if any(policy.get('allowManagedPermissionRulesOnly') is True for _,policy in setup._managed_policies()):
-        result['problems'].append('managed settings set allowManagedPermissionRulesOnly, so Claude Code ignores the deny rules that keep agents from editing store files directly')
+        result['problems'].append('managed settings set allowManagedPermissionRulesOnly, so Claude Code ignores the deny rules that keep agents from editing store files directly and the allow rules that let alm commands run without a prompt')
     if result['instructions']=='stale_or_missing':
         result['problems'].append(f'the managed instruction block in {home/"CLAUDE.md"} is missing or out of date; run integrations/setup.py claude from {ROOT}')
     if root is not None:
@@ -263,7 +263,10 @@ def needs_rewire(harness,setup,package_root):
     if writing(harness,setup,home) in ('ours','missing'):return True   # setup would write the current Writing style block
     if harness=='claude' and setup.claude_mode(claude_record(setup,home),None,config)[0]=='hookless':
         # Hookless mode (core/hookless.py): no handlers of ours, and the hookless block.
-        return bool(handlers) or setup.instruction_block(harness,False,package_root,mode='hookless') not in text
+        # An allow rule the user took out stays recorded, so only a rule setup never offered counts as missing.
+        perms=config.get('permissions')
+        offered=[*(claude_record(setup,home).get('allow') or []),*((perms.get('allow') if isinstance(perms,dict) else None) or [])]
+        return bool(handlers) or setup.instruction_block(harness,False,package_root,mode='hookless') not in text or any(r not in offered for r in setup._store_rules(None,setup.allow_rules))
     hooked=bool(handlers) or harness!='factory'   # Factory without handlers of ours runs in instructions-only mode
     if setup.instruction_block(harness,hooked,package_root) not in text:return True
     return hooked and not _current(harness,config,setup,package_root)

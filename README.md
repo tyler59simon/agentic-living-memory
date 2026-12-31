@@ -56,7 +56,7 @@ These limits decide whether ALM fits; the [limitations page](https://tyler59simo
 - Agents follow its rules by cooperation. Any program running as you can edit the store.
 - Nothing is erased automatically, and bound repositories are copied into the store unencrypted.
 - Recall is lexical unless you add the semantic model, some prompts still get unrelated notes, and saving is up to the agent.
-- Claude Code and Codex are used live; Copilot and Factory are tested against fixtures only. Where managed settings switch hooks off, Claude Code runs in hookless mode, without per-prompt recall.
+- Claude Code and Codex are used live; Copilot and Factory are tested against fixtures only. Where managed settings switch hooks off, Claude Code runs in hookless mode, where the agent itself must ask for recall with each request.
 
 ## Install and use
 

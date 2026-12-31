@@ -101,7 +101,8 @@ def protocol(root,domain=None,harness='',session='SESSION',room=None):
     sees zero copies or two differing copies of the rules.
     room: the characters the rules may take (SESSION_LIMITS less the session marker that follows them). Past it, the custom
     types line and then the tag summary give way to the command that lists them."""
-    cmd=command(root,domain)
+    from .hookless import cmd_domain
+    cmd=command(root,cmd_domain(root,domain) if harness=='claude' else domain)
     head=f'CMD = {cmd}'+('' if cmd.startswith('alm ') else '   (Bash: CMD as is; PowerShell: & CMD ...)')
     tags=f"\nTags (pick the closest; --platform/--technology optional): {_tag_summary(root)}"
     if domain:

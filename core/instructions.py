@@ -62,14 +62,15 @@ GATE=('Living Memory applies only when this session\'s context contains a "Livin
       '(hooks inject it at session start in bound projects); otherwise ignore this section. That hook context also gives '
       'CMD, the exact script command for the session\'s pinned domain, and the tag list; never work out the domain yourself.')
 AUTO_MEMORY='Where Living Memory applies, it is the durable memory system: do not also write Claude auto-memory files for the same facts.'
-# Claude Code under a managed hook lock (allowManagedHooksOnly, disableAllHooks): no hook runs, so the agent starts its own session (core/hookless.py).
+# Claude Code under a managed hook lock (allowManagedHooksOnly, disableAllHooks): no hook runs, so the agent runs `alm start` for each request (core/hookless.py).
 HOOKLESS_GATE=('Living Memory runs without Claude Code hooks on this machine (settings switch them off). It applies only when this session\'s context '
                'contains "Living Memory context" (a bound project\'s CLAUDE.local.md has it, and imports a section of that name) or a "Living Memory session=" line; '
                'otherwise ignore this section. It gives CMD, the exact script command for the project\'s domain; never work out the domain yourself. '
-               'Before other work, run CMD start once: it opens a session and prints SESSION (pass it as --session) with fresh context. Run it again when no '
-               '"Living Memory session=" line is left in your context, as after a compaction. '
-               'Without hooks nothing recalls memory for you, so search it before decisions, and nothing reminds you to save, so capture before you finish a turn. '
-               '--files auto does not work here; name the files with --file PATH. Subagents never run capture, update, confirm, check or resolve; they stage drafts with CMD propose.')
+               "At the start of each user request, before other work, run CMD start 'REQUEST' once, with the user's request in their own words on one line "
+               '(shorten a long one, and leave out quotation marks, secrets and <private> text). It opens the session, prints the notes that match, and says what the '
+               'last request changed and did not save. Those notes are the first search for the request, so search again only for something they leave out. Run CMD start without a request when no "Living Memory session=" line is left in your context, as after a compaction. '
+               'No hook can remind you when you finish, so save before your last message. Here --session is optional: CMD uses this session. Run each CMD as a command of '
+               'its own, with no pipe, && or redirect, so that it needs no approval. Subagents never run start, capture, update, confirm, check or resolve; they search and read, and stage drafts with CMD propose.')
 
 # The lines FALLBACK_PROTOCOL and fallback_usage() leave out, verbatim, behind `help TOPIC`: name -> (summary, text).
 TOPICS={

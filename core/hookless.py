@@ -2,13 +2,14 @@
 disableAllHooks, or the user's own disableAllHooks).
 
 No hook injects context or opens a session there, so two things stand in for SessionStart:
-- each bound folder's CLAUDE.local.md imports a context file rendered into the store (hookless/context/), which
-  repository.reconcile renders again after every write;
-- `alm start` (core/cli.py) runs the SessionStart logic and opens a turn for $CLAUDE_CODE_SESSION_ID.
+- each bound folder's CLAUDE.local.md imports a context file rendered into the store (hookless/context/), which a
+  background worker renders again after every write (schedule_refresh);
+- `alm start` (core/cli.py) runs the SessionStart logic and opens a turn for $CLAUDE_CODE_SESSION_ID. `alm start 'request'`,
+  run for each user request, also stands in for UserPromptSubmit (recall) and for the Stop of the request before it (close_request).
 integrations/setup.py claude turns the mode on (sync) and off (sync with enabled False). hookless/state.json records
 whether the mode is on and which folders are linked; everything here can be rebuilt by running setup again."""
 from __future__ import annotations
-import hashlib,os,re,subprocess
+import hashlib,os,re,subprocess,sys,time
 from pathlib import Path
 from .common import _entries,atomic_write,load_bindings,resolve_domain,retry_sharing
 from .paths import path_key
@@ -64,7 +65,7 @@ def render(root,prefix,bindings=None):
     domain=resolve_domain(prefix,bindings)
     if not domain:return None
     head=(f'{HEADING}\nLiving Memory writes this file for {Path(prefix).as_posix()} (domain {domain}) and rewrites it after every memory write. '
-          'Before other work, run CMD start: it opens a session, prints SESSION and gives fresher context.')
+          "At the start of each user request, run CMD start 'the request on one line': it opens a session, prints SESSION and gives fresher context and matching notes.")
     text,_,_=build_context(str(prefix),root,BUDGET,session=None)
     return _cap(head+'\n'+protocol(root,domain,'claude')+'\n'+(text or ''),HARD_CAP).rstrip('\n')+'\n'
 
@@ -81,8 +82,7 @@ def _write_context(root,prefix,bindings):
 
 def refresh(domain,root):
     """Render again the context files a write to domain can change: the linked folders of the domain and its neighbours,
-    or every linked folder after a write to a global domain. Called by repository.reconcile; never raises, and costs one
-    stat when hookless mode is off."""
+    or every linked folder after a write to a global domain. Never raises, and costs one stat when hookless mode is off."""
     try:
         if not enabled(root):return []
         from .common import global_domains
@@ -102,6 +102,127 @@ def refresh(domain,root):
         swallowed('hookless.refresh',exc,root)
         return []
 
+# The render after a write runs in a detached worker, as the vault overlay's does (core/sync.py): at most one worker per domain
+# runs and one waits. A waiting worker has not read the store yet, so a write that finds one waiting needs none of its own.
+REFRESH_WAIT=120
+_WORKER=('import sys;sys.path.insert(0,sys.argv[1]);from pathlib import Path;from core.hookless import refresh_worker;'
+         'refresh_worker(sys.argv[3],Path(sys.argv[2]))')
+
+def _refresh_lock(root,domain,kind):return Path(root)/'hooks'/f'hookless-{domain}.{kind}.lock'
+
+def schedule_refresh(domain,root):
+    """Hand refresh(domain, root) to a background worker, or run it here when background work is off or no worker can start.
+    Called by repository.reconcile and `alm start`; never raises, and costs one stat when hookless mode is off."""
+    try:
+        if not enabled(root):return 'off'
+        if not (os.environ.get('LIVING_MEMORY_NO_BACKGROUND') or os.environ.get('LIVING_MEMORY_MAINTENANCE_CHILD')):
+            from .common import file_lock
+            from .background import spawn_detached
+            try:
+                with file_lock(_refresh_lock(root,domain,'queued'),timeout=0):pass
+                argv=[sys.executable,'-I','-X','utf8','-c',_WORKER,str(Path(__file__).resolve().parents[1]),str(root),domain]   # -I: the temp folder is not an import path
+                spawn_detached(argv,env=dict(os.environ,LIVING_MEMORY_NO_BACKGROUND='1'))
+                return 'spawned'
+            except TimeoutError:return 'queued'
+            except OSError:pass
+        refresh(domain,root)
+        return 'done'
+    except Exception as exc:
+        from .logs import swallowed
+        swallowed('hookless.schedule_refresh',exc,root)
+        return 'failed'
+
+def refresh_worker(domain,root):
+    """The background worker: wait for a running render to finish and for writes to pause, then render from the store as it is
+    then. Returns what happened; never raises (the next write or `alm start` renders again)."""
+    from contextlib import ExitStack
+    from .common import file_lock
+    from .sync import OVERLAY_PROBE,_quiet
+    root=Path(root).resolve()
+    try:
+        with ExitStack() as running:
+            with ExitStack() as queued:
+                # A write's probe holds the lock for an instant and a waiting worker for seconds: wait out the probe.
+                try:queued.enter_context(file_lock(_refresh_lock(root,domain,'queued'),timeout=OVERLAY_PROBE))
+                except TimeoutError:return 'queued'
+                try:running.enter_context(file_lock(_refresh_lock(root,domain,'running'),timeout=REFRESH_WAIT))
+                except TimeoutError:return 'busy'
+                _quiet(root,domain)
+            refresh(domain,root)
+            return 'rendered'
+    except Exception as exc:
+        from .logs import swallowed
+        swallowed('hookless.refresh_worker',exc,root)
+        return 'failed'
+
+def cmd_domain(root,domain):
+    """The domain CMD names for Claude Code: none in hookless mode. `alm start` pins the session's domain and the folder gives it
+    before that, so CMD keeps one text in every project, which setup's allow rules match (integrations/setup.py allow_rules)."""
+    return None if enabled(root) else domain
+
+def track(root,session,cwd):
+    """Record when the request began and HEAD of the repository that holds cwd, in the fields the hooks use for a turn with shell
+    edits, so runtime.turn_changed finds the files changed since. A request that is still open keeps its beginning."""
+    from .common import git_root,head_oid
+    from .runtime import _update
+    repo=git_root(cwd)
+    head=head_oid(repo) if repo else None
+    def begin(s):
+        if s.get('shell'):return
+        s.update(shell=True,shell_started=time.time(),shell_repos=[repo.as_posix()] if repo else [],heads={repo.as_posix():head} if head else {})
+    _update(root,session,begin)
+
+def changed_files(root,state,domain,cwd,session):
+    """The files changed since the request began, as notes name them; none after a pull or checkout, which is not the agent's work."""
+    from .runtime import turn_changed
+    files,pulled,_=turn_changed(root,load_bindings(root),state,domain,cwd,session)
+    return [] if pulled else sorted(files)
+
+def close_request(root,session,cwd,state):
+    """End the request before this one as the Stop hook ends a turn, and return its reminder ('' when there is nothing to say).
+    The hook stays silent when files changed and nothing was saved, because the agent has just read its instructions; here no
+    hook spoke at all, so that case gets a line too."""
+    from .capture import status
+    from .runtime import _update,process
+    turns=state.get('open_turns') or []
+    domain=state.get('domain')
+    if not turns or not domain:return ''
+    files=changed_files(root,state,domain,cwd,session)
+    def touched(s):
+        s.update(mutating=True,edited=True)
+        for key in ('touched','touched_session'):s[key]=list(dict.fromkeys(list(s.get(key,[]))+files))[-200:]
+    if files:_update(root,session,touched)
+    saved=any(status(session,t,root) for t in turns)
+    text=process('claude','stop',{'session_id':session,'cwd':str(cwd),'hook_event_name':'Stop'},root).get('continue_reason') or ''
+    if text:   # it asks at once here, so there is no turn to release with a receipt
+        return 'Before this request: '+text.removeprefix('Living Memory: ').replace(f' Nothing durable: CMD capture-finalize --session {session}.',' Skip what is not durable.')
+    if saved or not files:return ''
+    _update(root,session,lambda s:s.update(touched=files))   # for a capture that answers the line below
+    more=f' and {len(files)-3} more' if len(files)>3 else ''
+    return (f"Before this request: {len(files)} file{'s' if len(files)>1 else ''} changed ({', '.join(files[:3])}{more}) and no note was saved. "
+            'If that work holds a decision, a cause, a fix or a constraint that a later session needs, save it now.')
+
+FILE_ARGS=('content_file','body_file','payload_file')
+
+def guard(root,args,cwd,domain):
+    """What the PreToolUse hook checks in an agent's alm command, for a Claude Code shell in hookless mode, where setup's allow rules
+    let reads and saves run without a prompt: no --include-hidden, and text only from a file in the project or the temp folder
+    (shell_guard.auto_allowed asks the user there; a command cannot ask, so it refuses)."""
+    if getattr(args,'include_private',False):
+        raise ValueError('--include-hidden is not available to agents; the user can run it in a terminal outside Claude Code.')
+    import tempfile
+    from .common import domain_prefixes
+    from .paths import is_within
+    bases=[Path(cwd).resolve(),Path(tempfile.gettempdir()).resolve()]+([Path('/tmp').resolve()] if os.name!='nt' else [])
+    bases+=domain_prefixes(domain,load_bindings(root)) if domain else []
+    for name in FILE_ARGS:
+        value=getattr(args,name,None)
+        if value is None or str(value)=='-':continue
+        path=Path(os.path.expandvars(str(value))).expanduser()
+        path=(path if path.is_absolute() else Path(cwd)/path).resolve()
+        if not any(is_within(path,base) for base in bases):
+            raise ValueError(f"file_outside_project: --{name.replace('_','-')} takes a file in the project or the temp folder: {value}")
+
 def _read_local(prefix):
     """(path, text with LF line ends, whether it had CRLF, whether it had a BOM, existed)."""
     path=Path(prefix)/LOCAL
@@ -115,8 +236,8 @@ def _write_local(path,text,crlf,bom):
 
 def block_for(root,target,domain):
     from .runtime import command
-    return (f'{BEGIN}\n{LEAD}this folder is bound to the domain {domain}. CMD = {command(root,domain)}. Before other work, run CMD start: '
-            f'it opens the session and prints the full context, also when the import below is not loaded.\n@{import_target(target)}\n{END}\n')
+    return (f"{BEGIN}\n{LEAD}this folder is bound to the domain {domain}. CMD = {command(root,cmd_domain(root,domain))}. At the start of each user request, run "
+            f"CMD start 'the request on one line': it opens the session and prints the context and matching notes, also when the import below is not loaded.\n@{import_target(target)}\n{END}\n")
 
 def link(prefix,block):
     """Put block (block_for) into prefix/CLAUDE.local.md and keep that file out of git. Returns linked, current, edited
@@ -178,6 +299,8 @@ def sync(root,enabled=True):
     previous=[p for p in state(root).get('linked',[]) if isinstance(p,str)]
     wanted=bound_prefixes(bindings) if enabled else []
     keys={path_key(p,resolve=False) for p in wanted}
+    if enabled and state(root).get('enabled') is not True:   # first: CMD in the files below follows the mode (cmd_domain)
+        atomic_write(root/STATE,canonical_json({'enabled':True,'linked':previous}))
     results={}
     for prefix in previous:
         if path_key(prefix,resolve=False) not in keys:results[prefix]=unlink(prefix)

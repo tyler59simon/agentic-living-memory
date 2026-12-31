@@ -1054,8 +1054,8 @@ def reconcile(domain, root=None, sync_overlay=True, skipped=None, full=False):
             from .sync import build_overlay, is_managed, schedule_overlay
             if is_managed(state["vault"]) and not schedule_overlay(domain, root):
                 build_overlay(domain, Path(state["vault"]), root, trigger="memory change")
-    # Hookless mode's context files (core/hookless.py), outside the lock: rendering reads the store like a session start does.
-    # refresh never raises, and costs one stat when hookless mode is off.
+    # Hookless mode's context files (core/hookless.py): a background worker renders them, because one takes as long as a session start.
+    # schedule_refresh never raises, and costs one stat when hookless mode is off.
     from . import hookless
-    hookless.refresh(domain, root)
+    hookless.schedule_refresh(domain, root)
 

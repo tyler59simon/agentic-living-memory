@@ -83,16 +83,35 @@ def store_rules(store):
         text='//'+drive[1].lower()+drive[2] if drive else '/'+posix
     return [f'Edit({text}/**)']
 
-def _claude_permissions(config,previous,wanted):
-    """(settings.json with the deny rules this setup added before taken out and wanted put in, the rules this setup owns now).
+# The commands hookless mode allows without a prompt (the user's choice of 2026-12-31): reads, everyday saves and the receipt that
+# says nothing was durable. Delete, merge, retag, replace, import and paid commands keep their prompt. core/hookless.py guard checks the arguments.
+ALLOW_VERBS=('start','search','read','ask','open','log','help','capture','update','confirm','check','resolve','capture-finalize')
+
+def allow_rules(store):
+    """Claude Code permission rules that let ALLOW_VERBS run without a prompt, or [] when CMD is not the bare `alm` launcher."""
+    from core.runtime import command
+    cmd=command(store)
+    if not cmd.startswith('alm '):return []
+    return [f'{shell}({cmd} {verb}{rest})' for shell in ('Bash','PowerShell') for verb in ALLOW_VERBS for rest in ('',' *')]
+
+def _claude_allow(config,previous,wanted):
+    """_claude_permissions for the allow rules. A rule the user took out of settings.json stays out, and stays recorded."""
+    perms=config.get('permissions')
+    now=(perms.get('allow') if isinstance(perms,dict) else None) or []
+    refused=[r for r in wanted if r in previous and r not in now]
+    config,added=_claude_permissions(config,previous,[r for r in wanted if r not in refused],'allow')
+    return config,added+refused
+
+def _claude_permissions(config,previous,wanted,kind='deny'):
+    """(settings.json with the rules of this kind that this setup added before taken out and wanted put in, the rules this setup owns now).
     A rule the user already had stays theirs: it is neither recorded nor removed later."""
     if not isinstance(config.get('permissions',{}),dict):return config,[]
     perms=dict(config.get('permissions') or {})
-    deny=[r for r in perms.get('deny') or [] if r not in previous]
-    added=[r for r in wanted if r not in deny]
-    deny+=added
-    if deny:perms['deny']=deny
-    else:perms.pop('deny',None)
+    rules=[r for r in perms.get(kind) or [] if r not in previous]
+    added=[r for r in wanted if r not in rules]
+    rules+=added
+    if rules:perms[kind]=rules
+    else:perms.pop(kind,None)
     out={k:v for k,v in config.items() if k!='permissions'}
     if perms:out['permissions']=perms
     return out,added
@@ -409,6 +428,8 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
             if harness=='claude':
                 # Hookless mode's stand-in for the PreToolUse guard: deny rules on the store. Only rules this setup added are recorded and removed.
                 updated,rules=_claude_permissions(updated,state.get('permissions') or [],_store_rules(store) if mode=='hookless' and not uninstall else [])
+                # In place of the hook's automatic approval: allow rules for reads and everyday saves.
+                updated,allowed=_claude_allow(updated,state.get('allow') or [],_store_rules(store,allow_rules) if mode=='hookless' and not uninstall else [])
         changes[config_name]=pretty(updated) if updated is not None else None
         if edited is not None:
             managed=pretty(managed_handlers(updated,harness)) if updated is not None else pretty({})
@@ -418,7 +439,7 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
     if config_name in changes and not uninstall:handler_state[config_name]=digest(canonical_json(managed_handlers(updated,harness)).encode())
     record={'schema':2,'files':owned,'handlers':handler_state,'instruction_hash':digest(block.encode())}
     if writing:record['writing_hash']=digest(WRITING_STYLE.encode())
-    if mode=='hookless':record.update(mode='hookless',forced=forced,permissions=rules)
+    if mode=='hookless':record.update(mode='hookless',forced=forced,permissions=rules,allow=allowed)
     changes[OWNERSHIP]=None if uninstall else canonical_json(record)
     summary={'harness':harness,'hooks':(harness!='factory' or enable_hooks) and mode=='hooks','package':str(ROOT),'interpreter':sys.executable,'sandbox':'unchanged','trust':'native user review required'}
     if adopted:summary['adopt']={name:_diff(name,*texts) for name,texts in adopted.items()}
@@ -431,7 +452,8 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
         summary['mode']=mode
         if mode=='hookless':
             summary['warning']=('; '.join(reasons)+', so setup installed hookless mode and no hooks. A bound project imports its '
-                                'Living Memory context through CLAUDE.local.md, and the agent runs `alm start` in each session; there is no automatic recall or save reminder. '
+                                'Living Memory context through CLAUDE.local.md, and the agent runs `alm start` for each request, which recalls notes and reports unsaved work. '
+                                +('' if allowed else 'The `alm` launcher is not first on PATH here, so setup added no allow rules and Claude Code can ask before each command; open a new terminal and run setup again. ')+
                                 'docs/INTEGRATION.md, Managed Claude Code, has the details.')
     if writing_warning:summary['warning']=' '.join(w for w in (summary.get('warning'),writing_warning+'.') if w)
     receipt=_write(home,harness,changes,uninstall,summary,read_set)
@@ -447,13 +469,13 @@ def setup(harness,home=None,enable_hooks=False,uninstall=False,adopt=False,hookl
             receipt['summary']['warning']=' '.join(w for w in (receipt['summary'].get('warning'),f'The project links for hookless mode were not all written ({exc}); run setup again.') if w)
     return receipt
 
-def _store_rules(store):
-    """The deny rules for the store hookless mode protects: the given one, else the configured one, else none (no store yet)."""
+def _store_rules(store,rules=store_rules):
+    """rules (store_rules or allow_rules) for the store hookless mode protects: the given one, else the configured one, else none (no store yet)."""
     try:
         if store is None:
             from core.storage import resolve_root
             store=resolve_root()[0]
-        return store_rules(store)
+        return rules(store)
     except (OSError,ValueError):return []
 
 # MCP-1: the opt-in MCP servers. Only `setup.py HARNESS --mcp` writes or removes them; a plain setup never touches them.

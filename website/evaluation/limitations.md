@@ -58,7 +58,7 @@ What a hook can do depends on the host. The [integration reference](../reference
 - **Compaction:** only Claude Code lets the hook steer the compaction summary. Antigravity CLI has no compaction, subagent or SessionEnd hook.
 - **Transcript reminders:** the Stop reminders that read the transcript (a verified fix, an approved plan) work only in Claude Code and Codex, the two transcript formats ALM reads.
 - **Live testing:** Claude Code and Codex are used live, and Antigravity CLI was checked live with agy 1.5.15. Factory and Copilot are tested against fixtures and vendor documents only.
-- **Managed hook locks:** where managed settings switch hooks off, Claude Code gets [hookless mode](../harnesses/claude-code.md#limits): the agent runs `alm start`, with no per-prompt recall or Stop reminder.
+- **Managed hook locks:** where managed settings switch hooks off, Claude Code gets [hookless mode](../harnesses/claude-code.md#limits): recall depends on the agent, which must run `alm start` for each request, and the reminder to save comes one request late.
 - **Wiring is not proof:** hook configuration alone does not show that the agent trusts and runs the hooks. Check the agent's `/hooks` view, then the last observed invocation in `alm doctor`.
 
 ## Model-backed features

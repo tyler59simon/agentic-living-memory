@@ -15,8 +15,15 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 - **Compose, dark mode:** `compose --theme light|dark|both`. In both themes, an HTML page has a button and starts in the mode of the reader's system, and a PDF or PNG gets a second file.
 - **Compose, a page grid:** a report, a design document and an architecture document set their blocks beside each other in columns, and no longer in one long column. ALM measures the blocks in a browser and picks the arrangement that fills the pages.
 
+- **Hookless mode, recall and reminders:** `alm start 'REQUEST'` gives the notes that match the request, and says what the request before it changed and did not save. The agent runs it once for each request. `--files auto` now works in hookless mode, and `--session` is optional there.
+- **Hookless mode, fewer prompts:** setup adds Claude Code allow rules for reads and everyday saves (`alm --json search`, `capture` and others). `delete`, `merge` and the paid commands get no rule. `alm upgrade` adds the rules to an existing hookless install.
+
 ### Changed
 
+- Hookless mode is faster: a save no longer waits while ALM renders the context file of each linked folder, and `alm start` builds the briefing once and prints it once.
+- `search` and `ask` are faster in a store without document folders, for every agent.
+- In a Claude Code shell in hookless mode, `alm` refuses `--include-hidden`, and refuses a `--content-file`, `--body-file` or `--payload-file` outside the project and the temp folder.
+- A hookless session starts the daily backup and cleanup, which only a hook started before.
 - `pdf suggest` offers the composed report first for "a report" or "an overview", or when the request names a reader. The `project` template is now called a notes printout, and a request for a printout still gets it.
 - `compose` reads the repo files, wiki pages and documents that `alm ask` searches, not only notes. A first call picks the files, and the result lists them in `files_used`. `--query`, `--tag` and `--type` still limit a document to notes.
 - A composed deck can hold two matching blocks on a slide, such as a response and its table of codes. Code can be marked as right or wrong, and numbered explanations belong to its lines.

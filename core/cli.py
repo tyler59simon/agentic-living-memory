@@ -138,7 +138,11 @@ def _file_args(args,domain,root,existing=()):
     """(files to store or None when unchanged, suggested files) from --file/--files and this turn's edits."""
     from .common import domain_prefixes,display_path
     if getattr(args,'files',None)=='auto' and not args.session:raise ValueError('--files auto needs --session')
-    touched=_session_state(root,args.session).get('touched',[]) if args.session else []
+    known=_session_state(root,args.session)
+    touched=known.get('touched',[])
+    if args.files=='auto' and known.get('hookless'):   # no hook saw the edits: ask git
+        from .hookless import changed_files
+        touched=list(dict.fromkeys([*touched,*changed_files(root,known,domain,args.cwd or os.getcwd(),args.session)]))
     if not args.file and not args.files:return None,[t for t in touched if t not in existing]
     prefixes=domain_prefixes(domain,load_bindings(root))
     files=[] if args.files=='none' else list(existing)
@@ -652,9 +656,12 @@ def _page_hits(root,domains,query,limit):
     """Pages of the document folders of these domains for search and ask, from the knowledge base (core/sources.py): best first within
     a domain, the domains in the order given. Hidden document folders are never indexed."""
     from . import sources
+    from .folder_policy import Policy
+    policy=Policy(root)
+    if policy.broken or not policy.entries:return []   # without a document folder the search would read every candidate and keep none
     pages=[]
     for domain in domains:
-        for h in sources.search(root,domain,query,limit,pages=True):
+        for h in sources.search(root,domain,query,limit,pages=True,policy=policy):
             rel=Path(h['file']).relative_to(h['folder']).as_posix() if Path(h['file']).is_relative_to(h['folder']) else h['path']
             try:revision=hashlib.sha256(Path(h['file']).read_bytes()).hexdigest()
             except OSError:revision=None
@@ -1515,6 +1522,7 @@ def build_parser():
         p=sub(name)
         p.add_argument('--session',help='Session ID (defaults to $CLAUDE_CODE_SESSION_ID when set; bare status shows store status)')
     p=sub('start')
+    p.add_argument('request',nargs='*',help="The user's request on one line: also gives the notes that match it, and says what the request before it changed and did not save")
     p.add_argument('--session',help='Session ID (defaults to $CLAUDE_CODE_SESSION_ID when set)')
     p=sub('capture-finalize')
     p.add_argument('--session',help='Session ID (defaults to $CLAUDE_CODE_SESSION_ID when set)')
@@ -1725,6 +1733,11 @@ def main(argv=None):
             if env_off():raise ValueError('memory_off: LIVING_MEMORY_OFF=1 is set in this environment; unset it to use Living Memory')
             if session and _session_state(root,session).get('off'):
                 raise ValueError('memory_off: Living Memory is off for this session; run alm on to use it again')
+        if os.environ.get(SESSION_ENV):
+            from . import hookless
+            if hookless.enabled(root):hookless.guard(root,args,cwd,domain)
+        # `alm start` opened this session (core/hookless.py), so a write needs no --session.
+        if cmd in RECEIPT_COMMANDS|{'capture'} and not args.session and _session_state(root,session).get('hookless'):args.session=session
         if cmd in SWITCH:
             result=_switch(root,cmd,session,domain)
             invocation['result']=result
@@ -1797,24 +1810,37 @@ def _hookless_sync(result,root):
     return result
 
 def _cmd_start(args,root,domain,cwd,session,subs):
-    """`alm start`: what the SessionStart hook does, for a Claude Code session that no hook of ours runs in (hookless mode,
-    core/hookless.py). It pins the session's domain, gives the session-start context and opens a turn, so capture and update
-    with --session work as they do under hooks."""
-    from .runtime import _update,open_turn,process
+    """`alm start ['request']`: what the hooks do, for a Claude Code session that no hook of ours runs in (hookless mode,
+    core/hookless.py). The first call, and any call without a request (after a compaction), pins the session's domain and gives
+    the session-start context. A request also gives what UserPromptSubmit gives (matching notes, a nudge to save a decision), after
+    the reminder about the request before it. Every call opens a turn, so capture and update work as they do under hooks."""
+    from . import hookless
+    from .runtime import _update,open_turn,process,schedule_housekeeping
     if not session:raise ValueError('no_session: start needs the Claude Code session ID ($CLAUDE_CODE_SESSION_ID); run it inside Claude Code or pass --session ID')
     known=_session_state(root,session)
     if known.get('harness') and not known.get('hookless'):
         raise ValueError('hooks_running: the Living Memory hooks started this session and already give its context; start is for Claude Code sessions without hooks')
-    result=process('claude','session-start',{'session_id':session,'cwd':str(cwd),'source':'startup','hook_event_name':'SessionStart'},root)
+    request=' '.join(' '.join(args.request).split())
+    payload={'session_id':session,'cwd':str(cwd)}
+    parts=[]
+    if request and known.get('hookless'):parts.append(hookless.close_request(root,session,cwd,known))
+    opened=known.get('hookless') and _session_domain(root,session)
+    if not (request and opened):
+        parts.insert(0,process('claude','session-start',dict(payload,source='startup',hook_event_name='SessionStart'),root).get('context') or '')
     turn=now()
-    _update(root,session,lambda s:(open_turn(s,turn),s.update(hookless=True)))
     bound=_session_state(root,session).get('domain')
-    context=result.get('context') or ''
+    if bound and request:parts.append(process('claude','user-prompt',dict(payload,turn_id=turn,prompt=request,hook_event_name='UserPromptSubmit'),root).get('context') or '')
+    else:_update(root,session,lambda s:open_turn(s,turn))
+    _update(root,session,lambda s:s.update(hookless=True))
     if bound:
-        from . import hookless
-        hookless.refresh(bound,root)
-        context=context.rstrip('\n')+f'\nLiving Memory session={session}\n'
-    return {'ok':True,'session':session,'turn':turn,'domain':bound,'context':context,'markdown':context or 'This folder is not bound to a Living Memory domain.'}
+        hookless.track(root,session,cwd)
+        if not opened:hookless.schedule_refresh(bound,root)
+        schedule_housekeeping(root)   # a session end does this under hooks
+        if not request:parts.append(f'Living Memory session={session}')
+        parts.append('Before you finish this request, save each durable fact it produced (CMD capture or CMD update); save nothing when there is none.')
+    context='\n'.join(p.strip('\n') for p in parts if p)
+    # The text goes out once: `markdown` is what a terminal shows, `context` what an agent reads from the JSON.
+    return {'ok':True,'session':session,'turn':turn,'domain':bound,'context' if args.json else 'markdown':context or 'This folder is not bound to a Living Memory domain.'}
 
 def _cmd_config(args,root,domain,cwd,session,subs):
     from . import settings
