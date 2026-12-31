@@ -1,4 +1,4 @@
-# Runs the full unittest suite on Python 3.11 and 3.15 on Windows, Linux and macOS, then installs the
+# Runs the full unittest suite on Python 3.13 and 3.15 on Windows, Linux and macOS, then installs the
 # package on each OS and drives the installed copy (CLI, every hook adapter, the `alm` launcher).
 # Run by hand (Actions > Python versions > Run workflow, or `gh workflow run python-versions.yml --ref BRANCH`), and by
 # release.yml, which passes `os` and `bootstrap-os` to run macOS apart from the jobs that gate publishing.
@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}   # a manual run has no inputs: every runner
-        python: ['3.11', '3.15']   # the oldest and newest supported versions (maintainer's choice, 2026-12-07); 3.13 runs in bootstrap-smoke
+        python: ['3.13', '3.15']   # the oldest and newest supported versions (maintainer's choice, 2026-12-31)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -137,13 +137,13 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          if /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info >= (3, 11))'; then
+          if /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info >= (3, 13))'; then
             export HOME="$RUNNER_TEMP/person39"
             mkdir -p "$HOME/.claude"
             python scripts/interactive_install_smoke.py --stdout result.json \
               --answer 'Use Python 3\.' 'Y' --answer 'Memory folder' '' --answer 'with pip now' 'n' --answer 'Project folder' '' \
-              --want 'needs Python 3.11' --want 'Living Memory is installed.' -- /usr/bin/python3 install.py
+              --want 'needs Python 3.13' --want 'Living Memory is installed.' -- /usr/bin/python3 install.py
             python -c "import json,sys; i=json.loads(open('result.json').read().strip().splitlines()[-1])['summary']['interpreter']; print(i); sys.exit(i.startswith(('/usr/bin/','/Library/Developer/')))"
           else
-            echo "/usr/bin/python3 is 3.11 or later here; nothing to offer"
+            echo "/usr/bin/python3 is 3.13 or later here; nothing to offer"
           fi

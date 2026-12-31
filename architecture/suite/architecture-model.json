@@ -29,7 +29,7 @@
     {
       "name": "alm command line",
       "description": "Every memory command; JSON when piped, text on a terminal",
-      "technology": "Python 3.11+, living_memory.py",
+      "technology": "Python 3.13+, living_memory.py",
       "id": "alm-cli",
       "type": "container",
       "parent_id": "agentic-living-memory",
@@ -134,7 +134,7 @@
     {
       "name": "Hook process",
       "description": "One short Python process per hook event; injects notes and guards tool calls, and fails open",
-      "technology": "Python 3.11+, standard library",
+      "technology": "Python 3.13+, standard library",
       "id": "hook-process",
       "type": "container",
       "parent_id": "agentic-living-memory",

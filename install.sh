@@ -29,7 +29,7 @@ fi
 # Versioned names first: macOS keeps Python 3.9 as /usr/bin/python3. install.py offers another Python when the one
 # chosen here cannot run Living Memory.
 python=
-for candidate in python3.15 python3.14 python3.13 python3.12 python3.11 /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
+for candidate in python3.15 python3.14 python3.13 /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
   if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys' >/dev/null 2>&1; then
     python=$(command -v "$candidate")
     break
@@ -37,9 +37,9 @@ for candidate in python3.15 python3.14 python3.13 python3.12 python3.11 /opt/hom
 done
 if [ -z "$python" ]; then
   if [ "$(uname)" = Darwin ]; then
-    fail "Living Memory needs Python 3.11 or later. Install it with:  brew install python@3.13  (or from python.org)" "Then run this installer again."
+    fail "Living Memory needs Python 3.13 or later. Install it with:  brew install python@3.13  (or from python.org)" "Then run this installer again."
   fi
-  fail "Living Memory needs Python 3.11 or later. Install it with your package manager, then run this installer again."
+  fail "Living Memory needs Python 3.13 or later. Install it with your package manager, from python.org or with:  uv python install 3.13" "Then run this installer again."
 fi
 
 fresh=

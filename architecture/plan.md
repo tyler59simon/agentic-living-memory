@@ -38,7 +38,7 @@ containers:
 - name: Hook process
   id: hook-process
   description: One short Python process per hook event; injects notes and guards tool calls, and fails open
-  technology: Python 3.11+, standard library
+  technology: Python 3.13+, standard library
   evidence: core/runtime.py:1120
   status: observed
   components:
@@ -75,7 +75,7 @@ containers:
 - name: alm command line
   id: alm-cli
   description: Every memory command; JSON when piped, text on a terminal
-  technology: Python 3.11+, living_memory.py
+  technology: Python 3.13+, living_memory.py
   evidence: core/cli.py:1546
   status: observed
   components:

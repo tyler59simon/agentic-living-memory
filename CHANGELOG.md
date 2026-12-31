@@ -4,6 +4,10 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ## [Unreleased]
 
+### Removed
+
+- **Python 3.11 and 3.12:** ALM now needs Python 3.13 to 3.15. An install that runs on an older Python keeps its version, and `alm upgrade` stops with the message that ALM needs Python 3.13. To upgrade it, install Python 3.13 or later. Then run `py install.py` (Windows) or `python3.13 install.py` in the checkout, which also rewires the hooks. If you use the MCP servers, run `integrations/setup.py HARNESS --mcp` with the same Python for each agent.
+
 ### Features
 
 - **Compose, one story:** `compose` now reads the notes before it plans. It settles the reader, the answer and the facts that every section must agree on, and gives each section one claim. A review then reads the whole document, and only the sections with a fault are written again. A fault that stays is named in `warnings`. Opus writes the brief and the review, so a document costs more than before.

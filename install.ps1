@@ -35,7 +35,7 @@ $almState = @{ code = 0 }   # the inner block sets it: its output stays on scree
         if ($LASTEXITCODE -eq 0) { $python = @('python') }
     }
     if (-not $python) {
-        Write-Host 'Living Memory needs Python 3.11 or later. Install it with:  winget install -e --id Python.Python.3.13'
+        Write-Host 'Living Memory needs Python 3.13 or later. Install it with:  winget install -e --id Python.Python.3.13'
         Write-Host 'Then open a new PowerShell window and run this installer again.'
         $almState.code = 1; return
     }

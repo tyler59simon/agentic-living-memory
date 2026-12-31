@@ -60,7 +60,7 @@ These limits decide whether ALM fits; the [limitations page](https://tyler59simo
 
 ## Install and use
 
-You need git and Python 3.11 to 3.15 with SQLite FTS5. One command installs everything. On Windows, in PowerShell:
+You need git and Python 3.13 to 3.15 with SQLite FTS5. One command installs everything. On Windows, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.ps1 | iex

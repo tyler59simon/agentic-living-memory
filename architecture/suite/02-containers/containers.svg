@@ -39,14 +39,14 @@
 <rect id="box-hook-process" x="1443.25" y="894" width="268" height="147" rx="6" stroke="#438dd5" fill="#edf6ff" stroke-width="1.5"/>
 <text x="1577.25" y="928" text-anchor="middle" font-size="15">Hook process</text>
 <text x="1577.25" y="946" text-anchor="middle" font-size="12">«container»</text>
-<text x="1577.25" y="964" text-anchor="middle" font-size="12">Python 3.11+, standard library</text>
+<text x="1577.25" y="964" text-anchor="middle" font-size="12">Python 3.13+, standard library</text>
 <text x="1577.25" y="983" text-anchor="middle" font-size="13">One short Python process per hook event;</text>
 <text x="1577.25" y="1002" text-anchor="middle" font-size="13">injects notes and guards tool calls, and</text>
 <text x="1577.25" y="1021" text-anchor="middle" font-size="13">fails open</text>
 <rect id="box-alm-cli" x="819.4999999999999" y="1346" width="245" height="128" rx="6" stroke="#438dd5" fill="#edf6ff" stroke-width="1.5"/>
 <text x="941.9999999999999" y="1380" text-anchor="middle" font-size="15">alm command line</text>
 <text x="941.9999999999999" y="1398" text-anchor="middle" font-size="12">«container»</text>
-<text x="941.9999999999999" y="1416" text-anchor="middle" font-size="12">Python 3.11+, living_memory.py</text>
+<text x="941.9999999999999" y="1416" text-anchor="middle" font-size="12">Python 3.13+, living_memory.py</text>
 <text x="941.9999999999999" y="1435" text-anchor="middle" font-size="13">Every memory command; JSON when</text>
 <text x="941.9999999999999" y="1454" text-anchor="middle" font-size="13">piped, text on a terminal</text>
 <rect id="box-mcp-server" x="1058.25" y="1107" width="271" height="147" rx="6" stroke="#438dd5" fill="#edf6ff" stroke-width="1.5"/>

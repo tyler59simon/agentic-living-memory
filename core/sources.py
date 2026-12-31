@@ -423,7 +423,7 @@ def walk(base,spec,deadline=None,ordered=True,policy=None):
             path=f'{rel}/{entry.name}' if rel else entry.name
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if not _enters(entry.name,folder) or skipped(path,True) or getattr(entry,'is_junction',bool)():continue
+                    if not _enters(entry.name,folder) or skipped(path,True) or entry.is_junction():continue
                     if policy is not None and not folder and policy.live(os.path.join(real,path)):continue   # a document folder's files are its own source's
                     if policy is not None and folder and (policy.live_entry(os.path.join(real,path)) or {}).get('domain',spec.get('domain'))!=spec.get('domain'):continue   # another domain's document folder: its own source
                     stack.append((path,level))  # not the scan's cached time: a folder's is updated lazily

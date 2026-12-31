@@ -32,7 +32,7 @@ class InstallFlow(StoreFixture):
         self.assertEqual(self.install.py_launcher_paths(listing),['C:\\Users\\me\\Python315\\python.exe','C:\\Program Files\\Python312\\python.exe','D:\\py\\python.exe'])
 
     def test_find_pythons_keeps_supported_versions_with_fts5_newest_first(self):
-        answers={'/x/old':(0,'3.9'),'/x/new':(0,'3.13'),'/x/newer':(0,'3.14'),'/x/nofts':(1,''),'/x/future':(0,'3.16'),'/x/odd':(0,'junk')}
+        answers={'/x/old':(0,'3.12'),'/x/new':(0,'3.13'),'/x/newer':(0,'3.14'),'/x/nofts':(1,''),'/x/future':(0,'3.16'),'/x/odd':(0,'junk')}
         def run(argv,**kw):return subprocess.CompletedProcess(argv,answers[argv[0]][0],answers[argv[0]][1]+'\n','')
         with patch.object(self.install.subprocess,'run',side_effect=run),patch.object(self.install.os.path,'realpath',side_effect=lambda p:p):
             found=self.install.find_pythons(['/x/old','/x/new','/x/nofts','/x/future','/x/odd','/x/newer','/x/new'])
@@ -40,7 +40,7 @@ class InstallFlow(StoreFixture):
 
     def gate(self,found,interactive=False,answer=''):
         out,err=io.StringIO(),io.StringIO()
-        with patch.object(self.install,'python_error',return_value='needs Python 3.11 or later; this is Python 3.9.'),\
+        with patch.object(self.install,'python_error',return_value='needs Python 3.13 or later; this is Python 3.9.'),\
              patch.object(self.install,'_interactive',return_value=interactive),patch('builtins.input',**({'side_effect':answer} if isinstance(answer,BaseException) else {'return_value':answer})),\
              patch.object(self.install.subprocess,'run',return_value=subprocess.CompletedProcess([],7)) as rerun,\
              patch('sys.argv',['install.py','--no-pdf']),contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):

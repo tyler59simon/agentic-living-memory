@@ -2,7 +2,7 @@
 
 ## Set up
 
-Python 3.11 to 3.15 with SQLite FTS5. There are no required runtime dependencies. `sqlite-vec` is optional (`pip install sqlite-vec==0.1.9`), and so is `pypdf` for PDF text in document folders (`pip install "pypdf>=6,<8"`, the `pdf` extra). Tests that need pypdf are skipped without it.
+Python 3.13 to 3.15 with SQLite FTS5. There are no required runtime dependencies. `sqlite-vec` is optional (`pip install sqlite-vec==0.1.9`), and so is `pypdf` for PDF text in document folders (`pip install "pypdf>=6,<8"`, the `pdf` extra). Tests that need pypdf are skipped without it.
 
 ## Dependencies
 

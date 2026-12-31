@@ -42,7 +42,7 @@ flowchart TD
 
 ## Constraints
 
-- **Python and SQLite:** Python 3.11 to 3.15 with SQLite FTS5.
+- **Python and SQLite:** Python 3.13 to 3.15 with SQLite FTS5.
 - **Standard library only in hooks and core:** each hook event starts a new Python process, and every third-party import that the project measured added 45 to 920 ms to that start ([CONTRIBUTING.md "Dependencies"](../reference/contributing.md#dependencies)).
 - **Optional extras stay out of the hook path:** `sqlite-vec` and `pypdf` are probed with `importlib.util.find_spec` and imported lazily. The one exception is that the prompt hook may load sqlite-vec's native `vec0` extension from the path `find_spec` gives, without importing the Python package.
 - **Hook output limits:** the prompt hook's context is capped at 9,000 characters, below Claude Code's 10,000-character hook limit.

@@ -28,7 +28,7 @@ These limits decide whether ALM fits; the [limitations page](../evaluation/limit
 - Nothing is erased automatically, and bound repositories are copied into the store unencrypted.
 - Recall is lexical unless you add the semantic model, some prompts still get unrelated notes, and saving is up to the agent.
 - Claude Code and Codex are used live; Copilot and Factory are tested against fixtures only.
-- It needs Python 3.11 to 3.15 with SQLite FTS5.
+- It needs Python 3.13 to 3.15 with SQLite FTS5.
 
 ## Quick install
 
@@ -48,7 +48,7 @@ These limits decide whether ALM fits; the [limitations page](../evaluation/limit
     curl -fsSL https://raw.githubusercontent.com/tyler59simon/agentic-living-memory/main/install.sh | sh
     ```
 
-The script checks for git and Python 3.11 or later. If one of them is not there, the script prints the command that installs it and stops. The commands are `winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`. Run the command, then run the installer again. The scripts never install git or Python themselves.
+The script checks for git and Python 3.13 or later. If one of them is not there, the script prints the command that installs it and stops. The commands are `winget install -e --id Git.Git`, `winget install -e --id Python.Python.3.13`, `xcode-select --install` or `brew install python@3.13`. Run the command, then run the installer again. The scripts never install git or Python themselves.
 
 The repository goes to `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.local/lib/agentic-living-memory-src` elsewhere, checked out on the `latest` branch, which points at the newest release. A second run updates that clone to the newest release. `ALM_SOURCE_DIR` chooses another folder, and `ALM_REF` names a branch or tag to install instead.
 
@@ -72,7 +72,7 @@ It does the same as the quick install from here on.
 
 ## What the installer asks
 
-1. **Python, only when needed.** The Python that runs `install.py` can be older than 3.11, or its SQLite can have no FTS5. Then the installer looks for a Python that works and asks `Use Python 3.13 at PATH for Living Memory? [Y/n]`. On Windows it looks in the list of the `py` launcher. On macOS it looks for `python3.11` to `python3.15`, Homebrew and python.org builds. That Python is the one the hooks use.
+1. **Python, only when needed.** The Python that runs `install.py` can be older than 3.13, or its SQLite can have no FTS5. Then the installer looks for a Python that works and asks `Use Python 3.13 at PATH for Living Memory? [Y/n]`. On Windows it looks in the list of the `py` launcher. On macOS it looks for `python3.13` to `python3.15`, Homebrew and python.org builds. That Python is the one the hooks use.
 2. **The memory folder.** The first install suggests `~/LivingMemory`; press Enter or type another absolute local folder. The choice goes to `~/.config/agentic-living-memory/config.json`. An existing valid store is connected, never merged with another.
 3. **PDF text.** Whether to install the optional `pypdf` package, which reads PDF files in document folders.
 4. **A project to bind.** A project folder gets memory only once it is bound to a domain. If you run the installer inside a git repository, it suggests that repository. Press Enter to accept it, and Enter again for the domain name it suggests. Type `-` to skip. The installer asks only while no folder is bound yet.
@@ -171,8 +171,8 @@ From 1.1.0 or earlier, run `alm upgrade --rewire`. The older command rewires onl
 
 Then restart the agent sessions that are open. A store schema change is a separate step, `alm migrate --schema`. Within 2.x, notes, store configuration and the `--json` results stay compatible; see [Versions and compatibility](../reference/installation.md#versions-and-compatibility).
 
-!!! note "Python 3.10 installs"
-    An install recorded with Python 3.10 cannot upgrade itself. Run the checkout's `install.py` with a supported Python instead (`py install.py` or `python3 install.py`), which also rewires the hooks to it.
+!!! note "Installs on Python 3.12 or older"
+    An install recorded with Python 3.12 or older cannot upgrade itself. Run the checkout's `install.py` with a supported Python instead (`py install.py` or `python3 install.py`), which also rewires the hooks to it. If you registered the MCP servers, run `integrations/setup.py HARNESS --mcp` with that Python too.
 
 ## When something goes wrong
 

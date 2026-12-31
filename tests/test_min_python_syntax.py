@@ -1,7 +1,8 @@
-"""The package supports Python 3.11, but the suite runs on newer versions. Python 3.12 (PEP 701) lets an f-string reuse its own
-quote inside a replacement field, which is a SyntaxError on 3.11. This test finds such f-strings with the tokenizer.
+"""The package supports Python 3.13, but the suite often runs on a newer version. This test parses every file with the grammar of 3.13.
+install.py also has to run on the older Python that it refuses, where an f-string cannot reuse its own quote or hold a backslash in an
+expression, so the tokenizer looks for such f-strings there.
 It also keeps the core and hook modules that were unpacked to one statement per line from gaining top-level semicolons again."""
-import sys,tokenize,unittest
+import re,sys,tokenize,unittest
 from pathlib import Path
 import io
 import ast
@@ -45,12 +46,32 @@ def reused_quotes(path):
             elif tok.type==tokenize.STRING and stack and (_quote(tok.string)==stack[-1] or '\\' in tok.string):found.append((tok.start[0],tok.line.strip()[:120]))
     return found
 
-@unittest.skipIf(sys.version_info<(3,12),'the tokenizer reports f-string parts from Python 3.12')
+def newer_syntax(source):
+    """What the grammar of the oldest supported Python refuses in a source text, else None."""
+    from install import MIN_PYTHON
+    try:ast.parse(source,feature_version=MIN_PYTHON)
+    except SyntaxError as exc:return f'line {exc.lineno}: {exc.msg}'
+
 class MinPythonSyntax(unittest.TestCase):
-    def test_no_fstring_reuses_its_quote(self):
+    def test_every_file_parses_on_the_oldest_python(self):
         files=[p for p in ROOT.rglob('*.py') if not any(part in {'.git','node_modules','.venv','__pycache__'} for part in p.parts)]
-        bad=[f'{p.relative_to(ROOT)}:{line}: {text}' for p in files for line,text in reused_quotes(p)]
-        self.assertEqual(bad,[],'f-strings that need Python 3.12:\n'+'\n'.join(bad))
+        bad={p.relative_to(ROOT).as_posix():found for p in files if (found:=newer_syntax(p.read_text(encoding='utf-8-sig')))}
+        self.assertEqual(bad,{});self.assertGreater(len(files),100)
+
+    @unittest.skipIf(sys.version_info<(3,14),'an older parser knows no newer syntax')
+    def test_newer_syntax_is_found(self):
+        for source in ('try:\n    pass\nexcept A, B:\n    pass\n','x=t"{a}"\n'):self.assertIn('Python 3.14',newer_syntax(source) or '')
+
+    def test_the_oldest_version_is_the_same_everywhere(self):
+        from install import MIN_PYTHON
+        oldest='%d.%d'%MIN_PYTHON;read=lambda name:(ROOT/name).read_text(encoding='utf-8')
+        self.assertIn(f'requires-python = ">={oldest},',read('pyproject.toml'))
+        for name in ('install.sh','install.ps1'):self.assertEqual(set(re.findall(r'needs Python ([\d.]+) or later',read(name))),{oldest},name)
+        self.assertEqual(min(re.findall(r'\bpython3\.(\d+)\b',read('install.sh')),key=int),oldest.split('.')[1])
+        self.assertIn(f"python: ['{oldest}', ",read('.github/workflows/python-versions.yml'))
+
+    def test_the_installer_runs_on_an_older_python(self):
+        self.assertEqual(reused_quotes(ROOT/'install.py'),[])
 
     def test_the_check_finds_one(self):
         import tempfile

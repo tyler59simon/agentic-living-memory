@@ -8,7 +8,7 @@ Commands here use `python` for the interpreter you test with: `py -3.15` (or ano
 
 Run `python scripts/run_tests.py` from the project: it runs the unittest suite in parallel worker processes (`-j N`, default 8) balanced by `tests/timings.json`. `python -m unittest discover -s tests -v` runs the same tests in one process.
 
-To test Python 3.11 and 3.15 on Windows, Linux and macOS, start the manual "Python versions" GitHub Actions workflow (`.github/workflows/python-versions.yml`): `gh workflow run python-versions.yml --ref BRANCH`. The same workflow:
+To test Python 3.13 and 3.15 on Windows, Linux and macOS, start the manual "Python versions" GitHub Actions workflow (`.github/workflows/python-versions.yml`): `gh workflow run python-versions.yml --ref BRANCH`. The same workflow:
 
 - installs the package with `install.py` on a fresh runner of each OS and drives the installed copy with `scripts/installed_smoke.py` (CLI, Codex hooks and the `alm` launcher) and `scripts/simulate.py --package` (every hook adapter);
 - runs `install.ps1` and `install.sh` on fresh Windows and macOS runners in its `bootstrap-smoke` job.

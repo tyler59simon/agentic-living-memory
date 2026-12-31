@@ -1,6 +1,6 @@
 # Direct installation
 
-Agentic Living Memory (ALM) needs git and Python 3.11 to 3.15 with SQLite FTS5. On Windows, building the `alm.exe` launcher also needs pip, which python.org and winget installs include. Commands in this guide are written for Windows, where `py` picks your newest Python 3 (`py -3.13` picks a version); on macOS and Linux see below.
+Agentic Living Memory (ALM) needs git and Python 3.13 to 3.15 with SQLite FTS5. On Windows, building the `alm.exe` launcher also needs pip, which python.org and winget installs include. Commands in this guide are written for Windows, where `py` picks your newest Python 3 (`py -3.13` picks a version); on macOS and Linux see below.
 
 The quickest install is one command, which clones the repository and runs `install.py` from it (see [Install](../website/getting-started/install.md)):
 
@@ -13,7 +13,7 @@ They clone into `%LOCALAPPDATA%\agentic-living-memory-src` on Windows and `~/.lo
 
 The scripts install the newest release from the `latest` branch. They check out `latest` in a new clone, and in a clone that an earlier version of the scripts left detached at a release tag. They pull a clone on a branch with `git pull --ff-only`. If the repository has no `latest` branch, they check out the newest `vX.Y.Z` tag instead, but not a pre-release such as `v1.1.0-rc1`. If there is no tag either, a new clone stays on the default branch. `ALM_REF` names a branch or tag to install instead.
 
-From a clone, run `py install.py`. Before it imports anything, it checks the Python that runs it. It refuses a Python older than 3.11 with `python_version`, and a SQLite without FTS5 with `sqlite_fts5`. Then it looks for a Python that works. On Windows it uses the `py -0p` list. On other systems it looks for `python3.15` to `python3.11` on PATH, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` and python.org builds.
+From a clone, run `py install.py`. Before it imports anything, it checks the Python that runs it. It refuses a Python older than 3.13 with `python_version`, and a SQLite without FTS5 with `sqlite_fts5`. Then it looks for a Python that works. On Windows it uses the `py -0p` list. On other systems it looks for `python3.15` to `python3.13` on PATH, `/opt/homebrew/bin/python3`, `/usr/local/bin/python3` and python.org builds.
 
 At a terminal, it asks whether to use the newest Python it found, and then runs itself again with that Python. Without a terminal, the error names the command to run. If it found no Python, the error tells you how to install one.
 
@@ -79,7 +79,7 @@ When the checkout has fetched a `latest` newer than the installed commit, each s
 
 To install work that is not released yet, run `install.py` from your checkout. A store schema change is still the separate `migrate --schema` step.
 
-An install recorded with Python 3.10 cannot upgrade itself: `alm upgrade` runs the new `install.py` with that interpreter, which refuses it (`python_version`). Run the checkout's installer with a supported Python instead, which also rewires the hooks to it: `py install.py` on Windows, `python3 install.py` elsewhere.
+An install recorded with Python 3.12 or older cannot upgrade itself: `alm upgrade` runs the new `install.py` with that interpreter, which refuses it. Run the checkout's installer with a supported Python instead, which also rewires the hooks to it: `py install.py` on Windows, `python3 install.py` elsewhere. The MCP servers also keep the old Python. If you registered them, run `integrations/setup.py HARNESS --mcp` from the checkout with the new Python for each agent.
 
 ## Versions and compatibility
 
@@ -103,7 +103,7 @@ These can change in any release:
 - **Hook wiring and the instruction blocks:** `integrations/setup.py` writes them. It also writes the Writing style block, and the `CLAUDE.local.md` block and `hookless/` folder that Claude Code hookless mode adds. `alm upgrade` brings the wiring of each agent you wired before up to date; with `--no-rewire` it lists the `integrations/setup.py HARNESS --hooks` commands instead.
 - **Derived files:** the SQLite indexes and their format version, the file hashes in `.cache/` and the wiki pages in `.views/` are rebuilt from the notes.
 - **MCP protocol revisions:** the revisions the servers speak follow the MCP specification; new ones are added as it changes.
-- **Python versions:** the supported range (now 3.11 to 3.15) follows the Python release cycle; `CHANGELOG.md` names each change.
+- **Python versions:** the supported range (now 3.13 to 3.15) follows the Python release cycle; `CHANGELOG.md` names each change.
 
 A change that breaks something in the first list waits for 3.0.0. It comes with a migration or export steps, and a `CHANGELOG.md` entry.
 
@@ -140,7 +140,7 @@ Credits: the Behavior section is from [forrestchang/andrej-karpathy-skills](http
 ## Troubleshooting the install
 
 - **No git or Python:** the quick-install scripts print the command that installs it and stop. On Windows: `winget install -e --id Git.Git` or `winget install -e --id Python.Python.3.13`, then open a new PowerShell window so the new commands are found. On macOS: `xcode-select --install` for git, `brew install python@3.13` (or python.org) for Python.
-- **`python_version` or `sqlite_fts5`:** the Python that ran `install.py` is older than 3.11 or its SQLite lacks FTS5. The error names a Python that works and the command to run with it. If there is none, the error tells you how to install one. python.org, winget and Homebrew builds all have FTS5.
+- **`python_version` or `sqlite_fts5`:** the Python that ran `install.py` is older than 3.13 or its SQLite lacks FTS5. The error names a Python that works and the command to run with it. If there is none, the error tells you how to install one. python.org, winget and Homebrew builds all have FTS5.
 - **`install_refused`:** a refusal with its reason, for example an unattended run with no store configured and no `--location`.
 - **`alm` is not found:** open a new terminal; running ones keep their old PATH. On macOS with zsh, the PATH line goes to `~/.zprofile`. Login shells read that file, and Terminal and iTerm start login shells. A shell that reads only `~/.zshrc` needs the same line there. On Linux, a non-login bash reads `~/.bashrc` instead (see [The `alm` command](#the-alm-command)). In the meantime the full command works: `py %LOCALAPPDATA%\agentic-living-memory\app\living_memory.py` or `python3 ~/.local/lib/agentic-living-memory/app/living_memory.py`.
 - **The summary says `not on PATH`:** the install could not add `~/.local/bin` to your PATH. Add the folder or line the warning names, or run the launcher by its full path. Agents are not affected.

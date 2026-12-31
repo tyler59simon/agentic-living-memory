@@ -56,13 +56,13 @@ flowchart TD
 
 ## Requirements
 
-- **Python:** 3.11 to 3.15 (`requires-python = ">=3.11,<3.16"` in `pyproject.toml`). The interpreter that runs `install.py` is the one the hooks use.
+- **Python:** 3.13 to 3.15 (`requires-python = ">=3.13,<3.16"` in `pyproject.toml`). The interpreter that runs `install.py` is the one the hooks use.
 - **SQLite FTS5:** the `sqlite3` module of that Python must have FTS5. The installer checks it, and `alm doctor` reports `FTS5: yes` or `no`.
 - **git:** the installers clone the repository, and `alm upgrade` pulls it.
 - **Packages:** none required. The core and hooks use only the standard library. On Windows, building the `alm.exe` launcher needs pip, which python.org and winget installs include.
 - **Optional:** `pypdf` for PDF text in document folders, `sqlite-vec` for native vector search, and a one-time 130 MB model download for semantic search.
 
-On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is older than 3.11. The installer looks for a newer Python from Homebrew or python.org and offers to use it. If it finds none, it tells you to run `brew install python@3.13`.
+On macOS, `/usr/bin/python3` (from Xcode's Command Line Tools) is older than 3.13. The installer looks for a newer Python from Homebrew or python.org and offers to use it. If it finds none, it tells you to run `brew install python@3.13`.
 
 ## Next
 

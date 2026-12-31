@@ -107,11 +107,11 @@ class Delivery(StoreFixture):
         done=type('Done',(),{'returncode':0,'stdout':'','stderr':''})
         with patch.object(install.subprocess,'run',lambda argv,**kw:ran.append(argv) or done()):install.wire_harnesses([step])
         self.assertEqual(ran[0][2:],['factory'])
-    def test_install_refuses_python_older_than_3_11(self):
+    def test_install_refuses_python_older_than_3_13(self):
         import install
-        self.assertIsNone(install.python_error((3,11)));self.assertIsNone(install.python_error((3,15,1)))
-        self.assertIn('Python 3.11 or later; this is Python 3.10',install.python_error((3,10,14)))
-        self.assertIn('--wire-all',install.python_error((3,10)))
+        self.assertIsNone(install.python_error((3,13)));self.assertIsNone(install.python_error((3,15,1)))
+        self.assertIn('Python 3.13 or later; this is Python 3.12',install.python_error((3,12,9)))
+        self.assertIn('--wire-all',install.python_error((3,12)))
     def test_importing_install_on_old_python_does_not_exit(self):
         import importlib,install
         with patch.object(sys,'version_info',(3,10,14,'final',0)):importlib.reload(install)   # doctor, undo and upgrade import it

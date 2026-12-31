@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-MIN_PYTHON = (3, 11)
+MIN_PYTHON = (3, 13)
 
 
 def python_error(version=None):
@@ -59,7 +59,7 @@ def py_launcher_paths(listing):
 
 def _python_candidates():
     """Interpreter paths worth probing, newest first where the order is known: the py launcher's list on Windows; elsewhere
-    python3.15 to python3.11 on PATH, then Homebrew and python.org builds (macOS keeps an older python3 in /usr/bin)."""
+    python3.15 to python3.13 on PATH, then Homebrew and python.org builds (macOS keeps an older python3 in /usr/bin)."""
     if os.name == 'nt':
         try:
             listing = subprocess.run(['py', '-0p'], capture_output=True, text=True, timeout=30).stdout
@@ -75,7 +75,7 @@ def _python_candidates():
 
 
 def find_pythons(candidates=None):
-    """[(version, path)] for each other interpreter that can run Living Memory (3.11 to 3.15, SQLite with FTS5), newest first."""
+    """[(version, path)] for each other interpreter that can run Living Memory (3.13 to 3.15, SQLite with FTS5), newest first."""
     here = os.path.normcase(os.path.realpath(sys.executable))
     seen, usable = {here}, []
     for path in _python_candidates() if candidates is None else candidates:
@@ -114,7 +114,8 @@ def _python_hint():
         return 'Install one with `winget install -e --id Python.Python.3.13` (or from python.org), then run install.py again.'
     if sys.platform == 'darwin':
         return 'Install one with `brew install python@3.13` (or from python.org), then run install.py again.'
-    return 'Install Python 3.11 or later with your package manager, then run install.py again.'
+    return ('Install Python %d.%d or later with your package manager, from python.org or with `uv python install %d.%d`, then run install.py again.'
+            % (MIN_PYTHON * 2))
 
 
 def interpreter_gate(found=None):
