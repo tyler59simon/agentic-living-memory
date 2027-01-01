@@ -5,13 +5,17 @@ Runs on a temporary copy of the store (the store itself is never touched) and re
   coverage   the share of the knowledge base's files with a current digest, per source and kind (test files apart)
   citations  the share of `path:line` citations in current digests that point at what the text says (core/citations.py)
   facts      exact-answer questions written from the source: `captured` (a note about the file holds the answer), `prompt`
-             (the prompt hook's note lines hold it) and `read` (the hint of a read of the file holds it)
+             (the prompt hook's note lines hold it) and `read` (the hint of a read of the file holds it). `missed` says why a
+             captured answer did not reach the prompt: `no_note` (no note was shown), `other_note` (only notes about other
+             files) or `wrong_part` (a note about the file, without the answer)
+  ordinary   prompts that no digest answers: how many of them get one anyway
   lookups    with --transcripts DIR: file reads and searches per Claude Code session, and reads of a file that an earlier session
              read too. Counts only. Tasks differ between sessions, so this is a trend and not proof.
 
-    py -3.15 evaluation/eval_specificity.py [--root STORE] [--questions FILE] [--split dev|holdout] [--transcripts DIR [--days 30]] [--json]
+    py -3.15 evaluation/eval_specificity.py [--root STORE] [--questions FILE ...] [--split dev|holdout] [--transcripts DIR [--days 30]] [--json]
 
-Questions: {"domain", "repo", "questions": [{"q", "file", "source", "answer": [regex, ...], "split"}]}. `source` is text the file
+Questions: {"domain", "repo", "questions": [{"q", "file", "source", "answer": [regex, ...], "split", "form"}]}, one file for each
+repository. `form` is `question` or `task` (a work request that needs the fact); a file without it holds questions. `source` is text the file
 must hold, so a question whose fact changed is reported and not scored. Every regex of `answer` must match within WINDOW characters."""
 from __future__ import annotations
 import argparse,json,re,shutil,sys,tempfile,time
@@ -20,7 +24,9 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'evaluation'))
 
-QUESTIONS=ROOT/'evaluation'/'fixtures'/'specific_questions.json'
+FIXTURES=ROOT/'evaluation'/'fixtures'
+QUESTIONS=(FIXTURES/'specific_questions.json',FIXTURES/'specific_questions_asp.json')
+ORDINARY=FIXTURES/'ordinary_prompts.json'
 WINDOW=120
 
 def holds(text,patterns):
@@ -76,14 +82,23 @@ def read_hint(root,path,cwd,session):
     from core import runtime
     return runtime.process('claude','pre-tool-use',{'cwd':str(cwd),'session_id':session,'tool_name':'Read','tool_input':{'file_path':str(path)}},root).get('context') or ''
 
+def repo_folder(root,spec):
+    from core.common import domain_prefixes,load_bindings
+    base=next((p/spec['repo'] for p in domain_prefixes(spec['domain'],load_bindings(root)) if (p/spec['repo']).is_dir()),None)
+    if base is None:raise ValueError(f"no folder {spec['repo']} under the folders bound to {spec['domain']}")
+    return base
+
+def missed(captured,prompt,about,shown):
+    """Why a captured answer did not reach the prompt, or None."""
+    if prompt or not captured:return None
+    return 'wrong_part' if set(about)&set(shown) else 'other_note' if shown else 'no_note'
+
 def facts(root,spec,split=None):
     from core import runtime
-    from core.common import domain_prefixes,load_bindings
     from core.notes import short_ref
     from core.repository import inventory
-    domain,bindings=spec['domain'],load_bindings(root)
-    base=next((p/spec['repo'] for p in domain_prefixes(domain,bindings) if (p/spec['repo']).is_dir()),None)
-    if base is None:raise ValueError(f"no folder {spec['repo']} under the folders bound to {domain}")
+    domain=spec['domain']
+    base=repo_folder(root,spec)
     notes=[n for n in inventory(domain,root) if n.get('status','active')=='active']
     rows=[];outdated=[]
     for number,q in enumerate(spec['questions']):
@@ -96,13 +111,26 @@ def facts(root,spec,split=None):
         about={short_ref(domain,n['id']):n for n in notes if stored in (n.get('files') or [])+[s['path'] for s in n.get('sources') or []] or q['file'] in (n.get('body') or '')}
         text,_,_=runtime.context(str(base),q['q'],root,domain)
         shown=hit_blocks(text)
-        rows.append({'q':q['q'],'file':q['file'],'split':q.get('split'),
-                     'captured':any(holds(n.get('body'),q['answer']) for n in about.values()),
-                     'prompt':any(holds(t,q['answer']) for r,t in shown.items() if r in about),
+        captured=any(holds(n.get('body'),q['answer']) for n in about.values())
+        prompt=any(holds(t,q['answer']) for r,t in shown.items() if r in about)
+        rows.append({'q':q['q'],'file':q['file'],'split':q.get('split'),'form':q.get('form','question'),'captured':captured,'prompt':prompt,
+                     'missed':missed(captured,prompt,about,shown),
                      'read':holds(read_hint(root,file,base,f'eval-specific-{number}'),q['answer'])})
-    def score(part):return {'questions':len(part),**{k:ratio(sum(r[k] for r in part),len(part)) for k in ('captured','prompt','read')}}
-    return {**score(rows),'by_split':{s:score([r for r in rows if r['split']==s]) for s in sorted({r['split'] for r in rows if r['split']})},
-            'outdated':outdated,'rows':rows}
+    def score(part):
+        return {'questions':len(part),**{k:ratio(sum(r[k] for r in part),len(part)) for k in ('captured','prompt','read')},
+                'missed':dict(Counter(r['missed'] for r in part if r['missed']))}
+    groups=lambda key:{s:score([r for r in rows if r[key]==s]) for s in sorted({r[key] for r in rows if r[key]})}
+    return {**score(rows),'by_split':groups('split'),'by_form':groups('form'),'outdated':outdated,'rows':rows}
+
+def ordinary(root,spec):
+    """Prompts that no digest answers, and how many of them get a digest in the prompt context."""
+    from core import runtime
+    from core.notes import short_ref
+    from core.repository import inventory
+    base=repo_folder(root,spec)
+    digests={short_ref(spec['domain'],n['id']) for n in inventory(spec['domain'],root) if n.get('sources')}
+    got=[q for q in spec['prompts'] if digests&set(hit_blocks(runtime.context(str(base),q,root,spec['domain'])[0]))]
+    return {'prompts':len(spec['prompts']),'with_digest':len(got),'which':got}
 
 READERS=re.compile(r'(?:^|[;&|(]\s*)(?:cat|sed\s+-n|head|tail|grep|egrep|rg|less|nl|awk|Get-Content|gc|Select-String|sls|findstr)\b',re.I)
 MEMORY=re.compile(r'(?:^|[;&|(]\s*)(?:& )?(?:alm\b|\S*living_memory\.py)',re.I)
@@ -139,7 +167,7 @@ def lookups(folder,days):
     return {'sessions':len(sessions),'days':days,'median_lookups':mid('lookups'),'median_memory_calls':mid('memory'),
             'reads':reads,'reread_share':ratio(sum(c['reread'] for c in sessions),reads)}
 
-def evaluate(store,spec,split=None):
+def evaluate(store,specs,split=None,plain=None):
     """The report for a store, measured on a temporary copy."""
     from unittest.mock import patch
     from eval_retrieval import COPY_SKIP
@@ -152,8 +180,10 @@ def evaluate(store,spec,split=None):
         root=root.resolve()
         with patch.dict('os.environ',{'LIVING_MEMORY_ROOT':str(root),'LIVING_MEMORY_NO_BACKGROUND':'1'}):
             for domain in sorted(d.name for d in (root/'domains').iterdir()):refresh_stale(domain,root)
-            rebuild_index(spec['domain'],root)   # the copied index names the original note files, which the read hint refuses
-            try:return {'coverage':coverage(root,spec['domain']),'citations':citations(root,spec['domain']),'facts':facts(root,spec,split)}
+            domain=specs[0]['domain']
+            for name in {s['domain'] for s in specs}:rebuild_index(name,root)   # the copied index names the original note files, which the read hint refuses
+            try:return {'coverage':coverage(root,domain),'citations':citations(root,domain),'facts':{s['repo']:facts(root,s,split) for s in specs},
+                        **({'ordinary':ordinary(root,plain)} if plain else {})}
             finally:semantic._unload()   # Windows cannot delete a mapped model file
     finally:shutil.rmtree(folder,ignore_errors=True)
 
@@ -161,19 +191,22 @@ def render(report):
     out=['Coverage (test files left out)']
     for source,row in report['coverage'].items():out.append(f"  {source}: {row['current']} of {row['files']} files have a current digest ({row['share']})")
     c=report['citations'];out.append(f"Citations: {c['ok']} hold, {c['wrong']} wrong, {c['unchecked']} not checked; accuracy {c['accuracy']} over {c['digests']} digests (median {c['median_chars']} characters)")
-    f=report['facts']
-    for name,row in [('all',f),*f['by_split'].items()]:out.append(f"Facts {name}: {row['questions']} questions, captured {row['captured']}, prompt {row['prompt']}, read {row['read']}")
-    if f['outdated']:out.append(f"  not scored, the source changed: {'; '.join(f['outdated'])}")
+    for repo,f in report['facts'].items():
+        for name,row in [('all',f),*f['by_split'].items(),*(f['by_form'].items() if len(f['by_form'])>1 else ())]:
+            out.append(f"Facts {repo} {name}: {row['questions']} prompts, captured {row['captured']}, prompt {row['prompt']}, read {row['read']}, missed {json.dumps(row['missed'])}")
+        if f['outdated']:out.append(f"  not scored, the source changed: {'; '.join(f['outdated'])}")
+    if 'ordinary' in report:out.append(f"Ordinary prompts: {report['ordinary']['with_digest']} of {report['ordinary']['prompts']} get a digest")
     if 'lookups' in report:out.append('Lookups: '+json.dumps(report['lookups']))
     return '\n'.join(out)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    p.add_argument('--root');p.add_argument('--questions',type=Path,default=QUESTIONS);p.add_argument('--split',choices=('dev','holdout'))
+    p.add_argument('--root');p.add_argument('--questions',type=Path,nargs='+',default=list(QUESTIONS));p.add_argument('--split',choices=('dev','holdout'))
     p.add_argument('--transcripts');p.add_argument('--days',type=int,default=30);p.add_argument('--json',action='store_true')
     a=p.parse_args(argv)
     from core.storage import resolve_root
-    report=evaluate(resolve_root(a.root)[0],json.loads(a.questions.read_text(encoding='utf-8')),a.split)
+    load=lambda path:json.loads(path.read_text(encoding='utf-8'))
+    report=evaluate(resolve_root(a.root)[0],[load(q) for q in a.questions],a.split,load(ORDINARY))
     if a.transcripts:report['lookups']=lookups(a.transcripts,a.days)
     print(json.dumps(report,indent=1) if a.json else render(report))
     return report

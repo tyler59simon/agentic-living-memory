@@ -1,0 +1,26 @@
+{
+  "domain": "sandbox",
+  "repo": "agentic-living-memory",
+  "prompts": [
+    "Thanks, that looks good. Commit it and we are done for today.",
+    "Write a friendly two-sentence reply to a customer who asked for a refund.",
+    "What is the difference between a list and a tuple?",
+    "Can you make this paragraph shorter without losing the point?",
+    "Give me three names for a coffee shop near a train station.",
+    "Explain compound interest to a twelve year old.",
+    "Which is healthier, rice or pasta?",
+    "Draft a polite message to move tomorrow's meeting to Friday.",
+    "What time is it in Tokyo when it is noon in Chicago?",
+    "Turn these bullet points into a short speech for a birthday party.",
+    "Write a haiku about rain.",
+    "How do I reverse a string in JavaScript?",
+    "What does HTTP status 418 mean?",
+    "Help me plan a three day trip to Lisbon.",
+    "Translate \"see you next week\" into Spanish and German.",
+    "Suggest a good title for a talk about remote work.",
+    "How do I undo my last git commit but keep the changes?",
+    "What is a good way to learn touch typing?",
+    "Rewrite this sentence in the active voice: the cake was eaten by the dog.",
+    "What is the capital of Australia, and why is it not Sydney?"
+  ]
+}

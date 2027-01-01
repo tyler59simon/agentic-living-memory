@@ -42,10 +42,23 @@ class Facts(unittest.TestCase):
         text='Heading:\n- [x] sandbox:0123abcd One: a\n  more\n- [y] sandbox:4567abcd Two: b\nOther'
         self.assertEqual({k:v.count('\n') for k,v in EVAL.hit_blocks(text).items()},{'sandbox:0123abcd':2,'sandbox:4567abcd':1})
     def test_shipped_questions_are_still_true(self):
-        data=json.loads(EVAL.QUESTIONS.read_text(encoding='utf-8'))
+        data=json.loads(EVAL.QUESTIONS[0].read_text(encoding='utf-8'))
         self.assertEqual({q['split'] for q in data['questions']},{'dev','holdout'})
         for q in data['questions']:
             self.assertIn(q['source'],(ROOT/q['file']).read_text(encoding='utf-8-sig'),q['q'])
+
+    def test_a_missed_fact_has_one_reason(self):
+        self.assertIsNone(EVAL.missed(True,True,['a'],['a']))
+        self.assertIsNone(EVAL.missed(False,False,['a'],[]))
+        self.assertEqual([EVAL.missed(True,False,['a'],s) for s in ([],['b'],['a','b'])],['no_note','other_note','wrong_part'])
+    def test_each_set_has_both_halves_and_valid_patterns(self):
+        import re
+        for path in EVAL.QUESTIONS:
+            rows=json.loads(path.read_text(encoding='utf-8'))['questions']
+            self.assertEqual(len({q['q'] for q in rows}),len(rows))
+            self.assertEqual({q['split'] for q in rows},{'dev','holdout'})
+            for q in rows:
+                for pattern in q['answer']:re.compile(pattern)
 
 class Lookups(unittest.TestCase):
     def test_reads_searches_and_memory_calls_are_counted_apart(self):
