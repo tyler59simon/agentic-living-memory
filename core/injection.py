@@ -162,8 +162,10 @@ def _cut(text,width,indent=0,ref=None):
         kept+=block;used+=size
     return '\n'.join(kept)
 
-def _rows(hit,unit):
-    """The bullets, table rows and paragraphs of a unit's section, read from the note file (the index keeps a section as one line and
+def _rows(hit,unit):return [row for _,row in _numbered(hit,unit)]
+
+def _numbered(hit,unit):
+    """(file line, text) of the bullets, table rows and paragraphs of a unit's section, read from the note file (the index keeps a section as one line and
     only its first part). [] when the file changed since it was indexed, or the section holds a code fence."""
     from .note_format import plain
     from .repository import digest
@@ -173,12 +175,12 @@ def _rows(hit,unit):
     except OSError:return []
     if digest(data)!=hit.get('revision'):return []
     rows=[]
-    for row in data.decode('utf-8-sig',errors='replace').splitlines()[lines[0]-1:lines[1]]:
+    for number,row in enumerate(data.decode('utf-8-sig',errors='replace').splitlines()[lines[0]-1:lines[1]],lines[0]):
         if FENCE.match(row):return []
         if not row.strip() or re.match(r'#{1,6} ',row) or re.fullmatch(r'[\s|:-]+',row):continue
-        if rows and re.match(r'\s+\S',row) and not re.match(r'\s*(?:[-*+]|\d+\.|\|)\s',row):rows[-1]+=' '+row.strip()
-        else:rows.append(row)
-    return [' '.join(plain(r).split()) for r in rows]
+        if rows and re.match(r'\s+\S',row) and not re.match(r'\s*(?:[-*+]|\d+\.|\|)\s',row):rows[-1][1]+=' '+row.strip()
+        else:rows.append([number,row])
+    return [(number,' '.join(plain(r).split())) for number,r in rows]
 
 def _best(parts,wanted,width):
     """The parts of a section that share the most words with the prompt, in the section's order and at most width characters. None when
@@ -205,7 +207,8 @@ def _best(parts,wanted,width):
         last=index
     return (out+(' …' if last<len(parts)-1 else '')).strip()
 
-def facts(hit,wanted):
+FACT_WORDS=0.3
+def facts(hit,wanted,similarity=None):
     """The bullets of a digest that answer the prompt, from any of its sections, as a unit to deliver; None when no bullet holds a
     prompt word that the title does not. A digest lists separate facts about one file, so its best facts need not share a section.
     A word that few bullets hold counts for more. Ties keep the note's order. The unit's id names the facts, so that other facts
@@ -215,10 +218,12 @@ def facts(hit,wanted):
     wanted=set(wanted)-stems(hit.get('title',''))
     rows=[]
     for unit in sorted((u for u in hit.get('units') or [] if u.get('role')!='overview' and u.get('lines') and u['lines'][0]),key=lambda u:u['lines'][0]):
-        rows+=[(unit,row,wanted&stems(f"{unit['heading']} {row}")) for row in _rows(hit,unit)]
-    held={w:sum(w in words for _,_,words in rows) for w in wanted}
-    score=lambda i:sum(math.log(1+len(rows)/held[w]) for w in rows[i][2])
-    order=sorted((i for i in range(len(rows)) if rows[i][2]),key=lambda i:(-score(i),i))
+        rows+=[(unit,row,wanted&stems(f"{unit['heading']} {row}"),line) for line,row in _numbered(hit,unit)]
+    held={w:sum(w in words for _,_,words,_ in rows) for w in wanted}
+    rarity={w:math.log(1+len(rows)/held[w]) for w in wanted if held[w]}
+    whole=sum(rarity.values()) or 1
+    score=lambda i:FACT_WORDS*sum(rarity[w] for w in rows[i][2])/whole+(similarity or {}).get(rows[i][3],0.0)
+    order=sorted((i for i in range(len(rows)) if score(i)>0),key=lambda i:(-score(i),i))
     kept=[]
     used=0
     for index in order:
