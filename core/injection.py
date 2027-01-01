@@ -207,8 +207,16 @@ def _best(parts,wanted,width):
         last=index
     return (out+(' …' if last<len(parts)-1 else '')).strip()
 
+# What decides which facts of a digest answer a prompt: closeness in meaning, plus the share of the prompt's words a fact holds (rare ones
+# count for more), plus a step for a fact that states a number when the prompt asks for an amount.
 FACT_WORDS=0.3
-def facts(hit,wanted,similarity=None):
+FACT_NUMBER=0.1
+AMOUNT=re.compile(r"\b(?:how (?:many|much|long|large|big|small|deep|far|wide|high|old|often|fast)|limits?|max(?:imum)?|min(?:imum)?|at (?:most|least)|"
+                  r"(?:larg|small|long|short|high|low|bigg|great)est|size|timeouts?|threshold|budget|ratio|default)\b",re.I)
+_CITED=re.compile(r"\([^()]*\.\w+:\d[^()]*\)|\S+\.\w+:\d\S*")   # (file.py:12, 30-41): line numbers are not amounts
+_NUMBER=re.compile(r"(?<![\w.])\d[\d,._]*(?![\w]*[a-z]\d)")
+
+def facts(hit,wanted,similarity=None,prompt=''):
     """The bullets of a digest that answer the prompt, from any of its sections, as a unit to deliver; None when no bullet holds a
     prompt word that the title does not. A digest lists separate facts about one file, so its best facts need not share a section.
     A word that few bullets hold counts for more. Ties keep the note's order. The unit's id names the facts, so that other facts
@@ -222,7 +230,8 @@ def facts(hit,wanted,similarity=None):
     held={w:sum(w in words for _,_,words,_ in rows) for w in wanted}
     rarity={w:math.log(1+len(rows)/held[w]) for w in wanted if held[w]}
     whole=sum(rarity.values()) or 1
-    score=lambda i:FACT_WORDS*sum(rarity[w] for w in rows[i][2])/whole+(similarity or {}).get(rows[i][3],0.0)
+    amount=bool(AMOUNT.search(prompt or ''))
+    score=lambda i:FACT_WORDS*sum(rarity[w] for w in rows[i][2])/whole+(similarity or {}).get(rows[i][3],0.0)+FACT_NUMBER*(amount and bool(_NUMBER.search(_CITED.sub(' ',rows[i][1]))))
     order=sorted((i for i in range(len(rows)) if score(i)>0),key=lambda i:(-score(i),i))
     kept=[]
     used=0

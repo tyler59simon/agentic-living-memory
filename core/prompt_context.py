@@ -344,7 +344,7 @@ def _deliver(prompt, root, topic_hits, found, shown, delivered, trace, session_d
         level = 'pointer' if h.get('sibling') else injection.level_of(unit, prompt)
         if h.get('sources') and level != 'expanded' and not h.get('sibling') and not (mine and role):   # a digest: the facts that answer, from any section
             from .search import fact_similarity
-            unit = injection.facts(h, query, fact_similarity(h['domain'], h['id'], prompt, root)) or unit
+            unit = injection.facts(h, query, fact_similarity(h['domain'], h['id'], prompt, root), prompt) or unit
             level = injection.level_of(unit, prompt)
         key = injection.unit_key(unit)
         if injection.novel(h, key, level, session_delivered or {}, shown, again or (mine and role == 'overview')):
