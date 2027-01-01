@@ -112,11 +112,12 @@ Each answered case also gets `shared`, the share of its question's words found i
 
 ## Specific facts
 
-`python evaluation/eval_specificity.py [--root STORE] [--split dev|holdout] [--transcripts DIR [--days 30]] [--json]` measures how specific the notes are. It calls no model and works on a temporary copy of the store. It reports:
+`python evaluation/eval_specificity.py [--root STORE] [--questions FILE ...] [--split dev|holdout] [--transcripts DIR [--days 30]] [--json]` measures how specific the notes are. It calls no model and works on a temporary copy of the store. It reports:
 
 - **Coverage:** the share of the indexed files with a current digest, per source. Test files are left out.
 - **Citations:** the share of `path:line` citations in current digests that hold. A citation holds when a name, a number or a longer word from its text stands within 3 lines of the cited line, or in the line that opens the function around it (`core/citations.py`). The check is lenient: it finds lines that moved, and it does not prove a sentence true.
-- **Facts:** 60 questions with one exact answer each, such as a limit or a default (`evaluation/fixtures/specific_questions.json`). They were written from the source code before any digest changed. `captured` means that a note about the file holds the answer, `prompt` that the prompt hook shows it, and `read` that the hook shows it when an agent reads the file. A regular expression finds each answer, so a few matches can be chance.
+- **Facts:** 100 prompts with one exact answer each, such as a limit or a default: 60 questions about this repository (`evaluation/fixtures/specific_questions.json`), and 20 questions and 20 work requests about architecture-suite-plugin (`specific_questions_asp.json`). They were written from the source code: the first set before any digest changed, the second after the digests of that repository. `captured` means that a note about the file holds the answer, `prompt` that the prompt hook shows it, and `read` that the hook shows it when an agent reads the file. A regular expression finds each answer, so a few matches can be chance. `missed` says why a captured answer did not reach the prompt: no note was shown, only notes about other files, or the wrong part of the right note.
+- **Ordinary prompts:** how many of 20 prompts that no digest answers get one anyway (`ordinary_prompts.json`).
 - **Lookups:** with `--transcripts`, file reads and searches per Claude Code session. Tasks differ between sessions, so this shows a trend and proves nothing.
 
 Settings are chosen on the `dev` half. The `holdout` half is only reported.
@@ -166,6 +167,30 @@ Haiku wrote or updated the digests of 177 code files in two repos for $2.25, aft
 - **Citations:** 0.993 and 0.992 of the citations that the check could judge hold in the two repos.
 - **Retrieval guard:** hit@3 and false injection did not change on the maintainer's own fixture.
 - **Hint size:** `read_hints.TEXT` at 1,500, 2,500 and 3,500 gave the same dev scores after the pilot, so it stays at 1,500.
+
+### Specific facts after facts from all sections (2027-01-01)
+
+The prompt hook now picks a digest's best facts from all of its sections, and prefers a fact with a number when the prompt asks for an amount. Both columns use one frozen copy of the maintainer's store, with the same questions.
+
+| Facts shown for the prompt | Before | After |
+| --- | --- | --- |
+| This repository, dev | 9 of 30 | 12 of 30 |
+| This repository, holdout | 15 of 30 | 16 of 30 |
+| architecture-suite-plugin, dev | 6 of 20 | 7 of 20 |
+| architecture-suite-plugin, holdout | 7 of 20 | 7 of 20 |
+| All | 37 of 100 | 42 of 100 |
+
+- **Two goals were missed:** the goal for the dev half of this repository was 0.55, and it reached 0.40. The holdout half of architecture-suite-plugin should have improved, and it did not.
+- **By form:** questions about architecture-suite-plugin went from 6 to 8 of 20, and work requests from 7 to 6 of 20. These sets are small, so one or two prompts can be chance.
+- **Why 50 captured facts still miss:** ALM shows no note for 22 of them, the wrong part of the right note for 16, and only notes about other files for 12.
+- **Retrieval guards:** hit@3, recall and false injection did not change on `eval_hard.json`, on the maintainer's own fixture (0.81 and 0) or on the dev half of the bank store. One of the 20 ordinary prompts gets a digest, as before.
+- **Time for each prompt:** the median of three runs went from 254 to 184 ms, because the hook makes a snippet only for the notes that pass the relevance gate.
+
+Three ideas were measured on the dev halves and left out:
+
+- **Each bullet of a digest as its own search unit:** without a limit, hit@3 on the maintainer's fixture fell from 0.81 to 0.762, with one false injection. With a limit that kept the guard, it gave 19 of 50 facts against 18, for an index of twice the size.
+- **A looser relevance gate for digests:** neither the prompt words in one bullet nor a lead in similarity separates right digests from wrong ones. A digest that ranks first and holds 75% of the prompt's words may pass with a lower similarity: no gain.
+- **A wider evidence line:** 450 characters gave the same total as 300.
 
 These figures show what reaches the agent. They do not show that agents finish tasks better.
 
