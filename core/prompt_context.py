@@ -342,6 +342,9 @@ def _deliver(prompt, root, topic_hits, found, shown, delivered, trace, session_d
         mine = id(h) in topical
         unit = None if h.get('sibling') else injection.choose(h, query, near, role if mine else None, prompt)
         level = 'pointer' if h.get('sibling') else injection.level_of(unit, prompt)
+        if h.get('sources') and level != 'expanded' and not h.get('sibling') and not (mine and role):   # a digest: the facts that answer, from any section
+            unit = injection.facts(h, query) or unit
+            level = injection.level_of(unit, prompt)
         key = injection.unit_key(unit)
         if injection.novel(h, key, level, session_delivered or {}, shown, again or (mine and role == 'overview')):
             chosen.append((h, unit, level, key))

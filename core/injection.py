@@ -205,6 +205,35 @@ def _best(parts,wanted,width):
         last=index
     return (out+(' …' if last<len(parts)-1 else '')).strip()
 
+def facts(hit,wanted):
+    """The bullets of a digest that answer the prompt, from any of its sections, as a unit to deliver; None when no bullet holds a
+    prompt word that the title does not. A digest lists separate facts about one file, so its best facts need not share a section.
+    A word that few bullets hold counts for more. Ties keep the note's order. The unit's id names the facts, so that other facts
+    of the same note still reach the session later."""
+    import hashlib,math
+    from .search import stems
+    wanted=set(wanted)-stems(hit.get('title',''))
+    rows=[]
+    for unit in sorted((u for u in hit.get('units') or [] if u.get('role')!='overview' and u.get('lines') and u['lines'][0]),key=lambda u:u['lines'][0]):
+        rows+=[(unit,row,wanted&stems(f"{unit['heading']} {row}")) for row in _rows(hit,unit)]
+    held={w:sum(w in words for _,_,words in rows) for w in wanted}
+    score=lambda i:sum(math.log(1+len(rows)/held[w]) for w in rows[i][2])
+    order=sorted((i for i in range(len(rows)) if rows[i][2]),key=lambda i:(-score(i),i))
+    kept=[]
+    used=0
+    for index in order:
+        size=len(rows[index][1])+3
+        if used+size>EVIDENCE:
+            if kept:continue
+            kept=[index]
+            break
+        kept.append(index)
+        used+=size
+    if not kept:return None
+    best=rows[kept[0]][0]
+    texts=[_cut(rows[i][1],EVIDENCE) for i in sorted(kept)]
+    return {'unit':'facts:'+hashlib.sha1('\n'.join(texts).encode('utf-8')).hexdigest()[:16],'role':'section','heading':best['heading'],'lines':best['lines'],'facts':' … '.join(texts)}
+
 BLOCK_INDENT=4
 
 def _block(text):
@@ -235,7 +264,7 @@ def line(hit,unit,level,width,wanted=()):
     from .search import stems
     said=unit.get('excerpt','')
     # Words of the title or heading are left out: they say nothing about which line of the section answers.
-    best=None if level=='expanded' else _best(_rows(hit,unit),set(wanted)-stems(f"{hit['title']} {unit.get('heading') or ''}"),EVIDENCE)
+    best=None if level=='expanded' else unit.get('facts') or _best(_rows(hit,unit),set(wanted)-stems(f"{hit['title']} {unit.get('heading') or ''}"),EVIDENCE)
     return excerpt(best or said,EXPANDED if level=='expanded' else EVIDENCE+4 if best else EVIDENCE,prefix)   # 4: the marks for what is left out
 
 def _bounded(text):
