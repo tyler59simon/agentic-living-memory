@@ -1328,22 +1328,6 @@ def strong(hit,root):
         near=threshold(root)
         return near is not None and hit.get('similarity',0)>=near+tuned(root,'STRONG_MARGIN',STRONG_MARGIN)
     return False
-def fact_similarity(domain,note_id,query,root):
-    """First file line of each fact of one digest -> its closeness in meaning to the query; {} without a model or a fresh unit index."""
-    from . import semantic,vectors
-    model=semantic.load(root)
-    if not model or not query:return {}
-    try:
-        db=sqlite3.connect(ro_uri(domain_dir(domain,root)/'search.sqlite3'),uri=True)
-        try:fingerprint=db.execute('SELECT fingerprint FROM metadata').fetchone()[0]
-        finally:db.close()
-        wanted=_query_vector(model,query)
-        index,_=vectors.open_index(domain,root,fingerprint,_vector_identity(root),model.dim)
-        if index is None:return {}
-        try:return index.facts(wanted,note_id) if wanted is not None else {}
-        finally:index.close()
-    except (sqlite3.Error,TypeError,ValueError,struct.error):return {}
-
 def note_hits(refs,root=None,query=None):
     """Search-shaped hits for these 'domain:id' refs, active notes and resolved bugs and risks, in the order given, with their units scored
     against query when a model is installed. Read-only: from the derived indexes, never a rebuild. For a follow-up

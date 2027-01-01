@@ -26,6 +26,9 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 - `capture` and `update` keep every text when one command gives the same `--section` heading more than once. Before, only the last text was kept, with no warning.
 - A prompt that one long section answers gets the lines of that section that share the most words with it, not its first 300 characters.
+- A prompt that a digest answers gets the best facts from all of its sections, and no longer from one section. A fact that states a number goes first when the prompt asks for an amount, such as "how many" or "the largest".
+- The prompt hook is faster: it makes a text snippet only for the notes that pass the relevance gate.
+- `evaluation/eval_specificity.py` also scores 40 prompts about a second repository, says why a fact did not reach the prompt, and counts the ordinary prompts that get a digest.
 - Hookless mode is faster: a save no longer waits while ALM renders the context file of each linked folder, and `alm start` builds the briefing once and prints it once.
 - `search` and `ask` are faster in a store without document folders, for every agent.
 - In a Claude Code shell in hookless mode, `alm` refuses `--include-hidden` and another store's `--root`, and refuses a `--content-file`, `--body-file` or `--payload-file` outside the project and the temp folder.

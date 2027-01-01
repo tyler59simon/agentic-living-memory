@@ -55,6 +55,42 @@ class BestFacts(Base):
         self.assertEqual(injection._rows(hit,{'lines':[1,3]}),['one more']);self.assertEqual(injection._rows(hit,{'lines':[1,8]}),[])
         self.assertEqual(injection._rows({**hit,'revision':'0'},{'lines':[1,3]}),[])
 
+class DigestFacts(Base):
+    """The facts of a digest come from every section of it, not from one."""
+    BODY='## Retry rules\n- **Attempts:** a failed call runs again five times (queue.py:12)\n- **Pause:** the worker sleeps between attempts (queue.py:14)\n\n## Storage\n- **Batch:** one commit writes 250 rows (queue.py:40)\n- **Path:** the table lives beside the outbox (queue.py:44)\n'
+    def hit(self,body=BODY,title='demo/queue.py: work queue'):
+        from core import units
+        path=self.base/'digest.md';path.write_bytes(body.encode('utf-8'))
+        note={'id':'d1','title':title,'body':body,'path':str(path),'sources':[{'path':'demo/queue.py','sha256':'0'}]}
+        return {'path':str(path),'revision':digest(path.read_bytes()),'title':title,'sources':note['sources'],'units':units.extract(note)}
+    def test_facts_come_from_two_sections_in_the_order_of_the_note(self):
+        found=injection.facts(self.hit(),{'attempt','commit'})
+        self.assertLess(found['facts'].index('runs again five times'),found['facts'].index('250 rows'));self.assertLessEqual(len(found['facts']),injection.EVIDENCE)
+    def test_a_word_of_the_title_or_a_number_alone_brings_no_fact(self):
+        self.assertIsNone(injection.facts(self.hit(),{'queue'}))
+        self.assertIsNone(injection.facts(self.hit(),{'zebra'},'how many zebras at most'))
+    def test_the_line_names_one_section_with_its_lines_or_says_that_there_are_more(self):
+        hit={**self.hit(),'domain':'demo','id':'d1','type':'knowledge'}
+        self.assertIn('§ Storage (lines 5-7): ',injection.line(hit,injection.facts(hit,{'commit'}),'evidence',300))
+        both=injection.line(hit,injection.facts(hit,{'attempt','commit'}),'evidence',300)
+        self.assertIn('§ Facts from 2 sections: ',both);self.assertNotIn('(lines',both)
+    def test_an_amount_prefers_the_fact_with_a_number_and_ignores_cited_lines(self):
+        body='## Limits\n- **Batch rule:** a batch ends when the clock says so (queue.py:12)\n- **Batch size:** a batch holds 250 rows (queue.py:40)\n'
+        with patch.object(injection,'EVIDENCE',60):
+            self.assertIn('250',injection.facts(self.hit(body),{'batch'},'how large is a batch')['facts'])
+            self.assertIn('clock',injection.facts(self.hit(body),{'batch'},'when does a batch end')['facts'])
+    def test_other_facts_of_the_same_note_have_another_key(self):
+        with patch.object(injection,'EVIDENCE',60):
+            keys={injection.unit_key(injection.facts(self.hit(),{w})) for w in ('attempt','commit')}
+        self.assertEqual(len(keys),2)
+    def test_the_prompt_hook_shows_a_fact_from_the_second_section(self):
+        import hashlib
+        source=self.base/'project/queue.py';source.parent.mkdir(exist_ok=True);source.write_text('x=1\n',encoding='utf-8')
+        try:capture('project/queue.py: work queue','Runs queued work.\n\n'+self.BODY,TAGS,'demo',self.root,type='knowledge',sources=[{'path':'project/queue.py','sha256':hashlib.sha256(source.read_bytes()).hexdigest()}])
+        except TypeError as exc:self.fail(exc)
+        text=self.prompt('queue attempts and rows in one commit')
+        self.assertIn('runs again five times',text);self.assertIn('250 rows',text)
+
 class Delivery(Base):
     def test_a_section_question_gets_that_section_as_evidence(self):
         text=self.prompt('why do we poll the outbox dispatcher transaction')

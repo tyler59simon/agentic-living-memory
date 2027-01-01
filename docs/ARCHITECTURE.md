@@ -468,6 +468,8 @@ Native and Python rank identically on the same embeddings (top 20 agree, scores 
 
 The injection controller (core/injection.py) decides, per relevant note, how much to deliver: a pointer (the line format before units), evidence (the summary's opening, then one section's heading, file lines and up to EVIDENCE characters: the lines of a long section that share the most words with the prompt, else its opening, cut at a sentence end), or expanded (the section up to 1,200 characters, when the prompt asks for the steps, all alternatives or the details).
 
+A digest lists separate facts about one file, so its evidence comes from all its sections (`facts` in core/injection.py): the bullets that hold the most of the prompt's words, with rare words first, and a step for a bullet with a number when the prompt asks for an amount.
+
 A section is chosen by a role cue in the prompt ("why", "turned down", "fixed", "how do I"), else by meaning (similarity at or above the model threshold, plus 0.05 per shared prompt word, beating the overview), else by at least two shared words. A rejected-options section is always labelled as such.
 
 Whole-prompt acknowledgments ("thanks", "go ahead") retrieve nothing. A short follow-up with a cue and no topic of its own ("why?", "what were the alternatives?") answers from the notes the previous prompt found; the session keeps those refs, never prompt text.

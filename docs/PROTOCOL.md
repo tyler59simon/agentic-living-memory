@@ -219,7 +219,7 @@ The maintainer chose to keep the long block in the instruction files (2026-11-17
 
 ### Per-prompt context
 
-Each prompt adds only a one-line `Living Memory session=... turn=...` identity plus relevant hits, formatted `- [TYPE DATE] domain:id Title — snippet` (a pointer) or, when one section answers the prompt, `- [TYPE DATE] domain:id Title — summary opening § Heading (lines A-B): section text` (evidence: the lines of a long section that share the most words with the prompt; a rejected-options section says so in brackets).
+Each prompt adds only a one-line `Living Memory session=... turn=...` identity plus relevant hits, formatted `- [TYPE DATE] domain:id Title — snippet` (a pointer) or, when one section answers the prompt, `- [TYPE DATE] domain:id Title — summary opening § Heading (lines A-B): section text` (evidence: the lines of a long section that share the most words with the prompt; a rejected-options section says so in brackets). A digest gives its best facts from all its sections: when they come from more than one, the line says `§ Facts from N sections` and gives no note lines.
 
 The prompt hook's whole context stays within 9,000 characters; see ARCHITECTURE.md, injection controller.
 

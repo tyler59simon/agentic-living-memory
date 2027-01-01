@@ -16,7 +16,7 @@ import array,heapq,importlib.util,json,operator,os,sqlite3,sys,tempfile,time
 from .common import ro_uri
 from pathlib import Path
 
-VERSION=2
+VERSION=1
 FILE='vectors.sqlite3'
 SETTINGS='native.json'
 # The eval's switches: units False indexes only the overview unit (the note-level text), native False forces Python.
@@ -297,16 +297,11 @@ class Index:
         if not note_ids:return found
         marks=','.join('?'*len(note_ids))
         for note_id,unit_id,role,heading,start,end,excerpt,blob in self.db.execute(
-                f'SELECT u.note_id,u.unit_id,u.role,u.heading,u.line_start,u.line_end,u.excerpt,b.vec FROM unit u LEFT JOIN blob b ON b.sha=u.sha WHERE u.note_id IN ({marks}) AND u.role!=? ORDER BY u.rowid',[*note_ids,'fact']):
+                f'SELECT u.note_id,u.unit_id,u.role,u.heading,u.line_start,u.line_end,u.excerpt,b.vec FROM unit u LEFT JOIN blob b ON b.sha=u.sha WHERE u.note_id IN ({marks}) ORDER BY u.rowid',list(note_ids)):
             score=round(_dot(query,_vector(blob)),4) if (query is not None and blob) else None
             found.setdefault(note_id,[]).append({'unit':unit_id,'role':role,'heading':heading,'lines':[start,end] if start else None,'similarity':score,'excerpt':excerpt})
         for rows in found.values():rows.sort(key=lambda u:(-(u['similarity'] if u['similarity'] is not None else -2.0),u['unit']))
         return found
-
-    def facts(self,query,note_id):
-        """First file line of each fact of one digest (units of role 'fact') -> its similarity to the query."""
-        return {line:round(_dot(query,_vector(blob)),4) for line,blob in self.db.execute(
-            "SELECT u.line_start,b.vec FROM unit u JOIN blob b ON b.sha=u.sha WHERE u.note_id=? AND u.role='fact'",(note_id,))}
 
 def open_index(domain,root,fingerprint,identity,dim):
     """(Index, None) when this domain's unit index matches the note index and the model, else (None, reason).

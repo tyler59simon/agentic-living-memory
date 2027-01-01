@@ -15,7 +15,6 @@ MAX_WORDS=360
 MIN_WORDS=3
 EXCERPT_MAX=1600
 _HEADING=re.compile(r'^ {0,3}(#{2,4})\s+(.*?)\s*#*\s*$')
-_BULLET=re.compile(r'^(?:[-*+]|\d+[.)])\s')
 _FENCE=re.compile(r'^ {0,3}(`{3,}|~{3,})')
 _CALLOUT=re.compile(r'^>\s*(?:ℹ️|ℹ|\[!\w+\])?\s*(?:\*\*\s*Important(?: Note)?\s*:?\s*\*\*\s*:?|Important(?: Note)?\s*:)',re.I)
 # Layout sections that carry no retrievable fact of their own.
@@ -192,33 +191,4 @@ def extract(note):
             units.append({'unit_id':unit_id,'role':role_of(heading),'heading':label,
                           'lines':[(rows[0][0] if part==0 else piece[0][0])+shift,piece[-1][0]+shift],'text':embedded,
                           'excerpt':text[:EXCERPT_MAX],'sha':_sha(embedded)})
-        if note.get('sources'):units+=_facts(note_id,title,path,occurrence,rows[1:],shift,ids)
     return units
-
-def _facts(note_id,title,path,occurrence,rows,shift,ids):
-    """One unit for each bullet of a digest's section (role 'fact'): a digest lists separate facts, and a question about one of them is
-    far in meaning from the section as a whole. The note search finds notes by them; the section stays what is delivered."""
-    out=[]
-    fence=None
-    bullets=[]
-    for number,line in rows:
-        mark=_FENCE.match(line)
-        if mark:fence=None if fence else mark[1]
-        if fence or mark:continue
-        if _BULLET.match(line):bullets.append([(number,line)])
-        elif bullets and line.startswith(' ') and line.strip():bullets[-1].append((number,line))
-    for part,piece in enumerate(bullets):
-        text=_plain('\n'.join(t for _,t in piece))
-        if len(text.split())<MIN_WORDS:continue
-        embedded=fact_text(title,path[-1],text)
-        unit_id=_unit_id(note_id,path+('fact',),occurrence,part)
-        if unit_id in ids:continue
-        ids.add(unit_id)
-        out.append({'unit_id':unit_id,'role':'fact','heading':' > '.join(path),'lines':[piece[0][0]+shift,piece[-1][0]+shift],'text':embedded,
-                    'excerpt':text[:EXCERPT_MAX],'sha':_sha(embedded)})
-    return out
-
-def fact_text(title,heading,text):
-    """What is embedded for one fact: a digest's title names its whole path, which would outweigh a short bullet, so only the file name stays."""
-    named=re.match(r'(\S+\.\w+):\s*(.*)',title)
-    return f"{named[1].rsplit('/',1)[-1]+': '+named[2] if named else title} > {heading}\n{text}"
