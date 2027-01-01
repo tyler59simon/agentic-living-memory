@@ -849,9 +849,10 @@ def _match(joiner,tokens,root):
     match=joiner.join('"'+t+'"' for t in tokens)
     return match if enabled(load_bindings(root)) else '{title tags body} : ('+match+')'
 
-def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
+def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved,keep=None):
     """Lock-free, parse-free search over search.sqlite3 for hooks (ensure_fresh=False, REL-P2).
-    Verifies only shortlisted hits against their canonical files via _unchanged()."""
+    Verifies only shortlisted hits against their canonical files via _unchanged(). keep filters the hits before their
+    snippets are made: the relevance gate drops most of them, and a snippet is the slowest part of a hit."""
     from .notes import is_interim
     try:db_path=domain_dir(domain,root)/'search.sqlite3'
     except ValueError:return []
@@ -927,7 +928,7 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
         title=stems(note['title'])
         field='title' if wanted&title else 'tags' if wanted&stems(' '.join(note.get('tags',[]))) else 'body'
         output.append({'id':note['id'],'domain':domain,'path':note['path'],'title':note['title'],'type':note.get('type','knowledge'),'updated':str(note.get('updated') or '')[:10],
-                       'tags':note.get('tags',[]),'status':note.get('status','active'),'snippet':snippet(body,tokens),'score':score,'rank':len(output)+1,'engine':engine,
+                       'tags':note.get('tags',[]),'status':note.get('status','active'),'snippet':None,'score':score,'rank':len(output)+1,'engine':engine,
                        'revision':note['revision'],'sourceField':field,'sourceScope':'active','coverage':coverage[note['id']],
                        'titleOverlap':len(wanted&title),'titleTerms':len(title),'aliasOverlap':len(named.get(note['id'],())) if note.get('status','active')=='active' else 0,'queryTerms':len(wanted),'relevance':round(coverage[note['id']],2),'idfCoverage':rarity[note['id']]})
         _judge_by_block(output[-1],body,informative,df,total,root)
@@ -939,16 +940,20 @@ def _search_index_readonly(query,tokens,domain,limit,root,filters,resolved):
         if semantic_info.get('reason'):output[-1]['backendReason']=semantic_info['reason']
         if note['id'] in units and 'coverageScope' not in output[-1]:output[-1]['units']=units[note['id']]   # a block-judged hit is delivered as its block (snippet)
     LAST_SEMANTIC[domain]=semantic_info
+    if keep:output=keep(output)
+    for hit in output:
+        if hit['snippet'] is None:hit['snippet']=snippet(bodies.get(ids[hit['id']]['_rowid'],''),tokens)
     return output
 
-def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,resolved=False,ensure_fresh=True):
+def search_domain(query,domain,limit=3,root=None,filters=None,rebuild=False,resolved=False,ensure_fresh=True,keep=None):
+    """keep filters the hits of a lock-free search (ensure_fresh=False); any other search leaves the filter to its caller."""
     from .notes import is_interim
     root=Path(root or memory_root()).resolve()
     tokens=query_terms(query)
     domain=canonical_domain(domain,root)
     if not tokens:return []
     if not ensure_fresh and not rebuild:
-        return _search_index_readonly(query,tokens,domain,limit,root,filters,resolved)
+        return _search_index_readonly(query,tokens,domain,limit,root,filters,resolved,keep)
     with store_lock(root):
         notes=inventory(domain,root,retired=True)
         fresh=_fresh(domain,root,notes)
@@ -1218,8 +1223,9 @@ def search_domains(query,domains,limit=3,root=None,filters=None,rebuild=False,we
             wanted=filters['file'].get(domain,filters['file'].get('*'))
             if wanted is None:continue
             mine={**filters,'file':wanted}
-        found=search_domain(query,domain,max(20,limit),root,mine,rebuild,resolved,ensure_fresh=ensure_fresh)
-        for hit in keep(found) if keep else found:
+        early={'keep':keep} if keep and not ensure_fresh and not rebuild else {}
+        found=search_domain(query,domain,max(20,limit),root,mine,rebuild,resolved,ensure_fresh=ensure_fresh,**early)
+        for hit in keep(found) if keep and not early else found:
             placed=hit.get('status')=='resolved' and strong(hit,root)
             boost=hit.pop('titleBoost',1)   # not for a weak resolved hit: its half score must stay below the active ones
             hit['score']=weight/(60+hit['rank'])*(RESOLVED_FACTOR if hit.get('status')=='resolved' and not placed else boost)
