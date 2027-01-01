@@ -74,6 +74,15 @@ class DigestFacts(Base):
         self.assertIn('§ Storage (lines 5-7): ',injection.line(hit,injection.facts(hit,{'commit'}),'evidence',300))
         both=injection.line(hit,injection.facts(hit,{'attempt','commit'}),'evidence',300)
         self.assertIn('§ Facts from 2 sections: ',both);self.assertNotIn('(lines',both)
+    def test_a_rejected_option_stays_out_of_mixed_facts(self):
+        found=injection.facts(self.hit(self.BODY+'\n## Alternatives considered\n- **Broker:** a commit in Kafka holds each attempt\n'),{'attempt','commit'})
+        self.assertIn('250 rows',found['facts']);self.assertNotIn('Kafka',found['facts'])
+    def test_a_long_fact_gives_the_sentence_that_answers(self):
+        body='## Notes\n- **Worker:** '+'The worker polls the table and sleeps when there is nothing to do. '*6+'The capacity is 64 jobs.\n'
+        self.assertIn('64 jobs',injection.facts(self.hit(body),{'capacity'})['facts'])
+    def test_the_note_is_read_once(self):
+        with patch.object(injection,'_note_lines',wraps=injection._note_lines) as read:injection.facts(self.hit(),{'attempt','commit'})
+        self.assertEqual(read.call_count,1)
     def test_an_amount_prefers_the_fact_with_a_number_and_ignores_cited_lines(self):
         body='## Limits\n- **Batch rule:** a batch ends when the clock says so (queue.py:12)\n- **Batch size:** a batch holds 250 rows (queue.py:40)\n'
         with patch.object(injection,'EVIDENCE',60):
@@ -86,8 +95,10 @@ class DigestFacts(Base):
     def test_the_prompt_hook_shows_a_fact_from_the_second_section(self):
         import hashlib
         source=self.base/'project/queue.py';source.parent.mkdir(exist_ok=True);source.write_text('x=1\n',encoding='utf-8')
-        try:capture('project/queue.py: work queue','Runs queued work.\n\n'+self.BODY,TAGS,'demo',self.root,type='knowledge',sources=[{'path':'project/queue.py','sha256':hashlib.sha256(source.read_bytes()).hexdigest()}])
+        try:capture('project/queue.py: work queue','Runs queued work.\n\n'+self.BODY+'\n## Why\nThe worker sleeps between attempts so that the database recovers.\n',TAGS,'demo',self.root,type='knowledge',sources=[{'path':'project/queue.py','sha256':hashlib.sha256(source.read_bytes()).hexdigest()}])
         except TypeError as exc:self.fail(exc)
+        why=self.prompt('why does the queue worker sleep between attempts',session='why')
+        self.assertIn('§ Why',why);self.assertIn('database recovers',why)
         text=self.prompt('queue attempts and rows in one commit')
         self.assertIn('runs again five times',text);self.assertIn('250 rows',text)
 

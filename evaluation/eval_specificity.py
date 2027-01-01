@@ -128,8 +128,12 @@ def ordinary(root,spec):
     from core.notes import short_ref
     from core.repository import inventory
     base=repo_folder(root,spec)
-    digests={short_ref(spec['domain'],n['id']) for n in inventory(spec['domain'],root) if n.get('sources')}
-    got=[q for q in spec['prompts'] if digests&set(hit_blocks(runtime.context(str(base),q,root,spec['domain'])[0]))]
+    digests={}   # domain -> refs of its digests: a prompt also gets notes from _global and the scope domains
+    def is_digest(ref):
+        name=ref.split(':')[0]
+        if name not in digests:digests[name]={short_ref(name,n['id']) for n in inventory(name,root) if n.get('sources')}
+        return ref in digests[name]
+    got=[q for q in spec['prompts'] if any(map(is_digest,hit_blocks(runtime.context(str(base),q,root,spec['domain'])[0])))]
     return {'prompts':len(spec['prompts']),'with_digest':len(got),'which':got}
 
 READERS=re.compile(r'(?:^|[;&|(]\s*)(?:cat|sed\s+-n|head|tail|grep|egrep|rg|less|nl|awk|Get-Content|gc|Select-String|sls|findstr)\b',re.I)
@@ -169,6 +173,8 @@ def lookups(folder,days):
 
 def evaluate(store,specs,split=None,plain=None):
     """The report for a store, measured on a temporary copy."""
+    domain=specs[0]['domain']
+    if {s['domain'] for s in specs}!={domain}:raise ValueError('the question files name more than one domain: score each domain alone')
     from unittest.mock import patch
     from eval_retrieval import COPY_SKIP
     from core import semantic
@@ -179,9 +185,8 @@ def evaluate(store,specs,split=None,plain=None):
         shutil.copytree(store,root,ignore=shutil.ignore_patterns(*COPY_SKIP))
         root=root.resolve()
         with patch.dict('os.environ',{'LIVING_MEMORY_ROOT':str(root),'LIVING_MEMORY_NO_BACKGROUND':'1'}):
-            for domain in sorted(d.name for d in (root/'domains').iterdir()):refresh_stale(domain,root)
-            domain=specs[0]['domain']
-            for name in {s['domain'] for s in specs}:rebuild_index(name,root)   # the copied index names the original note files, which the read hint refuses
+            for name in sorted(d.name for d in (root/'domains').iterdir()):refresh_stale(name,root)
+            rebuild_index(domain,root)   # the copied index names the original note files, which the read hint refuses
             try:return {'coverage':coverage(root,domain),'citations':citations(root,domain),'facts':{s['repo']:facts(root,s,split) for s in specs},
                         **({'ordinary':ordinary(root,plain)} if plain else {})}
             finally:semantic._unload()   # Windows cannot delete a mapped model file
@@ -206,7 +211,7 @@ def main(argv=None):
     a=p.parse_args(argv)
     from core.storage import resolve_root
     load=lambda path:json.loads(path.read_text(encoding='utf-8'))
-    report=evaluate(resolve_root(a.root)[0],[load(q) for q in a.questions],a.split,load(ORDINARY))
+    report=evaluate(resolve_root(a.root)[0],[load(q) for q in a.questions],a.split,load(ORDINARY) if a.questions==list(QUESTIONS) else None)   # the ordinary prompts belong to the shipped questions
     if a.transcripts:report['lookups']=lookups(a.transcripts,a.days)
     print(json.dumps(report,indent=1) if a.json else render(report))
     return report

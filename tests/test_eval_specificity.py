@@ -51,6 +51,10 @@ class Facts(unittest.TestCase):
         self.assertIsNone(EVAL.missed(True,True,['a'],['a']))
         self.assertIsNone(EVAL.missed(False,False,['a'],[]))
         self.assertEqual([EVAL.missed(True,False,['a'],s) for s in ([],['b'],['a','b'])],['no_note','other_note','wrong_part'])
+    def test_two_domains_in_one_run_are_refused(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp,patch('core.search.rebuild_index'),self.assertRaisesRegex(ValueError,'more than one domain'):
+            EVAL.evaluate(tmp,[{'domain':'a'},{'domain':'b'}])
     def test_each_set_has_both_halves_and_valid_patterns(self):
         import re
         for path in EVAL.QUESTIONS:

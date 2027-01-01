@@ -162,18 +162,21 @@ def _cut(text,width,indent=0,ref=None):
         kept+=block;used+=size
     return '\n'.join(kept)
 
-def _rows(hit,unit):
-    """The bullets, table rows and paragraphs of a unit's section, read from the note file (the index keeps a section as one line and
-    only its first part). [] when the file changed since it was indexed, or the section holds a code fence."""
-    from .note_format import plain
+def _note_lines(hit):
+    """The lines of a hit's note file; [] when it is gone or changed since it was indexed."""
     from .repository import digest
-    lines=unit.get('lines')
-    if not lines or not lines[0] or not hit.get('path'):return []
     try:data=Path(hit['path']).read_bytes()
-    except OSError:return []
-    if digest(data)!=hit.get('revision'):return []
+    except (OSError,KeyError,TypeError):return []
+    return data.decode('utf-8-sig',errors='replace').splitlines() if digest(data)==hit.get('revision') else []
+
+def _rows(hit,unit,note=None):
+    """The bullets, table rows and paragraphs of a unit's section, read from the note file (the index keeps a section as one line and
+    only its first part). [] when the file changed since it was indexed, or the section holds a code fence. note: the file's lines, when read before."""
+    from .note_format import plain
+    lines=unit.get('lines')
+    if not lines or not lines[0]:return []
     rows=[]
-    for row in data.decode('utf-8-sig',errors='replace').splitlines()[lines[0]-1:lines[1]]:
+    for row in (_note_lines(hit) if note is None else note)[lines[0]-1:lines[1]]:
         if FENCE.match(row):return []
         if not row.strip() or re.match(r'#{1,6} ',row) or re.fullmatch(r'[\s|:-]+',row):continue
         if rows and re.match(r'\s+\S',row) and not re.match(r'\s*(?:[-*+]|\d+\.|\|)\s',row):rows[-1]+=' '+row.strip()
@@ -216,13 +219,14 @@ _NUMBER=re.compile(r"(?<![\w.])\d[\d,._]*(?![\w]*[a-z]\d)")
 def facts(hit,wanted,prompt=''):
     """The bullets of a digest that answer the prompt, from any of its sections, as a unit to deliver; None when no bullet holds a
     prompt word that the title does not. A digest lists separate facts about one file, so its best facts need not share a section.
-    Ties keep the note's order. The unit's id names the facts, so that other facts of the same note still reach the session later."""
+    A rejected option is left out: it must keep its label, so only its own section delivers it. Ties keep the note's order. The unit's id names the facts, so that other facts of the same note still reach the session later."""
     import hashlib,math
     from .search import stems
     wanted=set(wanted)-stems(hit.get('title',''))
     rows=[]
-    for unit in sorted((u for u in hit.get('units') or [] if u.get('role')!='overview' and u.get('lines') and u['lines'][0]),key=lambda u:u['lines'][0]):
-        rows+=[(unit,row,wanted&stems(f"{unit['heading']} {row}")) for row in _rows(hit,unit)]
+    note=_note_lines(hit)
+    for unit in sorted((u for u in hit.get('units') or [] if u.get('role') not in ('overview','alternative') and u.get('lines') and u['lines'][0]),key=lambda u:u['lines'][0]):
+        rows+=[(unit,row,wanted&stems(f"{unit['heading']} {row}")) for row in _rows(hit,unit,note)]
     held={w:sum(w in words for _,_,words in rows) for w in wanted}
     rarity={w:math.log(1+len(rows)/held[w]) for w in wanted if held[w]}
     whole=sum(rarity.values()) or 1
@@ -240,7 +244,7 @@ def facts(hit,wanted,prompt=''):
         kept.append(index)
         used+=size
     if not kept:return None
-    texts=[_cut(rows[i][1],EVIDENCE) for i in sorted(kept)]
+    texts=[_best([rows[i][1]],wanted,EVIDENCE) or _cut(rows[i][1],EVIDENCE) for i in sorted(kept)]   # of a fact that is too long, its best sentences
     sections=list({id(rows[i][0]):rows[i][0] for i in sorted(kept)}.values())
     one=sections[0] if len(sections)==1 else {'heading':'Facts from '+str(len(sections))+' sections','lines':None}   # no line range covers them all
     return {'unit':'facts:'+hashlib.sha1('\n'.join(texts).encode('utf-8')).hexdigest()[:16],'role':one.get('role','section'),'heading':one['heading'],'lines':one['lines'],'facts':' … '.join(texts)}
