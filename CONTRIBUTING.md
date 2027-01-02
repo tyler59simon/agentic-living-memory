@@ -33,7 +33,7 @@ It runs the same tests as `python -m unittest discover -s tests`, split across w
 
 Docs, comments, commit messages and notes follow [WRITING.md](docs/WRITING.md): plain verbs, no filler or significance claims, exact commands and paths.
 
-Flowcharts on the documentation site and in `architecture/` use the shared node classes in [architecture/README.md](architecture/README.md#diagram-style), so ALM's parts, files on disk and outside systems look the same in every diagram. When the code's structure changes, update `architecture/plan.md` and the diagrams as that page describes.
+Mermaid flowcharts on the documentation site use the shared node classes in [architecture/README.md](architecture/README.md#diagram-style), so ALM's parts, files on disk and outside systems look the same in each one. Architecture Suite draws the images in `architecture/` from `architecture/plan.md`. When the code's structure changes, update the plan and render the images again as that page describes.
 
 ## Compatibility
 

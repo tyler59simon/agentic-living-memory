@@ -3,9 +3,9 @@
     "explore": {
       "command": "explore",
       "files": {
-        "explorer.html": "ae9c60f849c1be2f4f275b1a54f9d5c1d18482a13ce8b8a741d222d22f7fa8c4"
+        "explorer.html": "5670e5fd21ffe8e473f0a9ab17062b85a047724b2fb5094296957475009ef1f8"
       },
-      "tool_version": "2.0.0"
+      "tool_version": "3.0.0"
     }
   },
   "schema_version": "architecture-output-manifest/v1"

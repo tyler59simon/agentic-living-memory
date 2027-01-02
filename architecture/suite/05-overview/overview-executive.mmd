@@ -1,0 +1,38 @@
+---
+title: "Agentic Living Memory · Executive overview"
+---
+%% Architecture Suite schema 3.1; portable layout is independent of ELK
+flowchart TB
+  n0(["Developer#10;Works with coding agents and owns the notes"])
+  n1["Coding agent#10;Claude Code, Codex, Copilot, Factory or Antigravity CLI#10;Shown twice"]
+  n2["9 other systems#10;Agent settings, Local browser, Claude CLI, Document folders, GitHub, Hugging Face, Obsidian vault, Project repositories, Confluence and Notion"]
+  n3["Coding agent#10;Claude Code, Codex, Copilot, Factory or Antigravity CLI#10;Shown twice"]
+  subgraph n4["Agentic Living Memory"]
+    n5["Save and search#10;alm command line, MCP server"]
+    n6["Keep notes#10;Operation journal, Note store"]
+    n7["Recall notes#10;Hook process, Search indexes, Model files#10;3. Finds matching notes"]
+    n8["Set up and maintain#10;Background worker, Installer"]
+  end
+  n0 -->|"1. Gives a task"| n1
+  n0 -->|"Runs alm at a terminal"| n5
+  n0 -->|"Installs ALM"| n8
+  n5 -->|"5. Records the change first#10;6. Writes the note"| n6
+  n5 -->|"7. Updates the index"| n7
+  n5 -->|"Downloads the model once (+4 more)"| n2
+  n5 -->|"Starts it after a write (+1 more)"| n8
+  n7 -->|"Reads rules and open work (+1 more)"| n6
+  n7 -->|"Takes in vault edits"| n2
+  n7 -->|"Starts it when due (+5 more)"| n8
+  n8 -->|"Applies checked decisions (+1 more)"| n5
+  n8 -->|"Backs up the notes"| n6
+  n8 -->|"Indexes the excerpts"| n7
+  n8 -->|"Gets the release (+8 more)"| n2
+  n3 -->|"4. Saves what it learned"| n5
+  n3 -->|"2. Sends each event"| n7
+  classDef person fill:#ffffff,stroke:#1e3a8a,color:#0f172a
+  class n0 person
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+  class n1,n2,n3 external
+  classDef service fill:#ffffff,stroke:#7ba4f4,color:#0f172a
+  class n5,n6,n7,n8 service
+  linkStyle 0,3,4,14,15 stroke:#1e3a8a,stroke-width:2.75px

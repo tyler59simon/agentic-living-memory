@@ -1,0 +1,14 @@
+{
+  "owners": {
+    "scenario-render": {
+      "command": "scenario-render",
+      "files": {
+        "scenario.mmd": "69d5dce95ee1502a2a316a4a8093efa01308a76b23a5dbf0f2c0b4ee5f05d8a9",
+        "scenario.png": "625bc2b49ed3d43e15ff216c995ad3baef9411424af3f9a2c24b821e8552fc0e",
+        "scenario.svg": "7335f3fa7c3ccba8f68a9ee70781019bce974d79a23b60af2094dbbdbc79a509"
+      },
+      "tool_version": "3.0.0"
+    }
+  },
+  "schema_version": "architecture-output-manifest/v1"
+}

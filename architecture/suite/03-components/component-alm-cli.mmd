@@ -1,36 +1,65 @@
 ---
-title: "alm command line — Component"
+title: "alm command line · Components"
 ---
-%% Architecture Suite schema 3.0; portable layout is independent of ELK
-flowchart TB
-  n0["Coding agent#10;«software_system»#10;Claude Code, Codex, Copilot, Factory or#10;Antigravity CLI; fires lifecycle hooks and#10;runs alm commands"]
-  n1["Obsidian vault#10;«software_system»#10;Receives a staged, read-mostly overlay of#10;the notes"]
-  n2["Project repositories#10;«software_system»#10;Source files that the knowledge base#10;excerpts for ask and the prompt hook"]
-  n3["Document folders#10;«software_system»#10;Folders of pages the user registered;#10;agents read them and propose edits"]
-  n4["MCP server#10;«container»#10;Python, JSON-RPC 2.0 over stdio#10;Optional stdio JSON-RPC server with fixed#10;read and write tools that run the same#10;commands in-process"]
-  n5["Background worker#10;«container»#10;Python, detached process#10;Detached run started by SessionStart at#10;most once a day for maintenance, digest#10;refresh or retrieval learning"]
-  n6["Note store#10;«container»#10;Markdown files#10;Canonical Markdown notes with#10;frontmatter, one folder per domain"]
-  n7["Operation journal#10;«container»#10;JSON files#10;One journal per write, written before any#10;file changes; undo reads it"]
-  n8["Search indexes#10;«container»#10;SQLite FTS5#10;Derived full-text, vector and task indexes,#10;rebuildable from the Markdown"]
-  subgraph n9["alm command line"]
-    n10["Command dispatcher#10;«component»#10;core/cli.py#10;Parses arguments, resolves the store and#10;domain, and runs the command"]
-    n11["Note service#10;«component»#10;core/notes.py#10;Builds notes for capture, update and#10;supersede, with duplicate and quality#10;checks"]
-    n12["Write path#10;«component»#10;core/repository.py, core/governance.py#10;Takes the store lock, checks revisions,#10;journals and applies changes, then#10;reconciles derived files"]
-    n13["Search engine#10;«component»#10;core/search.py, core/semantic.py, core/#10;vectors.py#10;FTS5 and BM25 ranking, the optional#10;semantic channel and the relevance gate"]
-    n14["Knowledge base#10;«component»#10;core/sources.py#10;Indexes and excerpts project files and#10;document folder pages for ask"]
+%% Architecture Suite schema 3.1; portable layout is independent of ELK
+flowchart LR
+  n0(["Developer"])
+  n1["Hugging Face#10;Vendor"]
+  n2[("Model files#10;Model file datastore")]
+  n3[("Search indexes#10;SQLite FTS5")]
+  n4[("Operation journal#10;JSON file datastore")]
+  n5[("Note store#10;Markdown file datastore")]
+  n6["Background worker#10;Python, detached worker#10;Shown twice"]
+  n7["Document folders"]
+  n8["Confluence and Notion#10;Vendor"]
+  n9["Claude CLI#10;Vendor"]
+  n10["Local browser"]
+  n11["Coding agent"]
+  n12["MCP server#10;Python, JSON-RPC over stdio"]
+  n13["Background worker#10;Python, detached worker#10;Shown twice"]
+  subgraph n14["alm command line"]
+    n15["Command dispatcher#10;core/cli.py"]
+    n16["Note service#10;core/notes.py"]
+    n17["Write path#10;core/repository.py, core/governance.py"]
+    n18["Search engine#10;core/search.py, core/semantic.py"]
+    n19["Knowledge base#10;core/sources.py"]
+    n20["Publisher#10;core/compose.py, wiki.py, pdf.py"]
+    n21["Hookless mode#10;core/hookless.py"]
   end
-  n0 -->|"Runs alm commands #91;shell, JSON#93;"| n10
-  n12 -->|"Refreshes the staged overlay #91;Markdown files#93;"| n1
-  n13 -->|"Runs FTS5 and vector queries #91;SQLite FTS5#93;"| n8
-  n14 -->|"Walks and excerpts files #91;file reads#93;"| n2
-  n14 -->|"Reads registered pages #91;file reads#93;"| n3
-  n5 -->|"Applies checked maintenance decisions #91;Python call#93;"| n12
-  n4 -->|"Runs the same commands in-process #91;cli.run_inprocess#93;"| n10
-  n10 -->|"capture, update, supersede #91;Python call#93;"| n11
-  n10 -->|"search, ask, read #91;Python call#93;"| n13
-  n10 -->|"Gets source excerpts for ask #91;Python call#93;"| n14
-  n11 -->|"Validates the new note; Commits the note files #91;Python call#93;"| n12
-  n12 -->|"Reads the journal to reverse an operation; Writes the journal#10;first #91;JSON; JSON, atomic write#93;"| n7
-  n12 -->|"Writes note files atomically #91;atomic write#93;"| n6
-  n12 -->|"Updates the indexes #91;SQLite#93;"| n8
-  notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]
+  n0 -->|"Runs alm at a terminal"| n15
+  n15 -->|"Saves a new note#10;Changes a note"| n16
+  n15 -->|"Undoes an operation"| n17
+  n15 -->|"Searches notes#10;alm semantic install"| n18
+  n15 -->|"Answers alm ask"| n19
+  n15 -->|"alm compose, wiki, pdf"| n20
+  n15 -->|"alm start"| n21
+  n16 -->|"Checks the note#10;Writes the change#10;Refreshes derived files"| n17
+  n17 -->|"Indexes changed notes"| n18
+  n17 -->|"Records the change first#10;Reads the old content"| n4
+  n17 -->|"Writes the note"| n5
+  n17 -->|"Starts it after a write"| n6
+  n18 -->|"Downloads the model once"| n1
+  n18 -->|"Stores the checked files#10;Reads the model"| n2
+  n18 -->|"Updates the index#10;Stores the vectors#10;Searches the index"| n3
+  n19 -->|"Embeds file excerpts"| n18
+  n19 -->|"Searches the index"| n3
+  n19 -->|"Applies accepted edits"| n7
+  n19 -->|"Copies pages on request"| n8
+  n20 -->|"Reads the notes"| n5
+  n20 -->|"Asks for text"| n9
+  n20 -->|"Prints PDF and PNG"| n10
+  n21 -->|"Finds notes for a request"| n18
+  n11 -->|"Saves what it learned"| n15
+  n12 -->|"Runs the same command"| n15
+  n13 -->|"Applies checked decisions"| n16
+  n13 -->|"Updates file hashes"| n17
+  classDef person fill:#ffffff,stroke:#1e3a8a,color:#0f172a
+  class n0 person
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+  class n1,n7,n8,n9,n10,n11 external
+  classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
+  class n2,n3,n4,n5 database
+  classDef service fill:#ffffff,stroke:#7ba4f4,color:#0f172a
+  class n6,n12,n13 service
+  classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
+  class n15,n16,n17,n18,n19,n20,n21 component

@@ -1,0 +1,48 @@
+---
+title: "Search engine · Code"
+---
+%% Architecture Suite schema 3.1; portable layout is independent of ELK
+flowchart TB
+  n0["Command dispatcher#10;core/cli.py"]
+  n1[("Search indexes#10;SQLite FTS5")]
+  n2[("Model files#10;Model file datastore")]
+  n3["Hugging Face#10;Vendor"]
+  n4["Hookless mode#10;core/hookless.py"]
+  n5["Write path#10;core/repository.py, core/governance.py"]
+  n6["Knowledge base#10;core/sources.py"]
+  subgraph n7["Search engine"]
+    n8["search domain#10;function#10;search.search_domain(query, domain, limit)"]
+    n9["find by meaning#10;function#10;search._semantic(db, query, ids)#10;vectors.Index.top_notes(query, eligible, top)"]
+    n10["Model#10;embed(text, weighted)#10;tokenize(text, limit)#10;row(index)"]
+    n11["fuse rankings#10;function#10;search._fuse(ranked, similarity, ids)"]
+    n12["relevance gate#10;function#10;search.relevance_gate(query, root)"]
+    n13["install model#10;function#10;semantic.install(root, name, source)"]
+    n14["update note index#10;function#10;search.update_index(domain, root)"]
+    n15["update unit index#10;function#10;vectors.update(domain, root, notes, model)#10;units.extract(note)"]
+  end
+  n0 -->|"Searches notes"| n8
+  n0 -->|"alm semantic install"| n13
+  n8 -->|"Searches the index"| n1
+  n8 -->|"Asks for near notes"| n9
+  n8 -->|"Joins both rankings"| n11
+  n8 -->|"Checks each ranked note"| n12
+  n9 -->|"Searches the index"| n1
+  n9 -->|"Embeds the query"| n10
+  n10 -->|"Reads the model"| n2
+  n13 -->|"Stores the checked files"| n2
+  n13 -->|"Downloads the model once"| n3
+  n4 -->|"Finds notes for a request"| n8
+  n5 -->|"Indexes changed notes"| n14
+  n14 -->|"Updates the index"| n1
+  n14 -->|"Passes changed notes"| n15
+  n15 -->|"Stores the vectors"| n1
+  n15 -->|"Embeds each new section"| n10
+  n6 -->|"Embeds file excerpts"| n10
+  classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
+  class n0,n4,n5,n6 component
+  classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
+  class n1,n2 database
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+  class n3 external
+  classDef code fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+  class n8,n9,n10,n11,n12,n13,n14,n15 code

@@ -1,0 +1,52 @@
+---
+title: "Background worker · Components"
+---
+%% Architecture Suite schema 3.1; portable layout is independent of ELK
+flowchart TB
+  n0["Agent settings"]
+  n1["Claude CLI#10;Vendor"]
+  n2["Obsidian vault"]
+  n3["Project repositories"]
+  n4["Document folders"]
+  n5["Hook process#10;Python, one run per event"]
+  n6["alm command line#10;Python, one run per command#10;Shown twice"]
+  n7[("Note store#10;Markdown file datastore")]
+  n8[("Search indexes#10;SQLite FTS5")]
+  n9["alm command line#10;Python, one run per command#10;Shown twice"]
+  subgraph n10["Background worker"]
+    n11["Note maintenance#10;core/maintenance.py"]
+    n12["Digest refresh#10;core/digest_refresh.py"]
+    n13["Retrieval learning#10;core/learning.py"]
+    n14["Baseline sweep#10;core/rebaseline.py"]
+    n15["Source sync#10;core/sources.py"]
+    n16["Housekeeping#10;core/runtime.py"]
+    n17["Overlay refresh#10;core/sync.py"]
+    n18["Hookless refresh#10;core/hookless.py"]
+  end
+  n5 -->|"Starts it when due"| n11
+  n11 -->|"Applies checked decisions"| n9
+  n12 -->|"Asks for new digests"| n1
+  n13 -->|"Asks for relevance labels"| n1
+  n14 -->|"Updates file hashes"| n9
+  n15 -->|"Reads changed files"| n3
+  n15 -->|"Reads changed pages"| n4
+  n15 -->|"Indexes the excerpts"| n8
+  n16 -->|"Backs up the notes"| n7
+  n17 -->|"Updates the vault pages"| n2
+  n18 -->|"Renders the context file"| n0
+  n5 -->|"Starts it, daily at most"| n12
+  n5 -->|"Starts it, daily at most"| n13
+  n5 -->|"Starts it, hourly at most"| n14
+  n5 -->|"Starts it when files changed"| n15
+  n5 -->|"Starts it, daily at most"| n16
+  n6 -->|"Starts it after a write"| n17
+  n6 -->|"Starts it after a write"| n18
+  n11 -->|"Asks for decisions"| n1
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+  class n0,n1,n2,n3,n4 external
+  classDef service fill:#ffffff,stroke:#7ba4f4,color:#0f172a
+  class n5,n6,n9 service
+  classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
+  class n7,n8 database
+  classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
+  class n11,n12,n13,n14,n15,n16,n17,n18 component

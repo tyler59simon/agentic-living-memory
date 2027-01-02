@@ -1,0 +1,116 @@
+{
+  "schema_version": "architecture-scenario/v1",
+  "name": "Journaled write",
+  "participants": [
+    "coding-agent",
+    "dispatcher",
+    "note-service",
+    "write-path",
+    "journal",
+    "note-store",
+    "search-engine",
+    "overlay-refresh",
+    "obsidian"
+  ],
+  "steps": [
+    {
+      "from": "coding-agent",
+      "to": "dispatcher",
+      "description": "Runs alm capture or update"
+    },
+    {
+      "from": "dispatcher",
+      "to": "note-service",
+      "description": "Passes the note"
+    },
+    {
+      "from": "note-service",
+      "to": "write-path",
+      "description": "Checks the note"
+    },
+    {
+      "type": "alt",
+      "condition": "stale revision",
+      "steps": [
+        {
+          "type": "response",
+          "from": "note-service",
+          "to": "dispatcher",
+          "description": "stale_revision"
+        },
+        {
+          "type": "response",
+          "from": "dispatcher",
+          "to": "coding-agent",
+          "description": "Refuses, nothing is written"
+        }
+      ],
+      "branches": [
+        {
+          "condition": "current",
+          "steps": [
+            {
+              "from": "note-service",
+              "to": "write-path",
+              "description": "Passes the changed files"
+            },
+            {
+              "from": "write-path",
+              "to": "write-path",
+              "description": "Takes the store lock"
+            },
+            {
+              "from": "write-path",
+              "to": "journal",
+              "description": "Records old and new content"
+            },
+            {
+              "from": "write-path",
+              "to": "note-store",
+              "description": "Writes the note file"
+            },
+            {
+              "from": "write-path",
+              "to": "search-engine",
+              "description": "Indexes the changed note"
+            },
+            {
+              "type": "opt",
+              "condition": "vault linked",
+              "steps": [
+                {
+                  "from": "write-path",
+                  "to": "overlay-refresh",
+                  "description": "Starts a separate process"
+                },
+                {
+                  "from": "overlay-refresh",
+                  "to": "obsidian",
+                  "description": "Updates the vault pages"
+                }
+              ]
+            },
+            {
+              "type": "response",
+              "from": "write-path",
+              "to": "note-service",
+              "description": "Receipt with operation id"
+            },
+            {
+              "type": "response",
+              "from": "note-service",
+              "to": "dispatcher",
+              "description": "New revision"
+            },
+            {
+              "type": "response",
+              "from": "dispatcher",
+              "to": "coding-agent",
+              "description": "Returns the receipt"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

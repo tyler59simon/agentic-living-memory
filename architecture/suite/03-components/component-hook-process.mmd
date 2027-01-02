@@ -1,24 +1,41 @@
 ---
-title: "Hook process — Component"
+title: "Hook process · Components"
 ---
-%% Architecture Suite schema 3.0; portable layout is independent of ELK
-flowchart TB
-  n0["Coding agent#10;«software_system»#10;Claude Code, Codex, Copilot, Factory or#10;Antigravity CLI; fires lifecycle hooks and#10;runs alm commands"]
-  n1["Background worker#10;«container»#10;Python, detached process#10;Detached run started by SessionStart at#10;most once a day for maintenance, digest#10;refresh or retrieval learning"]
-  n2["Search indexes#10;«container»#10;SQLite FTS5#10;Derived full-text, vector and task indexes,#10;rebuildable from the Markdown"]
-  subgraph n3["Hook process"]
-    n4["Agent adapter#10;«component»#10;hooks/*_hooks.py#10;Reads the agent's event JSON on stdin#10;and writes the agent's reply format"]
-    n5["Event runtime#10;«component»#10;core/runtime.py#10;Routes each event to session start,#10;prompt context, tool guards or Stop#10;reminders"]
-    n6["Session start builder#10;«component»#10;core/session_start.py#10;Builds the brief, rules, open work and#10;maps injected at SessionStart within a#10;budget"]
-    n7["Prompt context#10;«component»#10;core/prompt_context.py, core/injection.py#10;Searches notes and sources for each#10;prompt and keeps what passes the#10;relevance gate"]
-    n8["Tool guard#10;«component»#10;core/shell_guard.py, core/hookfast.py#10;Refuses direct edits and shell writes into#10;the store before they run"]
+%% Architecture Suite schema 3.1; portable layout is independent of ELK
+flowchart LR
+  n0["Coding agent"]
+  n1["Background worker#10;Python, detached worker"]
+  n2[("Note store#10;Markdown file datastore")]
+  n3[("Model files#10;Model file datastore")]
+  n4[("Search indexes#10;SQLite FTS5")]
+  n5["Obsidian vault"]
+  subgraph n6["Hook process"]
+    n7["Agent adapter#10;hooks/*_hooks.py"]
+    n8["Event runtime#10;core/runtime.py"]
+    n9["Session start builder#10;core/session_start.py"]
+    n10["Prompt context#10;core/prompt_context.py"]
+    n11["Injection controller#10;core/injection.py"]
+    n12["Tool guard#10;core/shell_guard.py"]
+    n13["Read hints#10;core/read_hints.py"]
   end
-  n0 -->|"Sends lifecycle events #91;JSON on stdin#93;"| n4
-  n4 -->|"Passes the event #91;Python call#93;"| n5
-  n5 -->|"Builds SessionStart context #91;Python call#93;"| n6
-  n5 -->|"Builds per-prompt context #91;Python call#93;"| n7
-  n5 -->|"Checks each tool call #91;Python call#93;"| n8
-  n5 -->|"Starts detached runs #91;process spawn#93;"| n1
-  n6 -->|"Reads open work and recent notes #91;SQLite#93;"| n2
-  n7 -->|"Searches notes and sources #91;SQLite FTS5#93;"| n2
-  notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]
+  n0 -->|"Sends each event"| n7
+  n7 -->|"Passes the event"| n8
+  n8 -->|"Starts it when due#10;Starts it, daily at most#10;Starts it, hourly at most#10;Starts it when files changed"| n1
+  n8 -->|"Session start"| n9
+  n8 -->|"Each prompt"| n10
+  n8 -->|"Each tool call"| n12
+  n8 -->|"Each file read"| n13
+  n8 -->|"Takes in vault edits"| n5
+  n9 -->|"Reads rules and open work"| n2
+  n10 -->|"Reads the model"| n3
+  n10 -->|"Finds matching notes"| n4
+  n10 -->|"Passes the kept notes"| n11
+  n13 -->|"Reads the file's digest"| n2
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+  class n0,n5 external
+  classDef service fill:#ffffff,stroke:#7ba4f4,color:#0f172a
+  class n1 service
+  classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
+  class n2,n3,n4 database
+  classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
+  class n7,n8,n9,n10,n11,n12,n13 component

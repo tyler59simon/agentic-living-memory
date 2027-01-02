@@ -1,21 +1,35 @@
 ---
-title: "Agentic Living Memory — Context"
+title: "Agentic Living Memory · System context"
 ---
-%% Architecture Suite schema 3.0; portable layout is independent of ELK
-flowchart TB
-  n0["Agentic Living Memory#10;«software_system»#10;Local memory for coding agents. Notes#10;are Markdown files; SQLite indexes are#10;derived from them."]
-  n1["Developer#10;«person»#10;Works with coding agents and owns the#10;memory store"]
-  n2["Coding agent#10;«software_system»#10;Claude Code, Codex, Copilot, Factory or#10;Antigravity CLI; fires lifecycle hooks and#10;runs alm commands"]
-  n3["Claude CLI#10;«software_system»#10;Answers the opt-in model calls#10;(maintenance, wiki, digest refresh,#10;retrieval learning) as claude -p"]
-  n4["Obsidian vault#10;«software_system»#10;Receives a staged, read-mostly overlay of#10;the notes"]
-  n5["Project repositories#10;«software_system»#10;Source files that the knowledge base#10;excerpts for ask and the prompt hook"]
-  n6["Document folders#10;«software_system»#10;Folders of pages the user registered;#10;agents read them and propose edits"]
-  n1 -->|"Works with #91;terminal or IDE#93;"| n2
-  n1 -->|"Installs and wires agents #91;install.ps1, install.sh#93;"| n0
-  n0 -->|"Writes hook entries, instruction block and MCP entries#10;#91;agent config files#93;"| n2
-  n2 -->|"Sends lifecycle events; Runs alm commands; Calls alm-#10;read and alm-write tools #91;JSON on stdin; shell, JSON; JSON-#10;RPC over stdio#93;"| n0
-  n0 -->|"Refreshes the staged overlay #91;Markdown files#93;"| n4
-  n0 -->|"Walks and excerpts files #91;file reads#93;"| n5
-  n0 -->|"Reads registered pages #91;file reads#93;"| n6
-  n0 -->|"Asks for maintenance decisions and labels #91;claude -p#93;"| n3
-  notation_key["Name · «type» · technology · responsibility#10;Frame = scope; arrow = directed dependency"]
+%% Architecture Suite schema 3.1; portable layout is independent of ELK
+flowchart LR
+  n0(["Developer#10;Works with coding agents and owns the notes"])
+  n1["Coding agent#10;Claude Code, Codex, Copilot, Factory or Antigravity CLI"]
+  n2["Agentic Living Memory#10;Keeps what coding agents learn as notes on your computer, and gives the right ones back in later sessions"]
+  n3["Claude CLI#10;Vendor#10;Answers the model calls of a few features as claude -p"]
+  n4["Local browser#10;Edge or Chrome without a window, prints PDF and PNG"]
+  n5["Project repositories#10;Code and documents that ALM indexes"]
+  n6["GitHub#10;Vendor#10;Holds the ALM releases"]
+  n7["Agent settings#10;Hooks, instructions and context files that agents load"]
+  n8["Obsidian vault#10;Shows the notes, and takes edits to them"]
+  n9["Hugging Face#10;Vendor#10;Serves the optional embedding model, once, at install"]
+  n10["Document folders#10;Pages in folders that the user registered"]
+  n11["Confluence and Notion#10;Vendor#10;Wikis that the user registered as sources"]
+  n0 -->|"Gives a task"| n1
+  n0 -->|"Runs alm at a terminal#10;Installs ALM"| n2
+  n1 -->|"Sends each event#10;Saves what it learned#10;Calls memory tools"| n2
+  n2 -->|"Asks for text#10;Asks for decisions#10;Asks for new digests#10;Asks for relevance labels"| n3
+  n2 -->|"Prints PDF and PNG"| n4
+  n2 -->|"Reads changed files"| n5
+  n2 -->|"Gets the release"| n6
+  n2 -->|"Adds hooks and instructions#10;Renders the context file"| n7
+  n2 -->|"Takes in vault edits#10;Updates the vault pages"| n8
+  n2 -->|"Downloads the model once"| n9
+  n2 -->|"Applies accepted edits#10;Reads changed pages"| n10
+  n2 -->|"Copies pages on request"| n11
+  classDef person fill:#ffffff,stroke:#1e3a8a,color:#0f172a
+  class n0 person
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+  class n1,n3,n4,n5,n6,n7,n8,n9,n10,n11 external
+  classDef system fill:#1e3a8a,stroke:#1e3a8a,color:#ffffff
+  class n2 system

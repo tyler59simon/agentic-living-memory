@@ -217,6 +217,11 @@
 .md-typeset > blockquote {
   max-width: 36em;   /* about 70 characters */
 }
+
+/* A paragraph that holds a linked diagram uses the whole column. */
+.md-typeset p:has(> a > img) {
+  max-width: none;
+}
 .md-typeset h1 {
   font-size: 1.9em;
   font-weight: 800;

@@ -1,0 +1,156 @@
+{
+  "schema_version": "architecture-scenario/v1",
+  "name": "How the Hugging Face model is used",
+  "participants": [
+    "developer",
+    "dispatcher",
+    "search-engine",
+    "hugging-face",
+    "model-files",
+    "write-path",
+    "knowledge-base",
+    "indexes"
+  ],
+  "steps": [
+    {
+      "type": "opt",
+      "condition": "at install, once",
+      "steps": [
+        {
+          "from": "developer",
+          "to": "dispatcher",
+          "description": "Runs alm semantic install"
+        },
+        {
+          "from": "dispatcher",
+          "to": "search-engine",
+          "description": "Asks for the model"
+        },
+        {
+          "from": "search-engine",
+          "to": "hugging-face",
+          "description": "Requests 3 files, pinned commit"
+        },
+        {
+          "type": "response",
+          "from": "hugging-face",
+          "to": "search-engine",
+          "description": "Model potion-retrieval-32M"
+        },
+        {
+          "from": "search-engine",
+          "to": "search-engine",
+          "description": "Checks each SHA-256"
+        },
+        {
+          "from": "search-engine",
+          "to": "model-files",
+          "description": "Stores the files"
+        },
+        {
+          "from": "search-engine",
+          "to": "indexes",
+          "description": "Rebuilds the note indexes"
+        }
+      ]
+    },
+    {
+      "type": "par",
+      "condition": "after a note changes",
+      "steps": [
+        {
+          "from": "write-path",
+          "to": "search-engine",
+          "description": "Passes the changed note"
+        },
+        {
+          "from": "search-engine",
+          "to": "model-files",
+          "description": "Turns new sections into vectors"
+        },
+        {
+          "from": "search-engine",
+          "to": "indexes",
+          "description": "Stores them in vectors.sqlite3"
+        }
+      ],
+      "branches": [
+        {
+          "condition": "when project files sync",
+          "steps": [
+            {
+              "from": "knowledge-base",
+              "to": "search-engine",
+              "description": "Passes new file excerpts"
+            },
+            {
+              "from": "search-engine",
+              "to": "model-files",
+              "description": "Turns excerpts into vectors"
+            },
+            {
+              "from": "knowledge-base",
+              "to": "indexes",
+              "description": "Stores them in sources.sqlite3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "alt",
+      "condition": "each search, model installed",
+      "steps": [
+        {
+          "from": "dispatcher",
+          "to": "search-engine",
+          "description": "Passes the query"
+        },
+        {
+          "from": "search-engine",
+          "to": "model-files",
+          "description": "Turns the query into a vector"
+        },
+        {
+          "from": "search-engine",
+          "to": "indexes",
+          "description": "Ranks by words, then by meaning"
+        },
+        {
+          "from": "search-engine",
+          "to": "search-engine",
+          "description": "Joins rankings, drops weak matches"
+        },
+        {
+          "type": "response",
+          "from": "search-engine",
+          "to": "dispatcher",
+          "description": "Relevant notes"
+        }
+      ],
+      "branches": [
+        {
+          "condition": "each search, no model",
+          "steps": [
+            {
+              "from": "dispatcher",
+              "to": "search-engine",
+              "description": "Passes the query"
+            },
+            {
+              "from": "search-engine",
+              "to": "indexes",
+              "description": "Ranks by words only"
+            },
+            {
+              "type": "response",
+              "from": "search-engine",
+              "to": "dispatcher",
+              "description": "Relevant notes"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

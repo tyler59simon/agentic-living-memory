@@ -1,0 +1,111 @@
+{
+  "schema_version": "architecture-scenario/v1",
+  "name": "Prompt recall",
+  "participants": [
+    "developer",
+    "coding-agent",
+    "runtime",
+    "prompt-context",
+    "search-engine",
+    "indexes",
+    "injection"
+  ],
+  "steps": [
+    {
+      "from": "developer",
+      "to": "coding-agent",
+      "description": "Sends a prompt"
+    },
+    {
+      "from": "coding-agent",
+      "to": "runtime",
+      "description": "Sends the prompt event"
+    },
+    {
+      "from": "runtime",
+      "to": "prompt-context",
+      "description": "Asks for relevant notes"
+    },
+    {
+      "from": "prompt-context",
+      "to": "search-engine",
+      "description": "Searches the project's notes"
+    },
+    {
+      "from": "search-engine",
+      "to": "indexes",
+      "description": "Ranks by words and meaning"
+    },
+    {
+      "type": "response",
+      "from": "indexes",
+      "to": "search-engine",
+      "description": "Candidate notes"
+    },
+    {
+      "from": "search-engine",
+      "to": "search-engine",
+      "description": "Drops weak matches"
+    },
+    {
+      "type": "response",
+      "from": "search-engine",
+      "to": "prompt-context",
+      "description": "Notes that passed"
+    },
+    {
+      "type": "alt",
+      "condition": "notes found",
+      "steps": [
+        {
+          "from": "prompt-context",
+          "to": "injection",
+          "description": "Passes the kept notes"
+        },
+        {
+          "type": "response",
+          "from": "injection",
+          "to": "prompt-context",
+          "description": "Best section of each note"
+        },
+        {
+          "type": "response",
+          "from": "prompt-context",
+          "to": "runtime",
+          "description": "Short text with references"
+        },
+        {
+          "type": "response",
+          "from": "runtime",
+          "to": "coding-agent",
+          "description": "Adds the text to context"
+        }
+      ],
+      "branches": [
+        {
+          "condition": "none found",
+          "steps": [
+            {
+              "type": "response",
+              "from": "prompt-context",
+              "to": "runtime",
+              "description": "No text"
+            },
+            {
+              "type": "response",
+              "from": "runtime",
+              "to": "coding-agent",
+              "description": "Adds no notes"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "response",
+      "from": "coding-agent",
+      "to": "developer",
+      "description": "Answers the prompt"
+    }
+  ]
+}
