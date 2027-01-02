@@ -24,6 +24,7 @@ This file lists the notable changes to Agentic Living Memory (ALM). The format f
 
 ### Changed
 
+- The instruction block tells agents to search the notes for an exact name, value or limit before they open files, unless a note they already have gives it. An upgrade updates the block for each agent that setup wired.
 - `capture` and `update` keep every text when one command gives the same `--section` heading more than once. Before, only the last text was kept, with no warning.
 - A prompt that one long section answers gets the lines of that section that share the most words with it, not its first 300 characters.
 - A prompt that a digest answers gets the best facts from all of its sections, and no longer from one section. A fact that states a number goes first when the prompt asks for an amount, such as "how many" or "the largest".
