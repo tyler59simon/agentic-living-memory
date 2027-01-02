@@ -2,7 +2,7 @@
 title: "alm command line · Components"
 ---
 %% Architecture Suite schema 3.1; portable layout is independent of ELK
-flowchart LR
+flowchart TB
   n0(["Developer"])
   n1["Hugging Face#10;Vendor"]
   n2[("Model files#10;Model file datastore")]
@@ -14,52 +14,53 @@ flowchart LR
   n8["Confluence and Notion#10;Vendor"]
   n9["Claude CLI#10;Vendor"]
   n10["Local browser"]
-  n11["Coding agent"]
-  n12["MCP server#10;Python, JSON-RPC over stdio"]
-  n13["Background worker#10;Python, detached worker#10;Shown twice"]
-  subgraph n14["alm command line"]
-    n15["Command dispatcher#10;core/cli.py"]
-    n16["Note service#10;core/notes.py"]
-    n17["Write path#10;core/repository.py, core/governance.py"]
-    n18["Search engine#10;core/search.py, core/semantic.py"]
-    n19["Knowledge base#10;core/sources.py"]
-    n20["Publisher#10;core/compose.py, wiki.py, pdf.py"]
-    n21["Hookless mode#10;core/hookless.py"]
+  n11["Hook process#10;Python, one run per event"]
+  n12["Coding agent"]
+  n13["MCP server#10;Python, JSON-RPC over stdio"]
+  n14["Background worker#10;Python, detached worker#10;Shown twice"]
+  subgraph n15["alm command line"]
+    n16["Command dispatcher#10;core/cli.py"]
+    n17["Note service#10;core/notes.py"]
+    n18["Write path#10;core/repository.py, core/governance.py"]
+    n19["Search engine#10;core/search.py, core/semantic.py"]
+    n20["Knowledge base#10;core/sources.py"]
+    n21["Publisher#10;core/compose.py, wiki.py, pdf.py"]
+    n22["Hookless mode#10;core/hookless.py"]
   end
-  n0 -->|"Runs alm at a terminal"| n15
-  n15 -->|"Saves a new note#10;Changes a note"| n16
-  n15 -->|"Undoes an operation"| n17
-  n15 -->|"Searches notes#10;alm semantic install"| n18
-  n15 -->|"Answers alm ask"| n19
-  n15 -->|"alm compose, wiki, pdf"| n20
-  n15 -->|"alm start"| n21
-  n16 -->|"Checks the note#10;Writes the change#10;Refreshes derived files"| n17
-  n17 -->|"Indexes changed notes"| n18
-  n17 -->|"Records the change first#10;Reads the old content"| n4
-  n17 -->|"Writes the note"| n5
-  n17 -->|"Starts it after a write"| n6
-  n18 -->|"Downloads the model once"| n1
-  n18 -->|"Stores the checked files#10;Reads the model"| n2
-  n18 -->|"Updates the index#10;Stores the vectors#10;Searches the index"| n3
-  n19 -->|"Embeds file excerpts"| n18
-  n19 -->|"Searches the index"| n3
-  n19 -->|"Applies accepted edits"| n7
-  n19 -->|"Copies pages on request"| n8
-  n20 -->|"Reads the notes"| n5
-  n20 -->|"Asks for text"| n9
-  n20 -->|"Prints PDF and PNG"| n10
-  n21 -->|"Finds notes for a request"| n18
-  n11 -->|"Saves what it learned"| n15
-  n12 -->|"Runs the same command"| n15
-  n13 -->|"Applies checked decisions"| n16
-  n13 -->|"Updates file hashes"| n17
+  n0 -->|"Runs alm at a terminal"| n16
+  n16 -->|"Saves a new note#10;Changes a note"| n17
+  n16 -->|"Undoes an operation"| n18
+  n16 -->|"Searches notes#10;alm semantic install"| n19
+  n16 -->|"Answers alm ask"| n20
+  n16 -->|"alm compose, wiki, pdf"| n21
+  n16 -->|"alm start"| n22
+  n17 -->|"Checks the note#10;Writes the change#10;Refreshes derived files"| n18
+  n18 -->|"Indexes changed notes"| n19
+  n18 -->|"Records the change first#10;Reads the old content"| n4
+  n18 -->|"Writes the note"| n5
+  n18 -->|"Starts it after a write"| n6
+  n19 -->|"Downloads the model"| n1
+  n19 -->|"Stores the checked files#10;Reads the model"| n2
+  n19 -->|"Updates the index#10;Stores the vectors#10;Searches the index"| n3
+  n20 -->|"Embeds file excerpts"| n19
+  n20 -->|"Searches the index"| n3
+  n20 -->|"Applies accepted edits"| n7
+  n20 -->|"Copies pages on request"| n8
+  n21 -->|"Reads the notes"| n5
+  n21 -->|"Asks for text"| n9
+  n21 -->|"Prints PDF and PNG"| n10
+  n22 -->|"Runs the prompt event"| n11
+  n12 -->|"Saves what it learned"| n16
+  n13 -->|"Runs the same command"| n16
+  n14 -->|"Applies checked decisions#10;Clears merged branches"| n17
+  n14 -->|"Updates file hashes"| n18
   classDef person fill:#ffffff,stroke:#1e3a8a,color:#0f172a
   class n0 person
   classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
-  class n1,n7,n8,n9,n10,n11 external
+  class n1,n7,n8,n9,n10,n12 external
   classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
   class n2,n3,n4,n5 database
   classDef service fill:#ffffff,stroke:#7ba4f4,color:#0f172a
-  class n6,n12,n13 service
+  class n6,n11,n13,n14 service
   classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
-  class n15,n16,n17,n18,n19,n20,n21 component
+  class n16,n17,n18,n19,n20,n21,n22 component

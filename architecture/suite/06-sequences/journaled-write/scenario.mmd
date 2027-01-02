@@ -8,23 +8,27 @@ sequenceDiagram
   participant p6 as Search engine
   participant p7 as Overlay refresh
   participant p8 as Obsidian vault
-  p0->>p1: Runs alm capture or update
-  p1->>p2: Passes the note
-  p2->>p3: Checks the note
+  p0->>p1: Runs alm update
+  p1->>p3: Takes the store lock
+  p1->>p2: Passes the change
+  p2->>p2: Compares the revision
   alt stale revision
     p2-->>p1: stale_revision
     p1-->>p0: Refuses, nothing is written
   else current
+    p2->>p3: Checks the note
     p2->>p3: Passes the changed files
-    p3->>p3: Takes the store lock
+    p3->>p3: Checks the file hashes
     p3->>p4: Records old and new content
     p3->>p5: Writes the note file
     p3->>p6: Indexes the changed note
     opt vault linked
-      p3->>p7: Starts a separate process
-      p7->>p8: Updates the vault pages
+      p3->>p7: Hands over to a worker
     end
     p3-->>p2: Receipt with operation id
     p2-->>p1: New revision
     p1-->>p0: Returns the receipt
+    opt vault, later
+      p7->>p8: Updates the vault pages
+    end
   end

@@ -7,6 +7,7 @@
     "search-engine",
     "hugging-face",
     "model-files",
+    "embedding-model",
     "write-path",
     "knowledge-base",
     "indexes"
@@ -14,7 +15,7 @@
   "steps": [
     {
       "type": "opt",
-      "condition": "at install, once",
+      "condition": "at install",
       "steps": [
         {
           "from": "developer",
@@ -44,6 +45,11 @@
         },
         {
           "from": "search-engine",
+          "to": "embedding-model",
+          "description": "Tests the model"
+        },
+        {
+          "from": "search-engine",
           "to": "model-files",
           "description": "Stores the files"
         },
@@ -56,37 +62,42 @@
     },
     {
       "type": "par",
-      "condition": "after a note changes",
+      "condition": "note changed",
       "steps": [
         {
           "from": "write-path",
           "to": "search-engine",
-          "description": "Passes the changed note"
+          "description": "Asks for an index update"
         },
         {
           "from": "search-engine",
+          "to": "embedding-model",
+          "description": "Embeds new notes and sections"
+        },
+        {
+          "from": "embedding-model",
           "to": "model-files",
-          "description": "Turns new sections into vectors"
+          "description": "Reads the rows it needs"
         },
         {
           "from": "search-engine",
           "to": "indexes",
-          "description": "Stores them in vectors.sqlite3"
+          "description": "Stores the note vectors"
         }
       ],
       "branches": [
         {
-          "condition": "when project files sync",
+          "condition": "files synced",
           "steps": [
             {
               "from": "knowledge-base",
-              "to": "search-engine",
-              "description": "Passes new file excerpts"
+              "to": "embedding-model",
+              "description": "Embeds new file excerpts"
             },
             {
-              "from": "search-engine",
+              "from": "embedding-model",
               "to": "model-files",
-              "description": "Turns excerpts into vectors"
+              "description": "Reads the rows it needs"
             },
             {
               "from": "knowledge-base",
@@ -99,7 +110,7 @@
     },
     {
       "type": "alt",
-      "condition": "each search, model installed",
+      "condition": "search",
       "steps": [
         {
           "from": "dispatcher",
@@ -108,13 +119,18 @@
         },
         {
           "from": "search-engine",
-          "to": "model-files",
+          "to": "indexes",
+          "description": "Ranks by words"
+        },
+        {
+          "from": "search-engine",
+          "to": "embedding-model",
           "description": "Turns the query into a vector"
         },
         {
           "from": "search-engine",
           "to": "indexes",
-          "description": "Ranks by words, then by meaning"
+          "description": "Finds the nearest vectors"
         },
         {
           "from": "search-engine",
@@ -130,7 +146,7 @@
       ],
       "branches": [
         {
-          "condition": "each search, no model",
+          "condition": "no model",
           "steps": [
             {
               "from": "dispatcher",
@@ -141,6 +157,11 @@
               "from": "search-engine",
               "to": "indexes",
               "description": "Ranks by words only"
+            },
+            {
+              "from": "search-engine",
+              "to": "search-engine",
+              "description": "Drops weak matches"
             },
             {
               "type": "response",

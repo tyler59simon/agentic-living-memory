@@ -9,18 +9,18 @@ sequenceDiagram
   p0->>p1: Sends a prompt
   p1->>p2: Sends the prompt event
   p2->>p3: Asks for relevant notes
-  p3->>p4: Searches the project's notes
+  p3->>p4: Searches project and global notes
   p4->>p5: Ranks by words and meaning
   p5-->>p4: Candidate notes
   p4->>p4: Drops weak matches
   p4-->>p3: Notes that passed
   alt notes found
-    p3->>p6: Passes the kept notes
-    p6-->>p3: Best section of each note
+    p3->>p6: Passes each new note
+    p6-->>p3: Section, facts or pointer
     p3-->>p2: Short text with references
-    p2-->>p1: Adds the text to context
   else none found
-    p3-->>p2: No text
-    p2-->>p1: Adds no notes
+    p3-->>p2: Recent titles once, then nothing
   end
+  p2->>p2: Adds brief and maps once
+  p2-->>p1: Adds the text to context
   p1-->>p0: Answers the prompt

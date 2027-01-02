@@ -12,12 +12,12 @@ flowchart LR
   n6["Note service#10;core/notes.py"]
   n7["Baseline sweep#10;core/rebaseline.py"]
   subgraph n8["Write path"]
-    n9["undo#10;function#10;undo(root, operation_id)"]
-    n10["commit#10;function#10;commit(root, changes, kind, domains, guards)"]
-    n11["reconcile#10;function#10;reconcile(domain, root, sync_overlay, full)"]
-    n12["transaction#10;function#10;transaction(root, changes, kind, expected)"]
-    n13["store_lock#10;function#10;store_lock(root, timeout)"]
-    n14["validate#10;function#10;validate(note, domain, root, new)"]
+    n9["undo#10;function#10;undo(root, operation_id, ...)"]
+    n10["commit#10;function#10;commit(root, changes, kind, domains, ...)"]
+    n11["reconcile#10;function#10;reconcile(domain, root, sync_overlay, ...)"]
+    n12["transaction#10;function#10;transaction(root, changes, kind, expected, ...)"]
+    n13["store_lock#10;function#10;store_lock(root, allow_retired, timeout)"]
+    n14["validate#10;function#10;validate(note, domain, root, new, ...)"]
   end
   n0 -->|"Undoes an operation"| n9
   n9 -->|"Reads the old content"| n1

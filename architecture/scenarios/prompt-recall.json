@@ -29,7 +29,7 @@
     {
       "from": "prompt-context",
       "to": "search-engine",
-      "description": "Searches the project's notes"
+      "description": "Searches project and global notes"
     },
     {
       "from": "search-engine",
@@ -60,25 +60,19 @@
         {
           "from": "prompt-context",
           "to": "injection",
-          "description": "Passes the kept notes"
+          "description": "Passes each new note"
         },
         {
           "type": "response",
           "from": "injection",
           "to": "prompt-context",
-          "description": "Best section of each note"
+          "description": "Section, facts or pointer"
         },
         {
           "type": "response",
           "from": "prompt-context",
           "to": "runtime",
           "description": "Short text with references"
-        },
-        {
-          "type": "response",
-          "from": "runtime",
-          "to": "coding-agent",
-          "description": "Adds the text to context"
         }
       ],
       "branches": [
@@ -89,17 +83,22 @@
               "type": "response",
               "from": "prompt-context",
               "to": "runtime",
-              "description": "No text"
-            },
-            {
-              "type": "response",
-              "from": "runtime",
-              "to": "coding-agent",
-              "description": "Adds no notes"
+              "description": "Recent titles once, then nothing"
             }
           ]
         }
       ]
+    },
+    {
+      "from": "runtime",
+      "to": "runtime",
+      "description": "Adds brief and maps once"
+    },
+    {
+      "type": "response",
+      "from": "runtime",
+      "to": "coding-agent",
+      "description": "Adds the text to context"
     },
     {
       "type": "response",

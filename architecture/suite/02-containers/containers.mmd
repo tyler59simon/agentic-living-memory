@@ -21,25 +21,26 @@ flowchart TB
     n15[("Note store#10;Markdown file datastore")]
     n16[("Search indexes#10;SQLite FTS5")]
     n17["Background worker#10;Python, detached worker"]
-    n18[("Model files#10;Model file datastore")]
-    n19["Installer#10;Python, install.py"]
-    n20["Hook process#10;Python, one run per event"]
+    n18["Hook process#10;Python, one run per event"]
+    n19[("Model files#10;Model file datastore")]
+    n20["Installer#10;Python, install.py"]
     n21["MCP server#10;Python, JSON-RPC over stdio"]
   end
   n0 -->|"1. Gives a task"| n1
   n0 -->|"Runs alm at a terminal"| n13
-  n0 -->|"Installs ALM"| n19
+  n0 -->|"Installs ALM"| n20
   n13 -->|"5. Records the change first#10;Reads the old content"| n14
   n13 -->|"6. Writes the note#10;Reads the notes"| n15
   n13 -->|"7. Updates the index#10;Stores the vectors#10;Searches the index"| n16
   n13 -->|"Starts it after a write"| n17
   n13 -->|"Asks for text"| n2
   n13 -->|"Applies accepted edits"| n4
-  n13 -->|"Downloads the model once"| n7
-  n13 -->|"Stores the checked files#10;Reads the model"| n18
+  n13 -->|"Runs the prompt event"| n18
+  n13 -->|"Stores the checked files#10;Reads the model"| n19
+  n13 -->|"Downloads the model"| n7
   n13 -->|"Copies pages on request"| n8
   n13 -->|"Prints PDF and PNG"| n9
-  n17 -->|"Applies checked decisions#10;Updates file hashes"| n13
+  n17 -->|"Applies checked decisions#10;Updates file hashes#10;Clears merged branches"| n13
   n17 -->|"Backs up the notes"| n15
   n17 -->|"Indexes the excerpts"| n16
   n17 -->|"Asks for decisions#10;Asks for new digests#10;Asks for relevance labels"| n2
@@ -47,23 +48,23 @@ flowchart TB
   n17 -->|"Reads changed pages"| n4
   n17 -->|"Updates the vault pages"| n5
   n17 -->|"Renders the context file"| n6
-  n19 -->|"Adds hooks and instructions"| n6
-  n19 -->|"Gets the release"| n10
+  n18 -->|"Reads rules and open work#10;Reads the file's digest"| n15
+  n18 -->|"3. Finds matching notes"| n16
+  n18 -->|"Starts it when due#10;Starts it, daily at most#10;Starts it, hourly at most#10;Starts it when files changed"| n17
+  n18 -->|"Takes in vault edits"| n5
+  n18 -->|"Reads the model"| n19
+  n20 -->|"Adds hooks and instructions"| n6
+  n20 -->|"Gets the release"| n10
   n11 -->|"4. Saves what it learned"| n13
-  n11 -->|"2. Sends each event"| n20
+  n11 -->|"2. Sends each event"| n18
   n11 -->|"Calls memory tools"| n21
-  n20 -->|"Reads rules and open work#10;Reads the file's digest"| n15
-  n20 -->|"3. Finds matching notes"| n16
-  n20 -->|"Starts it when due#10;Starts it, daily at most#10;Starts it, hourly at most#10;Starts it when files changed"| n17
-  n20 -->|"Takes in vault edits"| n5
-  n20 -->|"Reads the model"| n18
   n21 -->|"Runs the same command"| n13
   classDef person fill:#ffffff,stroke:#1e3a8a,color:#0f172a
   class n0 person
   classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
   class n1,n2,n3,n4,n5,n6,n7,n8,n9,n10,n11 external
   classDef service fill:#ffffff,stroke:#7ba4f4,color:#0f172a
-  class n13,n17,n19,n20,n21 service
+  class n13,n17,n18,n20,n21 service
   classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
-  class n14,n15,n16,n18 database
-  linkStyle 0,3,4,5,23,24,27 stroke:#1e3a8a,stroke-width:2.75px
+  class n14,n15,n16,n19 database
+  linkStyle 0,3,4,5,23,29,30 stroke:#1e3a8a,stroke-width:2.75px

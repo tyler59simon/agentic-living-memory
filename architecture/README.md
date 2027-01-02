@@ -30,7 +30,7 @@ The adapter translates the event format of one agent, and the runtime chooses wh
 
 ## C3: components of the alm command line
 
-The MCP server runs the same commands in its own process, so it adds no second write path.
+The MCP server runs the same commands in its own process, so it adds no second write path. Only Claude Code has the write tools, because its hook refuses subagents and adds the session to each call.
 
 [![Components of the alm command line](suite/03-components/component-alm-cli.png)](suite/03-components/component-alm-cli.svg)
 

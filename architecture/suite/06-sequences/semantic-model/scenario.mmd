@@ -4,35 +4,40 @@ sequenceDiagram
   participant p2 as Search engine
   participant p3 as Hugging Face
   participant p4 as Model files
-  participant p5 as Write path
-  participant p6 as Knowledge base
-  participant p7 as Search indexes
-  opt at install, once
+  participant p5 as Model
+  participant p6 as Write path
+  participant p7 as Knowledge base
+  participant p8 as Search indexes
+  opt at install
     p0->>p1: Runs alm semantic install
     p1->>p2: Asks for the model
     p2->>p3: Requests 3 files, pinned commit
     p3-->>p2: Model potion-retrieval-32M
     p2->>p2: Checks each SHA-256
+    p2->>p5: Tests the model
     p2->>p4: Stores the files
-    p2->>p7: Rebuilds the note indexes
+    p2->>p8: Rebuilds the note indexes
   end
-  par after a note changes
-    p5->>p2: Passes the changed note
-    p2->>p4: Turns new sections into vectors
-    p2->>p7: Stores them in vectors.sqlite3
-  and when project files sync
-    p6->>p2: Passes new file excerpts
-    p2->>p4: Turns excerpts into vectors
-    p6->>p7: Stores them in sources.sqlite3
+  par note changed
+    p6->>p2: Asks for an index update
+    p2->>p5: Embeds new notes and sections
+    p5->>p4: Reads the rows it needs
+    p2->>p8: Stores the note vectors
+  and files synced
+    p7->>p5: Embeds new file excerpts
+    p5->>p4: Reads the rows it needs
+    p7->>p8: Stores them in sources.sqlite3
   end
-  alt each search, model installed
+  alt search
     p1->>p2: Passes the query
-    p2->>p4: Turns the query into a vector
-    p2->>p7: Ranks by words, then by meaning
+    p2->>p8: Ranks by words
+    p2->>p5: Turns the query into a vector
+    p2->>p8: Finds the nearest vectors
     p2->>p2: Joins rankings, drops weak matches
     p2-->>p1: Relevant notes
-  else each search, no model
+  else no model
     p1->>p2: Passes the query
-    p2->>p7: Ranks by words only
+    p2->>p8: Ranks by words only
+    p2->>p2: Drops weak matches
     p2-->>p1: Relevant notes
   end

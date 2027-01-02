@@ -2,40 +2,42 @@
 title: "Hook process · Components"
 ---
 %% Architecture Suite schema 3.1; portable layout is independent of ELK
-flowchart LR
+flowchart TB
   n0["Coding agent"]
   n1["Background worker#10;Python, detached worker"]
   n2[("Note store#10;Markdown file datastore")]
   n3[("Model files#10;Model file datastore")]
   n4[("Search indexes#10;SQLite FTS5")]
   n5["Obsidian vault"]
-  subgraph n6["Hook process"]
-    n7["Agent adapter#10;hooks/*_hooks.py"]
-    n8["Event runtime#10;core/runtime.py"]
-    n9["Session start builder#10;core/session_start.py"]
-    n10["Prompt context#10;core/prompt_context.py"]
-    n11["Injection controller#10;core/injection.py"]
-    n12["Tool guard#10;core/shell_guard.py"]
-    n13["Read hints#10;core/read_hints.py"]
+  n6["alm command line#10;Python, one run per command"]
+  subgraph n7["Hook process"]
+    n8["Agent adapter#10;hooks/*_hooks.py"]
+    n9["Event runtime#10;core/runtime.py"]
+    n10["Session start builder#10;core/session_start.py"]
+    n11["Prompt context#10;core/prompt_context.py"]
+    n12["Injection controller#10;core/injection.py"]
+    n13["Tool guard#10;core/shell_guard.py"]
+    n14["Read hints#10;core/read_hints.py"]
   end
-  n0 -->|"Sends each event"| n7
-  n7 -->|"Passes the event"| n8
-  n8 -->|"Starts it when due#10;Starts it, daily at most#10;Starts it, hourly at most#10;Starts it when files changed"| n1
-  n8 -->|"Session start"| n9
-  n8 -->|"Each prompt"| n10
-  n8 -->|"Each tool call"| n12
-  n8 -->|"Each file read"| n13
-  n8 -->|"Takes in vault edits"| n5
-  n9 -->|"Reads rules and open work"| n2
-  n10 -->|"Reads the model"| n3
-  n10 -->|"Finds matching notes"| n4
-  n10 -->|"Passes the kept notes"| n11
-  n13 -->|"Reads the file's digest"| n2
+  n0 -->|"Sends each event"| n8
+  n8 -->|"Passes the event"| n9
+  n9 -->|"Starts it when due#10;Starts it, daily at most#10;Starts it, hourly at most#10;Starts it when files changed"| n1
+  n9 -->|"Session start"| n10
+  n9 -->|"Each prompt"| n11
+  n9 -->|"Tool calls"| n13
+  n9 -->|"File reads"| n14
+  n9 -->|"Takes in vault edits"| n5
+  n10 -->|"Reads rules and open work"| n2
+  n11 -->|"Reads the model"| n3
+  n11 -->|"Finds matching notes"| n4
+  n11 -->|"Passes the kept notes"| n12
+  n14 -->|"Reads the file's digest"| n2
+  n6 -->|"Runs the prompt event"| n9
   classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
   class n0,n5 external
   classDef service fill:#ffffff,stroke:#7ba4f4,color:#0f172a
-  class n1 service
+  class n1,n6 service
   classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
   class n2,n3,n4 database
   classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
-  class n7,n8,n9,n10,n11,n12,n13 component
+  class n8,n9,n10,n11,n12,n13,n14 component

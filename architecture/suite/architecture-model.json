@@ -80,7 +80,7 @@
       "type": "code",
       "parent_id": "note-service",
       "members": [
-        "capture(title, body, tags, domain, root)"
+        "capture(title, body, tags, domain, root, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -95,7 +95,7 @@
       "type": "code",
       "parent_id": "note-service",
       "members": [
-        "change(note_id, domain, action, expected_revision)"
+        "change(note_id, domain, action, root, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -131,7 +131,7 @@
       "type": "code",
       "parent_id": "write-path",
       "members": [
-        "commit(root, changes, kind, domains, guards)"
+        "commit(root, changes, kind, domains, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -146,7 +146,7 @@
       "type": "code",
       "parent_id": "note-service",
       "members": [
-        "_commit_many(domains, changes, kind, root)"
+        "_commit_many(domains, changes, kind, root, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -221,7 +221,7 @@
       "type": "code",
       "parent_id": "search-engine",
       "members": [
-        "search._semantic(db, query, ids)",
+        "search._semantic(db, query, ids, root, ...)",
         "vectors.Index.top_notes(query, eligible, top)"
       ],
       "status": "observed",
@@ -294,7 +294,7 @@
     },
     {
       "name": "Housekeeping",
-      "description": "Makes the daily backup and removes old sync journals",
+      "description": "Makes the daily backup, removes old sync journals and clears merged branches from notes",
       "technology": "core/runtime.py",
       "id": "housekeeping",
       "type": "component",
@@ -306,7 +306,7 @@
     },
     {
       "name": "Hugging Face",
-      "description": "Serves the optional embedding model, once, at install",
+      "description": "Serves the optional embedding model at install",
       "kind": "vendor",
       "id": "hugging-face",
       "type": "software_system",
@@ -317,7 +317,7 @@
     },
     {
       "name": "Search indexes",
-      "description": "Word and vector indexes of notes, project files and tasks. ALM can rebuild them.",
+      "description": "Word and vector indexes of notes and project files, and a list of tasks. ALM can rebuild them.",
       "technology": "SQLite FTS5",
       "group": "Recall notes",
       "id": "indexes",
@@ -342,7 +342,7 @@
     },
     {
       "name": "install model",
-      "description": "Downloads 3 pinned files and checks each SHA-256",
+      "description": "Downloads or copies 3 pinned files, checks each SHA-256 and tests the model",
       "kind": "function",
       "id": "install-model",
       "type": "code",
@@ -419,7 +419,7 @@
     },
     {
       "name": "MCP server",
-      "description": "Optional tools that run the same commands in its own process",
+      "description": "Optional tools that run the same commands in its own process. Write tools are for Claude Code only.",
       "technology": "Python, JSON-RPC over stdio",
       "group": "Save and search",
       "id": "mcp-server",
@@ -546,7 +546,7 @@
       "type": "code",
       "parent_id": "write-path",
       "members": [
-        "reconcile(domain, root, sync_overlay, full)"
+        "reconcile(domain, root, sync_overlay, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -561,7 +561,7 @@
       "type": "code",
       "parent_id": "search-engine",
       "members": [
-        "search.relevance_gate(query, root)"
+        "search.relevance_gate(query, root, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -598,7 +598,7 @@
       "type": "code",
       "parent_id": "search-engine",
       "members": [
-        "search.search_domain(query, domain, limit)"
+        "search.search_domain(query, domain, limit, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -649,7 +649,7 @@
       "type": "code",
       "parent_id": "write-path",
       "members": [
-        "store_lock(root, timeout)"
+        "store_lock(root, allow_retired, timeout)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -676,7 +676,7 @@
       "type": "code",
       "parent_id": "write-path",
       "members": [
-        "transaction(root, changes, kind, expected)"
+        "transaction(root, changes, kind, expected, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -691,7 +691,7 @@
       "type": "code",
       "parent_id": "write-path",
       "members": [
-        "undo(root, operation_id)"
+        "undo(root, operation_id, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -706,7 +706,7 @@
       "type": "code",
       "parent_id": "search-engine",
       "members": [
-        "search.update_index(domain, root)"
+        "search.update_index(domain, root, skipped)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -715,13 +715,13 @@
     },
     {
       "name": "update unit index",
-      "description": "Cuts changed notes into sections and stores one vector for each",
+      "description": "Finds the changed notes, cuts them into sections and stores a vector for each",
       "kind": "function",
       "id": "update-vectors",
       "type": "code",
       "parent_id": "search-engine",
       "members": [
-        "vectors.update(domain, root, notes, model)",
+        "vectors.update(domain, root, notes, model, ...)",
         "units.extract(note)"
       ],
       "status": "observed",
@@ -737,7 +737,7 @@
       "type": "code",
       "parent_id": "write-path",
       "members": [
-        "validate(note, domain, root, new)"
+        "validate(note, domain, root, new, ...)"
       ],
       "status": "observed",
       "evidence_ids": [
@@ -886,10 +886,23 @@
       "destination_id": "commit-notes",
       "description": "Applies checked decisions",
       "evidence_ids": [
-        "evidence-119"
+        "evidence-121"
       ],
       "flow_ids": [
-        "flow-73"
+        "flow-74"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-note-service-r9",
+      "source_id": "housekeeping",
+      "destination_id": "change",
+      "description": "Clears merged branches",
+      "evidence_ids": [
+        "evidence-127"
+      ],
+      "flow_ids": [
+        "flow-82"
       ],
       "technology": "Python call"
     },
@@ -912,10 +925,10 @@
       "destination_id": "embedding-model",
       "description": "Embeds each new section",
       "evidence_ids": [
-        "evidence-105"
+        "evidence-106"
       ],
       "flow_ids": [
-        "flow-57"
+        "flow-58"
       ],
       "technology": "Python call"
     },
@@ -928,7 +941,7 @@
         "evidence-34"
       ],
       "flow_ids": [
-        "flow-58"
+        "flow-59"
       ],
       "technology": "SQLite"
     },
@@ -938,10 +951,10 @@
       "destination_id": "indexes",
       "description": "Searches the index",
       "evidence_ids": [
-        "evidence-106"
+        "evidence-107"
       ],
       "flow_ids": [
-        "flow-59"
+        "flow-60"
       ],
       "technology": "SQLite FTS5"
     },
@@ -951,10 +964,10 @@
       "destination_id": "find-by-meaning",
       "description": "Asks for near notes",
       "evidence_ids": [
-        "evidence-107"
+        "evidence-108"
       ],
       "flow_ids": [
-        "flow-60"
+        "flow-61"
       ],
       "technology": "Python call"
     },
@@ -964,10 +977,10 @@
       "destination_id": "embedding-model",
       "description": "Embeds the query",
       "evidence_ids": [
-        "evidence-108"
+        "evidence-109"
       ],
       "flow_ids": [
-        "flow-61"
+        "flow-62"
       ],
       "technology": "Python call"
     },
@@ -977,10 +990,10 @@
       "destination_id": "indexes",
       "description": "Searches the index",
       "evidence_ids": [
-        "evidence-109"
+        "evidence-110"
       ],
       "flow_ids": [
-        "flow-62"
+        "flow-63"
       ],
       "technology": "SQLite"
     },
@@ -990,10 +1003,10 @@
       "destination_id": "fuse",
       "description": "Joins both rankings",
       "evidence_ids": [
-        "evidence-110"
+        "evidence-111"
       ],
       "flow_ids": [
-        "flow-63"
+        "flow-64"
       ],
       "technology": "Python call"
     },
@@ -1003,10 +1016,11 @@
       "destination_id": "relevance-gate",
       "description": "Checks each ranked note",
       "evidence_ids": [
-        "evidence-111"
+        "evidence-112",
+        "evidence-113"
       ],
       "flow_ids": [
-        "flow-64"
+        "flow-65"
       ],
       "technology": "Python call"
     },
@@ -1016,28 +1030,15 @@
       "destination_id": "embedding-model",
       "description": "Embeds file excerpts",
       "evidence_ids": [
-        "evidence-112"
+        "evidence-114"
       ],
       "flow_ids": [
-        "flow-65"
+        "flow-66"
       ],
       "technology": "Python call"
     },
     {
       "id": "code-search-engine-r2",
-      "source_id": "hookless",
-      "destination_id": "search-domain",
-      "description": "Finds notes for a request",
-      "evidence_ids": [
-        "evidence-83"
-      ],
-      "flow_ids": [
-        "flow-33"
-      ],
-      "technology": "SQLite"
-    },
-    {
-      "id": "code-search-engine-r3",
       "source_id": "dispatcher",
       "destination_id": "search-domain",
       "description": "Searches notes",
@@ -1050,7 +1051,7 @@
       "technology": "Python call"
     },
     {
-      "id": "code-search-engine-r4",
+      "id": "code-search-engine-r3",
       "source_id": "dispatcher",
       "destination_id": "install-model",
       "description": "alm semantic install",
@@ -1063,7 +1064,7 @@
       "technology": "Python call"
     },
     {
-      "id": "code-search-engine-r5",
+      "id": "code-search-engine-r4",
       "source_id": "write-path",
       "destination_id": "update-index",
       "description": "Indexes changed notes",
@@ -1076,10 +1077,10 @@
       "technology": "Python call"
     },
     {
-      "id": "code-search-engine-r6",
+      "id": "code-search-engine-r5",
       "source_id": "install-model",
       "destination_id": "hugging-face",
-      "description": "Downloads the model once",
+      "description": "Downloads the model",
       "evidence_ids": [
         "evidence-5"
       ],
@@ -1089,7 +1090,7 @@
       "technology": "HTTPS"
     },
     {
-      "id": "code-search-engine-r7",
+      "id": "code-search-engine-r6",
       "source_id": "install-model",
       "destination_id": "model-files",
       "description": "Stores the checked files",
@@ -1102,7 +1103,7 @@
       "technology": "file writes"
     },
     {
-      "id": "code-search-engine-r8",
+      "id": "code-search-engine-r7",
       "source_id": "embedding-model",
       "destination_id": "model-files",
       "description": "Reads the model",
@@ -1115,15 +1116,28 @@
       "technology": "memory map"
     },
     {
-      "id": "code-search-engine-r9",
+      "id": "code-search-engine-r8",
       "source_id": "update-index",
       "destination_id": "update-vectors",
-      "description": "Passes changed notes",
+      "description": "Passes the indexed notes",
       "evidence_ids": [
         "evidence-104"
       ],
       "flow_ids": [
         "flow-56"
+      ],
+      "technology": "Python call"
+    },
+    {
+      "id": "code-search-engine-r9",
+      "source_id": "update-index",
+      "destination_id": "embedding-model",
+      "description": "Embeds each changed note",
+      "evidence_ids": [
+        "evidence-105"
+      ],
+      "flow_ids": [
+        "flow-57"
       ],
       "technology": "Python call"
     },
@@ -1211,10 +1225,10 @@
       "destination_id": "commit",
       "description": "Updates file hashes",
       "evidence_ids": [
-        "evidence-122"
+        "evidence-124"
       ],
       "flow_ids": [
-        "flow-76"
+        "flow-77"
       ],
       "technology": "Python call"
     },
@@ -1530,7 +1544,7 @@
       "id": "component-alm-cli-r17",
       "source_id": "search-engine",
       "destination_id": "hugging-face",
-      "description": "Downloads the model once",
+      "description": "Downloads the model",
       "evidence_ids": [
         "evidence-5"
       ],
@@ -1578,10 +1592,10 @@
       "destination_id": "search-engine",
       "description": "Embeds file excerpts",
       "evidence_ids": [
-        "evidence-112"
+        "evidence-114"
       ],
       "flow_ids": [
-        "flow-65"
+        "flow-66"
       ],
       "technology": "Python call"
     },
@@ -1627,7 +1641,7 @@
         "evidence-39"
       ],
       "flow_ids": [
-        "flow-66"
+        "flow-67"
       ],
       "technology": "SQLite FTS5"
     },
@@ -1637,10 +1651,10 @@
       "destination_id": "doc-folders",
       "description": "Applies accepted edits",
       "evidence_ids": [
-        "evidence-113"
+        "evidence-115"
       ],
       "flow_ids": [
-        "flow-67"
+        "flow-68"
       ],
       "technology": "file writes"
     },
@@ -1650,10 +1664,10 @@
       "destination_id": "wikis",
       "description": "Copies pages on request",
       "evidence_ids": [
-        "evidence-114"
+        "evidence-116"
       ],
       "flow_ids": [
-        "flow-68"
+        "flow-69"
       ],
       "technology": "HTTPS"
     },
@@ -1663,10 +1677,10 @@
       "destination_id": "note-store",
       "description": "Reads the notes",
       "evidence_ids": [
-        "evidence-115"
+        "evidence-117"
       ],
       "flow_ids": [
-        "flow-69"
+        "flow-70"
       ],
       "technology": "file reads"
     },
@@ -1676,10 +1690,10 @@
       "destination_id": "claude-cli",
       "description": "Asks for text",
       "evidence_ids": [
-        "evidence-116"
+        "evidence-118"
       ],
       "flow_ids": [
-        "flow-70"
+        "flow-71"
       ],
       "technology": "claude -p"
     },
@@ -1689,10 +1703,10 @@
       "destination_id": "browser",
       "description": "Prints PDF and PNG",
       "evidence_ids": [
-        "evidence-117"
+        "evidence-119"
       ],
       "flow_ids": [
-        "flow-71"
+        "flow-72"
       ],
       "technology": "command line"
     },
@@ -1700,14 +1714,34 @@
       "id": "component-alm-cli-r26",
       "source_id": "background",
       "destination_id": "note-service",
-      "description": "Applies checked decisions",
+      "description": "Applies checked decisions; Clears merged branches",
       "evidence_ids": [
-        "evidence-119"
+        "evidence-121",
+        "evidence-127"
       ],
       "flow_ids": [
-        "flow-73"
+        "flow-74",
+        "flow-82"
       ],
-      "technology": "Python call"
+      "technology": "Python call",
+      "flows": [
+        {
+          "id": "flow-74",
+          "description": "Applies checked decisions",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-121"
+          ]
+        },
+        {
+          "id": "flow-82",
+          "description": "Clears merged branches",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-127"
+          ]
+        }
+      ]
     },
     {
       "id": "component-alm-cli-r27",
@@ -1715,10 +1749,10 @@
       "destination_id": "write-path",
       "description": "Updates file hashes",
       "evidence_ids": [
-        "evidence-122"
+        "evidence-124"
       ],
       "flow_ids": [
-        "flow-76"
+        "flow-77"
       ],
       "technology": "Python call"
     },
@@ -1741,16 +1775,16 @@
       "destination_id": "indexes",
       "description": "7. Updates the index; Stores the vectors; Searches the index",
       "evidence_ids": [
-        "evidence-106",
-        "evidence-109",
+        "evidence-107",
+        "evidence-110",
         "evidence-33",
         "evidence-34"
       ],
       "flow_ids": [
         "flow-7",
-        "flow-58",
         "flow-59",
-        "flow-62"
+        "flow-60",
+        "flow-63"
       ],
       "technology": "SQLite; SQLite FTS5",
       "flows": [
@@ -1763,7 +1797,7 @@
           ]
         },
         {
-          "id": "flow-58",
+          "id": "flow-59",
           "description": "Stores the vectors",
           "technology": "SQLite",
           "evidence_ids": [
@@ -1771,19 +1805,19 @@
           ]
         },
         {
-          "id": "flow-59",
+          "id": "flow-60",
           "description": "Searches the index",
           "technology": "SQLite FTS5",
           "evidence_ids": [
-            "evidence-106"
+            "evidence-107"
           ]
         },
         {
-          "id": "flow-62",
+          "id": "flow-63",
           "description": "Searches the index",
           "technology": "SQLite",
           "evidence_ids": [
-            "evidence-109"
+            "evidence-110"
           ]
         }
       ]
@@ -1863,15 +1897,15 @@
     {
       "id": "component-alm-cli-r9",
       "source_id": "hookless",
-      "destination_id": "search-engine",
-      "description": "Finds notes for a request",
+      "destination_id": "hook-process",
+      "description": "Runs the prompt event",
       "evidence_ids": [
         "evidence-83"
       ],
       "flow_ids": [
         "flow-33"
       ],
-      "technology": "SQLite"
+      "technology": "Python call"
     },
     {
       "id": "component-background-r1",
@@ -1892,10 +1926,10 @@
       "destination_id": "alm-cli",
       "description": "Applies checked decisions",
       "evidence_ids": [
-        "evidence-119"
+        "evidence-121"
       ],
       "flow_ids": [
-        "flow-73"
+        "flow-74"
       ],
       "technology": "Python call"
     },
@@ -1905,10 +1939,10 @@
       "destination_id": "claude-cli",
       "description": "Asks for new digests",
       "evidence_ids": [
-        "evidence-120"
+        "evidence-122"
       ],
       "flow_ids": [
-        "flow-74"
+        "flow-75"
       ],
       "technology": "claude -p"
     },
@@ -1918,10 +1952,10 @@
       "destination_id": "claude-cli",
       "description": "Asks for relevance labels",
       "evidence_ids": [
-        "evidence-121"
+        "evidence-123"
       ],
       "flow_ids": [
-        "flow-75"
+        "flow-76"
       ],
       "technology": "claude -p"
     },
@@ -1931,10 +1965,10 @@
       "destination_id": "alm-cli",
       "description": "Updates file hashes",
       "evidence_ids": [
-        "evidence-122"
+        "evidence-124"
       ],
       "flow_ids": [
-        "flow-76"
+        "flow-77"
       ],
       "technology": "Python call"
     },
@@ -1944,10 +1978,10 @@
       "destination_id": "repos",
       "description": "Reads changed files",
       "evidence_ids": [
-        "evidence-9"
+        "evidence-125"
       ],
       "flow_ids": [
-        "flow-77"
+        "flow-78"
       ],
       "technology": "file reads"
     },
@@ -1957,10 +1991,10 @@
       "destination_id": "doc-folders",
       "description": "Reads changed pages",
       "evidence_ids": [
-        "evidence-9"
+        "evidence-125"
       ],
       "flow_ids": [
-        "flow-78"
+        "flow-79"
       ],
       "technology": "file reads"
     },
@@ -1973,7 +2007,7 @@
         "evidence-47"
       ],
       "flow_ids": [
-        "flow-79"
+        "flow-80"
       ],
       "technology": "SQLite"
     },
@@ -1983,38 +2017,38 @@
       "destination_id": "note-store",
       "description": "Backs up the notes",
       "evidence_ids": [
-        "evidence-123"
+        "evidence-126"
       ],
       "flow_ids": [
-        "flow-80"
+        "flow-81"
       ],
       "technology": "zip file"
     },
     {
       "id": "component-background-r18",
-      "source_id": "overlay-refresh",
-      "destination_id": "obsidian",
-      "description": "Updates the vault pages",
+      "source_id": "housekeeping",
+      "destination_id": "alm-cli",
+      "description": "Clears merged branches",
       "evidence_ids": [
-        "evidence-124"
-      ],
-      "flow_ids": [
-        "flow-81"
-      ],
-      "technology": "Markdown files"
-    },
-    {
-      "id": "component-background-r19",
-      "source_id": "hookless-refresh",
-      "destination_id": "agent-settings",
-      "description": "Renders the context file",
-      "evidence_ids": [
-        "evidence-125"
+        "evidence-127"
       ],
       "flow_ids": [
         "flow-82"
       ],
-      "technology": "Markdown file"
+      "technology": "Python call"
+    },
+    {
+      "id": "component-background-r19",
+      "source_id": "overlay-refresh",
+      "destination_id": "obsidian",
+      "description": "Updates the vault pages",
+      "evidence_ids": [
+        "evidence-128"
+      ],
+      "flow_ids": [
+        "flow-83"
+      ],
+      "technology": "Markdown files"
     },
     {
       "id": "component-background-r2",
@@ -2028,6 +2062,19 @@
         "flow-25"
       ],
       "technology": "detached process"
+    },
+    {
+      "id": "component-background-r20",
+      "source_id": "hookless-refresh",
+      "destination_id": "agent-settings",
+      "description": "Renders the context file",
+      "evidence_ids": [
+        "evidence-129"
+      ],
+      "flow_ids": [
+        "flow-84"
+      ],
+      "technology": "Markdown file"
     },
     {
       "id": "component-background-r3",
@@ -2072,7 +2119,7 @@
       "id": "component-background-r6",
       "source_id": "hook-process",
       "destination_id": "housekeeping",
-      "description": "Starts it, daily at most",
+      "description": "Starts it when due",
       "evidence_ids": [
         "evidence-79"
       ],
@@ -2113,10 +2160,10 @@
       "destination_id": "claude-cli",
       "description": "Asks for decisions",
       "evidence_ids": [
-        "evidence-118"
+        "evidence-120"
       ],
       "flow_ids": [
-        "flow-72"
+        "flow-73"
       ],
       "technology": "claude -p"
     },
@@ -2237,13 +2284,26 @@
         },
         {
           "id": "flow-29",
-          "description": "Starts it, daily at most",
+          "description": "Starts it when due",
           "technology": "detached process",
           "evidence_ids": [
             "evidence-79"
           ]
         }
       ]
+    },
+    {
+      "id": "component-hook-process-r14",
+      "source_id": "alm-cli",
+      "destination_id": "runtime",
+      "description": "Runs the prompt event",
+      "evidence_ids": [
+        "evidence-83"
+      ],
+      "flow_ids": [
+        "flow-33"
+      ],
+      "technology": "Python call"
     },
     {
       "id": "component-hook-process-r2",
@@ -2301,7 +2361,7 @@
       "id": "component-hook-process-r6",
       "source_id": "runtime",
       "destination_id": "tool-guard",
-      "description": "Each tool call",
+      "description": "Tool calls",
       "evidence_ids": [
         "evidence-67"
       ],
@@ -2314,7 +2374,7 @@
       "id": "component-hook-process-r7",
       "source_id": "runtime",
       "destination_id": "read-hints",
-      "description": "Each file read",
+      "description": "File reads",
       "evidence_ids": [
         "evidence-68"
       ],
@@ -2538,7 +2598,7 @@
         },
         {
           "id": "flow-29",
-          "description": "Starts it, daily at most",
+          "description": "Starts it when due",
           "technology": "detached process",
           "evidence_ids": [
             "evidence-79"
@@ -2582,15 +2642,15 @@
     {
       "id": "containers-r19",
       "source_id": "alm-cli",
-      "destination_id": "hugging-face",
-      "description": "Downloads the model once",
+      "destination_id": "hook-process",
+      "description": "Runs the prompt event",
       "evidence_ids": [
-        "evidence-5"
+        "evidence-83"
       ],
       "flow_ids": [
-        "flow-53"
+        "flow-33"
       ],
-      "technology": "HTTPS"
+      "technology": "Python call"
     },
     {
       "id": "containers-r2",
@@ -2607,6 +2667,19 @@
     },
     {
       "id": "containers-r20",
+      "source_id": "alm-cli",
+      "destination_id": "hugging-face",
+      "description": "Downloads the model",
+      "evidence_ids": [
+        "evidence-5"
+      ],
+      "flow_ids": [
+        "flow-53"
+      ],
+      "technology": "HTTPS"
+    },
+    {
+      "id": "containers-r21",
       "source_id": "alm-cli",
       "destination_id": "model-files",
       "description": "Stores the checked files; Reads the model",
@@ -2639,85 +2712,77 @@
       ]
     },
     {
-      "id": "containers-r21",
+      "id": "containers-r22",
       "source_id": "alm-cli",
       "destination_id": "doc-folders",
       "description": "Applies accepted edits",
       "evidence_ids": [
-        "evidence-113"
-      ],
-      "flow_ids": [
-        "flow-67"
-      ],
-      "technology": "file writes"
-    },
-    {
-      "id": "containers-r22",
-      "source_id": "alm-cli",
-      "destination_id": "wikis",
-      "description": "Copies pages on request",
-      "evidence_ids": [
-        "evidence-114"
+        "evidence-115"
       ],
       "flow_ids": [
         "flow-68"
       ],
-      "technology": "HTTPS"
+      "technology": "file writes"
     },
     {
       "id": "containers-r23",
       "source_id": "alm-cli",
-      "destination_id": "claude-cli",
-      "description": "Asks for text",
+      "destination_id": "wikis",
+      "description": "Copies pages on request",
       "evidence_ids": [
         "evidence-116"
       ],
       "flow_ids": [
-        "flow-70"
+        "flow-69"
       ],
-      "technology": "claude -p"
+      "technology": "HTTPS"
     },
     {
       "id": "containers-r24",
       "source_id": "alm-cli",
-      "destination_id": "browser",
-      "description": "Prints PDF and PNG",
+      "destination_id": "claude-cli",
+      "description": "Asks for text",
       "evidence_ids": [
-        "evidence-117"
+        "evidence-118"
       ],
       "flow_ids": [
         "flow-71"
       ],
-      "technology": "command line"
+      "technology": "claude -p"
     },
     {
       "id": "containers-r25",
+      "source_id": "alm-cli",
+      "destination_id": "browser",
+      "description": "Prints PDF and PNG",
+      "evidence_ids": [
+        "evidence-119"
+      ],
+      "flow_ids": [
+        "flow-72"
+      ],
+      "technology": "command line"
+    },
+    {
+      "id": "containers-r26",
       "source_id": "background",
       "destination_id": "claude-cli",
       "description": "Asks for decisions; Asks for new digests; Asks for relevance labels",
       "evidence_ids": [
-        "evidence-118",
         "evidence-120",
-        "evidence-121"
+        "evidence-122",
+        "evidence-123"
       ],
       "flow_ids": [
-        "flow-72",
-        "flow-74",
-        "flow-75"
+        "flow-73",
+        "flow-75",
+        "flow-76"
       ],
       "technology": "claude -p",
       "flows": [
         {
-          "id": "flow-72",
+          "id": "flow-73",
           "description": "Asks for decisions",
-          "technology": "claude -p",
-          "evidence_ids": [
-            "evidence-118"
-          ]
-        },
-        {
-          "id": "flow-74",
-          "description": "Asks for new digests",
           "technology": "claude -p",
           "evidence_ids": [
             "evidence-120"
@@ -2725,43 +2790,18 @@
         },
         {
           "id": "flow-75",
-          "description": "Asks for relevance labels",
+          "description": "Asks for new digests",
           "technology": "claude -p",
           "evidence_ids": [
-            "evidence-121"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "containers-r26",
-      "source_id": "background",
-      "destination_id": "alm-cli",
-      "description": "Applies checked decisions; Updates file hashes",
-      "evidence_ids": [
-        "evidence-119",
-        "evidence-122"
-      ],
-      "flow_ids": [
-        "flow-73",
-        "flow-76"
-      ],
-      "technology": "Python call",
-      "flows": [
-        {
-          "id": "flow-73",
-          "description": "Applies checked decisions",
-          "technology": "Python call",
-          "evidence_ids": [
-            "evidence-119"
+            "evidence-122"
           ]
         },
         {
           "id": "flow-76",
-          "description": "Updates file hashes",
-          "technology": "Python call",
+          "description": "Asks for relevance labels",
+          "technology": "claude -p",
           "evidence_ids": [
-            "evidence-122"
+            "evidence-123"
           ]
         }
       ]
@@ -2769,23 +2809,53 @@
     {
       "id": "containers-r27",
       "source_id": "background",
-      "destination_id": "repos",
-      "description": "Reads changed files",
+      "destination_id": "alm-cli",
+      "description": "Applies checked decisions; Updates file hashes; Clears merged branches",
       "evidence_ids": [
-        "evidence-9"
+        "evidence-121",
+        "evidence-124",
+        "evidence-127"
       ],
       "flow_ids": [
-        "flow-77"
+        "flow-74",
+        "flow-77",
+        "flow-82"
       ],
-      "technology": "file reads"
+      "technology": "Python call",
+      "flows": [
+        {
+          "id": "flow-74",
+          "description": "Applies checked decisions",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-121"
+          ]
+        },
+        {
+          "id": "flow-77",
+          "description": "Updates file hashes",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-124"
+          ]
+        },
+        {
+          "id": "flow-82",
+          "description": "Clears merged branches",
+          "technology": "Python call",
+          "evidence_ids": [
+            "evidence-127"
+          ]
+        }
+      ]
     },
     {
       "id": "containers-r28",
       "source_id": "background",
-      "destination_id": "doc-folders",
-      "description": "Reads changed pages",
+      "destination_id": "repos",
+      "description": "Reads changed files",
       "evidence_ids": [
-        "evidence-9"
+        "evidence-125"
       ],
       "flow_ids": [
         "flow-78"
@@ -2795,15 +2865,15 @@
     {
       "id": "containers-r29",
       "source_id": "background",
-      "destination_id": "indexes",
-      "description": "Indexes the excerpts",
+      "destination_id": "doc-folders",
+      "description": "Reads changed pages",
       "evidence_ids": [
-        "evidence-47"
+        "evidence-125"
       ],
       "flow_ids": [
         "flow-79"
       ],
-      "technology": "SQLite"
+      "technology": "file reads"
     },
     {
       "id": "containers-r3",
@@ -2821,39 +2891,52 @@
     {
       "id": "containers-r30",
       "source_id": "background",
-      "destination_id": "note-store",
-      "description": "Backs up the notes",
+      "destination_id": "indexes",
+      "description": "Indexes the excerpts",
       "evidence_ids": [
-        "evidence-123"
+        "evidence-47"
       ],
       "flow_ids": [
         "flow-80"
       ],
-      "technology": "zip file"
+      "technology": "SQLite"
     },
     {
       "id": "containers-r31",
       "source_id": "background",
-      "destination_id": "obsidian",
-      "description": "Updates the vault pages",
+      "destination_id": "note-store",
+      "description": "Backs up the notes",
       "evidence_ids": [
-        "evidence-124"
+        "evidence-126"
       ],
       "flow_ids": [
         "flow-81"
       ],
-      "technology": "Markdown files"
+      "technology": "zip file"
     },
     {
       "id": "containers-r32",
       "source_id": "background",
+      "destination_id": "obsidian",
+      "description": "Updates the vault pages",
+      "evidence_ids": [
+        "evidence-128"
+      ],
+      "flow_ids": [
+        "flow-83"
+      ],
+      "technology": "Markdown files"
+    },
+    {
+      "id": "containers-r33",
+      "source_id": "background",
       "destination_id": "agent-settings",
       "description": "Renders the context file",
       "evidence_ids": [
-        "evidence-125"
+        "evidence-129"
       ],
       "flow_ids": [
-        "flow-82"
+        "flow-84"
       ],
       "technology": "Markdown file"
     },
@@ -2909,12 +2992,12 @@
       "destination_id": "note-store",
       "description": "6. Writes the note; Reads the notes",
       "evidence_ids": [
-        "evidence-115",
+        "evidence-117",
         "evidence-58"
       ],
       "flow_ids": [
         "flow-6",
-        "flow-69"
+        "flow-70"
       ],
       "technology": "atomic write; file reads",
       "flows": [
@@ -2927,11 +3010,11 @@
           ]
         },
         {
-          "id": "flow-69",
+          "id": "flow-70",
           "description": "Reads the notes",
           "technology": "file reads",
           "evidence_ids": [
-            "evidence-115"
+            "evidence-117"
           ]
         }
       ]
@@ -2942,18 +3025,18 @@
       "destination_id": "indexes",
       "description": "7. Updates the index; Stores the vectors; Searches the index",
       "evidence_ids": [
-        "evidence-106",
-        "evidence-109",
+        "evidence-107",
+        "evidence-110",
         "evidence-33",
         "evidence-34",
         "evidence-39"
       ],
       "flow_ids": [
         "flow-7",
-        "flow-58",
         "flow-59",
-        "flow-62",
-        "flow-66"
+        "flow-60",
+        "flow-63",
+        "flow-67"
       ],
       "technology": "SQLite; SQLite FTS5",
       "flows": [
@@ -2966,7 +3049,7 @@
           ]
         },
         {
-          "id": "flow-58",
+          "id": "flow-59",
           "description": "Stores the vectors",
           "technology": "SQLite",
           "evidence_ids": [
@@ -2974,23 +3057,23 @@
           ]
         },
         {
-          "id": "flow-59",
+          "id": "flow-60",
           "description": "Searches the index",
           "technology": "SQLite FTS5",
           "evidence_ids": [
-            "evidence-106"
+            "evidence-107"
           ]
         },
         {
-          "id": "flow-62",
+          "id": "flow-63",
           "description": "Searches the index",
           "technology": "SQLite",
           "evidence_ids": [
-            "evidence-109"
+            "evidence-110"
           ]
         },
         {
-          "id": "flow-66",
+          "id": "flow-67",
           "description": "Searches the index",
           "technology": "SQLite FTS5",
           "evidence_ids": [
@@ -3044,38 +3127,30 @@
       "destination_id": "claude-cli",
       "description": "Asks for text; Asks for decisions; Asks for new digests; Asks for relevance labels",
       "evidence_ids": [
-        "evidence-116",
         "evidence-118",
         "evidence-120",
-        "evidence-121"
+        "evidence-122",
+        "evidence-123"
       ],
       "flow_ids": [
-        "flow-70",
-        "flow-72",
-        "flow-74",
-        "flow-75"
+        "flow-71",
+        "flow-73",
+        "flow-75",
+        "flow-76"
       ],
       "technology": "claude -p",
       "flows": [
         {
-          "id": "flow-70",
+          "id": "flow-71",
           "description": "Asks for text",
-          "technology": "claude -p",
-          "evidence_ids": [
-            "evidence-116"
-          ]
-        },
-        {
-          "id": "flow-72",
-          "description": "Asks for decisions",
           "technology": "claude -p",
           "evidence_ids": [
             "evidence-118"
           ]
         },
         {
-          "id": "flow-74",
-          "description": "Asks for new digests",
+          "id": "flow-73",
+          "description": "Asks for decisions",
           "technology": "claude -p",
           "evidence_ids": [
             "evidence-120"
@@ -3083,10 +3158,18 @@
         },
         {
           "id": "flow-75",
+          "description": "Asks for new digests",
+          "technology": "claude -p",
+          "evidence_ids": [
+            "evidence-122"
+          ]
+        },
+        {
+          "id": "flow-76",
           "description": "Asks for relevance labels",
           "technology": "claude -p",
           "evidence_ids": [
-            "evidence-121"
+            "evidence-123"
           ]
         }
       ]
@@ -3097,10 +3180,10 @@
       "destination_id": "browser",
       "description": "Prints PDF and PNG",
       "evidence_ids": [
-        "evidence-117"
+        "evidence-119"
       ],
       "flow_ids": [
-        "flow-71"
+        "flow-72"
       ],
       "technology": "command line"
     },
@@ -3110,10 +3193,10 @@
       "destination_id": "repos",
       "description": "Reads changed files",
       "evidence_ids": [
-        "evidence-9"
+        "evidence-125"
       ],
       "flow_ids": [
-        "flow-77"
+        "flow-78"
       ],
       "technology": "file reads"
     },
@@ -3212,12 +3295,12 @@
       "destination_id": "agent-settings",
       "description": "Adds hooks and instructions; Renders the context file",
       "evidence_ids": [
-        "evidence-125",
+        "evidence-129",
         "evidence-3"
       ],
       "flow_ids": [
         "flow-11",
-        "flow-82"
+        "flow-84"
       ],
       "technology": "agent settings files; Markdown file",
       "flows": [
@@ -3230,11 +3313,11 @@
           ]
         },
         {
-          "id": "flow-82",
+          "id": "flow-84",
           "description": "Renders the context file",
           "technology": "Markdown file",
           "evidence_ids": [
-            "evidence-125"
+            "evidence-129"
           ]
         }
       ]
@@ -3245,12 +3328,12 @@
       "destination_id": "obsidian",
       "description": "Takes in vault edits; Updates the vault pages",
       "evidence_ids": [
-        "evidence-124",
+        "evidence-128",
         "evidence-69"
       ],
       "flow_ids": [
         "flow-19",
-        "flow-81"
+        "flow-83"
       ],
       "technology": "Markdown files",
       "flows": [
@@ -3263,11 +3346,11 @@
           ]
         },
         {
-          "id": "flow-81",
+          "id": "flow-83",
           "description": "Updates the vault pages",
           "technology": "Markdown files",
           "evidence_ids": [
-            "evidence-124"
+            "evidence-128"
           ]
         }
       ]
@@ -3276,7 +3359,7 @@
       "id": "system-context-r7",
       "source_id": "agentic-living-memory",
       "destination_id": "hugging-face",
-      "description": "Downloads the model once",
+      "description": "Downloads the model",
       "evidence_ids": [
         "evidence-5"
       ],
@@ -3291,29 +3374,29 @@
       "destination_id": "doc-folders",
       "description": "Applies accepted edits; Reads changed pages",
       "evidence_ids": [
-        "evidence-113",
-        "evidence-9"
+        "evidence-115",
+        "evidence-125"
       ],
       "flow_ids": [
-        "flow-67",
-        "flow-78"
+        "flow-68",
+        "flow-79"
       ],
       "technology": "file writes; file reads",
       "flows": [
         {
-          "id": "flow-67",
+          "id": "flow-68",
           "description": "Applies accepted edits",
           "technology": "file writes",
           "evidence_ids": [
-            "evidence-113"
+            "evidence-115"
           ]
         },
         {
-          "id": "flow-78",
+          "id": "flow-79",
           "description": "Reads changed pages",
           "technology": "file reads",
           "evidence_ids": [
-            "evidence-9"
+            "evidence-125"
           ]
         }
       ]
@@ -3324,10 +3407,10 @@
       "destination_id": "wikis",
       "description": "Copies pages on request",
       "evidence_ids": [
-        "evidence-114"
+        "evidence-116"
       ],
       "flow_ids": [
-        "flow-68"
+        "flow-69"
       ],
       "technology": "HTTPS"
     }
@@ -3426,7 +3509,8 @@
         "containers-r29",
         "containers-r30",
         "containers-r31",
-        "containers-r32"
+        "containers-r32",
+        "containers-r33"
       ],
       "title": "Agentic Living Memory · Containers",
       "direction": "down"
@@ -3444,6 +3528,7 @@
         "wikis",
         "doc-folders",
         "browser",
+        "hook-process",
         "dispatcher",
         "hookless",
         "note-service",
@@ -3533,7 +3618,8 @@
         "component-background-r16",
         "component-background-r17",
         "component-background-r18",
-        "component-background-r19"
+        "component-background-r19",
+        "component-background-r20"
       ],
       "title": "Background worker · Components",
       "direction": "auto"
@@ -3553,6 +3639,7 @@
         "injection",
         "tool-guard",
         "read-hints",
+        "alm-cli",
         "background",
         "note-store",
         "indexes",
@@ -3571,7 +3658,8 @@
         "component-hook-process-r10",
         "component-hook-process-r11",
         "component-hook-process-r12",
-        "component-hook-process-r13"
+        "component-hook-process-r13",
+        "component-hook-process-r14"
       ],
       "title": "Hook process · Components",
       "direction": "auto"
@@ -3587,7 +3675,8 @@
         "change",
         "commit-notes",
         "write-path",
-        "maintenance"
+        "maintenance",
+        "housekeeping"
       ],
       "relationship_ids": [
         "code-note-service-r1",
@@ -3597,7 +3686,8 @@
         "code-note-service-r5",
         "code-note-service-r6",
         "code-note-service-r7",
-        "code-note-service-r8"
+        "code-note-service-r8",
+        "code-note-service-r9"
       ],
       "title": "Note service · Code",
       "direction": "auto"
@@ -3610,7 +3700,6 @@
         "search-engine",
         "hugging-face",
         "dispatcher",
-        "hookless",
         "write-path",
         "install-model",
         "embedding-model",
@@ -3717,7 +3806,7 @@
     },
     {
       "id": "evidence-103",
-      "reference": "core/semantic.py:202",
+      "reference": "core/semantic.py:119",
       "kind": "plan"
     },
     {
@@ -3727,27 +3816,27 @@
     },
     {
       "id": "evidence-105",
-      "reference": "core/vectors.py:186",
+      "reference": "core/search.py:299",
       "kind": "plan"
     },
     {
       "id": "evidence-106",
-      "reference": "core/search.py:989",
+      "reference": "core/vectors.py:186",
       "kind": "plan"
     },
     {
       "id": "evidence-107",
-      "reference": "core/search.py:995",
+      "reference": "core/search.py:989",
       "kind": "plan"
     },
     {
       "id": "evidence-108",
-      "reference": "core/search.py:1175",
+      "reference": "core/search.py:995",
       "kind": "plan"
     },
     {
       "id": "evidence-109",
-      "reference": "core/search.py:1179",
+      "reference": "core/search.py:1175",
       "kind": "plan"
     },
     {
@@ -3757,52 +3846,52 @@
     },
     {
       "id": "evidence-110",
-      "reference": "core/search.py:999",
+      "reference": "core/search.py:1179",
       "kind": "plan"
     },
     {
       "id": "evidence-111",
-      "reference": "core/search.py:943",
+      "reference": "core/search.py:999",
       "kind": "plan"
     },
     {
       "id": "evidence-112",
-      "reference": "core/sources.py:990",
+      "reference": "core/search.py:943",
       "kind": "plan"
     },
     {
       "id": "evidence-113",
-      "reference": "core/folder_docs.py:374",
+      "reference": "core/search.py:1227",
       "kind": "plan"
     },
     {
       "id": "evidence-114",
-      "reference": "core/sources.py:1009",
+      "reference": "core/sources.py:990",
       "kind": "plan"
     },
     {
       "id": "evidence-115",
-      "reference": "core/wiki.py:103",
+      "reference": "core/folder_docs.py:374",
       "kind": "plan"
     },
     {
       "id": "evidence-116",
-      "reference": "core/wiki_agent.py:958",
+      "reference": "core/sources.py:1009",
       "kind": "plan"
     },
     {
       "id": "evidence-117",
-      "reference": "core/compose.py:1700",
+      "reference": "core/wiki.py:103",
       "kind": "plan"
     },
     {
       "id": "evidence-118",
-      "reference": "core/maintenance.py:1000",
+      "reference": "core/wiki_agent.py:958",
       "kind": "plan"
     },
     {
       "id": "evidence-119",
-      "reference": "core/maintenance.py:834",
+      "reference": "core/compose.py:1700",
       "kind": "plan"
     },
     {
@@ -3812,31 +3901,51 @@
     },
     {
       "id": "evidence-120",
-      "reference": "scripts/ingest_run.py:43",
+      "reference": "core/maintenance.py:1000",
       "kind": "plan"
     },
     {
       "id": "evidence-121",
-      "reference": "core/learning.py:244",
+      "reference": "core/maintenance.py:834",
       "kind": "plan"
     },
     {
       "id": "evidence-122",
-      "reference": "core/rebaseline.py:377",
+      "reference": "scripts/ingest_run.py:43",
       "kind": "plan"
     },
     {
       "id": "evidence-123",
-      "reference": "core/runtime.py:315",
+      "reference": "core/learning.py:244",
       "kind": "plan"
     },
     {
       "id": "evidence-124",
-      "reference": "core/sync.py:932",
+      "reference": "core/rebaseline.py:377",
       "kind": "plan"
     },
     {
       "id": "evidence-125",
+      "reference": "core/sources.py:817",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-126",
+      "reference": "core/runtime.py:315",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-127",
+      "reference": "core/branches.py:340",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-128",
+      "reference": "core/sync.py:932",
+      "kind": "plan"
+    },
+    {
+      "id": "evidence-129",
       "reference": "core/hookless.py:86",
       "kind": "plan"
     },
@@ -4097,7 +4206,7 @@
     },
     {
       "id": "evidence-6",
-      "reference": "core/upgrade.py:108",
+      "reference": "install.ps1:17",
       "kind": "plan"
     },
     {
@@ -4319,8 +4428,13 @@
   "assumptions": [
     "A model call goes to the Claude CLI by default. With model_runner set to session, the work waits for the agent of a session instead (core/runner.py).",
     "Five coding agents are drawn as one outside system. Their adapters differ only in the event format.",
+    "Only Claude Code has the MCP write tools. Its PreToolUse hook refuses subagents and adds the session to each call (core/runtime.py, mcp_write_decision). The containers view shows one arrow for read and write tools.",
+    "Search uses section vectors first. When they are absent or stale it uses one vector for each note, and without the model it ranks by words only (core/search.py, _semantic).",
+    "Some tool calls take a fast path and skip the guard or the read hint (hooks/claude_hooks.py, core/runtime.py). The arrows from the Event runtime show the general path.",
     "The digest refresh starts headless agents through the Claude CLI. They save digests with alm commands, as any agent does, and that path is not drawn again.",
-    "The hook process imports the modules of the Search engine and runs them in its own process. The diagrams show this as flows from Prompt context to the Search indexes and the Model files."
+    "The hook process imports the modules of the Search engine and runs them in its own process. The diagrams show this as flows from Prompt context to the Search indexes and the Model files.",
+    "The overlay refresh runs only for a vault that ALM manages. A worker that already waits takes the new write too, and ALM refreshes inline when background work is off (core/sync.py, schedule_overlay).",
+    "alm search shows the closest matches, with a mark, when no note passes the relevance gate. The prompt hook does not."
   ],
   "gaps": [
     "Copilot and Factory are tested against recorded events, not in live sessions (README.md, Before you install)."

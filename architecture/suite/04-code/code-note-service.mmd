@@ -2,24 +2,26 @@
 title: "Note service · Code"
 ---
 %% Architecture Suite schema 3.1; portable layout is independent of ELK
-flowchart LR
+flowchart TB
   n0["Command dispatcher#10;core/cli.py"]
   n1["Write path#10;core/repository.py, core/governance.py"]
   n2["Note maintenance#10;core/maintenance.py"]
-  subgraph n3["Note service"]
-    n4["capture#10;function#10;capture(title, body, tags, domain, root)"]
-    n5["commit notes#10;function#10;_commit_many(domains, changes, kind, root)"]
-    n6["change#10;function#10;change(note_id, domain, action, expected_revision)"]
+  n3["Housekeeping#10;core/runtime.py"]
+  subgraph n4["Note service"]
+    n5["capture#10;function#10;capture(title, body, tags, domain, root, ...)"]
+    n6["commit notes#10;function#10;_commit_many(domains, changes, kind, root, ...)"]
+    n7["change#10;function#10;change(note_id, domain, action, root, ...)"]
   end
-  n0 -->|"Saves a new note"| n4
-  n0 -->|"Changes a note"| n6
-  n4 -->|"Checks the note"| n1
-  n4 -->|"Passes the files"| n5
-  n5 -->|"Writes the change#10;Refreshes derived files"| n1
-  n6 -->|"Checks the note"| n1
-  n6 -->|"Passes the files"| n5
-  n2 -->|"Applies checked decisions"| n5
+  n0 -->|"Saves a new note"| n5
+  n0 -->|"Changes a note"| n7
+  n5 -->|"Checks the note"| n1
+  n5 -->|"Passes the files"| n6
+  n6 -->|"Writes the change#10;Refreshes derived files"| n1
+  n7 -->|"Checks the note"| n1
+  n7 -->|"Passes the files"| n6
+  n2 -->|"Applies checked decisions"| n6
+  n3 -->|"Clears merged branches"| n7
   classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
-  class n0,n1,n2 component
+  class n0,n1,n2,n3 component
   classDef code fill:#ffffff,stroke:#cbd5e1,color:#0f172a
-  class n4,n5,n6 code
+  class n5,n6,n7 code

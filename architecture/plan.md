@@ -30,13 +30,13 @@ external_systems:
 - name: Hugging Face
   id: hugging-face
   kind: vendor
-  description: Serves the optional embedding model, once, at install
+  description: Serves the optional embedding model at install
   evidence: core/semantic.py:427
 - name: GitHub
   id: github
   kind: vendor
   description: Holds the ALM releases
-  evidence: core/upgrade.py:108
+  evidence: install.ps1:17
 - name: Confluence and Notion
   id: wikis
   kind: vendor
@@ -140,14 +140,14 @@ containers:
       description: Builds a new note and refuses a duplicate
       kind: function
       members:
-      - capture(title, body, tags, domain, root)
+      - capture(title, body, tags, domain, root, ...)
       evidence: core/notes.py:927
       status: observed
     - name: change
       description: Updates, confirms, resolves or archives one note
       kind: function
       members:
-      - change(note_id, domain, action, expected_revision)
+      - change(note_id, domain, action, root, ...)
       evidence: core/notes.py:1420
       status: observed
     - name: commit notes
@@ -155,7 +155,7 @@ containers:
       description: One journaled write, then the derived files of each domain
       kind: function
       members:
-      - _commit_many(domains, changes, kind, root)
+      - _commit_many(domains, changes, kind, root, ...)
       evidence: core/notes.py:173
       status: observed
   - name: Write path
@@ -169,42 +169,42 @@ containers:
       description: Checks the type, tags and sections of a note
       kind: function
       members:
-      - validate(note, domain, root, new)
+      - validate(note, domain, root, new, ...)
       evidence: core/repository.py:498
       status: observed
     - name: store_lock
       description: One lock over the whole store
       kind: function
       members:
-      - store_lock(root, timeout)
+      - store_lock(root, allow_retired, timeout)
       evidence: core/repository.py:142
       status: observed
     - name: transaction
       description: Checks the expected hashes, writes the journal, then applies each file
       kind: function
       members:
-      - transaction(root, changes, kind, expected)
+      - transaction(root, changes, kind, expected, ...)
       evidence: core/repository.py:657
       status: observed
     - name: reconcile
       description: Brings the files derived from the notes up to date
       kind: function
       members:
-      - reconcile(domain, root, sync_overlay, full)
+      - reconcile(domain, root, sync_overlay, ...)
       evidence: core/repository.py:1037
       status: observed
     - name: commit
       description: The same write for registries, imports and undo
       kind: function
       members:
-      - commit(root, changes, kind, domains, guards)
+      - commit(root, changes, kind, domains, ...)
       evidence: core/governance.py:19
       status: observed
     - name: undo
       description: Reverses one journaled operation
       kind: function
       members:
-      - undo(root, operation_id)
+      - undo(root, operation_id, ...)
       evidence: core/governance.py:181
       status: observed
   - name: Search engine
@@ -216,7 +216,7 @@ containers:
     code:
     - name: install model
       id: install-model
-      description: Downloads 3 pinned files and checks each SHA-256
+      description: Downloads or copies 3 pinned files, checks each SHA-256 and tests the model
       kind: function
       members:
       - semantic.install(root, name, source)
@@ -237,15 +237,15 @@ containers:
       description: Indexes the changed notes again
       kind: function
       members:
-      - search.update_index(domain, root)
+      - search.update_index(domain, root, skipped)
       evidence: core/search.py:390
       status: observed
     - name: update unit index
       id: update-vectors
-      description: Cuts changed notes into sections and stores one vector for each
+      description: Finds the changed notes, cuts them into sections and stores a vector for each
       kind: function
       members:
-      - vectors.update(domain, root, notes, model)
+      - vectors.update(domain, root, notes, model, ...)
       - units.extract(note)
       evidence: core/vectors.py:122
       status: observed
@@ -254,7 +254,7 @@ containers:
       description: Ranks the notes of one domain by words (FTS5), then adds the ranking by meaning
       kind: function
       members:
-      - search.search_domain(query, domain, limit)
+      - search.search_domain(query, domain, limit, ...)
       evidence: core/search.py:948
       status: observed
     - name: find by meaning
@@ -262,7 +262,7 @@ containers:
       description: Turns the query into a vector and finds the nearest notes
       kind: function
       members:
-      - search._semantic(db, query, ids)
+      - search._semantic(db, query, ids, root, ...)
       - vectors.Index.top_notes(query, eligible, top)
       evidence: core/search.py:1155
       status: observed
@@ -279,7 +279,7 @@ containers:
       description: Keeps a note on its title, enough shared words, or a close meaning
       kind: function
       members:
-      - search.relevance_gate(query, root)
+      - search.relevance_gate(query, root, ...)
       evidence: core/search.py:1261
       status: observed
   - name: Knowledge base
@@ -297,7 +297,7 @@ containers:
 - name: MCP server
   id: mcp-server
   group: Save and search
-  description: Optional tools that run the same commands in its own process
+  description: Optional tools that run the same commands in its own process. Write tools are for Claude Code only.
   technology: Python, JSON-RPC over stdio
   evidence: core/mcp_server.py:283
   status: observed
@@ -341,7 +341,7 @@ containers:
     status: observed
   - name: Housekeeping
     id: housekeeping
-    description: Makes the daily backup and removes old sync journals
+    description: Makes the daily backup, removes old sync journals and clears merged branches from notes
     technology: core/runtime.py
     evidence: core/runtime.py:381
     status: observed
@@ -381,7 +381,7 @@ containers:
 - name: Search indexes
   id: indexes
   group: Recall notes
-  description: Word and vector indexes of notes, project files and tasks. ALM can rebuild them.
+  description: Word and vector indexes of notes and project files, and a list of tasks. ALM can rebuild them.
   technology: SQLite FTS5
   evidence: core/search.py:344
   status: observed
@@ -482,12 +482,12 @@ flows:
   evidence: core/runtime.py:1691
 - from: Event runtime
   to: Tool guard
-  description: Each tool call
+  description: Tool calls
   technology: Python call
   evidence: core/runtime.py:1357
 - from: Event runtime
   to: Read hints
-  description: Each file read
+  description: File reads
   technology: Python call
   evidence: core/runtime.py:1864
 - from: Event runtime
@@ -542,7 +542,7 @@ flows:
   evidence: core/runtime.py:1498
 - from: Event runtime
   to: Housekeeping
-  description: Starts it, daily at most
+  description: Starts it when due
   technology: detached process
   evidence: core/runtime.py:1459
 - from: reconcile
@@ -561,9 +561,9 @@ flows:
   technology: Python call
   evidence: core/cli.py:1812
 - from: Hookless mode
-  to: search domain
-  description: Finds notes for a request
-  technology: SQLite
+  to: Event runtime
+  description: Runs the prompt event
+  technology: Python call
   evidence: core/cli.py:1832
 - from: Command dispatcher
   to: capture
@@ -662,7 +662,7 @@ flows:
   evidence: core/repository.py:1050
 - from: install model
   to: Hugging Face
-  description: Downloads the model once
+  description: Downloads the model
   technology: HTTPS
   evidence: core/semantic.py:427
 - from: install model
@@ -674,12 +674,17 @@ flows:
   to: Model files
   description: Reads the model
   technology: memory map
-  evidence: core/semantic.py:202
+  evidence: core/semantic.py:119
 - from: update note index
   to: update unit index
-  description: Passes changed notes
+  description: Passes the indexed notes
   technology: Python call
   evidence: core/search.py:497
+- from: update note index
+  to: Model
+  description: Embeds each changed note
+  technology: Python call
+  evidence: core/search.py:299
 - from: update unit index
   to: Model
   description: Embeds each new section
@@ -719,7 +724,7 @@ flows:
   to: relevance gate
   description: Checks each ranked note
   technology: Python call
-  evidence: core/search.py:943
+  evidence: [core/search.py:943, core/search.py:1227]
 - from: Knowledge base
   to: Model
   description: Embeds file excerpts
@@ -784,12 +789,12 @@ flows:
   to: Project repositories
   description: Reads changed files
   technology: file reads
-  evidence: core/sources.py:399
+  evidence: core/sources.py:817
 - from: Source sync
   to: Document folders
   description: Reads changed pages
   technology: file reads
-  evidence: core/sources.py:399
+  evidence: core/sources.py:817
 - from: Source sync
   to: Search indexes
   description: Indexes the excerpts
@@ -800,6 +805,11 @@ flows:
   description: Backs up the notes
   technology: zip file
   evidence: core/runtime.py:315
+- from: Housekeeping
+  to: change
+  description: Clears merged branches
+  technology: Python call
+  evidence: core/branches.py:340
 - from: Overlay refresh
   to: Obsidian vault
   description: Updates the vault pages
@@ -818,6 +828,11 @@ assumptions:
 - The hook process imports the modules of the Search engine and runs them in its own process. The diagrams show this as flows from Prompt context to the Search indexes and the Model files.
 - The digest refresh starts headless agents through the Claude CLI. They save digests with alm commands, as any agent does, and that path is not drawn again.
 - A model call goes to the Claude CLI by default. With model_runner set to session, the work waits for the agent of a session instead (core/runner.py).
+- Some tool calls take a fast path and skip the guard or the read hint (hooks/claude_hooks.py, core/runtime.py). The arrows from the Event runtime show the general path.
+- Only Claude Code has the MCP write tools. Its PreToolUse hook refuses subagents and adds the session to each call (core/runtime.py, mcp_write_decision). The containers view shows one arrow for read and write tools.
+- Search uses section vectors first. When they are absent or stale it uses one vector for each note, and without the model it ranks by words only (core/search.py, _semantic).
+- alm search shows the closest matches, with a mark, when no note passes the relevance gate. The prompt hook does not.
+- The overlay refresh runs only for a vault that ALM manages. A worker that already waits takes the new write too, and ALM refreshes inline when background work is off (core/sync.py, schedule_overlay).
 gaps:
 - Copilot and Factory are tested against recorded events, not in live sessions (README.md, Before you install).
 ```

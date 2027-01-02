@@ -32,13 +32,14 @@ flowchart TB
   n15 -->|"Reads changed pages"| n4
   n15 -->|"Indexes the excerpts"| n8
   n16 -->|"Backs up the notes"| n7
+  n16 -->|"Clears merged branches"| n9
   n17 -->|"Updates the vault pages"| n2
-  n18 -->|"Renders the context file"| n0
   n5 -->|"Starts it, daily at most"| n12
+  n18 -->|"Renders the context file"| n0
   n5 -->|"Starts it, daily at most"| n13
   n5 -->|"Starts it, hourly at most"| n14
   n5 -->|"Starts it when files changed"| n15
-  n5 -->|"Starts it, daily at most"| n16
+  n5 -->|"Starts it when due"| n16
   n6 -->|"Starts it after a write"| n17
   n6 -->|"Starts it after a write"| n18
   n11 -->|"Asks for decisions"| n1

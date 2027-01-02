@@ -80,13 +80,13 @@ Shows the notes, and takes edits to them</title>
 <text x="1695" y="807.68" font-size="13" fill="#52607a">to them</text>
 </g>
 <g><title>Hugging Face
-Serves the optional embedding model, once, at install</title>
+Serves the optional embedding model at install</title>
 <rect id="box-hugging-face" x="1639" y="860" width="265" height="100" rx="8" stroke="#94a3b8" fill="#f1f5f9" stroke-width="1.5"/>
 <image x="1653" y="878.0" width="32" height="32" preserveAspectRatio="xMidYMid meet" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4Ij48cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSI3IiBmaWxsPSIjNDc1NTY5Ii8+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIuNTAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAxMmgtOGEzIDMgMCAwIDAtMyAzdjE5YTMgMyAwIDAgMCAzIDNoMTlhMyAzIDAgMCAwIDMtM3YtOE0yOCAxMWg5djlNMzcgMTEgMjIgMjYiLz48L2c+PC9zdmc+Cg=="/>
 <text x="1695" y="888.76" font-size="16" fill="#0f172a" font-weight="600">Hugging Face</text>
 <text x="1695" y="907.68" font-size="13" fill="#52607a">Vendor</text>
 <text x="1695" y="925.68" font-size="13" fill="#52607a">Serves the optional embedding</text>
-<text x="1695" y="943.68" font-size="13" fill="#52607a">model, once, at install</text>
+<text x="1695" y="943.68" font-size="13" fill="#52607a">model at install</text>
 </g>
 <g><title>Document folders
 Pages in folders that the user registered</title>
@@ -124,7 +124,7 @@ Adds hooks and instructions; Renders the context file</title></path>
 <path id="edge-system-context-r6" d="M 1280,243 L 1330,243 Q 1338,243 1338,251 L 1338,775 Q 1338,783 1346,783 L 1639,783" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#__suite_arrow__)"><title>Markdown files
 Takes in vault edits; Updates the vault pages</title></path>
 <path id="edge-system-context-r7" d="M 1280,254.8 L 1314,254.8 Q 1322,254.8 1322,262.8 L 1322,902 Q 1322,910 1330,910 L 1639,910" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#__suite_arrow__)"><title>HTTPS
-Downloads the model once</title></path>
+Downloads the model</title></path>
 <path id="edge-system-context-r8" d="M 1280,266.6 L 1298,266.6 Q 1306,266.6 1306,274.6 L 1306,1029 Q 1306,1037 1314,1037 L 1639,1037" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#__suite_arrow__)"><title>file writes; file reads
 Applies accepted edits; Reads changed pages</title></path>
 <path id="edge-system-context-r9" d="M 1280,278.4 L 1285,278.4 Q 1290,278.4 1290,283.4 L 1290,1156 Q 1290,1164 1298,1164 L 1639,1164" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#__suite_arrow__)"><title>HTTPS
@@ -156,9 +156,8 @@ Copies pages on request</title></path>
 <rect x="1415.5" y="786" width="164" height="44" fill="#ffffff" rx="3"/>
 <text x="1497.5" y="803.68" font-size="13" fill="#52607a" text-anchor="middle">Takes in vault edits</text>
 <text x="1497.5" y="821.68" font-size="13" fill="#52607a" text-anchor="middle">Updates the vault pages</text>
-<rect x="1423.5" y="913" width="148" height="44" fill="#ffffff" rx="3"/>
+<rect x="1423.5" y="913" width="148" height="26" fill="#ffffff" rx="3"/>
 <text x="1497.5" y="930.68" font-size="13" fill="#52607a" text-anchor="middle">Downloads the model</text>
-<text x="1497.5" y="948.68" font-size="13" fill="#52607a" text-anchor="middle">once</text>
 <rect x="1420.5" y="1040" width="154" height="44" fill="#ffffff" rx="3"/>
 <text x="1497.5" y="1057.68" font-size="13" fill="#52607a" text-anchor="middle">Applies accepted edits</text>
 <text x="1497.5" y="1075.68" font-size="13" fill="#52607a" text-anchor="middle">Reads changed pages</text>

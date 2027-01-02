@@ -3,46 +3,45 @@ title: "Search engine · Code"
 ---
 %% Architecture Suite schema 3.1; portable layout is independent of ELK
 flowchart TB
-  n0["Command dispatcher#10;core/cli.py"]
-  n1[("Search indexes#10;SQLite FTS5")]
-  n2[("Model files#10;Model file datastore")]
-  n3["Hugging Face#10;Vendor"]
-  n4["Hookless mode#10;core/hookless.py"]
-  n5["Write path#10;core/repository.py, core/governance.py"]
-  n6["Knowledge base#10;core/sources.py"]
-  subgraph n7["Search engine"]
-    n8["search domain#10;function#10;search.search_domain(query, domain, limit)"]
-    n9["find by meaning#10;function#10;search._semantic(db, query, ids)#10;vectors.Index.top_notes(query, eligible, top)"]
-    n10["Model#10;embed(text, weighted)#10;tokenize(text, limit)#10;row(index)"]
-    n11["fuse rankings#10;function#10;search._fuse(ranked, similarity, ids)"]
-    n12["relevance gate#10;function#10;search.relevance_gate(query, root)"]
-    n13["install model#10;function#10;semantic.install(root, name, source)"]
-    n14["update note index#10;function#10;search.update_index(domain, root)"]
-    n15["update unit index#10;function#10;vectors.update(domain, root, notes, model)#10;units.extract(note)"]
+  n0["Hugging Face#10;Vendor"]
+  n1["Command dispatcher#10;core/cli.py"]
+  n2["Write path#10;core/repository.py, core/governance.py"]
+  n3["Knowledge base#10;core/sources.py"]
+  n4[("Search indexes#10;SQLite FTS5")]
+  n5[("Model files#10;Model file datastore")]
+  subgraph n6["Search engine"]
+    n7["install model#10;function#10;semantic.install(root, name, source)"]
+    n8["Model#10;embed(text, weighted)#10;tokenize(text, limit)#10;row(index)"]
+    n9["update note index#10;function#10;search.update_index(domain, root, skipped)"]
+    n10["update unit index#10;function#10;vectors.update(domain, root, notes, model, ...)#10;units.extract(note)"]
+    n11["search domain#10;function#10;search.search_domain(query, domain, limit, ...)"]
+    n12["find by meaning#10;function#10;search._semantic(db, query, ids, root, ...)#10;vectors.Index.top_notes(query, eligible, top)"]
+    n13["fuse rankings#10;function#10;search._fuse(ranked, similarity, ids)"]
+    n14["relevance gate#10;function#10;search.relevance_gate(query, root, ...)"]
   end
-  n0 -->|"Searches notes"| n8
-  n0 -->|"alm semantic install"| n13
-  n8 -->|"Searches the index"| n1
-  n8 -->|"Asks for near notes"| n9
-  n8 -->|"Joins both rankings"| n11
-  n8 -->|"Checks each ranked note"| n12
-  n9 -->|"Searches the index"| n1
-  n9 -->|"Embeds the query"| n10
-  n10 -->|"Reads the model"| n2
-  n13 -->|"Stores the checked files"| n2
-  n13 -->|"Downloads the model once"| n3
-  n4 -->|"Finds notes for a request"| n8
-  n5 -->|"Indexes changed notes"| n14
-  n14 -->|"Updates the index"| n1
-  n14 -->|"Passes changed notes"| n15
-  n15 -->|"Stores the vectors"| n1
-  n15 -->|"Embeds each new section"| n10
-  n6 -->|"Embeds file excerpts"| n10
-  classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
-  class n0,n4,n5,n6 component
-  classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
-  class n1,n2 database
+  n9 -->|"Updates the index"| n4
+  n10 -->|"Embeds each new section"| n8
+  n10 -->|"Stores the vectors"| n4
+  n11 -->|"Searches the index"| n4
+  n11 -->|"Asks for near notes"| n12
+  n12 -->|"Embeds the query"| n8
+  n12 -->|"Searches the index"| n4
+  n11 -->|"Joins both rankings"| n13
+  n11 -->|"Checks each ranked note"| n14
+  n3 -->|"Embeds file excerpts"| n8
+  n1 -->|"Searches notes"| n11
+  n1 -->|"alm semantic install"| n7
+  n2 -->|"Indexes changed notes"| n9
+  n7 -->|"Downloads the model"| n0
+  n7 -->|"Stores the checked files"| n5
+  n8 -->|"Reads the model"| n5
+  n9 -->|"Passes the indexed notes"| n10
+  n9 -->|"Embeds each changed note"| n8
   classDef external fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
-  class n3 external
+  class n0 external
+  classDef component fill:#ffffff,stroke:#a9c3f7,color:#0f172a
+  class n1,n2,n3 component
+  classDef database fill:#f3fbf6,stroke:#4d9c69,color:#0f172a
+  class n4,n5 database
   classDef code fill:#ffffff,stroke:#cbd5e1,color:#0f172a
-  class n8,n9,n10,n11,n12,n13,n14,n15 code
+  class n7,n8,n9,n10,n11,n12,n13,n14 code

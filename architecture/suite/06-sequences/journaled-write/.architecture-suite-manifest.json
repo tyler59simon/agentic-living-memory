@@ -3,9 +3,9 @@
     "scenario-render": {
       "command": "scenario-render",
       "files": {
-        "scenario.mmd": "57665ae14b3309de95d01adf79360256f51d79d646446680f3d7b16c866a22b3",
-        "scenario.png": "6df453eeffcdbd74707fba2df0547a7395e24341b2394929ba14fb2c4bae8d57",
-        "scenario.svg": "fe33eda7a4b75d3c2f77b4c5a297ab08a5e7e60c263960f6c8afcd29ea043bc2"
+        "scenario.mmd": "68ee9192970c63f39d4a61332fb48f3a95009c09faa4c0ab7d925554aac588bc",
+        "scenario.png": "cf631f5cad1f71bbcc6deeb20c5e920ad65069282f5fc73c6bcca13bdb621705",
+        "scenario.svg": "4a55f3bd62078a414adb6842a4dc1220f5c9f135bc0d9617889a75b7036c7207"
       },
       "tool_version": "3.0.0"
     }

@@ -12,7 +12,7 @@ flowchart LR
   n6["GitHub#10;Vendor#10;Holds the ALM releases"]
   n7["Agent settings#10;Hooks, instructions and context files that agents load"]
   n8["Obsidian vault#10;Shows the notes, and takes edits to them"]
-  n9["Hugging Face#10;Vendor#10;Serves the optional embedding model, once, at install"]
+  n9["Hugging Face#10;Vendor#10;Serves the optional embedding model at install"]
   n10["Document folders#10;Pages in folders that the user registered"]
   n11["Confluence and Notion#10;Vendor#10;Wikis that the user registered as sources"]
   n0 -->|"Gives a task"| n1
@@ -24,7 +24,7 @@ flowchart LR
   n2 -->|"Gets the release"| n6
   n2 -->|"Adds hooks and instructions#10;Renders the context file"| n7
   n2 -->|"Takes in vault edits#10;Updates the vault pages"| n8
-  n2 -->|"Downloads the model once"| n9
+  n2 -->|"Downloads the model"| n9
   n2 -->|"Applies accepted edits#10;Reads changed pages"| n10
   n2 -->|"Copies pages on request"| n11
   classDef person fill:#ffffff,stroke:#1e3a8a,color:#0f172a
